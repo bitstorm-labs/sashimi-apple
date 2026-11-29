@@ -4,6 +4,8 @@ import XCTest
 /// Answers "METHOD /path" from a table and records every request with its body.
 final class JellyfinRouteStub: URLProtocol {
     struct Recorded {
+        /// The client's server host, so a test can ignore requests from clients of earlier tests still in flight.
+        var host: String = ""
         let method: String
         let path: String
         let query: [String: String]
@@ -44,13 +46,13 @@ final class JellyfinRouteStub: URLProtocol {
         let delay = Self.lock.withLock { Self.delays["\(method) \(url.path)"] ?? 0 }
         if Self.lock.withLock({ Self.transportFailures.contains("\(method) \(url.path)") }) {
             Self.lock.withLock {
-                Self.recorded.append(Recorded(method: method, path: url.path, query: query, body: body))
+                Self.recorded.append(Recorded(host: url.host ?? "", method: method, path: url.path, query: query, body: body))
             }
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
         }
         let (status, text) = Self.lock.withLock {
-            Self.recorded.append(Recorded(method: method, path: url.path, query: query, body: body))
+            Self.recorded.append(Recorded(host: url.host ?? "", method: method, path: url.path, query: query, body: body))
             let key = "\(method) \(url.path)"
             if var answers = Self.sequences[key], let first = answers.first {
                 if answers.count > 1 { answers.removeFirst() }
@@ -90,5 +92,14 @@ final class JellyfinRouteStub: URLProtocol {
 
     static func requests(_ method: String, _ path: String) -> [Recorded] {
         lock.withLock { recorded.filter { $0.method == method && $0.path == path } }
+    }
+
+    /// Every request sent to `host`.
+    static func requests(host: String) -> [Recorded] {
+        lock.withLock { recorded.filter { $0.host == host } }
+    }
+
+    static func requests(_ method: String, _ path: String, host: String) -> [Recorded] {
+        requests(host: host).filter { $0.method == method && $0.path == path }
     }
 }

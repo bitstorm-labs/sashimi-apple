@@ -12,6 +12,9 @@ final class SettingsSyncServiceTests: XCTestCase {
     private var suiteName = ""
     private var defaults = UserDefaults.standard
     private var clock: Int64 = 5_000
+    /// A host of this test's own: requests from earlier tests' services (still in flight, or woken
+    /// by this test's UserDefaults changes) share the stub's record, so assertions count only these.
+    private var host = ""
 
     override func setUp() {
         super.setUp()
@@ -20,6 +23,7 @@ final class SettingsSyncServiceTests: XCTestCase {
         suiteName = "SettingsSyncServiceTests.\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName) ?? .standard
         clock = 5_000
+        host = "stub-\(UUID().uuidString.lowercased()).local"
     }
 
     override func tearDown() {
@@ -29,7 +33,7 @@ final class SettingsSyncServiceTests: XCTestCase {
     }
 
     private func service() throws -> SettingsSyncService {
-        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(host)")), accessToken: "token", userId: "me")
         return SettingsSyncService(defaults: defaults, client: { client }, now: { [unowned self] in clock },
                                    pushDelay: .zero)
     }
@@ -41,13 +45,18 @@ final class SettingsSyncServiceTests: XCTestCase {
     }
 
     private func postedPrefs() throws -> [String: String] {
-        let body = try XCTUnwrap(JellyfinRouteStub.requests("POST", path).last?.body)
+        let body = try XCTUnwrap(JellyfinRouteStub.requests("POST", path, host: host).last?.body)
         return SettingsSync.customPrefs(in: body)
     }
 
     // MARK: Vectors through the service
 
+    /// Nightly 2026-11-27 failed here once: a request from another test's client landed in the
+    /// stub's shared record. One such stray request is sent first, so the leak is always present.
     func testV7SyncOffMakesNoRequestButStillStamps() async throws {
+        let leftover = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
+        _ = try? await leftover.getDisplayPreferences(id: SettingsSync.preferencesId, client: SettingsSync.preferencesClient)
+        XCTAssertFalse(JellyfinRouteStub.recorded.isEmpty, "the stray request was recorded")
         let sync = try service()
         sync.start()
         sync.isEnabled = false
@@ -58,7 +67,7 @@ final class SettingsSyncServiceTests: XCTestCase {
         await sync.waitForPendingWork()
 
         XCTAssertEqual(sync.stamps["autoSkipIntro"], 7_000)
-        XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty, "sync off: no request at all")
+        XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty, "sync off: no request at all")
     }
 
     func testV10AndV6FirstRunPublishesExplicitSettingsOnlyAndKeepsEverythingElse() async throws {
@@ -77,10 +86,10 @@ final class SettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(prefs["subscriptions"], #"[{"id":"L","seen":[]}]"#)
         XCTAssertEqual(prefs["skipBackLength"], "10000")
         XCTAssertEqual(prefs["futureKey"], #"{"v":1,"t":9}"#)
-        let body = try XCTUnwrap(JellyfinRouteStub.requests("POST", path).last?.body)
+        let body = try XCTUnwrap(JellyfinRouteStub.requests("POST", path, host: host).last?.body)
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertEqual(object["SortBy"] as? String, "Name", "top-level fields survive")
-        XCTAssertEqual(JellyfinRouteStub.requests("POST", path).last?.query["client"], "sashimi")
+        XCTAssertEqual(JellyfinRouteStub.requests("POST", path, host: host).last?.query["client"], "sashimi")
     }
 
     func testV1AppliedRemoteValueTakesTheRemoteStampAndIsNotEchoed() async throws {
@@ -100,7 +109,7 @@ final class SettingsSyncServiceTests: XCTestCase {
 
         XCTAssertEqual(defaults.object(forKey: "autoSkipIntro") as? Bool, true)
         XCTAssertEqual(sync.stamps["autoSkipIntro"], 200, "the remote t, not now")
-        XCTAssertTrue(JellyfinRouteStub.requests("POST", path).isEmpty, "nothing written back")
+        XCTAssertTrue(JellyfinRouteStub.requests("POST", path, host: host).isEmpty, "nothing written back")
     }
 
     func testALocalChangeIsPushedWhenNewer() async throws {
@@ -126,7 +135,7 @@ final class SettingsSyncServiceTests: XCTestCase {
         clock = 400
         defaults.set(true, forKey: "autoSkipCredits")
         sync.noteLocalChanges()
-        XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty)
+        XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty)
 
         sync.isEnabled = true
         sync.noteLocalChanges()
