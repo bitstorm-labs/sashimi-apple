@@ -1445,51 +1445,14 @@ struct ServersSettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 ForEach(sessionManager.servers) { server in
-                    HStack(spacing: 18) {
-                        Button {
-                            Task { await sessionManager.switchServer(to: server.id) }
-                        } label: {
-                            HStack {
-                                Image(systemName: "server.rack")
-                                    .foregroundStyle(SashimiTheme.accent)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(alignment: .center, spacing: 8) {
-                                        Text(server.displayName)
-                                            .foregroundStyle(SashimiTheme.textPrimary)
-                                        if sessionManager.shouldShowDefaultServerBadge,
-                                           sessionManager.isDefaultServer(server.id) {
-                                            DefaultServerBadge(tint: SashimiTheme.accent)
-                                        }
-                                    }
-                                    Text("\(server.username) • \(server.url.absoluteString)")
-                                        .font(.caption)
-                                        .foregroundStyle(SashimiTheme.textTertiary)
-                                }
-                                Spacer()
-                                if server.id == sessionManager.activeServerId {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(SashimiTheme.accent)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            serverBeingEdited = server
-                        } label: {
-                            Image(systemName: "pencil")
-                                .font(.title3)
-                                .foregroundStyle(SashimiTheme.textSecondary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Edit \(server.displayName)")
-                    }
-                    .padding()
-                    .background(SashimiTheme.cardBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    ServerListRow(
+                        server: server,
+                        isActive: server.id == sessionManager.activeServerId,
+                        showsDefaultBadge: sessionManager.shouldShowDefaultServerBadge
+                            && sessionManager.isDefaultServer(server.id),
+                        onSwitch: { Task { await sessionManager.switchServer(to: server.id) } },
+                        onEdit: { serverBeingEdited = server }
+                    )
                     .contextMenu {
                         Button(role: .destructive) {
                             serverPendingRemoval = server
@@ -1537,6 +1500,68 @@ struct ServersSettingsView: View {
         } message: {
             Text("This signs out of the server on this device.")
         }
+    }
+}
+
+/// One saved server in Settings > Servers: switch on select, pencil to edit.
+/// Uses the shared settings focus treatment (accent fill + ring, white text)
+/// instead of the system platter, which drew the white title on white (#792).
+struct ServerListRow: View {
+    let server: ServerConfig
+    let isActive: Bool
+    let showsDefaultBadge: Bool
+    let onSwitch: () -> Void
+    let onEdit: () -> Void
+    @FocusState private var focusedButton: FocusedButton?
+
+    enum FocusedButton { case server, edit }
+
+    var body: some View {
+        HStack(spacing: 18) {
+            Button(action: onSwitch) {
+                HStack {
+                    Image(systemName: "server.rack")
+                        .foregroundStyle(focusedButton == .server ? .white : SashimiTheme.accent)
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(server.displayName)
+                                .foregroundStyle(SashimiTheme.textPrimary)
+                            if showsDefaultBadge {
+                                DefaultServerBadge(tint: SashimiTheme.accent)
+                            }
+                        }
+                        Text("\(server.username) • \(server.url.absoluteString)")
+                            .font(.caption)
+                            .foregroundStyle(focusedButton == .server ? .white.opacity(0.8) : SashimiTheme.textTertiary)
+                    }
+                    Spacer()
+                    if isActive {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(focusedButton == .server ? .white : SashimiTheme.accent)
+                    }
+                }
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusHighlight(focusedButton == .server, cornerRadius: 12)
+            }
+            .buttonStyle(PlainNoHighlightButtonStyle())
+            .focused($focusedButton, equals: .server)
+
+            Button(action: onEdit) {
+                Image(systemName: "pencil")
+                    .font(.title3)
+                    .foregroundStyle(focusedButton == .edit ? .white : SashimiTheme.textSecondary)
+                    .frame(width: 64, height: 64)
+                    .contentShape(Rectangle())
+                    .focusHighlight(focusedButton == .edit, cornerRadius: 12)
+            }
+            .buttonStyle(PlainNoHighlightButtonStyle())
+            .focused($focusedButton, equals: .edit)
+            .accessibilityLabel("Edit \(server.displayName)")
+            .padding(.trailing, 8)
+        }
+        // A filled shape, not a clip: clipping cut off the focused pencil and ring.
+        .background(RoundedRectangle(cornerRadius: 12).fill(SashimiTheme.cardBackground))
     }
 }
 

@@ -198,6 +198,15 @@ struct GuideView: View {
         // content: the first row's ring was sliced flat along the top (seen in
         // a screenshot) while every other row's was drawn whole.
         .scrollClipDisabled()
+        // But unclipped, rows scrolled up past the top were drawn over the
+        // jump bar (#790). Cut them off just above the strip instead: 16pt of
+        // headroom keeps the first row's ring and glow whole, and stays inside
+        // the bar's 18pt bottom gap. Unlimited on the other three sides.
+        .mask {
+            Rectangle()
+                .padding(.top, -16)
+                .padding([.horizontal, .bottom], -400)
+        }
     }
 
     /// Now, Tonight, and the next six days at prime time — the way a printed

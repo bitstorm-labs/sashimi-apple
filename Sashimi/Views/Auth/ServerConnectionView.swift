@@ -89,6 +89,10 @@ struct ServerConnectionView: View {
             }
         }
         .padding(80)
+        // Opaque and full-screen: as a tvOS fullScreenCover (Add Server, re-auth)
+        // the view is otherwise drawn straight over Settings (#791).
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SashimiTheme.background.ignoresSafeArea())
         .overlay(alignment: .topLeading) {
             if let onCancel {
                 Button {
