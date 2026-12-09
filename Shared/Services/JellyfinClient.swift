@@ -2852,6 +2852,15 @@ actor JellyfinClient {
         return try WatchlistJSON.decoder().decode(WatchlistTitleDetails.self, from: data)
     }
 
+    /// The viewer's Wrapped. A 404 means a server without the Wrapped release.
+    /// No year is sent: the server picks the current one.
+    func getWrapped(timeZone: String) async throws -> Wrapped {
+        let data = try await request(path: "/SashimiLists/Wrapped", queryItems: [
+            URLQueryItem(name: "tz", value: timeZone)
+        ])
+        return try JSONDecoder().decode(Wrapped.self, from: data)
+    }
+
     /// Server-wide settings for the apps (the Requests address).
     func getSashimiListsConfig() async throws -> SashimiListsConfig {
         try WatchlistJSON.decoder().decode(SashimiListsConfig.self, from: await request(path: "/SashimiLists/Config"))
