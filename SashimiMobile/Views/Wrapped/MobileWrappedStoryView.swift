@@ -91,7 +91,12 @@ struct MobileWrappedStoryView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            // The summary draws no poster, so Share never waits on the
+            // poster fetch or the colour pass (a slow server).
+            if shareImage == nil { shareImage = WrappedShareRenderer.image(wrapped: wrapped) }
+        }
         .onKeyPress(.rightArrow) { goNext(); return .handled }
         .onKeyPress(.leftArrow) { goPrevious(); return .handled }
         .onKeyPress(.space) { keyboardPaused.toggle(); return .handled }
@@ -217,8 +222,7 @@ struct MobileWrappedStoryView: View {
 
     // MARK: - Posters
 
-    /// Posters first, then the poster card's colour from them, then the
-    /// share image (which draws both).
+    /// Posters first, then the poster card's colour from them.
     private func loadPosters() async {
         let loader = WrappedPosterLoader()
         let loaded: [String: UIImage]
@@ -230,6 +234,5 @@ struct MobileWrappedStoryView: View {
             posters = loaded
         }
         posterTheme = await loader.posterColours(for: wrapped, posters: loaded)
-        shareImage = WrappedShareRenderer.image(wrapped: wrapped, posters: loaded)
     }
 }

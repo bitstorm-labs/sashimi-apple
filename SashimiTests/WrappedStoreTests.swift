@@ -105,6 +105,20 @@ final class WrappedStoreTests: XCTestCase {
         XCTAssertFalse(store.showsEntry)
     }
 
+    /// A deep link, App Intent or Spotlight result closes the open story so
+    /// its own cover can present; the held answer lands as the story goes.
+    func testCloseStoryForNavigationClosesTheStoryAndLandsTheHeldAnswer() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (200, WrappedFixtures.noShowsJSON)]
+        let store = try store(try client())
+        await store.refresh()
+        store.openStory()
+        await store.refresh()
+        XCTAssertTrue(store.closeStoryForNavigation(), "the story was open")
+        XCTAssertFalse(store.isStoryPresented)
+        XCTAssertEqual(store.wrapped?.movies, 9)
+        XCTAssertFalse(store.closeStoryForNavigation(), "nothing was open the second time")
+    }
+
     /// Coming back to the app refetches only once the last answer is 15
     /// minutes old; a new user or server always refetches.
     func testAReturnRefetchesOnlyAfterFifteenMinutes() async throws {

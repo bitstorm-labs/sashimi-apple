@@ -138,4 +138,14 @@ final class WrappedStore: ObservableObject {
         guard showsEntry else { return }
         isStoryPresented = true
     }
+
+    /// A deep link, App Intent or Spotlight result is about to present its own
+    /// cover: the story steps aside first. Returns whether it was open, so the
+    /// caller can wait for the story's dismissal before presenting.
+    @discardableResult
+    func closeStoryForNavigation() -> Bool {
+        guard isStoryPresented else { return false }
+        isStoryPresented = false
+        return true
+    }
 }

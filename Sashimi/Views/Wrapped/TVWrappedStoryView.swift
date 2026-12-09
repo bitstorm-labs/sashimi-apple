@@ -161,10 +161,13 @@ struct TVWrappedStoryView: View {
 /// banner or the Settings row. The store keeps the year fixed while it is
 /// open, and a sign-out or server switch closes it.
 private struct WrappedStoryCover: ViewModifier {
+    /// Runs once the story has fully gone, e.g. to present a deep link that
+    /// closed it.
+    let onDismiss: () -> Void
     @ObservedObject private var store = WrappedStore.shared
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: $store.isStoryPresented) {
+        content.fullScreenCover(isPresented: $store.isStoryPresented, onDismiss: onDismiss) {
             if let wrapped = store.wrapped {
                 TVWrappedStoryView(wrapped: wrapped) { store.isStoryPresented = false }
             }
@@ -173,7 +176,7 @@ private struct WrappedStoryCover: ViewModifier {
 }
 
 extension View {
-    func wrappedStoryCover() -> some View {
-        modifier(WrappedStoryCover())
+    func wrappedStoryCover(onDismiss: @escaping () -> Void = {}) -> some View {
+        modifier(WrappedStoryCover(onDismiss: onDismiss))
     }
 }

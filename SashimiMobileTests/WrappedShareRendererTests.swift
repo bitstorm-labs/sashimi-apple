@@ -24,7 +24,7 @@ final class WrappedShareRendererTests: XCTestCase {
     }
 
     @MainActor func testShareImageIsRenderedAtExportSize() throws {
-        let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture, posters: [:]))
+        let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture))
         XCTAssertEqual(image.size.width * image.scale, 1170)
         XCTAssertEqual(image.size.height * image.scale, 2079)
     }
@@ -32,7 +32,7 @@ final class WrappedShareRendererTests: XCTestCase {
     @MainActor func testShareImageDrawsTheSummaryText() throws {
         // Not a flat background: some pixels differ from the top-left corner
         // (the purple background), so the summary's text was drawn.
-        let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture, posters: [:]))
+        let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture))
         XCTAssertGreaterThan(Self.pixelsUnlikeCorner(in: image), 1000)
     }
 

@@ -127,8 +127,9 @@ struct ContentView: View {
                 .task(id: sessionManager.activeSessionIdentity) { await SashimiListsFeatures.shared.refresh() }
                 // The Watchlist and Wrapped for this user (Wrapped also on each return).
                 .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
-                // Sashimi Wrapped, from the Home banner or the Settings row.
-                .wrappedStoryCover()
+                // Sashimi Wrapped, from the Home banner or the Settings row. A
+                // deep link that closed it presents once it has gone.
+                .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
             } else {
                 ServerConnectionView(
@@ -143,10 +144,7 @@ struct ContentView: View {
         }
         .onChange(of: sessionManager.isAuthenticated) { _, isAuthenticated in
             if isAuthenticated {
-                if let link = pendingDeepLink {
-                    pendingDeepLink = nil
-                    resolveDeepLink(link)
-                }
+                replayPendingDeepLink()
             } else {
                 // Signed out: a stashed link belongs to the old session, and
                 // nothing deep-linked should stay presented over the login UI.
@@ -158,14 +156,7 @@ struct ContentView: View {
         .fullScreenCover(
             item: $deepLinkDestination,
             onDismiss: { deepLinkDismissals += 1 },
-            content: { destination in
-                switch destination {
-                case .play(let item, let serverID):
-                    PlayerView(item: item, serverID: serverID, startFromBeginning: false)
-                case .detail(let item):
-                    MediaDetailView(item: item)
-                }
-            }
+            content: { TVDeepLinkDestinationView(destination: $0) }
         )
     }
 
@@ -180,6 +171,19 @@ struct ContentView: View {
             pendingDeepLink = link
             return
         }
+        // An open Wrapped story would block the deep-link cover: close it and
+        // present from its onDismiss, once it has fully gone.
+        if WrappedStore.shared.closeStoryForNavigation() {
+            pendingDeepLink = link
+            return
+        }
+        resolveDeepLink(link)
+    }
+
+    @MainActor
+    private func replayPendingDeepLink() {
+        guard sessionManager.isAuthenticated, let link = pendingDeepLink else { return }
+        pendingDeepLink = nil
         resolveDeepLink(link)
     }
 

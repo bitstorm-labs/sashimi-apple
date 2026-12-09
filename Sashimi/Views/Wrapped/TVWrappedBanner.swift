@@ -3,7 +3,7 @@ import SwiftUI
 /// Home's Wrapped banner for the signed-in user: shown while the window is
 /// open and the viewer eligible, until dismissed for this year on this device.
 /// `onDismissed` runs after the dismissal, so Home can send focus to its
-/// default (the hero) rather than let the engine drop it on the rail.
+/// default (the first Home row) rather than let the engine drop it on the rail.
 struct TVWrappedHomeBanner: View {
     var onDismissed: () -> Void = {}
     @ObservedObject private var store = WrappedStore.shared

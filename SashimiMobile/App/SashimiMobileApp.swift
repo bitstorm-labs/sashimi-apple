@@ -153,12 +153,20 @@ struct ContentView: View {
                 // The Watchlist and Wrapped for this user (Wrapped also on each return).
                 .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
                 // Sashimi Wrapped. The store keeps the year fixed while open,
-                // and a sign-out or switch closes it.
-                .fullScreenCover(isPresented: $wrappedStore.isStoryPresented) {
-                    if let wrapped = wrappedStore.wrapped {
-                        MobileWrappedStoryView(wrapped: wrapped) { wrappedStore.isStoryPresented = false }
+                // and a sign-out or switch closes it. A deep link, App Intent or
+                // Spotlight result that closed it presents once it has gone.
+                .fullScreenCover(
+                    isPresented: $wrappedStore.isStoryPresented,
+                    onDismiss: {
+                        replayPendingDeepLink()
+                        handleIntentRoute(intentCoordinator.route)
+                    },
+                    content: {
+                        if let wrapped = wrappedStore.wrapped {
+                            MobileWrappedStoryView(wrapped: wrapped) { wrappedStore.isStoryPresented = false }
+                        }
                     }
-                }
+                )
                 .id(sessionManager.activeSessionIdentity)
                 .task {
                     // Re-runs on a server switch (the id above), which starts
@@ -219,10 +227,7 @@ struct ContentView: View {
                 if #available(iOS 18.0, *) {
                     SashimiMediaSpotlightIndexer.shared.refresh()
                 }
-                if let link = pendingDeepLink {
-                    pendingDeepLink = nil
-                    resolveDeepLink(link)
-                }
+                replayPendingDeepLink()
                 handleIntentRoute(intentCoordinator.route)
             } else {
                 if #available(iOS 18.0, *) {
@@ -341,6 +346,9 @@ struct ContentView: View {
     @MainActor
     private func handleIntentRoute(_ route: SashimiIntentCoordinator.Route?) {
         guard sessionManager.isAuthenticated, let route else { return }
+        // An open Wrapped story would block the intent's cover. Close it; its
+        // onDismiss runs this again with the route, which is still pending.
+        if wrappedStore.closeStoryForNavigation() { return }
 
         switch route {
         case .search(let request):
@@ -385,6 +393,19 @@ struct ContentView: View {
             pendingDeepLink = link
             return
         }
+        // An open Wrapped story would block the deep-link cover: close it and
+        // present from its onDismiss, once it has fully gone.
+        if wrappedStore.closeStoryForNavigation() {
+            pendingDeepLink = link
+            return
+        }
+        resolveDeepLink(link)
+    }
+
+    @MainActor
+    private func replayPendingDeepLink() {
+        guard sessionManager.isAuthenticated, let link = pendingDeepLink else { return }
+        pendingDeepLink = nil
         resolveDeepLink(link)
     }
 
