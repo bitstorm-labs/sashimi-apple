@@ -297,7 +297,7 @@ struct HeroSection: View {
                     // first row overlaps it), so centring on the raw height puts
                     // the block visibly low. Reserving the faded band lifts it
                     // to the optical centre.
-                    .padding(.bottom, geometry.size.height * 0.1)
+                    .padding(.bottom, geometry.size.height * 0.1 + layout.textBottomClearance)
                     // iPad only: the hero runs up behind the status bar and the
                     // header strip, so centre the text in what is left visible.
                     .padding(.top, layout.topInset)
@@ -459,6 +459,10 @@ struct HeroLayout {
     /// near the top; a taller iPad hero centres it visibly low, so the iPad
     /// places it where the TV's ends up. nil centres (tvOS).
     var textTopGap: CGFloat?
+    /// Extra room kept clear under the text block, for something drawn over
+    /// the hero's bottom band (the tvOS Wrapped banner). The text truncates
+    /// rather than run under it.
+    var textBottomClearance: CGFloat = 0
     /// The countdown colour on a channel slide (each target's theme accent).
     var accent: Color
 

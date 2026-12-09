@@ -21,7 +21,8 @@ struct TVWrappedHomeBanner: View {
 }
 
 /// The banner itself, given its year: "Watch" opens the story and "Not now"
-/// dismisses it. It never claims default focus; Home's first row keeps that.
+/// dismisses it. Kept compact: on Home it takes the hero's bottom band. It
+/// never claims default focus; Home's first row keeps that.
 struct TVWrappedBanner: View {
     let wrapped: Wrapped
     let onOpen: () -> Void
@@ -32,13 +33,13 @@ struct TVWrappedBanner: View {
     var body: some View {
         HStack(spacing: 28) {
             Image(systemName: "sparkles")
-                .font(.system(size: 48, weight: .semibold))
+                .font(.system(size: 40, weight: .semibold))
                 .foregroundStyle(Color(theme.secondary))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 14) {
                     Text(WrappedFormat.entryTitle(year: wrapped.year))
-                        .font(.system(size: 38, weight: .bold))
+                        .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(Color(theme.text))
                     if wrapped.preview {
                         Text("Preview")
@@ -50,7 +51,7 @@ struct TVWrappedBanner: View {
                     }
                 }
                 Text("Your year on Sashimi")
-                    .font(.system(size: 26, weight: .medium))
+                    .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(Color(theme.secondary))
             }
             .accessibilityElement(children: .combine)
@@ -59,7 +60,7 @@ struct TVWrappedBanner: View {
             ActionButton(title: "Not now", icon: "xmark", action: onDismiss)
         }
         .padding(.horizontal, 36)
-        .padding(.vertical, 28)
+        .padding(.vertical, 18)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(LinearGradient(colors: [Color(theme.background), Color(WrappedThemeColors.navy.background)],
