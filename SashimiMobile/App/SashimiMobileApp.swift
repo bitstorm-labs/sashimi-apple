@@ -48,6 +48,8 @@ struct SashimiMobileApp: App {
                 #if DEBUG
                 if let screen = SeerrDemo.screen {
                     MobileSeerrDemoRoot(screen: screen)
+                } else if let wrapped = WrappedDemo.fixture.flatMap(WrappedDemo.wrapped) {
+                    MobileWrappedDemoRoot(wrapped: wrapped)
                 } else {
                     ContentView()
                 }
@@ -112,6 +114,8 @@ struct ContentView: View {
     @ObservedObject private var itemActions = ItemActionRouter.shared
     /// Runs a context menu's bulk episode download (#744).
     @StateObject private var episodeDownloadFlow = BulkDownloadFlow()
+    /// Opened from the Home banner or the Settings row.
+    @ObservedObject private var wrappedStore = WrappedStore.shared
 
     // Pick the layout by DEVICE TYPE (stable), not horizontalSizeClass (transient).
     // The size class flips .compact -> .regular when an iPhone Plus/Pro Max rotates
@@ -148,6 +152,13 @@ struct ContentView: View {
                 .task(id: sessionManager.activeSessionIdentity) { await SashimiListsFeatures.shared.refresh() }
                 // The Watchlist and Wrapped for this user (Wrapped also on each return).
                 .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
+                // Sashimi Wrapped. The store keeps the year fixed while open,
+                // and a sign-out or switch closes it.
+                .fullScreenCover(isPresented: $wrappedStore.isStoryPresented) {
+                    if let wrapped = wrappedStore.wrapped {
+                        MobileWrappedStoryView(wrapped: wrapped) { wrappedStore.isStoryPresented = false }
+                    }
+                }
                 .id(sessionManager.activeSessionIdentity)
                 .task {
                     // Re-runs on a server switch (the id above), which starts

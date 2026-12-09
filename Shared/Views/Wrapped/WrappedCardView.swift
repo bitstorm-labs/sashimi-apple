@@ -256,7 +256,7 @@ struct WrappedCardView: View {
         let perRow = isTV ? 3 : 2
         let rows = stride(from: 0, to: tiles.count, by: perRow).map { Array(tiles[$0..<min($0 + perRow, tiles.count)]) }
         return column(spacing: 24) {
-            big("Your \(String(wrapped.year)) on Sashimi", size: 34).wrappedEntrance(0)
+            label("Your \(String(wrapped.year)) on Sashimi").wrappedEntrance(0)
             Grid(alignment: .topLeading, horizontalSpacing: isTV ? 64 : 20, verticalSpacing: isTV ? 40 : 22) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {

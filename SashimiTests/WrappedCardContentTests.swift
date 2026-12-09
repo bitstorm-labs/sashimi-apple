@@ -34,6 +34,8 @@ final class WrappedCardContentTests: XCTestCase {
     }
 
     func testTileThemeIsStablePerName() {
+        // The scalar sum of "Taskmaster" is 1055; 1055 % 7 == 5, the sixth tile colour.
+        XCTAssertEqual(WrappedPosterView.tileTheme(for: "Taskmaster"), .pink)
         XCTAssertEqual(WrappedPosterView.tileTheme(for: "Taskmaster"), WrappedPosterView.tileTheme(for: "Taskmaster"))
     }
 
