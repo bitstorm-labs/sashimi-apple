@@ -24,11 +24,16 @@ final class WrappedStoreTests: XCTestCase {
         JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: user)
     }
 
-    private func store(_ client: JellyfinClient, timeZone: @escaping () -> TimeZone = { .current }) throws -> WrappedStore {
+    private func store(
+        _ client: JellyfinClient,
+        timeZone: @escaping () -> TimeZone = { .current },
+        now: @escaping () -> Date = Date.init
+    ) throws -> WrappedStore {
         WrappedStore(
             service: WrappedService(client: client),
             dismissals: WrappedDismissals(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName))),
-            timeZone: timeZone
+            timeZone: timeZone,
+            now: now
         )
     }
 
@@ -41,15 +46,108 @@ final class WrappedStoreTests: XCTestCase {
         XCTAssertFalse(store.showsBanner)
     }
 
-    func testAnErrorHidesEverything() async throws {
-        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (500, "")]
+    func testAFirstLoadErrorHidesEverything() async throws {
+        JellyfinRouteStub.routes["GET \(path)"] = (400, "")
         let store = try store(try client())
-        await store.refresh()
-        XCTAssertTrue(store.showsEntry)
         await store.refresh()
         XCTAssertNil(store.wrapped)
         XCTAssertFalse(store.showsEntry)
         XCTAssertFalse(store.showsBanner)
+    }
+
+    /// A blip after the year landed is not "no Wrapped": the year stays.
+    func testASameScopeErrorKeepsTheYear() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (400, "")]
+        let store = try store(try client())
+        await store.refresh()
+        await store.refresh()
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 2)
+        XCTAssertEqual(store.wrapped?.episodes, 2237)
+        XCTAssertTrue(store.showsEntry)
+        XCTAssertTrue(store.showsBanner)
+    }
+
+    /// A real answer that hides Wrapped (here a 404) still hides it.
+    func testASameScopeMissingRouteStillHides() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (404, "")]
+        let store = try store(try client())
+        await store.refresh()
+        await store.refresh()
+        XCTAssertNil(store.wrapped)
+        XCTAssertFalse(store.showsEntry)
+    }
+
+    /// The story on screen never has its year swapped under it; the newer
+    /// answer waits for the story to close.
+    func testANewerAnswerWaitsForTheStoryToClose() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (200, WrappedFixtures.noShowsJSON)]
+        let store = try store(try client())
+        await store.refresh()
+        store.openStory()
+        await store.refresh()
+        XCTAssertEqual(store.wrapped?.episodes, 2237, "the open story's year changed under it")
+        XCTAssertTrue(store.isStoryPresented)
+        store.isStoryPresented = false
+        XCTAssertEqual(store.wrapped?.movies, 9)
+        XCTAssertNil(store.wrapped?.showOfYear)
+    }
+
+    /// A hiding answer that arrives mid-story is held too, then applied.
+    func testAClosedAnswerMidStoryHidesOnlyAfterClose() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (200, WrappedFixtures.closedJSON)]
+        let store = try store(try client())
+        await store.refresh()
+        store.openStory()
+        await store.refresh()
+        XCTAssertTrue(store.showsEntry)
+        XCTAssertTrue(store.isStoryPresented)
+        store.isStoryPresented = false
+        XCTAssertFalse(store.showsEntry)
+    }
+
+    /// Coming back to the app refetches only once the last answer is 15
+    /// minutes old; a new user or server always refetches.
+    func testAReturnRefetchesOnlyAfterFifteenMinutes() async throws {
+        JellyfinRouteStub.routes["GET \(path)"] = (200, WrappedFixtures.fullJSON)
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let client = try client(user: "a")
+        let store = try store(client, now: { clock })
+        await store.refresh()
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 1)
+
+        clock += 14 * 60
+        await store.refreshOnReturn()
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 1, "refetched a fresh answer")
+
+        clock += 2 * 60
+        await store.refreshOnReturn()
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 2)
+
+        clock += 60
+        await client.configure(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "b")
+        await store.refreshOnReturn()
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 3, "another user must not reuse the throttle")
+    }
+
+    /// Nothing landed (a first-load blip): a return tries again at once.
+    func testAReturnAfterAFailedLoadRefetches() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(400, ""), (200, WrappedFixtures.fullJSON)]
+        let store = try store(try client(), now: { Date(timeIntervalSince1970: 1_800_000_000) })
+        await store.refresh()
+        await store.refreshOnReturn()
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 2)
+        XCTAssertTrue(store.showsEntry)
+    }
+
+    func testResetForgetsAHeldAnswer() async throws {
+        JellyfinRouteStub.sequences["GET \(path)"] = [(200, WrappedFixtures.fullJSON), (200, WrappedFixtures.noShowsJSON)]
+        let store = try store(try client())
+        await store.refresh()
+        store.openStory()
+        await store.refresh()
+        store.reset()
+        XCTAssertNil(store.wrapped)
+        XCTAssertFalse(store.isStoryPresented)
     }
 
     func testAClosedWindowHidesEverything() async throws {
