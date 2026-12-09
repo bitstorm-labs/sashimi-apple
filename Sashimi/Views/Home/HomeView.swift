@@ -35,6 +35,7 @@ struct HomeView: View {
     @State private var heroHeight: CGFloat = 500
     // The id of the item scrolled to the top (0 = hero reveal spacer = "at top").
     @State private var homeTopID: Int?
+    @Environment(\.resetFocus) private var resetFocus
 
     // Order libraries according to settings
 
@@ -84,6 +85,13 @@ struct HomeView: View {
                         Color.clear
                             .frame(height: max(0, heroHeight - 48))
                             .id(0)
+
+                        // Sashimi Wrapped, while the year's window is open. Its
+                        // own section, and never the default: Home's hero keeps
+                        // that, and "Not now" sends focus back there rather
+                        // than let the engine drop it on the rail.
+                        TVWrappedHomeBanner(onDismissed: focusHomeDefault)
+                            .focusSection()
 
                         // Rows in settings order; the hero is a fixed backdrop, so
                         // its config is skipped here. Each row is id'd so the scroll
@@ -356,6 +364,15 @@ struct HomeView: View {
             })
             .focusSection()
         }
+    }
+
+    /// The focused banner button has just been removed. Ask the parent scope
+    /// for its default now, and again once the banner is out of the tree, so
+    /// focus lands on Home's default and not on the rail beside it.
+    private func focusHomeDefault() {
+        guard let focusNamespace else { return }
+        resetFocus(in: focusNamespace)
+        DispatchQueue.main.async { resetFocus(in: focusNamespace) }
     }
 
     private func startAutoRefresh() {

@@ -43,6 +43,8 @@ struct SashimiApp: App {
                 #if DEBUG
                 if let screen = SeerrDemo.screen {
                     SeerrDemoRoot(screen: screen)
+                } else if let wrapped = WrappedDemo.fixture.flatMap(WrappedDemo.wrapped) {
+                    TVWrappedDemoRoot(wrapped: wrapped)
                 } else {
                     ContentView()
                 }
@@ -125,6 +127,8 @@ struct ContentView: View {
                 .task(id: sessionManager.activeSessionIdentity) { await SashimiListsFeatures.shared.refresh() }
                 // The Watchlist and Wrapped for this user (Wrapped also on each return).
                 .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
+                // Sashimi Wrapped, from the Home banner or the Settings row.
+                .wrappedStoryCover()
                 .id(sessionManager.activeSessionIdentity)
             } else {
                 ServerConnectionView(
@@ -204,17 +208,6 @@ struct ContentView: View {
                 ToastManager.shared.show("Couldn't open item")
             }
         }
-    }
-}
-
-/// Nav-item style with no default tvOS focus platter — focus is shown by the
-/// soft highlight we draw ourselves. Only a subtle press-scale remains.
-private struct SidebarButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 
