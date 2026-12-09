@@ -947,10 +947,28 @@ actor JellyfinClient {
         return parts.joined(separator: ", ")
     }
 
+    /// `percentEncodedQueryItems` are used as given (no second encoding) and replace `queryItems`.
+    private static func requestURL(
+        base: URL, path: String, queryItems: [URLQueryItem]?, percentEncodedQueryItems: [URLQueryItem]?
+    ) throws -> URL {
+        guard var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
+            throw JellyfinError.invalidURL
+        }
+        components.queryItems = queryItems
+        if let percentEncodedQueryItems {
+            components.percentEncodedQueryItems = percentEncodedQueryItems
+        }
+        guard let url = components.url else {
+            throw JellyfinError.invalidURL
+        }
+        return url
+    }
+
     private func request(
         path: String,
         method: String = "GET",
         queryItems: [URLQueryItem]? = nil,
+        percentEncodedQueryItems: [URLQueryItem]? = nil,
         body: Data? = nil,
         isAuthRequest: Bool = false,
         isSignInStep: Bool = false,
@@ -961,14 +979,8 @@ actor JellyfinClient {
             throw JellyfinError.notConfigured
         }
 
-        guard var components = URLComponents(url: serverURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else {
-            throw JellyfinError.invalidURL
-        }
-        components.queryItems = queryItems
-
-        guard let url = components.url else {
-            throw JellyfinError.invalidURL
-        }
+        let url = try Self.requestURL(
+            base: serverURL, path: path, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems)
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
@@ -1022,7 +1034,7 @@ actor JellyfinClient {
             if (500...599).contains(httpResponse.statusCode) && isRetryable && retryCount < maxRetries {
                 let delay = pow(2.0, Double(retryCount))
                 try await Task.sleep(for: .seconds(delay))
-                return try await self.request(path: path, method: method, queryItems: queryItems, body: body, isAuthRequest: isAuthRequest, surfacesProblemDetails: surfacesProblemDetails, retryCount: retryCount + 1)
+                return try await self.request(path: path, method: method, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems, body: body, isAuthRequest: isAuthRequest, surfacesProblemDetails: surfacesProblemDetails, retryCount: retryCount + 1)
             }
 
             guard (200...299).contains(httpResponse.statusCode) else {
@@ -1045,7 +1057,7 @@ actor JellyfinClient {
             if isRetryable && retryCount < maxRetries {
                 let delay = pow(2.0, Double(retryCount))
                 try await Task.sleep(for: .seconds(delay))
-                return try await self.request(path: path, method: method, queryItems: queryItems, body: body, isAuthRequest: isAuthRequest, surfacesProblemDetails: surfacesProblemDetails, retryCount: retryCount + 1)
+                return try await self.request(path: path, method: method, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems, body: body, isAuthRequest: isAuthRequest, surfacesProblemDetails: surfacesProblemDetails, retryCount: retryCount + 1)
             }
             throw JellyfinError.networkError(error)
         }
@@ -2855,8 +2867,13 @@ actor JellyfinClient {
     /// The viewer's Wrapped. A 404 means a server without the Wrapped release.
     /// No year is sent: the server picks the current one.
     func getWrapped(timeZone: String) async throws -> Wrapped {
-        let data = try await request(path: "/SashimiLists/Wrapped", queryItems: [
-            URLQueryItem(name: "tz", value: timeZone)
+        // A literal '+' in a query value reaches ASP.NET as a space, so "Etc/GMT+7"
+        // would arrive as "Etc/GMT 7". Encode the value here, for this call only.
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=#")
+        let encoded = timeZone.addingPercentEncoding(withAllowedCharacters: allowed) ?? timeZone
+        let data = try await request(path: "/SashimiLists/Wrapped", percentEncodedQueryItems: [
+            URLQueryItem(name: "tz", value: encoded)
         ])
         return try JSONDecoder().decode(Wrapped.self, from: data)
     }

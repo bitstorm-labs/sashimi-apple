@@ -130,7 +130,24 @@ final class WrappedServiceTests: XCTestCase {
         XCTAssertEqual(sent.query, ["tz": "America/Denver"])
     }
 
+    func testAPlusInTheTimeZoneReachesTheServerEncoded() async throws {
+        JellyfinRouteStub.routes["GET \(path)"] = (200, WrappedFixtures.fullJSON)
+        _ = try await service().load(timeZone: "Etc/GMT+7")
+        let url = try XCTUnwrap(JellyfinRouteStub.requests("GET", path).last?.url)
+        XCTAssertTrue(url.contains("tz=Etc/GMT%2B7"), url)
+        XCTAssertFalse(url.contains("GMT+7"), url)
+    }
+
+    func testALongTimeZoneGoesThroughIntact() async throws {
+        JellyfinRouteStub.routes["GET \(path)"] = (200, WrappedFixtures.fullJSON)
+        _ = try await service().load(timeZone: "America/Argentina/Buenos_Aires")
+        let sent = try XCTUnwrap(JellyfinRouteStub.requests("GET", path).last)
+        XCTAssertTrue(sent.url.contains("tz=America/Argentina/Buenos_Aires"), sent.url)
+        XCTAssertEqual(sent.query["tz"], "America/Argentina/Buenos_Aires")
+    }
+
     func testLoadReturnsNilWhenTheServerHasNoWrappedRoute() async throws {
+        JellyfinRouteStub.routes["GET \(path)"] = (404, "")
         let loaded = try await service().load(timeZone: "America/Denver")
         XCTAssertNil(loaded)
     }
