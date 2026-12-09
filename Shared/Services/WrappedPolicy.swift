@@ -1,0 +1,71 @@
+import Foundation
+
+/// The cards a Wrapped story can play, in order.
+enum WrappedCard: CaseIterable, Equatable {
+    case intro, time, count, showOfYear, topShows, movieOfYear, habits, summary
+}
+
+/// Which cards play, and when the entry points show.
+enum WrappedPolicy {
+    static func cards(for wrapped: Wrapped) -> [WrappedCard] {
+        WrappedCard.allCases.filter { plays($0, wrapped) }
+    }
+
+    private static func plays(_ card: WrappedCard, _ wrapped: Wrapped) -> Bool {
+        switch card {
+        case .intro, .summary: true
+        case .time: wrapped.totalSeconds > 0
+        case .count: wrapped.episodes + wrapped.movies > 0
+        case .showOfYear: wrapped.showOfYear != nil
+        // A list of one would repeat the show of the year.
+        case .topShows: wrapped.topShows.count >= 2
+        case .movieOfYear: wrapped.movieOfYear != nil
+        case .habits:
+            wrapped.viewer != nil || wrapped.peakHour != nil || wrapped.biggestDay != nil || showsStreak(wrapped)
+        }
+    }
+
+    static func showsStreak(_ wrapped: Wrapped) -> Bool {
+        wrapped.longestStreakDays >= 2
+    }
+
+    /// Entry points show only for an open window and an eligible viewer; the
+    /// server already reports `open` for admins.
+    static func showsEntry(_ wrapped: Wrapped?) -> Bool {
+        guard let wrapped else { return false }
+        return wrapped.window.open && wrapped.eligible
+    }
+
+    static func showsBanner(_ wrapped: Wrapped?, dismissals: WrappedDismissals) -> Bool {
+        guard let wrapped, showsEntry(wrapped) else { return false }
+        return !dismissals.isDismissed(year: wrapped.year)
+    }
+
+    /// The card that takes the poster's colours: the show, else the movie.
+    static func posterCard(for wrapped: Wrapped) -> WrappedCard? {
+        if wrapped.showOfYear != nil { return .showOfYear }
+        if wrapped.movieOfYear != nil { return .movieOfYear }
+        return nil
+    }
+}
+
+/// Per-year, per-device banner dismissals.
+struct WrappedDismissals {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    static func key(year: Int) -> String {
+        "wrappedDismissed.\(String(year))"
+    }
+
+    func isDismissed(year: Int) -> Bool {
+        defaults.bool(forKey: Self.key(year: year))
+    }
+
+    func dismiss(year: Int) {
+        defaults.set(true, forKey: Self.key(year: year))
+    }
+}
