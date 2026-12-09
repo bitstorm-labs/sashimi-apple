@@ -105,6 +105,30 @@ final class WrappedPolicyTests: XCTestCase {
         XCTAssertEqual(palette.text.brightness, 0.97, accuracy: 0.0001)
     }
 
+    func testPosterPaletteKeepsAGreyPosterGrey() {
+        let palette = WrappedPosterPalette.forPoster(average: (0.5, 0.5, 0.5))
+        XCTAssertEqual(palette.background.saturation, 0, accuracy: 0.0001)
+        XCTAssertEqual(palette.text.saturation, 0, accuracy: 0.0001)
+        XCTAssertEqual(palette.secondary.saturation, 0, accuracy: 0.0001)
+    }
+
+    func testPosterPaletteScalesBrightnessDownAndFloorsIt() {
+        XCTAssertEqual(WrappedPosterPalette.forPoster(average: (0.31, 0.31, 0.31)).background.brightness,
+                       0.14, accuracy: 0.0001)
+        XCTAssertEqual(WrappedPosterPalette.forPoster(average: (0.02, 0.02, 0.02)).background.brightness,
+                       0.14, accuracy: 0.0001)
+        XCTAssertEqual(WrappedPosterPalette.forPoster(average: (0.6, 0.6, 0.6)).background.brightness,
+                       0.27, accuracy: 0.0001)
+    }
+
+    func testPosterPaletteCapsAVividPostersSaturation() {
+        let palette = WrappedPosterPalette.forPoster(average: (1, 0, 0))
+        XCTAssertEqual(palette.background.saturation, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(palette.text.saturation, 0.10, accuracy: 0.0001)
+        XCTAssertEqual(palette.secondary.saturation, 0.30, accuracy: 0.0001)
+        XCTAssertEqual(palette.secondary.brightness, 0.88, accuracy: 0.0001)
+    }
+
     func testHexDecodesToHSB() {
         let navy = WrappedHSB(hex: 0x042C53)
         XCTAssertEqual(navy.brightness, 83.0 / 255.0, accuracy: 0.001)

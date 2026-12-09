@@ -86,11 +86,13 @@ enum WrappedPosterPalette {
     // swiftlint:disable:next large_tuple
     static func forPoster(average: (red: Double, green: Double, blue: Double)) -> WrappedThemeColors {
         let base = WrappedHSB.fromRGB(red: average.red, green: average.green, blue: average.blue)
-        let saturation = min(max(base.saturation, 0.25), 0.7)
-        return WrappedThemeColors(
-            background: WrappedHSB(hue: base.hue, saturation: saturation,
-                                   brightness: min(base.brightness, maxBackgroundBrightness)),
-            text: WrappedHSB(hue: base.hue, saturation: 0.06, brightness: 0.97),
-            secondary: WrappedHSB(hue: base.hue, saturation: 0.3, brightness: 0.85))
+        // Ported unchanged from Sappho's `WrapPalette.forCover`.
+        let background = WrappedHSB(
+            hue: base.hue,
+            saturation: min(base.saturation, 0.75),
+            brightness: min(max(base.brightness * 0.45, 0.14), maxBackgroundBrightness))
+        let text = WrappedHSB(hue: base.hue, saturation: min(base.saturation, 0.10), brightness: 0.97)
+        let secondary = WrappedHSB(hue: base.hue, saturation: min(base.saturation, 0.30), brightness: 0.88)
+        return WrappedThemeColors(background: background, text: text, secondary: secondary)
     }
 }
