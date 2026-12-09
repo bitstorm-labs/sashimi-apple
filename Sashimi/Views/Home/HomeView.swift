@@ -7,6 +7,9 @@ struct HomeView: View {
     /// Fired when the hero first has content — lets the parent pull focus off
     /// the rail (which grabbed it while the hero was still loading).
     var onHeroReady: (() -> Void)?
+    /// Hands focus to Home's default through the parent's rail-drift guard;
+    /// used when "Not now" removes the focused Wrapped banner.
+    var onFocusHomeDefault: (() -> Void)?
     @StateObject private var viewModel = HomeViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var channelsViewModel = ChannelsViewModel()
@@ -35,7 +38,9 @@ struct HomeView: View {
     @State private var heroHeight: CGFloat = 500
     // The id of the item scrolled to the top (0 = hero reveal spacer = "at top").
     @State private var homeTopID: Int?
-    @Environment(\.resetFocus) private var resetFocus
+    /// Stands in for `focusNamespace` when there is none (previews), so the
+    /// rows' default-focus modifier never changes the view's identity.
+    @Namespace private var standaloneScope
 
     // Order libraries according to settings
 
@@ -87,10 +92,11 @@ struct HomeView: View {
                             .id(0)
 
                         // Sashimi Wrapped, while the year's window is open. Its
-                        // own section, and never the default: Home's hero keeps
-                        // that, and "Not now" sends focus back there rather
-                        // than let the engine drop it on the rail.
-                        TVWrappedHomeBanner(onDismissed: focusHomeDefault)
+                        // own section, and never the default: the first row
+                        // below keeps that, and "Not now" sends focus there
+                        // through the parent's guard rather than let the engine
+                        // drop it on the rail.
+                        TVWrappedHomeBanner(onDismissed: { onFocusHomeDefault?() })
                             .focusSection()
 
                         // Rows in settings order; the hero is a fixed backdrop, so
@@ -103,6 +109,10 @@ struct HomeView: View {
                             id: \.element.id
                         ) { index, config in
                             rowView(for: config)
+                                .prefersDefaultFocus(
+                                    focusNamespace != nil && config.id == defaultRowID,
+                                    in: focusNamespace ?? standaloneScope
+                                )
                                 .id(index + 1)
                         }
 
@@ -366,15 +376,6 @@ struct HomeView: View {
         }
     }
 
-    /// The focused banner button has just been removed. Ask the parent scope
-    /// for its default now, and again once the banner is out of the tree, so
-    /// focus lands on Home's default and not on the rail beside it.
-    private func focusHomeDefault() {
-        guard let focusNamespace else { return }
-        resetFocus(in: focusNamespace)
-        DispatchQueue.main.async { resetFocus(in: focusNamespace) }
-    }
-
     private func startAutoRefresh() {
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
@@ -395,6 +396,31 @@ struct HomeView: View {
     private func stopAutoRefresh() {
         refreshTimer?.invalidate()
         refreshTimer = nil
+    }
+}
+
+// MARK: - Default focus
+
+extension HomeView {
+    /// The first row on screen: Home's default focus, below the banner.
+    private var defaultRowID: String? {
+        HomeDefaultFocusRow.id(in: homeSettings.rowConfigs, isOnScreen: rowIsOnScreen)
+    }
+
+    /// Whether `rowView(for:)` draws anything for `config`; keep the two in step.
+    private func rowIsOnScreen(_ config: HomeRowConfig) -> Bool {
+        if let type = config.type {
+            switch type {
+            case .hero: return false
+            case .requests: return seerrRequests.showsHomeRow
+            case .channels: return !channelsViewModel.cards.isEmpty
+            case .continueWatching: return !viewModel.continueWatchingItems.isEmpty
+            }
+        }
+        if let listId = config.listId {
+            return sharedLists.rows[listId].map { !$0.contents.items.isEmpty } ?? false
+        }
+        return config.libraryId.map { id in viewModel.libraries.contains { $0.id == id } } ?? false
     }
 }
 
@@ -631,20 +657,6 @@ struct RecentlyAddedLibraryRow: View {
         }
 
         return Array(result.prefix(20))
-    }
-}
-
-private extension View {
-    /// Applies `prefersDefaultFocus` only when a namespace is supplied, so the
-    /// hero claims default focus on Home while leaving previews/other callers
-    /// (no namespace) untouched.
-    @ViewBuilder
-    func defaultFocus(in namespace: Namespace.ID?) -> some View {
-        if let namespace {
-            prefersDefaultFocus(true, in: namespace)
-        } else {
-            self
-        }
     }
 }
 

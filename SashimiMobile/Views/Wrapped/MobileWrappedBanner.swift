@@ -9,7 +9,6 @@ struct MobileWrappedHomeBanner: View {
         // `dismissalVersion` is published, so a dismissal re-reads `showsBanner`.
         if store.showsBanner, let wrapped = store.wrapped {
             MobileWrappedBanner(wrapped: wrapped, onOpen: store.openStory, onDismiss: store.dismissBanner)
-                .id(store.dismissalVersion)
         }
     }
 }

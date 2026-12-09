@@ -9,19 +9,19 @@ struct TVWrappedHomeBanner: View {
     @ObservedObject private var store = WrappedStore.shared
 
     var body: some View {
-        // `dismissalVersion` is published, so a dismissal re-reads `showsBanner`.
+        // `dismissalVersion` is published, so a dismissal re-reads `showsBanner`
+        // and the banner leaves the tree.
         if store.showsBanner, let wrapped = store.wrapped {
             TVWrappedBanner(wrapped: wrapped, onOpen: store.openStory, onDismiss: {
                 store.dismissBanner()
                 onDismissed()
             })
-            .id(store.dismissalVersion)
         }
     }
 }
 
 /// The banner itself, given its year: "Watch" opens the story and "Not now"
-/// dismisses it. It never claims default focus; Home's hero keeps that.
+/// dismisses it. It never claims default focus; Home's first row keeps that.
 struct TVWrappedBanner: View {
     let wrapped: Wrapped
     let onOpen: () -> Void

@@ -390,7 +390,7 @@ struct MainTabView: View {
     private var content: some View {
         switch selection {
         case .home, .avatar:
-            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady)
+            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
         case .finTV:
             GuideView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
         case .search:
@@ -410,7 +410,7 @@ struct MainTabView: View {
                 LibraryDetailView(library: LibraryView_Model(from: lib))
                     .id(id)  // rebuild the grid when switching libraries
             } else {
-                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady)
+                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
             }
         }
     }
@@ -642,6 +642,14 @@ extension MainTabView {
             if focusHandoff.isDone { didInitialHomeFocus = true }
             return
         }
+        focusHero()
+    }
+
+    /// "Not now" removed the focused Wrapped banner: Home's default takes focus
+    /// through the same rail-drift guard as the launch handoff. A rail press
+    /// earlier in the session must not switch that guard off.
+    private func focusHomeDefault() {
+        viewerNavigatedRail = false
         focusHero()
     }
 
