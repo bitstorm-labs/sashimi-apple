@@ -16,30 +16,16 @@ final class WrappedShareRendererDiagnosticsTests: XCTestCase {
     @MainActor func testDiagnoseShareRenderer() throws {
         let wrapped = try JSONDecoder().decode(Wrapped.self, from: Data(Self.json.utf8))
         var lines: [String] = []
-        let screen = UIScreen.main
-        lines.append("os=\(UIDevice.current.systemVersion) model=\(UIDevice.current.model) screenScale=\(screen.scale) bounds=\(screen.bounds.size)")
-        lines.append("share: " + Self.describe(WrappedShareRenderer.image(wrapped: wrapped)))
-
+        lines.append("os=\(UIDevice.current.systemVersion) uptime=\(ProcessInfo.processInfo.systemUptime)")
+        for attempt in 1...3 {
+            let start = Date()
+            let image = WrappedShareRenderer.image(wrapped: wrapped)
+            lines.append("share#\(attempt) \(String(format: "%.3f", Date().timeIntervalSince(start)))s " + Self.describe(image))
+        }
         let plain = ImageRenderer(content: Text("Hello").font(.system(size: 40)).foregroundStyle(.white)
             .frame(width: 200, height: 100).background(Color.black))
-        plain.scale = 3
-        lines.append("plainText.uiImage: " + Self.describe(plain.uiImage))
-        lines.append("plainText.cgImage: " + Self.describe(plain.cgImage.map { UIImage(cgImage: $0) }))
-
-        let shape = ImageRenderer(content: Rectangle().fill(Color.white).frame(width: 50, height: 50)
-            .frame(width: 200, height: 100).background(Color.black))
-        shape.scale = 3
-        lines.append("shape.uiImage: " + Self.describe(shape.uiImage))
-
-        let theme = WrappedThemeColors.purple
-        let card = ImageRenderer(content: WrappedCardView(card: .summary, wrapped: wrapped, theme: theme,
-                                                         posters: [:], layout: .phone)
-            .environment(\.wrappedAnimatesEntrance, false)
-            .frame(width: 390, height: 693).background(Color(theme.background)))
-        card.scale = 1
-        lines.append("card@1x: " + Self.describe(card.uiImage))
-
-        XCTFail("DIAG\n" + lines.joined(separator: "\n"))
+        lines.append("plainText " + Self.describe(plain.uiImage))
+        XCTFail("DIAG " + lines.joined(separator: " || "))
     }
 
     private static func describe(_ image: UIImage?) -> String {
