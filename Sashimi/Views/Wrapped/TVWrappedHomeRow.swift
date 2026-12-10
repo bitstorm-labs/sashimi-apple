@@ -41,7 +41,7 @@ struct TVWrappedRow: View {
     let onHide: () -> Void
     @Namespace private var ownScope
 
-    static let title = "Sashimi Wrapped"
+    static let title = "Wrapped"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
