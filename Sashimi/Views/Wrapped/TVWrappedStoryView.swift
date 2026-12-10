@@ -158,7 +158,7 @@ struct TVWrappedStoryView: View {
 }
 
 /// Presents the signed-in user's story over the view, opened from the Home
-/// banner or the Settings row. The store keeps the year fixed while it is
+/// row or the Settings row. The store keeps the year fixed while it is
 /// open, and a sign-out or server switch closes it.
 private struct WrappedStoryCover: ViewModifier {
     /// Runs once the story has fully gone, e.g. to present a deep link that

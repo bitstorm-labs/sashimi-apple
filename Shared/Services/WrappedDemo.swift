@@ -10,6 +10,12 @@ enum WrappedDemo {
         ProcessInfo.processInfo.environment["SASHIMI_WRAPPED_DEMO"]
     }
 
+    /// `SASHIMI_WRAPPED_DEMO_HOME` set: the demo opens on its stand-in Home
+    /// (the Wrapped row) rather than playing the story at launch.
+    static var startsOnHome: Bool {
+        ProcessInfo.processInfo.environment["SASHIMI_WRAPPED_DEMO_HOME"] != nil
+    }
+
     static func wrapped(_ name: String) -> Wrapped? {
         guard let json = fixtures[name] else { return nil }
         return try? JSONDecoder().decode(Wrapped.self, from: Data(json.utf8))

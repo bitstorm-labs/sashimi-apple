@@ -36,7 +36,8 @@ enum WrappedPolicy {
         return wrapped.window.open && wrapped.eligible
     }
 
-    static func showsBanner(_ wrapped: Wrapped?, dismissals: WrappedDismissals) -> Bool {
+    /// Home's Wrapped row: the entry rule, unless hidden for this year here.
+    static func showsHomeRow(_ wrapped: Wrapped?, dismissals: WrappedDismissals) -> Bool {
         guard let wrapped, showsEntry(wrapped) else { return false }
         return !dismissals.isDismissed(year: wrapped.year)
     }
@@ -49,7 +50,8 @@ enum WrappedPolicy {
     }
 }
 
-/// Per-year, per-device banner dismissals.
+/// Per-year, per-device hiding of Home's Wrapped row ("Hide Wrapped").
+/// The key keeps its banner-era name, so a year already hidden stays hidden.
 struct WrappedDismissals {
     private let defaults: UserDefaults
 

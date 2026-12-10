@@ -57,7 +57,7 @@ struct MobileHomeView: View {
                         }
 
                         LazyVStack(alignment: .leading, spacing: MobileSpacing.xl) {
-                            MobileWrappedHomeBanner()
+                            MobileWrappedHomeRow(continueWatchingWidth: MobileSizing.homeContinueWatchingWidth)
                             if viewModel.isLoading && viewModel.continueWatchingItems.isEmpty {
                                 loadingView
                             } else {

@@ -3,7 +3,7 @@ import OSLog
 
 private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Wrapped")
 
-/// The signed-in user's Sashimi Wrapped, shared by the Home banner, the
+/// The signed-in user's Sashimi Wrapped, shared by the Home row, the
 /// Settings entry and the story.
 @MainActor
 final class WrappedStore: ObservableObject {
@@ -22,7 +22,7 @@ final class WrappedStore: ObservableObject {
             wrapped = held.wrapped
         }
     }
-    /// Bumped by each banner dismissal, so views re-read `showsBanner`.
+    /// Bumped each time the Home row is hidden, so views re-read `showsHomeRow`.
     @Published private(set) var dismissalVersion = 0
 
     private let service: WrappedService
@@ -69,8 +69,8 @@ final class WrappedStore: ObservableObject {
     /// The Settings entry and the story: an open window and an eligible viewer.
     var showsEntry: Bool { WrappedPolicy.showsEntry(wrapped) }
 
-    /// The Home banner: the entry rule, unless dismissed for this year here.
-    var showsBanner: Bool { WrappedPolicy.showsBanner(wrapped, dismissals: dismissals) }
+    /// Home's Wrapped row: the entry rule, unless hidden for this year here.
+    var showsHomeRow: Bool { WrappedPolicy.showsHomeRow(wrapped, dismissals: dismissals) }
 
     /// Forgets the last session's year, any held answer, and closes its story.
     /// Anything still on its way belongs to that session and is dropped.
@@ -128,7 +128,7 @@ final class WrappedStore: ObservableObject {
         await refresh()
     }
 
-    func dismissBanner() {
+    func hideHomeRow() {
         guard let wrapped else { return }
         dismissals.dismiss(year: wrapped.year)
         dismissalVersion += 1

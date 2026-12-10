@@ -114,7 +114,7 @@ struct ContentView: View {
     @ObservedObject private var itemActions = ItemActionRouter.shared
     /// Runs a context menu's bulk episode download (#744).
     @StateObject private var episodeDownloadFlow = BulkDownloadFlow()
-    /// Opened from the Home banner or the Settings row.
+    /// Opened from the Home row or the Settings row.
     @ObservedObject private var wrappedStore = WrappedStore.shared
 
     // Pick the layout by DEVICE TYPE (stable), not horizontalSizeClass (transient).

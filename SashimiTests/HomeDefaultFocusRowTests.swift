@@ -1,8 +1,8 @@
 import XCTest
 @testable import Sashimi
 
-/// Home's default focus is the first row on screen, never the Wrapped banner
-/// above the rows (and never the hero, which is a backdrop, not a row).
+/// Home's default focus is the first row on screen, never the Wrapped row
+/// pinned above the rows (and never the hero, which is a backdrop, not a row).
 final class HomeDefaultFocusRowTests: XCTestCase {
     func testTheFirstRowOnScreenIsTheDefault() {
         let rows: [HomeRowConfig] = [

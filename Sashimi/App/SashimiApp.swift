@@ -127,7 +127,7 @@ struct ContentView: View {
                 .task(id: sessionManager.activeSessionIdentity) { await SashimiListsFeatures.shared.refresh() }
                 // The Watchlist and Wrapped for this user (Wrapped also on each return).
                 .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
-                // Sashimi Wrapped, from the Home banner or the Settings row. A
+                // Sashimi Wrapped, from the Home row or the Settings row. A
                 // deep link that closed it presents once it has gone.
                 .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
@@ -649,7 +649,7 @@ extension MainTabView {
         focusHero()
     }
 
-    /// "Not now" removed the focused Wrapped banner: Home's default takes focus
+    /// "Hide Wrapped" removed the focused Wrapped row: Home's default takes focus
     /// through the same rail-drift guard as the launch handoff. A rail press
     /// earlier in the session must not switch that guard off.
     private func focusHomeDefault() {
