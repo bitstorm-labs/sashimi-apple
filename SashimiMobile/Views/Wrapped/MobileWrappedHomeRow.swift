@@ -3,28 +3,36 @@ import SwiftUI
 /// Home's Wrapped row for the signed-in user, pinned above every other row:
 /// shown while the window is open and the viewer eligible, until "Hide
 /// Wrapped" (the card's context menu) hides it for this year on this device.
-/// `continueWatchingWidth` is the screen's Continue Watching card width; the
-/// Wrapped card is two of those wide and one tall.
+/// Just another Home row, drawn like Continue Watching: a row title over one
+/// card `continueWatchingWidth` wide with its title and caption under it.
 struct MobileWrappedHomeRow: View {
     let continueWatchingWidth: CGFloat
     @ObservedObject private var store = WrappedStore.shared
 
+    static let title = "Sashimi Wrapped"
+
     var body: some View {
         // `dismissalVersion` is published, so hiding re-reads `showsHomeRow`.
         if store.showsHomeRow, let wrapped = store.wrapped {
-            MobileWrappedCard(wrapped: wrapped, continueWatchingWidth: continueWatchingWidth,
-                              onOpen: store.openStory, onHide: store.hideHomeRow)
-                .padding(.horizontal, MobileSpacing.md)
+            VStack(alignment: .leading, spacing: MobileSpacing.sm) {
+                Text(Self.title)
+                    .font(MobileTypography.headline)
+                    .foregroundStyle(MobileColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                MobileWrappedCard(wrapped: wrapped, width: continueWatchingWidth,
+                                  onOpen: store.openStory, onHide: store.hideHomeRow)
+            }
+            .padding(.horizontal, MobileSpacing.md)
         }
     }
 }
 
-/// "Your 2026, wrapped": a tap opens the story; the context menu (long-press,
-/// or right-click on a Mac) offers "Hide Wrapped". No row title: the card
-/// names itself, as on Roku and Android.
+/// A Continue Watching-sized card: the purple Wrapped tile, then "Your 2026,
+/// wrapped" and its caption under it. A tap opens the story; the context menu
+/// (long-press, or right-click on a Mac) offers "Hide Wrapped".
 struct MobileWrappedCard: View {
     let wrapped: Wrapped
-    let continueWatchingWidth: CGFloat
+    let width: CGFloat
     let onOpen: () -> Void
     let onHide: () -> Void
 
@@ -32,42 +40,22 @@ struct MobileWrappedCard: View {
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: MobileSpacing.md) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 30, weight: .semibold))
-                    .foregroundStyle(Color(theme.secondary))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: MobileSpacing.xs) {
-                        Text(WrappedFormat.homeCardTitle(year: wrapped.year))
-                            .font(MobileTypography.title)
-                            .foregroundStyle(Color(theme.text))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        if wrapped.preview {
-                            Text("Preview")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Color(theme.background))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color(theme.secondary)))
-                        }
-                    }
+            VStack(alignment: .leading, spacing: MobileSpacing.xs) {
+                tile
+                    .clipShape(RoundedRectangle(cornerRadius: MobileCornerRadius.large))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(WrappedFormat.homeCardTitle(year: wrapped.year))
+                        .font(MobileTypography.title)
+                        .foregroundStyle(MobileColors.textPrimary)
+                        .lineLimit(1)
                     Text(WrappedFormat.homeCardCaption)
-                        .font(MobileTypography.bodySmall)
-                        .foregroundStyle(Color(theme.secondary))
+                        .font(MobileTypography.caption)
+                        .foregroundStyle(MobileColors.textSecondary)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.horizontal, MobileSpacing.lg)
-            .frame(maxWidth: continueWatchingWidth * 2 + MobileSpacing.md, alignment: .leading)
-            .frame(height: continueWatchingWidth * 9 / 16)
-            .background(
-                RoundedRectangle(cornerRadius: MobileCornerRadius.large, style: .continuous)
-                    .fill(Color(theme.background))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: MobileCornerRadius.large, style: .continuous))
+            .frame(width: width, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -79,6 +67,36 @@ struct MobileWrappedCard: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Plays your year on Sashimi")
         .accessibilityAction(named: "Hide Wrapped", onHide)
+    }
+
+    /// The purple tile: sparkles over the year, like a poster for the story.
+    private var tile: some View {
+        ZStack {
+            Color(theme.background)
+            VStack(spacing: 4) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: width * 0.11, weight: .semibold))
+                    .foregroundStyle(Color(theme.secondary))
+                Text(verbatim: String(wrapped.year))
+                    .font(.system(size: width * 0.11, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(theme.text))
+                Text("Wrapped")
+                    .font(.system(size: width * 0.055, weight: .semibold))
+                    .foregroundStyle(Color(theme.secondary))
+            }
+            .accessibilityHidden(true)
+            if wrapped.preview {
+                Text("Preview")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Color(theme.background))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color(theme.secondary)))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(8)
+            }
+        }
+        .frame(width: width, height: width * 9 / 16)
     }
 }
 
@@ -134,9 +152,14 @@ struct MobileWrappedDemoRoot: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: MobileSpacing.lg) {
                     if !rowHidden {
-                        MobileWrappedCard(wrapped: wrapped, continueWatchingWidth: PhoneSizing.continueWatchingWidth,
-                                          onOpen: { isStoryPresented = true }, onHide: { rowHidden = true })
-                            .padding(.horizontal, MobileSpacing.md)
+                        VStack(alignment: .leading, spacing: MobileSpacing.sm) {
+                            Text(MobileWrappedHomeRow.title)
+                                .font(MobileTypography.headline)
+                                .foregroundStyle(MobileColors.textPrimary)
+                            MobileWrappedCard(wrapped: wrapped, width: PhoneSizing.continueWatchingWidth,
+                                              onOpen: { isStoryPresented = true }, onHide: { rowHidden = true })
+                        }
+                        .padding(.horizontal, MobileSpacing.md)
                     }
                     placeholderRow
                     List {
