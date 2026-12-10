@@ -5,9 +5,10 @@ import SwiftUI
 /// Wrapped" hides it for this year on this device. `onHidden` runs just
 /// before the row goes, so Home can arm its rail-drift guard and send focus to
 /// its default (the first real row) rather than let the engine drop it on the
-/// rail. While it shows, the card is Home's default focus (`focusScope`), so
-/// launch focus lands on it with the hero's text in full view above it.
-/// `onFocused` lets Home scroll back to the top whenever the card has focus.
+/// rail. While it shows, this year's card is Home's default focus
+/// (`focusScope`), so launch focus lands on it with the hero's text in full
+/// view above it. `onFocused` lets Home scroll back to the top whenever a card
+/// has focus. Earlier years follow this year's card, each opening its own story.
 struct TVWrappedHomeRow: View {
     var focusScope: Namespace.ID?
     var onFocused: () -> Void = {}
@@ -19,7 +20,7 @@ struct TVWrappedHomeRow: View {
         // and the row leaves the tree.
         if store.showsHomeRow, let wrapped = store.wrapped {
             TVWrappedRow(wrapped: wrapped, focusScope: focusScope, onFocused: onFocused,
-                         onOpen: store.openStory, onHide: {
+                         onOpen: { year in Task { await store.openStory(year: year) } }, onHide: {
                 // Guard first, as the banner's "Not now" did (#920): the
                 // parent defers only its focus reset to the next runloop.
                 onHidden()
@@ -29,15 +30,16 @@ struct TVWrappedHomeRow: View {
     }
 }
 
-/// The row itself, given its year: just another Home row, drawn like Continue
-/// Watching (a row title over one 440x248 card with its title and caption
-/// under it). Given a `focusScope`, the card prefers default focus in it, as
-/// the first row on Home does.
+/// The row itself, given this year's Wrapped: just another Home row, drawn
+/// like Continue Watching (a row title over a horizontal run of 440x248 cards,
+/// each with its title and caption under it): this year, then each earlier
+/// year. Given a `focusScope`, this year's card prefers default focus in it,
+/// as the first row on Home does. `onOpen` gets the chosen card's year.
 struct TVWrappedRow: View {
     let wrapped: Wrapped
     var focusScope: Namespace.ID?
     var onFocused: () -> Void = {}
-    let onOpen: () -> Void
+    let onOpen: (Int) -> Void
     let onHide: () -> Void
     @Namespace private var ownScope
 
@@ -51,10 +53,18 @@ struct TVWrappedRow: View {
                 .padding(.horizontal, 80)
                 .accessibilityAddTraits(.isHeader)
 
-            TVWrappedCard(wrapped: wrapped, onFocused: onFocused, onOpen: onOpen, onHide: onHide)
-                .prefersDefaultFocus(focusScope != nil, in: focusScope ?? ownScope)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 40) {
+                    ForEach(WrappedPolicy.rowYears(for: wrapped), id: \.self) { year in
+                        let isThisYear = year == wrapped.year
+                        TVWrappedCard(year: year, preview: isThisYear && wrapped.preview, onFocused: onFocused,
+                                      onOpen: { onOpen(year) }, onHide: onHide)
+                            .prefersDefaultFocus(isThisYear && focusScope != nil, in: focusScope ?? ownScope)
+                    }
+                }
                 .padding(.horizontal, 80)
                 .padding(.vertical, 20)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
@@ -62,10 +72,12 @@ struct TVWrappedRow: View {
 }
 
 /// One Continue Watching-sized card: the purple Wrapped tile, then "Your 2026,
-/// wrapped" and its caption under it. Select opens the story; long-press
-/// offers "Hide Wrapped".
+/// wrapped" and its caption under it. Select opens that year's story;
+/// long-press offers "Hide Wrapped" (the whole row).
 struct TVWrappedCard: View {
-    let wrapped: Wrapped
+    let year: Int
+    /// This year's preview badge; earlier years never have one.
+    var preview = false
     var onFocused: () -> Void = {}
     let onOpen: () -> Void
     let onHide: () -> Void
@@ -86,7 +98,7 @@ struct TVWrappedCard: View {
                     .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 15)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(WrappedFormat.homeCardTitle(year: wrapped.year))
+                    Text(WrappedFormat.homeCardTitle(year: year))
                         .font(.system(size: 28, weight: .semibold))
                         .foregroundStyle(SashimiTheme.textPrimary)
                         .lineLimit(1)
@@ -124,7 +136,7 @@ struct TVWrappedCard: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: 64, weight: .semibold))
                     .foregroundStyle(Color(theme.secondary))
-                Text(verbatim: String(wrapped.year))
+                Text(verbatim: String(year))
                     .font(.system(size: 56, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(theme.text))
                 Text("Wrapped")
@@ -132,7 +144,7 @@ struct TVWrappedCard: View {
                     .foregroundStyle(Color(theme.secondary))
             }
             .accessibilityHidden(true)
-            if wrapped.preview {
+            if preview {
                 Text("Preview")
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(Color(theme.background))
@@ -179,7 +191,7 @@ struct TVWrappedDemoRoot: View {
                 .font(.system(size: 48, weight: .bold))
                 .padding(.horizontal, 80)
             if !rowHidden {
-                TVWrappedRow(wrapped: wrapped, focusScope: demoScope, onOpen: { isStoryPresented = true }, onHide: {
+                TVWrappedRow(wrapped: wrapped, focusScope: demoScope, onOpen: { _ in isStoryPresented = true }, onHide: {
                     rowHidden = true
                     DispatchQueue.main.async { resetFocus(in: demoScope) }
                 })

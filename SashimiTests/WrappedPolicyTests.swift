@@ -72,6 +72,19 @@ final class WrappedPolicyTests: XCTestCase {
         XCTAssertFalse(WrappedPolicy.showsEntry(try decode(WrappedFixtures.closedJSON)))
     }
 
+    /// The row's cards: this year first, then the earlier years as sent.
+    func testRowYearsAreThisYearThenThePastYears() throws {
+        XCTAssertEqual(WrappedPolicy.rowYears(for: try decode(WrappedFixtures.withPastYearsJSON)), [2026, 2025, 2024])
+        XCTAssertEqual(WrappedPolicy.rowYears(for: try decode(WrappedFixtures.fullJSON)), [2026])
+    }
+
+    /// A server slip (this year listed again, or a repeat) never doubles a card.
+    func testRowYearsNeverRepeatAYear() throws {
+        let json = WrappedFixtures.fullJSON.replacingOccurrences(
+            of: #""longestStreakDays":23}"#, with: #""longestStreakDays":23,"pastYears":[2026,2025,2025]}"#)
+        XCTAssertEqual(WrappedPolicy.rowYears(for: try decode(json)), [2026, 2025])
+    }
+
     func testHidingTheHomeRowIsPerYear() throws {
         let defaults = suite()
         let full = try decode(WrappedFixtures.fullJSON)

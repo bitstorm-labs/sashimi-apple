@@ -3,8 +3,9 @@ import SwiftUI
 /// Home's Wrapped row for the signed-in user, pinned above every other row:
 /// shown while the window is open and the viewer eligible, until "Hide
 /// Wrapped" (the card's context menu) hides it for this year on this device.
-/// Just another Home row, drawn like Continue Watching: a row title over one
-/// card `continueWatchingWidth` wide with its title and caption under it.
+/// Just another Home row, drawn like Continue Watching: a row title over a
+/// horizontally scrolling run of cards `continueWatchingWidth` wide, each with
+/// its title and caption under it: this year, then each earlier year.
 struct MobileWrappedHomeRow: View {
     let continueWatchingWidth: CGFloat
     @ObservedObject private var store = WrappedStore.shared
@@ -19,19 +20,31 @@ struct MobileWrappedHomeRow: View {
                     .font(MobileTypography.headline)
                     .foregroundStyle(MobileColors.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                MobileWrappedCard(wrapped: wrapped, width: continueWatchingWidth,
-                                  onOpen: store.openStory, onHide: store.hideHomeRow)
+                    .padding(.horizontal, MobileSpacing.md)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: MobileSpacing.md) {
+                        ForEach(WrappedPolicy.rowYears(for: wrapped), id: \.self) { year in
+                            MobileWrappedCard(year: year, preview: year == wrapped.year && wrapped.preview,
+                                              width: continueWatchingWidth,
+                                              onOpen: { Task { await store.openStory(year: year) } },
+                                              onHide: store.hideHomeRow)
+                        }
+                    }
+                    .padding(.horizontal, MobileSpacing.md)
+                }
             }
-            .padding(.horizontal, MobileSpacing.md)
         }
     }
 }
 
 /// A Continue Watching-sized card: the purple Wrapped tile, then "Your 2026,
-/// wrapped" and its caption under it. A tap opens the story; the context menu
-/// (long-press, or right-click on a Mac) offers "Hide Wrapped".
+/// wrapped" and its caption under it. A tap opens that year's story; the
+/// context menu (long-press, or right-click on a Mac) offers "Hide Wrapped"
+/// (the whole row).
 struct MobileWrappedCard: View {
-    let wrapped: Wrapped
+    let year: Int
+    /// This year's preview badge; earlier years never have one.
+    var preview = false
     let width: CGFloat
     let onOpen: () -> Void
     let onHide: () -> Void
@@ -44,7 +57,7 @@ struct MobileWrappedCard: View {
                 tile
                     .clipShape(RoundedRectangle(cornerRadius: MobileCornerRadius.large))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(WrappedFormat.homeCardTitle(year: wrapped.year))
+                    Text(WrappedFormat.homeCardTitle(year: year))
                         .font(MobileTypography.title)
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(1)
@@ -77,7 +90,7 @@ struct MobileWrappedCard: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: width * 0.11, weight: .semibold))
                     .foregroundStyle(Color(theme.secondary))
-                Text(verbatim: String(wrapped.year))
+                Text(verbatim: String(year))
                     .font(.system(size: width * 0.11, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(theme.text))
                 Text("Wrapped")
@@ -85,7 +98,7 @@ struct MobileWrappedCard: View {
                     .foregroundStyle(Color(theme.secondary))
             }
             .accessibilityHidden(true)
-            if wrapped.preview {
+            if preview {
                 Text("Preview")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color(theme.background))
@@ -156,7 +169,8 @@ struct MobileWrappedDemoRoot: View {
                             Text(MobileWrappedHomeRow.title)
                                 .font(MobileTypography.headline)
                                 .foregroundStyle(MobileColors.textPrimary)
-                            MobileWrappedCard(wrapped: wrapped, width: PhoneSizing.continueWatchingWidth,
+                            MobileWrappedCard(year: wrapped.year, preview: wrapped.preview,
+                                              width: PhoneSizing.continueWatchingWidth,
                                               onOpen: { isStoryPresented = true }, onHide: { rowHidden = true })
                         }
                         .padding(.horizontal, MobileSpacing.md)

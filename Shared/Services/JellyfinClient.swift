@@ -2865,16 +2865,17 @@ actor JellyfinClient {
     }
 
     /// The viewer's Wrapped. A 404 means a server without the Wrapped release.
-    /// No year is sent: the server picks the current one.
-    func getWrapped(timeZone: String) async throws -> Wrapped {
+    /// With no year the server picks the current one; a year from `pastYears`
+    /// asks for that earlier year.
+    func getWrapped(timeZone: String, year: Int? = nil) async throws -> Wrapped {
         // A literal '+' in a query value reaches ASP.NET as a space, so "Etc/GMT+7"
         // would arrive as "Etc/GMT 7". Encode the value here, for this call only.
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "+&=#")
         let encoded = timeZone.addingPercentEncoding(withAllowedCharacters: allowed) ?? timeZone
-        let data = try await request(path: "/SashimiLists/Wrapped", percentEncodedQueryItems: [
-            URLQueryItem(name: "tz", value: encoded)
-        ])
+        var query = [URLQueryItem(name: "tz", value: encoded)]
+        if let year { query.append(URLQueryItem(name: "year", value: String(year))) }
+        let data = try await request(path: "/SashimiLists/Wrapped", percentEncodedQueryItems: query)
         return try JSONDecoder().decode(Wrapped.self, from: data)
     }
 

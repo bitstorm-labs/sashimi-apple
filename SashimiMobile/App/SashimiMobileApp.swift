@@ -162,7 +162,7 @@ struct ContentView: View {
                         handleIntentRoute(intentCoordinator.route)
                     },
                     content: {
-                        if let wrapped = wrappedStore.wrapped {
+                        if let wrapped = wrappedStore.storyWrapped {
                             MobileWrappedStoryView(wrapped: wrapped) { wrappedStore.isStoryPresented = false }
                         }
                     }

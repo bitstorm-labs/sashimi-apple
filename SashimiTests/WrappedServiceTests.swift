@@ -25,6 +25,20 @@ enum WrappedFixtures {
     "biggestDay":null,"longestStreakDays":0}
     """
 
+    /// The owner's year from a server that also lists earlier years.
+    static let withPastYearsJSON = fullJSON.replacingOccurrences(
+        of: #""longestStreakDays":23}"#, with: #""longestStreakDays":23,"pastYears":[2025,2024]}"#)
+
+    /// An earlier year, fetched with `year=2025` during the current season.
+    static let pastYearJSON = """
+    {"year":2025,"window":{"opens":"2026-12-01","closes":"2027-01-07","open":true},"preview":false,
+    "eligible":true,"since":"2025-02-11","totalSeconds":1440000,"episodes":812,"movies":31,
+    "showOfYear":{"id":"s9","name":"Bluey","seconds":180000,"episodes":150},
+    "topShows":[{"id":"s9","name":"Bluey","seconds":180000},{"id":"s1","name":"Doctor Who","seconds":90000}],
+    "movieOfYear":null,"topGenre":"Animation","viewerType":"daytime","peakHour":15,
+    "biggestDay":null,"longestStreakDays":5,"pastYears":[]}
+    """
+
     /// A movie-only viewer: stats, but no show of the year.
     static let noShowsJSON = """
     {"year":2026,"window":{"opens":"2026-12-01","closes":"2027-01-07","open":true},"preview":false,
@@ -107,6 +121,23 @@ final class WrappedServiceTests: XCTestCase {
         XCTAssertEqual(wrapped.topShows, [])
         XCTAssertEqual(wrapped.totalSeconds, 0)
         XCTAssertEqual(wrapped.longestStreakDays, 0)
+    }
+
+    func testDecodesPastYearsNewestFirst() throws {
+        XCTAssertEqual(try decode(WrappedFixtures.withPastYearsJSON).pastYears, [2025, 2024])
+    }
+
+    /// Servers before Sashimi Lists 0.5.0.0 don't send `pastYears`.
+    func testAServerWithoutPastYearsMeansNone() throws {
+        XCTAssertEqual(try decode(WrappedFixtures.fullJSON).pastYears, [])
+    }
+
+    func testLoadingAYearSendsIt() async throws {
+        JellyfinRouteStub.routes["GET \(path)"] = (200, WrappedFixtures.pastYearJSON)
+        let loaded = try await service().load(timeZone: "America/Denver", year: 2025)
+        XCTAssertEqual(loaded?.year, 2025)
+        let sent = try XCTUnwrap(JellyfinRouteStub.requests("GET", path).last)
+        XCTAssertEqual(sent.query, ["tz": "America/Denver", "year": "2025"])
     }
 
     func testUnknownViewerTypeHasNoLabel() throws {
