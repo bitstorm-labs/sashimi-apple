@@ -48,6 +48,8 @@ struct SashimiMobileApp: App {
                 #if DEBUG
                 if let screen = SeerrDemo.screen {
                     MobileSeerrDemoRoot(screen: screen)
+                } else if let wrapped = WrappedDemo.fixture.flatMap(WrappedDemo.wrapped) {
+                    MobileWrappedDemoRoot(wrapped: wrapped)
                 } else {
                     ContentView()
                 }
@@ -112,6 +114,8 @@ struct ContentView: View {
     @ObservedObject private var itemActions = ItemActionRouter.shared
     /// Runs a context menu's bulk episode download (#744).
     @StateObject private var episodeDownloadFlow = BulkDownloadFlow()
+    /// Opened from the Home banner or the Settings row.
+    @ObservedObject private var wrappedStore = WrappedStore.shared
 
     // Pick the layout by DEVICE TYPE (stable), not horizontalSizeClass (transient).
     // The size class flips .compact -> .regular when an iPhone Plus/Pro Max rotates
@@ -146,9 +150,23 @@ struct ContentView: View {
                 // The server's Sashimi Lists features and Requests address, again
                 // for each signed-in session (a server switch).
                 .task(id: sessionManager.activeSessionIdentity) { await SashimiListsFeatures.shared.refresh() }
-                // Whether the server has a Watchlist, which decides its side-menu
-                // entry (#894), before anything opens Lists.
-                .task(id: sessionManager.activeSessionIdentity) { await WatchlistStore.shared.refresh() }
+                // The Watchlist and Wrapped for this user (Wrapped also on each return).
+                .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
+                // Sashimi Wrapped. The store keeps the year fixed while open,
+                // and a sign-out or switch closes it. A deep link, App Intent or
+                // Spotlight result that closed it presents once it has gone.
+                .fullScreenCover(
+                    isPresented: $wrappedStore.isStoryPresented,
+                    onDismiss: {
+                        replayPendingDeepLink()
+                        handleIntentRoute(intentCoordinator.route)
+                    },
+                    content: {
+                        if let wrapped = wrappedStore.wrapped {
+                            MobileWrappedStoryView(wrapped: wrapped) { wrappedStore.isStoryPresented = false }
+                        }
+                    }
+                )
                 .id(sessionManager.activeSessionIdentity)
                 .task {
                     // Re-runs on a server switch (the id above), which starts
@@ -209,10 +227,7 @@ struct ContentView: View {
                 if #available(iOS 18.0, *) {
                     SashimiMediaSpotlightIndexer.shared.refresh()
                 }
-                if let link = pendingDeepLink {
-                    pendingDeepLink = nil
-                    resolveDeepLink(link)
-                }
+                replayPendingDeepLink()
                 handleIntentRoute(intentCoordinator.route)
             } else {
                 if #available(iOS 18.0, *) {
@@ -331,6 +346,9 @@ struct ContentView: View {
     @MainActor
     private func handleIntentRoute(_ route: SashimiIntentCoordinator.Route?) {
         guard sessionManager.isAuthenticated, let route else { return }
+        // An open Wrapped story would block the intent's cover. Close it; its
+        // onDismiss runs this again with the route, which is still pending.
+        if wrappedStore.closeStoryForNavigation() { return }
 
         switch route {
         case .search(let request):
@@ -375,6 +393,19 @@ struct ContentView: View {
             pendingDeepLink = link
             return
         }
+        // An open Wrapped story would block the deep-link cover: close it and
+        // present from its onDismiss, once it has fully gone.
+        if wrappedStore.closeStoryForNavigation() {
+            pendingDeepLink = link
+            return
+        }
+        resolveDeepLink(link)
+    }
+
+    @MainActor
+    private func replayPendingDeepLink() {
+        guard sessionManager.isAuthenticated, let link = pendingDeepLink else { return }
+        pendingDeepLink = nil
         resolveDeepLink(link)
     }
 

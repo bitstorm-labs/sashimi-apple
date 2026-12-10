@@ -43,6 +43,8 @@ struct SashimiApp: App {
                 #if DEBUG
                 if let screen = SeerrDemo.screen {
                     SeerrDemoRoot(screen: screen)
+                } else if let wrapped = WrappedDemo.fixture.flatMap(WrappedDemo.wrapped) {
+                    TVWrappedDemoRoot(wrapped: wrapped)
                 } else {
                     ContentView()
                 }
@@ -123,9 +125,11 @@ struct ContentView: View {
                 // The server's Sashimi Lists features and Requests address, again
                 // for each signed-in session (a server switch).
                 .task(id: sessionManager.activeSessionIdentity) { await SashimiListsFeatures.shared.refresh() }
-                // Whether the server has a Watchlist, which decides its side-menu
-                // entry (#894), before anything opens Lists.
-                .task(id: sessionManager.activeSessionIdentity) { await WatchlistStore.shared.refresh() }
+                // The Watchlist and Wrapped for this user (Wrapped also on each return).
+                .refreshingSessionStores(session: sessionManager.activeSessionIdentity)
+                // Sashimi Wrapped, from the Home banner or the Settings row. A
+                // deep link that closed it presents once it has gone.
+                .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
             } else {
                 ServerConnectionView(
@@ -140,10 +144,7 @@ struct ContentView: View {
         }
         .onChange(of: sessionManager.isAuthenticated) { _, isAuthenticated in
             if isAuthenticated {
-                if let link = pendingDeepLink {
-                    pendingDeepLink = nil
-                    resolveDeepLink(link)
-                }
+                replayPendingDeepLink()
             } else {
                 // Signed out: a stashed link belongs to the old session, and
                 // nothing deep-linked should stay presented over the login UI.
@@ -155,14 +156,7 @@ struct ContentView: View {
         .fullScreenCover(
             item: $deepLinkDestination,
             onDismiss: { deepLinkDismissals += 1 },
-            content: { destination in
-                switch destination {
-                case .play(let item, let serverID):
-                    PlayerView(item: item, serverID: serverID, startFromBeginning: false)
-                case .detail(let item):
-                    MediaDetailView(item: item)
-                }
-            }
+            content: { TVDeepLinkDestinationView(destination: $0) }
         )
     }
 
@@ -177,6 +171,19 @@ struct ContentView: View {
             pendingDeepLink = link
             return
         }
+        // An open Wrapped story would block the deep-link cover: close it and
+        // present from its onDismiss, once it has fully gone.
+        if WrappedStore.shared.closeStoryForNavigation() {
+            pendingDeepLink = link
+            return
+        }
+        resolveDeepLink(link)
+    }
+
+    @MainActor
+    private func replayPendingDeepLink() {
+        guard sessionManager.isAuthenticated, let link = pendingDeepLink else { return }
+        pendingDeepLink = nil
         resolveDeepLink(link)
     }
 
@@ -205,17 +212,6 @@ struct ContentView: View {
                 ToastManager.shared.show("Couldn't open item")
             }
         }
-    }
-}
-
-/// Nav-item style with no default tvOS focus platter — focus is shown by the
-/// soft highlight we draw ourselves. Only a subtle press-scale remains.
-private struct SidebarButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .contentShape(Rectangle())
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
     }
 }
 
@@ -398,7 +394,7 @@ struct MainTabView: View {
     private var content: some View {
         switch selection {
         case .home, .avatar:
-            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady)
+            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
         case .finTV:
             GuideView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
         case .search:
@@ -418,7 +414,7 @@ struct MainTabView: View {
                 LibraryDetailView(library: LibraryView_Model(from: lib))
                     .id(id)  // rebuild the grid when switching libraries
             } else {
-                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady)
+                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
             }
         }
     }
@@ -650,6 +646,14 @@ extension MainTabView {
             if focusHandoff.isDone { didInitialHomeFocus = true }
             return
         }
+        focusHero()
+    }
+
+    /// "Not now" removed the focused Wrapped banner: Home's default takes focus
+    /// through the same rail-drift guard as the launch handoff. A rail press
+    /// earlier in the session must not switch that guard off.
+    private func focusHomeDefault() {
+        viewerNavigatedRail = false
         focusHero()
     }
 

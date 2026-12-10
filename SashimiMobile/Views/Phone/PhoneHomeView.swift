@@ -18,6 +18,7 @@ struct PhoneHomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MobileSpacing.lg) {
+                MobileWrappedHomeBanner()
                 if viewModel.isLoading && viewModel.continueWatchingItems.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 300)

@@ -1,0 +1,151 @@
+import Foundation
+import OSLog
+
+private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Wrapped")
+
+/// The signed-in user's Sashimi Wrapped, shared by the Home banner, the
+/// Settings entry and the story.
+@MainActor
+final class WrappedStore: ObservableObject {
+    static let shared = WrappedStore()
+
+    /// How long an answer stays fresh enough to skip a refetch on returning
+    /// to the app.
+    static let returnRefreshInterval: TimeInterval = 15 * 60
+
+    @Published private(set) var wrapped: Wrapped?
+    @Published var isStoryPresented = false {
+        didSet {
+            // The story closed: the answer that waited for it lands now.
+            guard !isStoryPresented, let held = heldAnswer else { return }
+            heldAnswer = nil
+            wrapped = held.wrapped
+        }
+    }
+    /// Bumped by each banner dismissal, so views re-read `showsBanner`.
+    @Published private(set) var dismissalVersion = 0
+
+    private let service: WrappedService
+    private let dismissals: WrappedDismissals
+    private let timeZone: () -> TimeZone
+    private let now: () -> Date
+    private var loadedScope: Scope?
+    /// When the last answer (a year, a 404, a closed window) landed for
+    /// `loadedScope`. A failed load leaves it alone.
+    private var lastLandedAt: Date?
+    /// An answer that came while the story was open, so the story's year is
+    /// never swapped under it. Applied when the story closes.
+    private var heldAnswer: HeldAnswer?
+    /// Bumped by each load and by `reset()`; only the newest load may land.
+    private var refreshGeneration = 0
+
+    private struct HeldAnswer {
+        let wrapped: Wrapped?
+    }
+
+    init(
+        service: WrappedService = WrappedService(),
+        dismissals: WrappedDismissals = WrappedDismissals(),
+        timeZone: @escaping () -> TimeZone = { .current },
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.service = service
+        self.dismissals = dismissals
+        self.timeZone = timeZone
+        self.now = now
+    }
+
+    /// Which user on which server a call was made for. An answer that comes
+    /// back for another scope belongs to nobody and is dropped.
+    private struct Scope: Equatable {
+        let userId: String?
+        let server: URL?
+    }
+
+    private func currentScope() async -> Scope {
+        Scope(userId: await service.client.currentUserId, server: await service.client.currentServerURL)
+    }
+
+    /// The Settings entry and the story: an open window and an eligible viewer.
+    var showsEntry: Bool { WrappedPolicy.showsEntry(wrapped) }
+
+    /// The Home banner: the entry rule, unless dismissed for this year here.
+    var showsBanner: Bool { WrappedPolicy.showsBanner(wrapped, dismissals: dismissals) }
+
+    /// Forgets the last session's year, any held answer, and closes its story.
+    /// Anything still on its way belongs to that session and is dropped.
+    func reset() {
+        refreshGeneration += 1
+        forgetScope(nil)
+    }
+
+    /// Another user or server: nothing of the last one stays, the open story
+    /// included. The held answer goes first so closing the story can't apply it.
+    private func forgetScope(_ scope: Scope?) {
+        heldAnswer = nil
+        isStoryPresented = false
+        wrapped = nil
+        lastLandedAt = nil
+        loadedScope = scope
+    }
+
+    /// Loads the year for whoever is signed in now. Another user or server
+    /// first loses the last one's year and story. A failed load keeps a year
+    /// that already landed for this scope (a blip is not "no Wrapped"); a real
+    /// 404, closed or ineligible answer still hides it.
+    func refresh() async {
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let scope = await currentScope()
+        guard generation == refreshGeneration else { return }
+        if scope != loadedScope { forgetScope(scope) }
+        let loaded: Wrapped?
+        do {
+            loaded = try await service.load(timeZone: timeZone().identifier)
+        } catch {
+            // No user, server or response detail: just that it failed.
+            logger.error("Wrapped load failed; keeping what was there")
+            return
+        }
+        // Checked after the scope's own await: a reset or newer load may land there.
+        guard await currentScope() == scope, generation == refreshGeneration else { return }
+        lastLandedAt = now()
+        if isStoryPresented {
+            heldAnswer = HeldAnswer(wrapped: loaded)
+        } else {
+            wrapped = loaded
+        }
+    }
+
+    /// Returning to the app: refetches unless this user's answer on this
+    /// server landed within `returnRefreshInterval`.
+    func refreshOnReturn() async {
+        let scope = await currentScope()
+        if scope == loadedScope, let landed = lastLandedAt,
+           now().timeIntervalSince(landed) < Self.returnRefreshInterval {
+            return
+        }
+        await refresh()
+    }
+
+    func dismissBanner() {
+        guard let wrapped else { return }
+        dismissals.dismiss(year: wrapped.year)
+        dismissalVersion += 1
+    }
+
+    func openStory() {
+        guard showsEntry else { return }
+        isStoryPresented = true
+    }
+
+    /// A deep link, App Intent or Spotlight result is about to present its own
+    /// cover: the story steps aside first. Returns whether it was open, so the
+    /// caller can wait for the story's dismissal before presenting.
+    @discardableResult
+    func closeStoryForNavigation() -> Bool {
+        guard isStoryPresented else { return false }
+        isStoryPresented = false
+        return true
+    }
+}

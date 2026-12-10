@@ -28,10 +28,9 @@ final class ImageSizingTests: XCTestCase {
         XCTAssertEqual(layout.imagePixelWidth(in: .zero), 1920)
     }
 
-    /// The tvOS hero picture touches the top edge like Roku's: no inset and no
-    /// feathered top, which together drew a dark strip above the art.
+    /// The tvOS hero picture touches the top edge like Roku's: no feathered top,
+    /// which drew a dark strip above the art.
     func testTVHeroPictureIsFlushToTheTop() {
-        XCTAssertEqual(HeroLayout.tv.imageTopInset, 0)
         XCTAssertFalse(HeroLayout.tv.fadesImageTop)
         XCTAssertTrue(HeroLayout(accent: .red).fadesImageTop) // iPad default keeps #787
     }

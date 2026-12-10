@@ -60,7 +60,7 @@ final class ServerPluginsCatalogTests: XCTestCase {
     }
 
     func testListsPurposeMentionsTheWatchlist() {
-        XCTAssertEqual(SashimiPlugin.lists.purpose, "Shared lists, list owners and the Watchlist")
+        XCTAssertEqual(SashimiPlugin.lists.purpose, "Shared lists, list owners, the Watchlist and Wrapped")
     }
 
     func testAProblemStatusSaysWhatBreaks() throws {
@@ -72,7 +72,7 @@ final class ServerPluginsCatalogTests: XCTestCase {
         XCTAssertEqual(channels.version, "0.11.0")
         XCTAssertEqual(channels.detail, "SashimiTV channels won't appear until Jellyfin restarts")
         XCTAssertEqual(try row(rows, .lists).badge, .notInstalled)
-        XCTAssertEqual(try row(rows, .lists).detail, "Shared lists won't show who owns them, and there's no Watchlist until this is installed")
+        XCTAssertEqual(try row(rows, .lists).detail, "Shared lists won't show who owns them, and there's no Watchlist or Wrapped until this is installed")
         XCTAssertNil(try row(rows, .lists).version)
     }
 

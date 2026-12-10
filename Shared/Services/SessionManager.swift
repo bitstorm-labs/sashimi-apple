@@ -548,9 +548,11 @@ final class SessionManager: ObservableObject {
 
     private func activate(_ server: ServerConfig, token: String) async {
         // Another account: the Watchlist forgets the last one's list, card,
-        // Plex link and any held Plex token before a view can read them.
+        // Plex link and any held Plex token, and Wrapped its year and open
+        // story, before a view can read them.
         if watchlistSessionServerID != server.id {
             WatchlistStore.shared.reset()
+            WrappedStore.shared.reset()
             watchlistSessionServerID = server.id
         }
         // Keep the legacy single-server keys in sync for unscoped legacy routes
@@ -831,7 +833,7 @@ final class SessionManager: ObservableObject {
                 await JellyfinClient.shared.clearCredentials()
                 configuredServerID = nil
                 await clientConfigurationMutex.unlock()
-                forgetWatchlistSession()
+                forgetSessionStores()
                 self.serverURL = nil
                 self.currentUser = nil
                 clearAdministratorFlag()
@@ -861,7 +863,7 @@ final class SessionManager: ObservableObject {
     /// every request until it was force-quit. Sign-out also silently became
     /// "switch to my other server", which is not what the button says.
     func logout(reason: LogoutReason = .userInitiated) {
-        forgetWatchlistSession()
+        forgetSessionStores()
         self.serverURL = nil
         self.currentUser = nil
         clearAdministratorFlag()
@@ -871,9 +873,10 @@ final class SessionManager: ObservableObject {
         Task { await teardownSession(reason: reason) }
     }
 
-    /// Signed out: nothing of the last account's Watchlist stays on screen or in memory.
-    private func forgetWatchlistSession() {
+    /// Signed out: nothing of the last account's Watchlist or Wrapped stays on screen or in memory.
+    private func forgetSessionStores() {
         WatchlistStore.shared.reset()
+        WrappedStore.shared.reset()
         watchlistSessionServerID = nil
     }
 

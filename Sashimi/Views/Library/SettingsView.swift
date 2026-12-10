@@ -46,6 +46,9 @@ struct SettingsView: View {
                             }
                             .defaultFocus(in: focusNamespace)
 
+                            // Sashimi Wrapped, while the year's window is open.
+                            TVWrappedSettingsRow()
+
                             // Which of the plugins Sashimi uses this server
                             // has; admins also see versions and status.
                             SettingsOptionRow(

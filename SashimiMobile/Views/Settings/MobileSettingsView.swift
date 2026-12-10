@@ -27,6 +27,9 @@ struct MobileSettingsView: View {
 
     var body: some View {
         List {
+            // Sashimi Wrapped, while the year's window is open.
+            MobileWrappedSettingsSection()
+
             Section("Server") {
                 // Which of the plugins Sashimi uses this server has; admins
                 // also see versions and status.

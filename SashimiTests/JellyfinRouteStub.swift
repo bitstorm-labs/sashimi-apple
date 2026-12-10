@@ -6,6 +6,8 @@ final class JellyfinRouteStub: URLProtocol {
     struct Recorded {
         /// The client's server host, so a test can ignore requests from clients of earlier tests still in flight.
         var host: String = ""
+        /// The raw outgoing URL, for tests of query encoding.
+        var url: String = ""
         let method: String
         let path: String
         let query: [String: String]
@@ -46,13 +48,13 @@ final class JellyfinRouteStub: URLProtocol {
         let delay = Self.lock.withLock { Self.delays["\(method) \(url.path)"] ?? 0 }
         if Self.lock.withLock({ Self.transportFailures.contains("\(method) \(url.path)") }) {
             Self.lock.withLock {
-                Self.recorded.append(Recorded(host: url.host ?? "", method: method, path: url.path, query: query, body: body))
+                Self.recorded.append(Recorded(host: url.host ?? "", url: url.absoluteString, method: method, path: url.path, query: query, body: body))
             }
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
         }
         let (status, text) = Self.lock.withLock {
-            Self.recorded.append(Recorded(host: url.host ?? "", method: method, path: url.path, query: query, body: body))
+            Self.recorded.append(Recorded(host: url.host ?? "", url: url.absoluteString, method: method, path: url.path, query: query, body: body))
             let key = "\(method) \(url.path)"
             if var answers = Self.sequences[key], let first = answers.first {
                 if answers.count > 1 { answers.removeFirst() }
