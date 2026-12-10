@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 
 /// How Home's scrolling rows reveal the fixed hero, with or without the
 /// Wrapped banner. The banner sits in the hero's bottom band and the clear
@@ -12,6 +12,10 @@ struct HomeHeroReveal {
     static let rowSpacing: CGFloat = 40
     /// Space between the hero's text and the banner's top.
     static let textGap: CGFloat = 24
+    /// tvOS's top safe-area inset. The hero runs to the screen's top edge, so
+    /// with the banner squeezing it the centred text would ride up into the
+    /// overscan band; it starts no higher than this and drops lines instead.
+    static let overscanInset: CGFloat = 60
 
     let heroHeight: CGFloat
     /// nil while no banner shows.
@@ -31,5 +35,13 @@ struct HomeHeroReveal {
 
     var firstRowTop: CGFloat {
         spacerHeight + Self.rowSpacing + (bannerHeight.map { $0 + Self.rowSpacing } ?? 0)
+    }
+
+    /// The tvOS hero's layout: its text kept above the banner while that shows.
+    var heroLayout: HeroLayout {
+        var layout = HeroLayout.tv
+        layout.textBottomClearance = heroTextClearance
+        if bannerHeight != nil { layout.topInset = Self.overscanInset }
+        return layout
     }
 }

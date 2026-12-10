@@ -66,7 +66,7 @@ struct HomeView: View {
                         slides: heroSlides,
                         libraryNames: viewModel.heroItemLibraryNames,
                         currentIndex: $heroIndex,
-                        layout: heroLayout
+                        layout: heroReveal.heroLayout
                     )
                     .overlay(Color.black.opacity(heroScrollFade))
                     .background(
@@ -413,15 +413,6 @@ extension HomeView {
     private var heroReveal: HomeHeroReveal {
         let showsBanner = wrappedStore.showsBanner && wrappedStore.wrapped != nil
         return HomeHeroReveal(heroHeight: heroHeight, bannerHeight: showsBanner ? wrappedBannerHeight : nil)
-    }
-
-    /// The tvOS hero, keeping its text above the banner while that shows,
-    /// and below the TV's overscan edge when that squeezes it upward.
-    private var heroLayout: HeroLayout {
-        var layout = HeroLayout.tv
-        layout.textBottomClearance = heroReveal.heroTextClearance
-        if layout.textBottomClearance > 0 { layout.topInset = 60 }
-        return layout
     }
 
     /// The first row on screen: Home's default focus, below the banner.
