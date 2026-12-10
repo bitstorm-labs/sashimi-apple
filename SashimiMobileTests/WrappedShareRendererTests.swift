@@ -33,8 +33,9 @@ final class WrappedShareRendererTests: XCTestCase {
         // Not a flat background: some pixels differ from the top-left corner
         // (the purple background), so the summary's text was drawn.
         let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture))
-        XCTAssertGreaterThan(Self.pixelsUnlikeCorner(in: image), 1000,
-                             WrappedShareRendererDiagnosticsTests.summary(image))
+        let pixels = try XCTUnwrap(Self.rgbaPixels(of: image), "no readable bitmap: \(Self.describe(image))")
+        XCTAssertGreaterThan(Self.countUnlikeCorner(pixels), 1000,
+                             "blank share image: \(Self.describe(image)) \(Self.describe(pixels))")
     }
 
     // MARK: - Controls
@@ -85,8 +86,9 @@ final class WrappedShareRendererTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private static func pixelsUnlikeCorner(in image: UIImage) -> Int {
-        guard let cgImage = image.cgImage else { return 0 }
+    /// The image redrawn as 8-bit RGBA, top-left first; nil without a CGImage.
+    private static func rgbaPixels(of image: UIImage) -> [UInt8]? {
+        guard let cgImage = image.cgImage else { return nil }
         let width = cgImage.width, height = cgImage.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -97,13 +99,41 @@ final class WrappedShareRendererTests: XCTestCase {
             context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        guard drawn else { return 0 }
-        let corner = Array(pixels[0..<3])
-        var differing = 0
-        for offset in stride(from: 0, to: pixels.count, by: 4) {
-            let delta = (0..<3).map { abs(Int(pixels[offset + $0]) - Int(corner[$0])) }.max() ?? 0
-            if delta > 40 { differing += 1 }
+        return drawn ? pixels : nil
+    }
+
+    /// Pixels whose colour is more than 40 (of 255) from the first pixel's in
+    /// any channel. A tight loop with no allocation: Debug builds run it on CI.
+    private static func countUnlikeCorner(_ pixels: [UInt8]) -> Int {
+        pixels.withUnsafeBufferPointer { bytes in
+            guard bytes.count >= 4 else { return 0 }
+            let red = Int(bytes[0]), green = Int(bytes[1]), blue = Int(bytes[2])
+            var differing = 0
+            var offset = 0
+            while offset + 3 < bytes.count {
+                if abs(Int(bytes[offset]) - red) > 40 || abs(Int(bytes[offset + 1]) - green) > 40
+                    || abs(Int(bytes[offset + 2]) - blue) > 40 {
+                    differing += 1
+                }
+                offset += 4
+            }
+            return differing
         }
-        return differing
+    }
+
+    // A failure names what was drawn: no bitmap, all transparent, or one flat colour.
+    private static func describe(_ image: UIImage) -> String {
+        "size=\(image.size) scale=\(image.scale) cg=\(image.cgImage != nil) ci=\(image.ciImage != nil)"
+    }
+
+    private static func describe(_ pixels: [UInt8]) -> String {
+        var transparent = 0
+        var offset = 3
+        while offset < pixels.count {
+            if pixels[offset] == 0 { transparent += 1 }
+            offset += 4
+        }
+        let corner = pixels.prefix(4).map(String.init).joined(separator: ",")
+        return "corner=\(corner) transparent=\(transparent)/\(pixels.count / 4)"
     }
 }
