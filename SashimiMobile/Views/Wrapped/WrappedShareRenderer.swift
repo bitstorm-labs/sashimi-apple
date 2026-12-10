@@ -53,8 +53,10 @@ enum WrappedShareRenderer {
     /// bitmap on the iOS 27.2 simulator, even though the card has an opaque
     /// background; drawing through `render(rasterizationScale:renderer:)` takes
     /// that rasterizer out of the path.
+    /// One render with no blank check (`image(wrapped:)` adds that); internal
+    /// so tests can check this path on its own.
     @MainActor
-    private static func render(_ wrapped: Wrapped) -> UIImage? {
+    static func render(_ wrapped: Wrapped) -> UIImage? {
         let theme = WrappedThemeColors.theme(for: .summary, wrapped: wrapped, poster: nil)
         let card = WrappedCardView(card: .summary, wrapped: wrapped, theme: theme, posters: [:], layout: .phone)
             .environment(\.wrappedAnimatesEntrance, false)
@@ -66,6 +68,9 @@ enum WrappedShareRenderer {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.preferredRange = .standard
+        // The card's background is opaque; a render that draws nothing comes
+        // out black, which `isBlank` still catches.
+        format.opaque = true
         var rendered = false
         let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
             renderer.render(rasterizationScale: scale) { _, draw in

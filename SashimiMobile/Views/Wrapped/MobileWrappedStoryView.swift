@@ -62,6 +62,8 @@ struct MobileWrappedStoryView: View {
     private let givenPosters: [String: UIImage]?
     private let cards: [WrappedCard]
     private static let tickNanoseconds: UInt64 = 50_000_000
+    /// Past the full-screen cover's opening animation.
+    private static let shareRenderDelayNanoseconds: UInt64 = 400_000_000
 
     init(wrapped: Wrapped, posters: [String: UIImage]? = nil, onClose: @escaping () -> Void) {
         self.wrapped = wrapped
@@ -91,11 +93,18 @@ struct MobileWrappedStoryView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onAppear {
-            focused = true
-            // The summary draws no poster, so Share never waits on the
-            // poster fetch or the colour pass (a slow server).
-            if shareImage == nil { shareImage = WrappedShareRenderer.image(wrapped: wrapped) }
+        .onAppear { focused = true }
+        // The share image takes ~0.1 s on the main actor, so it isn't drawn
+        // before the first frame: it waits out the opening, or is drawn as
+        // soon as the summary shows if that comes first. The summary draws no
+        // poster, so Share never waits on the poster fetch (a slow server).
+        .task {
+            try? await Task.sleep(nanoseconds: Self.shareRenderDelayNanoseconds)
+            guard !Task.isCancelled else { return }
+            renderShareImageIfNeeded()
+        }
+        .onChange(of: card) { _, card in
+            if card == .summary { renderShareImageIfNeeded() }
         }
         .onKeyPress(.rightArrow) { goNext(); return .handled }
         .onKeyPress(.leftArrow) { goPrevious(); return .handled }
@@ -165,6 +174,11 @@ struct MobileWrappedStoryView: View {
                     .background(Capsule().fill(Color(theme.text)))
             }
         }
+    }
+
+    private func renderShareImageIfNeeded() {
+        guard shareImage == nil else { return }
+        shareImage = WrappedShareRenderer.image(wrapped: wrapped)
     }
 
     // MARK: - Controls

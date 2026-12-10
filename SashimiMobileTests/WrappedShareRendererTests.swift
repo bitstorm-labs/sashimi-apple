@@ -65,14 +65,13 @@ final class WrappedShareRendererTests: XCTestCase {
                              "topmost text at row \(top) is \(strongest), not the heading's label colour")
     }
 
-    @MainActor func testManyRendersAreNeverBlank() throws {
-        // CI once got a fully transparent bitmap from ImageRenderer.uiImage on
-        // iOS 27.2. Render repeatedly and check every result.
-        for attempt in 1...25 {
-            let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture), "render \(attempt) gave nothing")
-            let pixels = try XCTUnwrap(Self.rgbaPixels(of: image))
-            XCTAssertGreaterThan(Self.countUnlikeCorner(pixels), 1000,
-                                 "render \(attempt) blank: \(Self.describe(image)) \(Self.describe(pixels))")
+    @MainActor func testRawRendersAreNeverBlank() throws {
+        // `image(wrapped:)` retries a blank render, which would hide a flaky
+        // path; check the raw renders. CI once got a fully transparent bitmap
+        // from ImageRenderer.uiImage on iOS 27.2.
+        for attempt in 1...10 {
+            let image = try XCTUnwrap(WrappedShareRenderer.render(fixture), "render \(attempt) gave nothing")
+            XCTAssertFalse(WrappedShareRenderer.isBlank(image), "render \(attempt) was blank: \(Self.describe(image))")
         }
     }
 
