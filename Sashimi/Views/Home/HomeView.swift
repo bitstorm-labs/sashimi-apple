@@ -38,10 +38,6 @@ struct HomeView: View {
     @State private var heroHeight: CGFloat = 500
     // The id of the item scrolled to the top (0 = hero reveal spacer = "at top").
     @State private var homeTopID: Int?
-    /// How far the rows have scrolled up over the hero, from the reveal
-    /// spacer's position (its lowest seen = the top).
-    @State private var spacerRestY: CGFloat?
-    @State private var heroScrolledBy: CGFloat = 0
     @ObservedObject private var wrappedStore = WrappedStore.shared
     /// Stands in for `focusNamespace` when there is none (previews), so the
     /// rows' default-focus modifier never changes the view's identity.
@@ -69,8 +65,7 @@ struct HomeView: View {
                         currentIndex: $heroIndex,
                         layout: .tv
                     )
-                    .overlay(Color.black.opacity(
-                        max(heroScrollFade, HomeHeroFade.opacity(scrolledBy: heroScrolledBy, topRowIsPastHero: false))))
+                    .overlay(Color.black.opacity(heroScrollFade))
                     .background(
                         GeometryReader { geo in
                             Color.clear
@@ -95,11 +90,6 @@ struct HomeView: View {
                         // overlaps the hero's faded bottom edge). id 0 = "at top".
                         Color.clear
                             .frame(height: max(0, heroHeight - 48))
-                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
-                                let rest = max(spacerRestY ?? y, y)
-                                spacerRestY = rest
-                                heroScrolledBy = rest - y
-                            }
                             .id(0)
 
                         // Sashimi Wrapped, while the year's window is open:

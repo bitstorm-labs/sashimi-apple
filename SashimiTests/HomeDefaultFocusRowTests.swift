@@ -43,20 +43,3 @@ final class HomeDefaultFocusWithWrappedTests: XCTestCase {
         XCTAssertEqual(HomeDefaultFocusRow.id(in: rows, wrappedShows: false) { _ in true }, rows[1].id)
     }
 }
-
-/// Rows partway over the hero dim it straight away, so they never sit on
-/// undimmed hero text (the hide-Wrapped and launch screenshots, 2026-12-10).
-final class HomeHeroFadeTests: XCTestCase {
-    func testAtTheTopTheHeroIsUndimmed() {
-        XCTAssertEqual(HomeHeroFade.opacity(scrolledBy: 0, topRowIsPastHero: false), 0)
-    }
-
-    func testAPartialScrollStartsDimming() {
-        XCTAssertGreaterThan(HomeHeroFade.opacity(scrolledBy: 40, topRowIsPastHero: false), 0.2)
-    }
-
-    func testARowsWorthOfScrollIsFullyDark() {
-        XCTAssertEqual(HomeHeroFade.opacity(scrolledBy: 220, topRowIsPastHero: false), 1)
-        XCTAssertEqual(HomeHeroFade.opacity(scrolledBy: 0, topRowIsPastHero: true), 1)
-    }
-}
