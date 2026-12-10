@@ -33,7 +33,8 @@ final class WrappedShareRendererTests: XCTestCase {
         // Not a flat background: some pixels differ from the top-left corner
         // (the purple background), so the summary's text was drawn.
         let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture))
-        XCTAssertGreaterThan(Self.pixelsUnlikeCorner(in: image), 1000)
+        XCTAssertGreaterThan(Self.pixelsUnlikeCorner(in: image), 1000,
+                             WrappedShareRendererDiagnosticsTests.summary(image))
     }
 
     // MARK: - Controls

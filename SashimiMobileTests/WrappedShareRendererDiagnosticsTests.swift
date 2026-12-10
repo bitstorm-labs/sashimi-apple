@@ -2,8 +2,9 @@ import SwiftUI
 import XCTest
 @testable import SashimiMobile
 
-// TEMPORARY CI diagnostic for the blank share image on iOS 27.2 / iPhone Duo.
-// Every test fails on purpose with a description; removed once the cause is known.
+// TEMPORARY CI diagnostic for an intermittent blank share image on the iOS 27.2 runner.
+// Renders the share image many times and fails with a summary of every render; removed
+// once the cause is known.
 final class WrappedShareRendererDiagnosticsTests: XCTestCase {
     private static let json = """
     {"year":2026,"window":{"opens":"2026-12-01","closes":"2027-01-07","open":true},"preview":false,
@@ -13,48 +14,46 @@ final class WrappedShareRendererDiagnosticsTests: XCTestCase {
     "biggestDay":null,"longestStreakDays":23}
     """
 
-    @MainActor func testDiagnoseShareRenderer() throws {
+    @MainActor func testDiagnoseShareRendererManyTimes() throws {
         let wrapped = try JSONDecoder().decode(Wrapped.self, from: Data(Self.json.utf8))
-        var lines: [String] = []
-        lines.append("os=\(UIDevice.current.systemVersion) uptime=\(ProcessInfo.processInfo.systemUptime)")
-        for attempt in 1...3 {
+        var lines = ["os=\(UIDevice.current.systemVersion) state=\(UIApplication.shared.applicationState.rawValue)"]
+        var bad = 0
+        for attempt in 1...40 {
             let start = Date()
             let image = WrappedShareRenderer.image(wrapped: wrapped)
-            lines.append("share#\(attempt) \(String(format: "%.3f", Date().timeIntervalSince(start)))s " + Self.describe(image))
+            let took = Date().timeIntervalSince(start)
+            let summary = Self.summary(image)
+            if !summary.hasPrefix("ok") {
+                bad += 1
+                lines.append("#\(attempt) \(String(format: "%.3f", took))s state=\(UIApplication.shared.applicationState.rawValue) \(summary)")
+            }
         }
-        let plain = ImageRenderer(content: Text("Hello").font(.system(size: 40)).foregroundStyle(.white)
-            .frame(width: 200, height: 100).background(Color.black))
-        lines.append("plainText " + Self.describe(plain.uiImage))
+        lines.append("bad=\(bad)/40")
         XCTFail("DIAG " + lines.joined(separator: " || "))
     }
 
-    private static func describe(_ image: UIImage?) -> String {
+    /// "ok …" when the bitmap has pixels unlike its corner, otherwise what it was.
+    static func summary(_ image: UIImage?) -> String {
         guard let image else { return "nil UIImage" }
-        var out = "size=\(image.size) scale=\(image.scale) cg=\(image.cgImage != nil) ci=\(image.ciImage != nil)"
-        guard let cg = image.cgImage else { return out }
-        out += " px=\(cg.width)x\(cg.height) bpc=\(cg.bitsPerComponent) bpp=\(cg.bitsPerPixel) alpha=\(cg.alphaInfo.rawValue) info=\(cg.bitmapInfo.rawValue) space=\(cg.colorSpace?.name as String? ?? "nil")"
-        let width = cg.width, height = cg.height
-        var pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-            guard let ctx = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
-                                      bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
+        guard let cg = image.cgImage else { return "no cgImage ci=\(image.ciImage != nil) size=\(image.size)" }
+        guard cg.bitsPerPixel == 32, let data = cg.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data) else {
+            return "unreadable bpp=\(cg.bitsPerPixel) alpha=\(cg.alphaInfo.rawValue)"
         }
-        guard drawn else { return out + " (redraw context failed)" }
-        var colours = Set<UInt32>()
+        let length = CFDataGetLength(data)
+        let corner = (bytes[0], bytes[1], bytes[2], bytes[3])
+        var differing = 0
         var transparent = 0
-        for offset in stride(from: 0, to: pixels.count, by: 4) {
-            if pixels[offset + 3] == 0 { transparent += 1 }
-            if colours.count < 64 {
-                colours.insert(UInt32(pixels[offset]) << 24 | UInt32(pixels[offset + 1]) << 16
-                               | UInt32(pixels[offset + 2]) << 8 | UInt32(pixels[offset + 3]))
-            }
+        var offset = 0
+        while offset + 3 < length {
+            if bytes[offset + 3] == 0 { transparent += 1 }
+            let delta = max(abs(Int(bytes[offset]) - Int(corner.0)),
+                            abs(Int(bytes[offset + 1]) - Int(corner.1)),
+                            abs(Int(bytes[offset + 2]) - Int(corner.2)))
+            if delta > 40 { differing += 1 }
+            offset += 4
         }
-        let corner = pixels[0..<4].map(String.init).joined(separator: ",")
-        let mid = (height / 2 * width + width / 2) * 4
-        let centre = pixels[mid..<mid + 4].map(String.init).joined(separator: ",")
-        return out + " corner=\(corner) centre=\(centre) transparent=\(transparent)/\(width * height) distinct>=\(colours.count)"
+        let head = differing > 1000 ? "ok" : "FLAT"
+        return "\(head) differing=\(differing) transparent=\(transparent) corner=\(corner) px=\(cg.width)x\(cg.height) alpha=\(cg.alphaInfo.rawValue) info=\(cg.bitmapInfo.rawValue)"
     }
 }
