@@ -38,6 +38,106 @@ final class WrappedShareRendererTests: XCTestCase {
                              "blank share image: \(Self.describe(image)) \(Self.describe(pixels))")
     }
 
+    @MainActor func testShareImageIsTheRightWayUp() throws {
+        // The topmost drawn text is the heading, in the label colour (secondary,
+        // AFA9EC: clearly bluer than red). Upside down, the topmost text would be
+        // the bottom tile row's values in the text colour (EEEDFE: nearly neutral).
+        let image = try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture))
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let pixels = try XCTUnwrap(Self.rgbaPixels(of: image))
+        let width = cgImage.width, height = cgImage.height
+        func pixel(_ x: Int, _ y: Int) -> (red: Int, green: Int, blue: Int) {
+            let offset = (y * width + x) * 4
+            return (Int(pixels[offset]), Int(pixels[offset + 1]), Int(pixels[offset + 2]))
+        }
+        let background = pixel(0, 0)
+        func distance(_ colour: (red: Int, green: Int, blue: Int)) -> Int {
+            abs(colour.red - background.red) + abs(colour.green - background.green) + abs(colour.blue - background.blue)
+        }
+        let top = try XCTUnwrap((0..<height).first { y in (0..<width).contains { distance(pixel($0, y)) > 120 } })
+        var strongest = background
+        for y in top..<min(top + 30, height) {
+            for x in 0..<width where distance(pixel(x, y)) > distance(strongest) {
+                strongest = pixel(x, y)
+            }
+        }
+        XCTAssertGreaterThan(strongest.blue - strongest.red, 35,
+                             "topmost text at row \(top) is \(strongest), not the heading's label colour")
+    }
+
+    @MainActor func testRawRendersAreNeverBlank() throws {
+        // `image(wrapped:)` retries a blank render, which would hide a flaky
+        // path; check the raw renders. CI once got a fully transparent bitmap
+        // from ImageRenderer.uiImage on iOS 27.2.
+        for attempt in 1...10 {
+            let image = try XCTUnwrap(WrappedShareRenderer.render(fixture), "render \(attempt) gave nothing")
+            XCTAssertFalse(WrappedShareRenderer.isBlank(image), "render \(attempt) was blank: \(Self.describe(image))")
+        }
+    }
+
+    // MARK: - Blank guard
+
+    @MainActor func testAFullyTransparentImageIsBlank() {
+        XCTAssertTrue(WrappedShareRenderer.isBlank(Self.solid(.clear)))
+    }
+
+    @MainActor func testAFlatColourImageIsBlank() {
+        XCTAssertTrue(WrappedShareRenderer.isBlank(Self.solid(.purple)))
+    }
+
+    @MainActor func testTheSummaryIsNotBlank() throws {
+        XCTAssertFalse(WrappedShareRenderer.isBlank(try XCTUnwrap(WrappedShareRenderer.image(wrapped: fixture))))
+    }
+
+    @MainActor func testABlankRenderIsRetriedOnce() {
+        let good = Self.twoTone()
+        var calls = 0
+        let image = WrappedShareRenderer.firstDrawn {
+            calls += 1
+            return calls == 1 ? Self.solid(.clear) : good
+        }
+        XCTAssertTrue(image === good)
+        XCTAssertEqual(calls, 2)
+    }
+
+    @MainActor func testTwoBlankRendersMeanNoShareImage() {
+        var calls = 0
+        let image = WrappedShareRenderer.firstDrawn {
+            calls += 1
+            return Self.solid(.clear)
+        }
+        XCTAssertNil(image)
+        XCTAssertEqual(calls, 2)
+    }
+
+    @MainActor func testAGoodRenderIsUsedAsItIs() {
+        let good = Self.twoTone()
+        var calls = 0
+        XCTAssertTrue(WrappedShareRenderer.firstDrawn { calls += 1; return good } === good)
+        XCTAssertEqual(calls, 1)
+    }
+
+    private static func solid(_ colour: UIColor) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: format).image { context in
+            colour.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+        }
+    }
+
+    /// A background with a block of another colour: drawn, not blank.
+    private static func twoTone() -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: format).image { context in
+            UIColor.purple.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 40, height: 40))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 10, y: 10, width: 10, height: 10))
+        }
+    }
+
     // MARK: - Controls
 
     private typealias Controls = MobileWrappedStoryControls
