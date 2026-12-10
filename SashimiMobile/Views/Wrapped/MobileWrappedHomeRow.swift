@@ -9,7 +9,7 @@ struct MobileWrappedHomeRow: View {
     let continueWatchingWidth: CGFloat
     @ObservedObject private var store = WrappedStore.shared
 
-    static let title = "Wrapped"
+    static let title = "Sashimi Wrapped"
 
     var body: some View {
         // `dismissalVersion` is published, so hiding re-reads `showsHomeRow`.
