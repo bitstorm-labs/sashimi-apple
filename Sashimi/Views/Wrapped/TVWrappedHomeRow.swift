@@ -29,9 +29,10 @@ struct TVWrappedHomeRow: View {
     }
 }
 
-/// The row itself, given its year: one wide card, no row title (the card
-/// names itself), laid out like the other Home rows. Given a `focusScope`, the
-/// card prefers default focus in it.
+/// The row itself, given its year: just another Home row, drawn like Continue
+/// Watching (a row title over one 440x248 card with its title and caption
+/// under it). Given a `focusScope`, the card prefers default focus in it, as
+/// the first row on Home does.
 struct TVWrappedRow: View {
     let wrapped: Wrapped
     var focusScope: Namespace.ID?
@@ -40,18 +41,29 @@ struct TVWrappedRow: View {
     let onHide: () -> Void
     @Namespace private var ownScope
 
+    static let title = "Sashimi Wrapped"
+
     var body: some View {
-        TVWrappedCard(wrapped: wrapped, onFocused: onFocused, onOpen: onOpen, onHide: onHide)
-            .prefersDefaultFocus(focusScope != nil, in: focusScope ?? ownScope)
-            .padding(.horizontal, 80)
-            .padding(.vertical, 20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusSection()
+        VStack(alignment: .leading, spacing: 20) {
+            Text(Self.title)
+                .font(.system(size: 40, weight: .bold))
+                .foregroundStyle(SashimiTheme.textPrimary)
+                .padding(.horizontal, 80)
+                .accessibilityAddTraits(.isHeader)
+
+            TVWrappedCard(wrapped: wrapped, onFocused: onFocused, onOpen: onOpen, onHide: onHide)
+                .prefersDefaultFocus(focusScope != nil, in: focusScope ?? ownScope)
+                .padding(.horizontal, 80)
+                .padding(.vertical, 20)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
     }
 }
 
-/// "Your 2026, wrapped": select opens the story, long-press offers "Hide
-/// Wrapped". The same 900x180 tile Roku draws, focused like the other cards.
+/// One Continue Watching-sized card: the purple Wrapped tile, then "Your 2026,
+/// wrapped" and its caption under it. Select opens the story; long-press
+/// offers "Hide Wrapped".
 struct TVWrappedCard: View {
     let wrapped: Wrapped
     var onFocused: () -> Void = {}
@@ -59,46 +71,32 @@ struct TVWrappedCard: View {
     let onHide: () -> Void
     @FocusState private var isFocused: Bool
 
-    static let size = CGSize(width: 900, height: 180)
+    static let size = CGSize(width: 440, height: 248)
     private let theme = WrappedThemeColors.purple
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: 32) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 56, weight: .semibold))
-                    .foregroundStyle(Color(theme.secondary))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 16) {
-                        Text(WrappedFormat.homeCardTitle(year: wrapped.year))
-                            .font(.system(size: 40, weight: .bold))
-                            .foregroundStyle(Color(theme.text))
-                            .lineLimit(1)
-                        if wrapped.preview {
-                            Text("Preview")
-                                .font(.system(size: 20, weight: .bold))
-                                .foregroundStyle(Color(theme.background))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 4)
-                                .background(Capsule().fill(Color(theme.secondary)))
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 14) {
+                tile
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(isFocused ? SashimiTheme.focus : .clear, lineWidth: 4)
+                    )
+                    .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 15)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(WrappedFormat.homeCardTitle(year: wrapped.year))
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(SashimiTheme.textPrimary)
+                        .lineLimit(1)
                     Text(WrappedFormat.homeCardCaption)
-                        .font(.system(size: 26, weight: .medium))
-                        .foregroundStyle(Color(theme.secondary))
+                        .font(.system(size: 20))
+                        .foregroundStyle(SashimiTheme.textSecondary)
                         .lineLimit(1)
                 }
-                Spacer(minLength: 0)
+                .frame(width: Self.size.width, alignment: .leading)
             }
-            .padding(.horizontal, 44)
-            .frame(width: Self.size.width, height: Self.size.height)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color(theme.background)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(isFocused ? SashimiTheme.focus : .clear, lineWidth: 4)
-            )
-            .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 15)
             .scaleEffect(isFocused ? 1.05 : 1.0)
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
         }
@@ -116,6 +114,36 @@ struct TVWrappedCard: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityHint("Plays your year on Sashimi. Press and hold for Hide Wrapped.")
         .accessibilityAction(named: "Hide Wrapped", onHide)
+    }
+
+    /// The purple tile: sparkles over the year, like a poster for the story.
+    private var tile: some View {
+        ZStack {
+            Color(theme.background)
+            VStack(spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 64, weight: .semibold))
+                    .foregroundStyle(Color(theme.secondary))
+                Text(verbatim: String(wrapped.year))
+                    .font(.system(size: 56, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(theme.text))
+                Text("Wrapped")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(Color(theme.secondary))
+            }
+            .accessibilityHidden(true)
+            if wrapped.preview {
+                Text("Preview")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Color(theme.background))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color(theme.secondary)))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(12)
+            }
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
     }
 }
 
