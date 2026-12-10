@@ -130,8 +130,15 @@ final class PlexSettingsModelTests: XCTestCase {
         JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON(plex: "chad")), (200, listJSON())]
         JellyfinRouteStub.routes["DELETE \(plexPath)"] = (204, "")
         let store = try makeStore()
-        let page = WatchlistPageViewModel(store: store, service: WatchlistService(client: JellyfinClient(
-            serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")))
+        let service = WatchlistService(client: JellyfinClient(
+            serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me"))
+        // Its own features and Seerr session: the shared ones load through
+        // JellyfinClient.shared, which an earlier test may have pointed at a
+        // real address (the page's load then hung on the network).
+        let seerr = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: InMemorySeerrCredentials(),
+                                 pollInterval: .zero)
+        let page = WatchlistPageViewModel(store: store, service: service, seerr: seerr,
+                                          features: SashimiListsFeatures(service: service, seerr: seerr))
         let settings = PlexSettingsModel(store: store)
         await page.load()
         XCTAssertEqual(page.header, .synced)
