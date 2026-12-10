@@ -10,6 +10,9 @@ struct HomeView: View {
     /// Hands focus to Home's default through the parent's rail-drift guard;
     /// used when "Hide Wrapped" removes the focused Wrapped row.
     var onFocusHomeDefault: (() -> Void)?
+    /// False until MainTabView's launch focus handoff has finished: the Wrapped
+    /// card can't take focus before then, so launch focus never lands on it.
+    var launchFocusSettled = true
     @StateObject private var viewModel = HomeViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var channelsViewModel = ChannelsViewModel()
@@ -96,7 +99,7 @@ struct HomeView: View {
                         // first row below keeps that (one Up away), and "Hide
                         // Wrapped" sends focus there through the parent's guard
                         // rather than let the engine drop it on the rail.
-                        TVWrappedHomeRow(onHidden: { onFocusHomeDefault?() })
+                        TVWrappedHomeRow(isFocusable: launchFocusSettled, onHidden: { onFocusHomeDefault?() })
 
                         // Rows in settings order; the hero is a fixed backdrop, so
                         // its config is skipped here. Each row is id'd so the scroll
