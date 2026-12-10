@@ -15,8 +15,7 @@ final class TVWrappedCardFocusTests: XCTestCase {
     /// Hosts the card alone (the only thing that could take focus) and waits
     /// up to 2 s for the engine to focus something.
     private func cardTakesFocus() async throws -> Bool {
-        let wrapped = try JSONDecoder().decode(Wrapped.self, from: Data(WrappedFixtures.fullJSON.utf8))
-        let card = TVWrappedCard(wrapped: wrapped, onOpen: {}, onHide: {})
+        let card = TVWrappedCard(year: 2026, onOpen: {}, onHide: {})
         let host = UIHostingController(rootView: card)
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,

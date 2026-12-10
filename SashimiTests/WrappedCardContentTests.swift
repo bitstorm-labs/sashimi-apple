@@ -42,6 +42,7 @@ final class WrappedCardContentTests: XCTestCase {
     func testDemoFixturesPlayTheirCards() throws {
         let full = try XCTUnwrap(WrappedDemo.wrapped("full"))
         XCTAssertEqual(WrappedPolicy.cards(for: full).count, 8)
+        XCTAssertEqual(WrappedPolicy.rowYears(for: full), [2026, 2025, 2024], "the demo Home row shows earlier years")
         let noShows = try XCTUnwrap(WrappedDemo.wrapped("noshows"))
         XCTAssertEqual(WrappedPolicy.posterCard(for: noShows), .movieOfYear)
         let small = try XCTUnwrap(WrappedDemo.wrapped("small"))

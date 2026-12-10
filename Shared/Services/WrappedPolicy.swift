@@ -42,6 +42,16 @@ enum WrappedPolicy {
         return !dismissals.isDismissed(year: wrapped.year)
     }
 
+    /// The Home row's cards: this year first, then the earlier years as the
+    /// server sent them (newest first), each year once.
+    static func rowYears(for wrapped: Wrapped) -> [Int] {
+        var years = [wrapped.year]
+        for year in wrapped.pastYears where !years.contains(year) {
+            years.append(year)
+        }
+        return years
+    }
+
     /// The card that takes the poster's colours: the show, else the movie.
     static func posterCard(for wrapped: Wrapped) -> WrappedCard? {
         if wrapped.showOfYear != nil { return .showOfYear }

@@ -168,7 +168,7 @@ private struct WrappedStoryCover: ViewModifier {
 
     func body(content: Content) -> some View {
         content.fullScreenCover(isPresented: $store.isStoryPresented, onDismiss: onDismiss) {
-            if let wrapped = store.wrapped {
+            if let wrapped = store.storyWrapped {
                 TVWrappedStoryView(wrapped: wrapped) { store.isStoryPresented = false }
             }
         }

@@ -8,10 +8,11 @@ struct WrappedService {
         self.client = client
     }
 
-    /// Nil on 404: no plugin, or one older than the Wrapped release.
-    func load(timeZone: String) async throws -> Wrapped? {
+    /// Nil on 404: no plugin, or one older than the Wrapped release. Nil
+    /// `year` is the current one.
+    func load(timeZone: String, year: Int? = nil) async throws -> Wrapped? {
         do {
-            return try await client.getWrapped(timeZone: timeZone)
+            return try await client.getWrapped(timeZone: timeZone, year: year)
         } catch JellyfinError.httpError(let code) where code == 404 {
             return nil
         }
