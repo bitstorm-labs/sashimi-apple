@@ -76,6 +76,13 @@ enum WrappedFormat {
         "Your \(String(year)) Wrapped"
     }
 
+    /// Home's Wrapped card (the row pinned above Continue Watching).
+    static func homeCardTitle(year: Int) -> String {
+        introTitle(year: year)
+    }
+
+    static let homeCardCaption = "See your year on Sashimi"
+
     // MARK: - Helpers
 
     private static func number(_ value: Int, _ locale: Locale) -> String {

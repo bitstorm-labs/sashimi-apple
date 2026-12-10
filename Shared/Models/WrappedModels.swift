@@ -20,6 +20,9 @@ struct Wrapped: Decodable, Equatable, Sendable {
     let peakHour: Int?
     let biggestDay: WrappedDay?
     let longestStreakDays: Int
+    /// The viewer's earlier years with a Wrapped, newest first. Empty from a
+    /// server before Sashimi Lists 0.5.0.0, which doesn't send it.
+    let pastYears: [Int]
 
     /// Nil for a type this app doesn't know, so a new server value hides a label, not the feature.
     var viewer: WrappedViewerType? {
@@ -28,7 +31,7 @@ struct Wrapped: Decodable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case year, window, preview, eligible, since, totalSeconds, episodes, movies, showOfYear, topShows
-        case movieOfYear, topGenre, viewerType, peakHour, biggestDay, longestStreakDays
+        case movieOfYear, topGenre, viewerType, peakHour, biggestDay, longestStreakDays, pastYears
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +52,7 @@ struct Wrapped: Decodable, Equatable, Sendable {
         peakHour = try values.decodeIfPresent(Int.self, forKey: .peakHour)
         biggestDay = try values.decodeIfPresent(WrappedDay.self, forKey: .biggestDay)
         longestStreakDays = try values.decodeIfPresent(Int.self, forKey: .longestStreakDays) ?? 0
+        pastYears = try values.decodeIfPresent([Int].self, forKey: .pastYears) ?? []
     }
 }
 

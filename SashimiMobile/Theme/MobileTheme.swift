@@ -106,6 +106,8 @@ enum MobileSizing {
     // Continue watching cards (slightly larger for prominence)
     static let continueWatchingWidth: CGFloat = 160
     static let continueWatchingHeight: CGFloat = 90
+    /// Home's Continue Watching cards on iPad and Mac (the row's default).
+    static let homeContinueWatchingWidth: CGFloat = 280
 
     // Icon sizes
     static let iconSmall: CGFloat = 16

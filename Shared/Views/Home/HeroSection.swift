@@ -185,18 +185,103 @@ struct HeroSection: View {
                             Spacer()
                         }
 
-                        // The text block. With something drawn over the hero's
-                        // bottom band, a block too tall for what is left drops
-                        // lines (`HeroTextParts.fallbacks`) rather than run
-                        // under it.
-                        if layout.textBottomClearance > 0 {
-                            ViewThatFits(in: .vertical) {
-                                ForEach(HeroTextParts.fallbacks, id: \.self) { parts in
-                                    heroText(parts)
+                        // Channel slides say which channel before they say what
+                        // is on: the programme is still the headline, because
+                        // that is what a viewer is choosing between, but without
+                        // this the slide is indistinguishable from a library one.
+                        if let stamp = currentSlide.channel {
+                            channelEyebrow(stamp)
+                        }
+
+                        // Title
+                        Text(displayTitle)
+                            .font(.system(size: 64 * scale, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .shadow(color: .black.opacity(0.8), radius: 10 * scale, x: 0, y: 4 * scale)
+
+                        // Episode info for TV shows, video title for YouTube
+                        if currentItem.type == .episode {
+                            if isYouTubeContent || currentItem.hasDatedEpisodeNumbers {
+                                // YouTube: show video title
+                                Text(currentItem.name)
+                                    .font(.system(size: 28 * scale, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .shadow(color: .black.opacity(0.6), radius: 4 * scale, x: 0, y: 2 * scale)
+                                    .lineLimit(2)
+                            } else {
+                                // Regular TV: show S:E info
+                                Text(formatEpisodeInfo(currentItem))
+                                    .font(.system(size: 28 * scale, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                    .shadow(color: .black.opacity(0.6), radius: 4 * scale, x: 0, y: 2 * scale)
+                            }
+                        }
+
+                        // Metadata row
+                        HStack(spacing: 20 * scale) {
+                            if let rating = currentItem.communityRating {
+                                HStack(spacing: 8 * scale) {
+                                    Image("TMDBLogo")
+                                        .resizable().scaledToFit()
+                                        .frame(height: 24 * scale)
+                                    Text(String(format: "%.1f", rating))
+                                        .fontWeight(.semibold)
                                 }
                             }
-                        } else {
-                            heroText(.full)
+
+                            if let criticRating = currentItem.criticRating {
+                                HStack(spacing: 6 * scale) {
+                                    Text("🍅")
+                                    Text("\(criticRating)%")
+                                        .fontWeight(.semibold)
+                                }
+                            }
+
+                            if isYouTubeContent {
+                                // Show full date for YouTube
+                                if let dateStr = DateFormatting.formatDate(currentItem.premiereDate) {
+                                    Text(dateStr)
+                                }
+                                HStack(spacing: 6 * scale) {
+                                    Image(systemName: "play.rectangle.fill")
+                                    Text("YouTube")
+                                }
+                                .foregroundStyle(.red)
+                            } else {
+                                if let year = currentItem.productionYear {
+                                    Text(String(year))
+                                }
+
+                                if let runtime = DateFormatting.formatRuntime(currentItem.runTimeTicks) {
+                                    Text(runtime)
+                                }
+                            }
+
+                            // Driven off a clock rather than the fetch, so it
+                            // counts down between refreshes instead of sitting
+                            // at whatever it said when the slide appeared.
+                            if let stamp = currentSlide.channel {
+                                TimelineView(.periodic(from: .now, by: 1)) { context in
+                                    if let remaining = stamp.timeRemaining(at: context.date) {
+                                        Text(remaining)
+                                            .foregroundStyle(layout.accent)
+                                            .monospacedDigit()
+                                    }
+                                }
+                            }
+                        }
+                        .font(.system(size: 24 * scale, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.85))
+
+                        // Description
+                        if let overview = currentItem.overview, !overview.isEmpty {
+                            Text(overview)
+                                .font(.system(size: 22 * scale))
+                                .foregroundStyle(.white.opacity(0.75))
+                                .lineLimit(3)
+                                .frame(maxWidth: 800 * scale, alignment: .leading)
+                                .padding(.top, 4 * scale)
                         }
 
                         Spacer()
@@ -211,16 +296,10 @@ struct HeroSection: View {
                     // first row overlaps it), so centring on the raw height puts
                     // the block visibly low. Reserving the faded band lifts it
                     // to the optical centre.
-                    .padding(.bottom, geometry.size.height * 0.1 + layout.textBottomClearance)
+                    .padding(.bottom, geometry.size.height * 0.1)
                     // iPad only: the hero runs up behind the status bar and the
                     // header strip, so centre the text in what is left visible.
                     .padding(.top, layout.topInset)
-                    // With a banner over the hero's bottom band the column is
-                    // pinned to the hero's own size, so a block taller than the
-                    // space left can never grow the hero (and push the text
-                    // down over the banner). Without one it takes what is
-                    // offered, as it always has.
-                    .textColumnFrame(pinnedTo: layout.textBottomClearance > 0 ? geometry.size : nil)
                 }
             }
             .heroFrame(layout)
@@ -353,142 +432,6 @@ extension HeroSection {
 /// What differs between the tvOS hero and the iPad one. The composition —
 /// gradients, masks, text block, rotation — is one shared view; only the
 /// sizes and the frame change.
-/// Which lines the hero's text block draws; see `HeroSection.heroText`.
-struct HeroTextParts: Hashable {
-    var eyebrow = true
-    var episodeLine = true
-    var metadata = true
-    var descriptionLines = 3
-
-    static let full = HeroTextParts()
-
-    /// Tallest first: the description goes first, then the metadata row,
-    /// the channel eyebrow and the episode line (what is on, by name). The
-    /// title always stays.
-    static let fallbacks: [HeroTextParts] = [
-        full,
-        HeroTextParts(descriptionLines: 1),
-        HeroTextParts(descriptionLines: 0),
-        HeroTextParts(metadata: false, descriptionLines: 0),
-        HeroTextParts(eyebrow: false, metadata: false, descriptionLines: 0),
-        HeroTextParts(eyebrow: false, episodeLine: false, metadata: false, descriptionLines: 0),
-    ]
-}
-
-extension HeroSection {
-    /// Rating, year, runtime (or the YouTube date), and a channel's time left.
-    private var metadataRow: some View {
-        HStack(spacing: 20 * scale) {
-            if let rating = currentItem.communityRating {
-                HStack(spacing: 8 * scale) {
-                    Image("TMDBLogo")
-                        .resizable().scaledToFit()
-                        .frame(height: 24 * scale)
-                    Text(String(format: "%.1f", rating))
-                        .fontWeight(.semibold)
-                }
-            }
-
-            if let criticRating = currentItem.criticRating {
-                HStack(spacing: 6 * scale) {
-                    Text("🍅")
-                    Text("\(criticRating)%")
-                        .fontWeight(.semibold)
-                }
-            }
-
-            if isYouTubeContent {
-                // Show full date for YouTube
-                if let dateStr = DateFormatting.formatDate(currentItem.premiereDate) {
-                    Text(dateStr)
-                }
-                HStack(spacing: 6 * scale) {
-                    Image(systemName: "play.rectangle.fill")
-                    Text("YouTube")
-                }
-                .foregroundStyle(.red)
-            } else {
-                if let year = currentItem.productionYear {
-                    Text(String(year))
-                }
-
-                if let runtime = DateFormatting.formatRuntime(currentItem.runTimeTicks) {
-                    Text(runtime)
-                }
-            }
-
-            // Driven off a clock rather than the fetch, so it
-            // counts down between refreshes instead of sitting
-            // at whatever it said when the slide appeared.
-            if let stamp = currentSlide.channel {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    if let remaining = stamp.timeRemaining(at: context.date) {
-                        Text(remaining)
-                            .foregroundStyle(layout.accent)
-                            .monospacedDigit()
-                    }
-                }
-            }
-        }
-        .font(.system(size: 24 * scale, weight: .medium))
-        .foregroundStyle(.white.opacity(0.85))
-    }
-
-    /// The hero's text lines (no spacers), as `parts` asks.
-    @ViewBuilder
-    func heroText(_ parts: HeroTextParts) -> some View {
-        VStack(alignment: .leading, spacing: 20 * scale) {
-            // Channel slides say which channel before they say what
-            // is on: the programme is still the headline, because
-            // that is what a viewer is choosing between, but without
-            // this the slide is indistinguishable from a library one.
-            if parts.eyebrow, let stamp = currentSlide.channel {
-                channelEyebrow(stamp)
-            }
-
-            // Title
-            Text(displayTitle)
-                .font(.system(size: 64 * scale, weight: .bold))
-                .foregroundStyle(.white)
-                .lineLimit(2)
-                .shadow(color: .black.opacity(0.8), radius: 10 * scale, x: 0, y: 4 * scale)
-
-            // Episode info for TV shows, video title for YouTube
-            if parts.episodeLine, currentItem.type == .episode {
-                if isYouTubeContent || currentItem.hasDatedEpisodeNumbers {
-                    // YouTube: show video title
-                    Text(currentItem.name)
-                        .font(.system(size: 28 * scale, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .shadow(color: .black.opacity(0.6), radius: 4 * scale, x: 0, y: 2 * scale)
-                        .lineLimit(2)
-                } else {
-                    // Regular TV: show S:E info
-                    Text(formatEpisodeInfo(currentItem))
-                        .font(.system(size: 28 * scale, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .shadow(color: .black.opacity(0.6), radius: 4 * scale, x: 0, y: 2 * scale)
-                }
-            }
-
-            // Metadata row
-            if parts.metadata {
-                metadataRow
-            }
-
-            // Description
-            if parts.descriptionLines > 0, let overview = currentItem.overview, !overview.isEmpty {
-                Text(overview)
-                    .font(.system(size: 22 * scale))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(parts.descriptionLines)
-                    .frame(maxWidth: 800 * scale, alignment: .leading)
-                    .padding(.top, 4 * scale)
-            }
-        }
-    }
-}
-
 struct HeroLayout {
     /// Multiplier for every fixed size (type, spacing, padding). 1 on tvOS.
     var scale: CGFloat = 1
@@ -510,10 +453,6 @@ struct HeroLayout {
     /// near the top; a taller iPad hero centres it visibly low, so the iPad
     /// places it where the TV's ends up. nil centres (tvOS).
     var textTopGap: CGFloat?
-    /// Extra room kept clear under the text block, for something drawn over
-    /// the hero's bottom band (the tvOS Wrapped banner). The text truncates
-    /// rather than run under it.
-    var textBottomClearance: CGFloat = 0
     /// The countdown colour on a channel slide (each target's theme accent).
     var accent: Color
 
@@ -547,19 +486,6 @@ private extension View {
             frame(height: height)
         } else {
             aspectRatio(32/9, contentMode: .fit)
-        }
-    }
-}
-
-private extension View {
-    /// Bottom-leading text column: fixed to `size` when given, else filling
-    /// whatever the parent offers.
-    @ViewBuilder
-    func textColumnFrame(pinnedTo size: CGSize?) -> some View {
-        if let size {
-            frame(width: size.width, height: size.height, alignment: .bottomLeading)
-        } else {
-            frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
     }
 }

@@ -3,7 +3,7 @@ import OSLog
 
 private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Wrapped")
 
-/// The signed-in user's Sashimi Wrapped, shared by the Home banner, the
+/// The signed-in user's Sashimi Wrapped, shared by the Home row, the
 /// Settings entry and the story.
 @MainActor
 final class WrappedStore: ObservableObject {
@@ -22,8 +22,14 @@ final class WrappedStore: ObservableObject {
             wrapped = held.wrapped
         }
     }
-    /// Bumped by each banner dismissal, so views re-read `showsBanner`.
+    /// Bumped each time the Home row is hidden, so views re-read `showsHomeRow`.
     @Published private(set) var dismissalVersion = 0
+    /// The earlier year the story plays, or nil for this year's `wrapped`.
+    /// Left as it was when the story closes, so its content holds still
+    /// while the cover animates away.
+    @Published private(set) var storyYear: Int?
+    /// Earlier years fetched this session for `loadedScope`.
+    @Published private(set) var pastYears: [Int: Wrapped] = [:]
 
     private let service: WrappedService
     private let dismissals: WrappedDismissals
@@ -38,6 +44,12 @@ final class WrappedStore: ObservableObject {
     private var heldAnswer: HeldAnswer?
     /// Bumped by each load and by `reset()`; only the newest load may land.
     private var refreshGeneration = 0
+    /// Bumped whenever the scope's state is forgotten (`reset()` or another
+    /// user or server), so an earlier year fetched before it is dropped.
+    private var scopeGeneration = 0
+    /// Bumped by each open; a past year that lands after a newer open never
+    /// takes over the story.
+    private var openGeneration = 0
 
     private struct HeldAnswer {
         let wrapped: Wrapped?
@@ -69,8 +81,15 @@ final class WrappedStore: ObservableObject {
     /// The Settings entry and the story: an open window and an eligible viewer.
     var showsEntry: Bool { WrappedPolicy.showsEntry(wrapped) }
 
-    /// The Home banner: the entry rule, unless dismissed for this year here.
-    var showsBanner: Bool { WrappedPolicy.showsBanner(wrapped, dismissals: dismissals) }
+    /// Home's Wrapped row: the entry rule, unless hidden for this year here.
+    var showsHomeRow: Bool { WrappedPolicy.showsHomeRow(wrapped, dismissals: dismissals) }
+
+    /// The Wrapped the story plays: an earlier year opened from its card,
+    /// else this year's.
+    var storyWrapped: Wrapped? {
+        guard let storyYear else { return wrapped }
+        return pastYears[storyYear]
+    }
 
     /// Forgets the last session's year, any held answer, and closes its story.
     /// Anything still on its way belongs to that session and is dropped.
@@ -82,9 +101,12 @@ final class WrappedStore: ObservableObject {
     /// Another user or server: nothing of the last one stays, the open story
     /// included. The held answer goes first so closing the story can't apply it.
     private func forgetScope(_ scope: Scope?) {
+        scopeGeneration += 1
         heldAnswer = nil
         isStoryPresented = false
         wrapped = nil
+        storyYear = nil
+        pastYears = [:]
         lastLandedAt = nil
         loadedScope = scope
     }
@@ -128,14 +150,51 @@ final class WrappedStore: ObservableObject {
         await refresh()
     }
 
-    func dismissBanner() {
+    func hideHomeRow() {
         guard let wrapped else { return }
         dismissals.dismiss(year: wrapped.year)
         dismissalVersion += 1
     }
 
+    /// This year's story, from its Home card or Settings.
     func openStory() {
         guard showsEntry else { return }
+        openGeneration += 1
+        storyYear = nil
+        isStoryPresented = true
+    }
+
+    /// A Home card's story. This year plays at once; an earlier year is
+    /// fetched the first time (under the same scope guards as `refresh()`)
+    /// and kept for the session. A failed, missing, closed or wrong-year
+    /// answer opens nothing.
+    func openStory(year: Int) async {
+        guard showsEntry, let current = wrapped else { return }
+        if year == current.year {
+            openStory()
+            return
+        }
+        openGeneration += 1
+        let opening = openGeneration
+        if pastYears[year] == nil {
+            let generation = scopeGeneration
+            let scope = await currentScope()
+            guard scope == loadedScope, generation == scopeGeneration else { return }
+            let loaded: Wrapped?
+            do {
+                loaded = try await service.load(timeZone: timeZone().identifier, year: year)
+            } catch {
+                logger.error("Wrapped past-year load failed")
+                return
+            }
+            // Checked after the scope's own await, as `refresh()` does.
+            guard await currentScope() == scope, generation == scopeGeneration else { return }
+            guard let loaded, loaded.year == year, WrappedPolicy.showsEntry(loaded) else { return }
+            pastYears[year] = loaded
+        }
+        // Another card or Settings opened meanwhile, or a story is up: leave it.
+        guard opening == openGeneration, !isStoryPresented, showsEntry else { return }
+        storyYear = year
         isStoryPresented = true
     }
 

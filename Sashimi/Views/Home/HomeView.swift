@@ -8,7 +8,7 @@ struct HomeView: View {
     /// the rail (which grabbed it while the hero was still loading).
     var onHeroReady: (() -> Void)?
     /// Hands focus to Home's default through the parent's rail-drift guard;
-    /// used when "Not now" removes the focused Wrapped banner.
+    /// used when "Hide Wrapped" removes the focused Wrapped row.
     var onFocusHomeDefault: (() -> Void)?
     @StateObject private var viewModel = HomeViewModel()
     @Environment(\.scenePhase) private var scenePhase
@@ -38,13 +38,10 @@ struct HomeView: View {
     @State private var heroHeight: CGFloat = 500
     // The id of the item scrolled to the top (0 = hero reveal spacer = "at top").
     @State private var homeTopID: Int?
+    @ObservedObject private var wrappedStore = WrappedStore.shared
     /// Stands in for `focusNamespace` when there is none (previews), so the
     /// rows' default-focus modifier never changes the view's identity.
     @Namespace private var standaloneScope
-    /// The Wrapped banner, which takes the hero's bottom band while it shows.
-    @ObservedObject private var wrappedStore = WrappedStore.shared
-    /// Measured once drawn; seeded near the real height.
-    @State private var wrappedBannerHeight: CGFloat = 112
 
     // Order libraries according to settings
 
@@ -66,7 +63,7 @@ struct HomeView: View {
                         slides: heroSlides,
                         libraryNames: viewModel.heroItemLibraryNames,
                         currentIndex: $heroIndex,
-                        layout: heroReveal.heroLayout
+                        layout: .tv
                     )
                     .overlay(Color.black.opacity(heroScrollFade))
                     .background(
@@ -92,19 +89,25 @@ struct HomeView: View {
                         // (a touch less than the hero height so the first row
                         // overlaps the hero's faded bottom edge). id 0 = "at top".
                         Color.clear
-                            .frame(height: heroReveal.spacerHeight)
+                            .frame(height: max(0, heroHeight - 48))
                             .id(0)
 
-                        // Sashimi Wrapped, while the year's window is open. Its
-                        // own section, and never the default: the first row
-                        // below keeps that, and "Not now" sends focus there
-                        // through the parent's guard rather than let the engine
-                        // drop it on the rail.
-                        TVWrappedHomeBanner(onDismissed: { onFocusHomeDefault?() })
-                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                                if height > 0 { wrappedBannerHeight = height }
+                        // Sashimi Wrapped, while the year's window is open:
+                        // pinned above every row and Home's default focus, so
+                        // launch never scrolls the rows over the hero's text.
+                        // Focusing it scrolls back to the top; "Hide Wrapped"
+                        // sends focus to the first row through the parent's
+                        // guard rather than let the engine drop it on the rail,
+                        // and scrolls back to the top so nothing is left
+                        // riding over the hero.
+                        TVWrappedHomeRow(
+                            focusScope: focusNamespace,
+                            onFocused: scrollToTop,
+                            onHidden: {
+                                onFocusHomeDefault?()
+                                DispatchQueue.main.async { scrollToTop() }
                             }
-                            .focusSection()
+                        )
 
                         // Rows in settings order; the hero is a fixed backdrop, so
                         // its config is skipped here. Each row is id'd so the scroll
@@ -409,15 +412,15 @@ struct HomeView: View {
 // MARK: - Default focus
 
 extension HomeView {
-    /// Where the rows start over the hero; the banner takes its bottom band.
-    private var heroReveal: HomeHeroReveal {
-        let showsBanner = wrappedStore.showsBanner && wrappedStore.wrapped != nil
-        return HomeHeroReveal(heroHeight: heroHeight, bannerHeight: showsBanner ? wrappedBannerHeight : nil)
+    /// The first row on screen: Home's default focus unless the Wrapped row shows.
+    private var defaultRowID: String? {
+        HomeDefaultFocusRow.id(in: homeSettings.rowConfigs,
+                               wrappedShows: wrappedStore.showsHomeRow && wrappedStore.wrapped != nil,
+                               isOnScreen: rowIsOnScreen)
     }
 
-    /// The first row on screen: Home's default focus, below the banner.
-    private var defaultRowID: String? {
-        HomeDefaultFocusRow.id(in: homeSettings.rowConfigs, isOnScreen: rowIsOnScreen)
+    private func scrollToTop() {
+        withAnimation(.easeOut(duration: 0.3)) { homeTopID = 0 }
     }
 
     /// Whether `rowView(for:)` draws anything for `config`; keep the two in step.

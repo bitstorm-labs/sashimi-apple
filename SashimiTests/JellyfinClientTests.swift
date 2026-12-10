@@ -31,7 +31,9 @@ final class JellyfinClientTests: XCTestCase {
     }
 
     func testPlaybackURLConstruction() async {
-        let client = JellyfinClient.shared
+        // A client of its own: left on the shared one, a LAN address outlives
+        // the test and later tests' shared-client calls hang on it.
+        let client = JellyfinClient()
         await client.configure(serverURL: URL(string: "http://192.168.1.100:8096")!, accessToken: "test-token")
 
         let playbackURL = await client.getPlaybackURL(

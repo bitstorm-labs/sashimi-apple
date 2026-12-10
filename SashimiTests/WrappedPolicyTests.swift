@@ -72,18 +72,31 @@ final class WrappedPolicyTests: XCTestCase {
         XCTAssertFalse(WrappedPolicy.showsEntry(try decode(WrappedFixtures.closedJSON)))
     }
 
-    func testBannerDismissalIsPerYear() throws {
+    /// The row's cards: this year first, then the earlier years as sent.
+    func testRowYearsAreThisYearThenThePastYears() throws {
+        XCTAssertEqual(WrappedPolicy.rowYears(for: try decode(WrappedFixtures.withPastYearsJSON)), [2026, 2025, 2024])
+        XCTAssertEqual(WrappedPolicy.rowYears(for: try decode(WrappedFixtures.fullJSON)), [2026])
+    }
+
+    /// A server slip (this year listed again, or a repeat) never doubles a card.
+    func testRowYearsNeverRepeatAYear() throws {
+        let json = WrappedFixtures.fullJSON.replacingOccurrences(
+            of: #""longestStreakDays":23}"#, with: #""longestStreakDays":23,"pastYears":[2026,2025,2025]}"#)
+        XCTAssertEqual(WrappedPolicy.rowYears(for: try decode(json)), [2026, 2025])
+    }
+
+    func testHidingTheHomeRowIsPerYear() throws {
         let defaults = suite()
         let full = try decode(WrappedFixtures.fullJSON)
         let dismissals = WrappedDismissals(defaults: defaults)
-        XCTAssertTrue(WrappedPolicy.showsBanner(full, dismissals: dismissals))
+        XCTAssertTrue(WrappedPolicy.showsHomeRow(full, dismissals: dismissals))
         dismissals.dismiss(year: 2026)
         XCTAssertEqual(WrappedDismissals.key(year: 2026), "wrappedDismissed.2026")
-        XCTAssertFalse(WrappedPolicy.showsBanner(full, dismissals: dismissals))
-        XCTAssertFalse(WrappedPolicy.showsBanner(full, dismissals: WrappedDismissals(defaults: defaults)))
+        XCTAssertFalse(WrappedPolicy.showsHomeRow(full, dismissals: dismissals))
+        XCTAssertFalse(WrappedPolicy.showsHomeRow(full, dismissals: WrappedDismissals(defaults: defaults)))
         let next = try decode(WrappedFixtures.fullJSON.replacingOccurrences(of: #""year":2026"#, with: #""year":2027"#))
-        XCTAssertTrue(WrappedPolicy.showsBanner(next, dismissals: dismissals))
-        XCTAssertFalse(WrappedPolicy.showsBanner(nil, dismissals: dismissals))
+        XCTAssertTrue(WrappedPolicy.showsHomeRow(next, dismissals: dismissals))
+        XCTAssertFalse(WrappedPolicy.showsHomeRow(nil, dismissals: dismissals))
     }
 
     func testPosterCardFallsBackToItsFixedColour() throws {

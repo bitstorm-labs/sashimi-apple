@@ -40,4 +40,11 @@ final class WrappedFormatTests: XCTestCase {
         XCTAssertEqual(WrappedFormat.introTitle(year: 2026), "Your 2026, wrapped")
         XCTAssertEqual(WrappedFormat.entryTitle(year: 2026), "Your 2026 Wrapped")
     }
+
+    /// Home's Wrapped card, worded as on Roku and Android.
+    func testHomeCardCopy() {
+        XCTAssertEqual(WrappedFormat.homeCardTitle(year: 2026), "Your 2026, wrapped")
+        XCTAssertEqual(WrappedFormat.homeCardTitle(year: 2027), "Your 2027, wrapped")
+        XCTAssertEqual(WrappedFormat.homeCardCaption, "See your year on Sashimi")
+    }
 }

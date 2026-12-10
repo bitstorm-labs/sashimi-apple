@@ -43,7 +43,7 @@ final class WrappedStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertNil(store.wrapped)
         XCTAssertFalse(store.showsEntry)
-        XCTAssertFalse(store.showsBanner)
+        XCTAssertFalse(store.showsHomeRow)
     }
 
     func testAFirstLoadErrorHidesEverything() async throws {
@@ -52,7 +52,7 @@ final class WrappedStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertNil(store.wrapped)
         XCTAssertFalse(store.showsEntry)
-        XCTAssertFalse(store.showsBanner)
+        XCTAssertFalse(store.showsHomeRow)
     }
 
     /// A blip after the year landed is not "no Wrapped": the year stays.
@@ -64,7 +64,7 @@ final class WrappedStoreTests: XCTestCase {
         XCTAssertEqual(JellyfinRouteStub.requests("GET", path).count, 2)
         XCTAssertEqual(store.wrapped?.episodes, 2237)
         XCTAssertTrue(store.showsEntry)
-        XCTAssertTrue(store.showsBanner)
+        XCTAssertTrue(store.showsHomeRow)
     }
 
     /// A real answer that hides Wrapped (here a 404) still hides it.
@@ -170,25 +170,25 @@ final class WrappedStoreTests: XCTestCase {
         await store.refresh()
         XCTAssertNotNil(store.wrapped)
         XCTAssertFalse(store.showsEntry)
-        XCTAssertFalse(store.showsBanner)
+        XCTAssertFalse(store.showsHomeRow)
     }
 
-    func testAnOpenYearShowsTheBannerUntilDismissed() async throws {
+    func testAnOpenYearShowsTheHomeRowUntilHidden() async throws {
         JellyfinRouteStub.routes["GET \(path)"] = (200, WrappedFixtures.fullJSON)
         let client = try client()
         let store = try store(client)
         await store.refresh()
-        XCTAssertTrue(store.showsBanner)
+        XCTAssertTrue(store.showsHomeRow)
         XCTAssertTrue(store.showsEntry)
         let version = store.dismissalVersion
-        store.dismissBanner()
-        XCTAssertFalse(store.showsBanner)
+        store.hideHomeRow()
+        XCTAssertFalse(store.showsHomeRow)
         XCTAssertTrue(store.showsEntry, "the Settings entry is never dismissed")
         XCTAssertGreaterThan(store.dismissalVersion, version)
 
         let again = try self.store(client)
         await again.refresh()
-        XCTAssertFalse(again.showsBanner, "dismissal is remembered for the year")
+        XCTAssertFalse(again.showsHomeRow, "dismissal is remembered for the year")
         XCTAssertTrue(again.showsEntry)
     }
 

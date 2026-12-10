@@ -10,6 +10,12 @@ enum WrappedDemo {
         ProcessInfo.processInfo.environment["SASHIMI_WRAPPED_DEMO"]
     }
 
+    /// `SASHIMI_WRAPPED_DEMO_HOME` set: the demo opens on its stand-in Home
+    /// (the Wrapped row) rather than playing the story at launch.
+    static var startsOnHome: Bool {
+        ProcessInfo.processInfo.environment["SASHIMI_WRAPPED_DEMO_HOME"] != nil
+    }
+
     static func wrapped(_ name: String) -> Wrapped? {
         guard let json = fixtures[name] else { return nil }
         return try? JSONDecoder().decode(Wrapped.self, from: Data(json.utf8))
@@ -40,7 +46,9 @@ enum WrappedDemo {
     private static let window = #"{"opens":"2026-12-01","closes":"2027-01-07","open":true}"#
 
     private static let fixtures: [String: String] = [
-        // The owner's mockup: every card, an unmatched third show and movie.
+        // The owner's mockup: every card, an unmatched third show and movie,
+        // and two earlier years on the Home row (their cards play this year's
+        // demo story: nothing is requested).
         "full": """
         {"year":2026,"window":\(window),"preview":false,"eligible":true,"since":"2026-01-26",
         "totalSeconds":2840400,"episodes":2237,"movies":20,
@@ -52,7 +60,8 @@ enum WrappedDemo {
         {"id":"demo-s5","name":"Bewitched","seconds":60000}],
         "movieOfYear":{"id":null,"name":"The King's Speech","plays":11},
         "topGenre":"Drama","viewerType":"night_owl","peakHour":22,
-        "biggestDay":{"date":"2026-08-09","seconds":25200},"longestStreakDays":23}
+        "biggestDay":{"date":"2026-08-09","seconds":25200},"longestStreakDays":23,
+        "pastYears":[2025,2024]}
         """,
         // No shows: the movie takes card 4's place and the poster colour.
         "noshows": """

@@ -13,7 +13,7 @@ struct MobileContinueWatchingCard: View {
     init(
         item: BaseItemDto,
         libraryName: String? = nil,
-        width: CGFloat = 280,
+        width: CGFloat = MobileSizing.homeContinueWatchingWidth,
         artwork: Image? = nil
     ) {
         self.item = item
@@ -266,7 +266,7 @@ struct MobileContinueWatchingRow<Destination: View>: View {
         title: String = "Continue Watching",
         items: [BaseItemDto],
         libraryNames: [String: String]? = nil,
-        cardWidth: CGFloat = 280,
+        cardWidth: CGFloat = MobileSizing.homeContinueWatchingWidth,
         onRemove: ((BaseItemDto) -> Void)? = nil,
         @ViewBuilder destination: @escaping (BaseItemDto) -> Destination
     ) {
