@@ -5,10 +5,12 @@ import SwiftUI
 /// Wrapped" hides it for this year on this device. `onHidden` runs just
 /// before the row goes, so Home can arm its rail-drift guard and send focus to
 /// its default (the first real row) rather than let the engine drop it on the
-/// rail. `isFocusable` stays false until the launch focus handoff has finished,
-/// so launch focus can never land on the card.
+/// rail. While it shows, the card is Home's default focus (`focusScope`), so
+/// launch focus lands on it with the hero's text in full view above it.
+/// `onFocused` lets Home scroll back to the top whenever the card has focus.
 struct TVWrappedHomeRow: View {
-    var isFocusable = true
+    var focusScope: Namespace.ID?
+    var onFocused: () -> Void = {}
     var onHidden: () -> Void = {}
     @ObservedObject private var store = WrappedStore.shared
 
@@ -16,7 +18,8 @@ struct TVWrappedHomeRow: View {
         // `dismissalVersion` is published, so hiding re-reads `showsHomeRow`
         // and the row leaves the tree.
         if store.showsHomeRow, let wrapped = store.wrapped {
-            TVWrappedRow(wrapped: wrapped, isFocusable: isFocusable, onOpen: store.openStory, onHide: {
+            TVWrappedRow(wrapped: wrapped, focusScope: focusScope, onFocused: onFocused,
+                         onOpen: store.openStory, onHide: {
                 // Guard first, as the banner's "Not now" did (#920): the
                 // parent defers only its focus reset to the next runloop.
                 onHidden()
@@ -27,16 +30,19 @@ struct TVWrappedHomeRow: View {
 }
 
 /// The row itself, given its year: one wide card, no row title (the card
-/// names itself), laid out like the other Home rows. It never claims default
-/// focus; Home's first real row keeps that, one Down from here.
+/// names itself), laid out like the other Home rows. Given a `focusScope`, the
+/// card prefers default focus in it.
 struct TVWrappedRow: View {
     let wrapped: Wrapped
-    var isFocusable = true
+    var focusScope: Namespace.ID?
+    var onFocused: () -> Void = {}
     let onOpen: () -> Void
     let onHide: () -> Void
+    @Namespace private var ownScope
 
     var body: some View {
-        TVWrappedCard(wrapped: wrapped, isFocusable: isFocusable, onOpen: onOpen, onHide: onHide)
+        TVWrappedCard(wrapped: wrapped, onFocused: onFocused, onOpen: onOpen, onHide: onHide)
+            .prefersDefaultFocus(focusScope != nil, in: focusScope ?? ownScope)
             .padding(.horizontal, 80)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -48,7 +54,7 @@ struct TVWrappedRow: View {
 /// Wrapped". The same 900x180 tile Roku draws, focused like the other cards.
 struct TVWrappedCard: View {
     let wrapped: Wrapped
-    var isFocusable = true
+    var onFocused: () -> Void = {}
     let onOpen: () -> Void
     let onHide: () -> Void
     @FocusState private var isFocused: Bool
@@ -97,9 +103,10 @@ struct TVWrappedCard: View {
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
-        // A disabled button can't take focus; the custom style keeps its look.
-        .disabled(!isFocusable)
         .focused($isFocused)
+        .onChange(of: isFocused) { _, focused in
+            if focused { onFocused() }
+        }
         .contextMenu {
             Button(action: onHide) {
                 Label("Hide Wrapped", systemImage: "eye.slash")
@@ -129,8 +136,8 @@ struct TVWrappedSettingsRow: View {
 /// Debug builds only, with `SASHIMI_WRAPPED_DEMO` set: a stand-in Home (the
 /// Wrapped row over a placeholder Continue Watching row) and the Settings row,
 /// with no server. The story plays at launch unless `SASHIMI_WRAPPED_DEMO_HOME`
-/// is set. The placeholder row takes launch focus, as Home's first real row
-/// does; "Hide Wrapped" hands focus back to it.
+/// is set. The card takes launch focus, as on Home; "Hide Wrapped" hands focus
+/// to the placeholder row.
 struct TVWrappedDemoRoot: View {
     let wrapped: Wrapped
     @State private var isStoryPresented = !WrappedDemo.startsOnHome
@@ -144,7 +151,7 @@ struct TVWrappedDemoRoot: View {
                 .font(.system(size: 48, weight: .bold))
                 .padding(.horizontal, 80)
             if !rowHidden {
-                TVWrappedRow(wrapped: wrapped, onOpen: { isStoryPresented = true }, onHide: {
+                TVWrappedRow(wrapped: wrapped, focusScope: demoScope, onOpen: { isStoryPresented = true }, onHide: {
                     rowHidden = true
                     DispatchQueue.main.async { resetFocus(in: demoScope) }
                 })
@@ -184,7 +191,7 @@ struct TVWrappedDemoRoot: View {
                             .frame(width: 440, height: 248)
                     }
                     .buttonStyle(.card)
-                    .prefersDefaultFocus(index == 0, in: demoScope)
+                    .prefersDefaultFocus(rowHidden && index == 0, in: demoScope)
                 }
             }
             .padding(.horizontal, 80)

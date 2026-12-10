@@ -394,7 +394,7 @@ struct MainTabView: View {
     private var content: some View {
         switch selection {
         case .home, .avatar:
-            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault, launchFocusSettled: didInitialHomeFocus)
+            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
         case .finTV:
             GuideView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
         case .search:
@@ -414,7 +414,7 @@ struct MainTabView: View {
                 LibraryDetailView(library: LibraryView_Model(from: lib))
                     .id(id)  // rebuild the grid when switching libraries
             } else {
-                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault, launchFocusSettled: didInitialHomeFocus)
+                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
             }
         }
     }

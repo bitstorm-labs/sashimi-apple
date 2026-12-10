@@ -10,9 +10,6 @@ struct HomeView: View {
     /// Hands focus to Home's default through the parent's rail-drift guard;
     /// used when "Hide Wrapped" removes the focused Wrapped row.
     var onFocusHomeDefault: (() -> Void)?
-    /// False until MainTabView's launch focus handoff has finished: the Wrapped
-    /// card can't take focus before then, so launch focus never lands on it.
-    var launchFocusSettled = true
     @StateObject private var viewModel = HomeViewModel()
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var channelsViewModel = ChannelsViewModel()
@@ -41,6 +38,11 @@ struct HomeView: View {
     @State private var heroHeight: CGFloat = 500
     // The id of the item scrolled to the top (0 = hero reveal spacer = "at top").
     @State private var homeTopID: Int?
+    /// How far the rows have scrolled up over the hero, from the reveal
+    /// spacer's position (its lowest seen = the top).
+    @State private var spacerRestY: CGFloat?
+    @State private var heroScrolledBy: CGFloat = 0
+    @ObservedObject private var wrappedStore = WrappedStore.shared
     /// Stands in for `focusNamespace` when there is none (previews), so the
     /// rows' default-focus modifier never changes the view's identity.
     @Namespace private var standaloneScope
@@ -67,7 +69,8 @@ struct HomeView: View {
                         currentIndex: $heroIndex,
                         layout: .tv
                     )
-                    .overlay(Color.black.opacity(heroScrollFade))
+                    .overlay(Color.black.opacity(
+                        max(heroScrollFade, HomeHeroFade.opacity(scrolledBy: heroScrolledBy, topRowIsPastHero: false))))
                     .background(
                         GeometryReader { geo in
                             Color.clear
@@ -92,14 +95,29 @@ struct HomeView: View {
                         // overlaps the hero's faded bottom edge). id 0 = "at top".
                         Color.clear
                             .frame(height: max(0, heroHeight - 48))
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { y in
+                                let rest = max(spacerRestY ?? y, y)
+                                spacerRestY = rest
+                                heroScrolledBy = rest - y
+                            }
                             .id(0)
 
                         // Sashimi Wrapped, while the year's window is open:
-                        // pinned above every row, and never the default. The
-                        // first row below keeps that (one Up away), and "Hide
-                        // Wrapped" sends focus there through the parent's guard
-                        // rather than let the engine drop it on the rail.
-                        TVWrappedHomeRow(isFocusable: launchFocusSettled, onHidden: { onFocusHomeDefault?() })
+                        // pinned above every row and Home's default focus, so
+                        // launch never scrolls the rows over the hero's text.
+                        // Focusing it scrolls back to the top; "Hide Wrapped"
+                        // sends focus to the first row through the parent's
+                        // guard rather than let the engine drop it on the rail,
+                        // and scrolls back to the top so nothing is left
+                        // riding over the hero.
+                        TVWrappedHomeRow(
+                            focusScope: focusNamespace,
+                            onFocused: scrollToTop,
+                            onHidden: {
+                                onFocusHomeDefault?()
+                                DispatchQueue.main.async { scrollToTop() }
+                            }
+                        )
 
                         // Rows in settings order; the hero is a fixed backdrop, so
                         // its config is skipped here. Each row is id'd so the scroll
@@ -404,9 +422,15 @@ struct HomeView: View {
 // MARK: - Default focus
 
 extension HomeView {
-    /// The first row on screen: Home's default focus, below the Wrapped row.
+    /// The first row on screen: Home's default focus unless the Wrapped row shows.
     private var defaultRowID: String? {
-        HomeDefaultFocusRow.id(in: homeSettings.rowConfigs, isOnScreen: rowIsOnScreen)
+        HomeDefaultFocusRow.id(in: homeSettings.rowConfigs,
+                               wrappedShows: wrappedStore.showsHomeRow && wrappedStore.wrapped != nil,
+                               isOnScreen: rowIsOnScreen)
+    }
+
+    private func scrollToTop() {
+        withAnimation(.easeOut(duration: 0.3)) { homeTopID = 0 }
     }
 
     /// Whether `rowView(for:)` draws anything for `config`; keep the two in step.

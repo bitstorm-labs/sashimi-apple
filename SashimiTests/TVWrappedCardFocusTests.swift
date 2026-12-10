@@ -3,26 +3,20 @@ import UIKit
 import XCTest
 @testable import Sashimi
 
-/// Home's Wrapped card stays out of focus until MainTabView's launch handoff
-/// has finished, so launch focus can never land on it; after that it is an
-/// ordinary focusable card.
+/// Home's Wrapped card is an ordinary focusable card: alone on screen, the
+/// engine focuses it (Home makes it the default focus while it shows).
 @MainActor
 final class TVWrappedCardFocusTests: XCTestCase {
-    func testTheCardCannotTakeFocusBeforeTheLaunchHandoff() async throws {
-        let focused = try await cardTakesFocus(isFocusable: false)
-        XCTAssertFalse(focused, "Launch focus could land on the Wrapped card")
-    }
-
-    func testTheCardTakesFocusOnceTheHandoffHasFinished() async throws {
-        let focused = try await cardTakesFocus(isFocusable: true)
-        XCTAssertTrue(focused, "The Wrapped card should be reachable after launch")
+    func testTheCardTakesFocus() async throws {
+        let focused = try await cardTakesFocus()
+        XCTAssertTrue(focused, "The Wrapped card should take focus")
     }
 
     /// Hosts the card alone (the only thing that could take focus) and waits
     /// up to 2 s for the engine to focus something.
-    private func cardTakesFocus(isFocusable: Bool) async throws -> Bool {
+    private func cardTakesFocus() async throws -> Bool {
         let wrapped = try JSONDecoder().decode(Wrapped.self, from: Data(WrappedFixtures.fullJSON.utf8))
-        let card = TVWrappedCard(wrapped: wrapped, isFocusable: isFocusable, onOpen: {}, onHide: {})
+        let card = TVWrappedCard(wrapped: wrapped, onOpen: {}, onHide: {})
         let host = UIHostingController(rootView: card)
         let scene = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
