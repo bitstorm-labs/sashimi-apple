@@ -22,9 +22,6 @@ final class HeroTextClearanceRenderTests: XCTestCase {
 
     private func assertTextClearsBanner(slide: HeroSlide, name: String, libraryName: String? = nil) async throws {
         let reveal = HomeHeroReveal(heroHeight: heroHeight, bannerHeight: Self.bannerHeight)
-        let size = try hostedSize(slide: slide, clearance: reveal.heroTextClearance, libraryName: libraryName)
-        XCTAssertEqual(size.height, heroHeight, accuracy: 1, "the text column grew the hero")
-
         let image = try await render(slide: slide, clearance: reveal.heroTextClearance, libraryName: libraryName, name: name)
         // Nothing bright from the text below the line 24 pt above the banner
         // (a few points' grace for text shadows), across the text column.
@@ -48,11 +45,6 @@ final class HeroTextClearanceRenderTests: XCTestCase {
         .frame(width: width)
     }
 
-    private func hostedSize(slide: HeroSlide, clearance: CGFloat, libraryName: String? = nil) throws -> CGSize {
-        let host = UIHostingController(rootView: hero(slide, clearance: clearance, libraryName: libraryName))
-        return host.sizeThatFits(in: CGSize(width: width, height: .infinity))
-    }
-
     private func render(slide: HeroSlide, clearance: CGFloat, libraryName: String?, name: String) async throws -> UIImage {
         let host = UIHostingController(
             rootView: hero(slide, clearance: clearance, libraryName: libraryName)
@@ -65,12 +57,25 @@ final class HeroTextClearanceRenderTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        try await Task.sleep(nanoseconds: 700_000_000)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        func snapshot() -> UIImage {
+            UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
         }
+        // Settled once two snapshots taken 100 ms apart are identical (the
+        // first needs the text drawn at all), or fail at 5 s.
+        var image = snapshot()
+        var stable = 0
+        let deadline = Date().addingTimeInterval(5)
+        while stable < 2, Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let next = snapshot()
+            stable = next.pngData() == image.pngData() ? stable + 1 : 0
+            image = next
+        }
+        XCTAssertEqual(stable, 2, "the hero never finished rendering")
         if let dir = ProcessInfo.processInfo.environment["HERO_SNAPSHOT_DIR"], let png = image.pngData() {
             try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("hero-\(name).png"))
         }

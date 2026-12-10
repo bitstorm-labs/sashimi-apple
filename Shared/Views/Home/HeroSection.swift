@@ -153,9 +153,8 @@ struct HeroSection: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
                         .frame(
                             width: layout.imageWidth(in: geometry.size),
-                            height: max(0, geometry.size.height - layout.imageTopInset)
+                            height: geometry.size.height
                         )
-                        .padding(.top, layout.imageTopInset)
                         .transition(.opacity)
                         .animation(.easeInOut(duration: 0.6), value: currentItem.id)
                     }
@@ -216,10 +215,12 @@ struct HeroSection: View {
                     // iPad only: the hero runs up behind the status bar and the
                     // header strip, so centre the text in what is left visible.
                     .padding(.top, layout.topInset)
-                    // The text gets the box that is left and nothing more: a
-                    // block taller than it must never grow the hero (which
-                    // would push the text down over whatever sits below).
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    // With a banner over the hero's bottom band the column is
+                    // pinned to the hero's own size, so a block taller than the
+                    // space left can never grow the hero (and push the text
+                    // down over the banner). Without one it takes what is
+                    // offered, as it always has.
+                    .textColumnFrame(pinnedTo: layout.textBottomClearance > 0 ? geometry.size : nil)
                 }
             }
             .heroFrame(layout)
@@ -500,11 +501,6 @@ struct HeroLayout {
     /// 16:9 backdrop needs to fill the hero's height (an iPad in portrait).
     /// Off on tvOS, whose 32:9 frame never needs it.
     var widensImageToFillHeight = false
-    /// Space kept clear above the backdrop picture. The hero bleeds to the
-    /// top edge of the screen, but TVs commonly overscan that edge (tvOS's
-    /// top safe-area inset is 60pt), which cut the top off backdrops whose
-    /// subject sits high. The dark hero background still runs to the edge.
-    var imageTopInset: CGFloat = 0
     /// Feather the picture's top edge (#787): the iPad picture sits under the
     /// status bar and header, where a hard top line showed. Off on tvOS, whose
     /// picture is flush to the screen's top: a feather there drew a dark strip.
@@ -528,10 +524,9 @@ struct HeroLayout {
     }
 
     /// Points a 16:9 backdrop actually occupies: it is drawn `.fit` in a
-    /// box `imageWidth` wide and `height - imageTopInset` tall.
+    /// box `imageWidth` wide and as tall as the hero.
     func displayedImagePoints(in size: CGSize) -> CGFloat {
-        let boxHeight = max(0, size.height - imageTopInset)
-        return min(imageWidth(in: size), boxHeight * 16 / 9)
+        return min(imageWidth(in: size), size.height * 16 / 9)
     }
 
     /// The pixel width to request for the backdrop.
@@ -552,6 +547,19 @@ private extension View {
             frame(height: height)
         } else {
             aspectRatio(32/9, contentMode: .fit)
+        }
+    }
+}
+
+private extension View {
+    /// Bottom-leading text column: fixed to `size` when given, else filling
+    /// whatever the parent offers.
+    @ViewBuilder
+    func textColumnFrame(pinnedTo size: CGSize?) -> some View {
+        if let size {
+            frame(width: size.width, height: size.height, alignment: .bottomLeading)
+        } else {
+            frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
     }
 }
