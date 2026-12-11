@@ -173,6 +173,39 @@ final class PlaybackEngineProfileTests: XCTestCase {
         XCTAssertEqual(range?["IsRequired"] as? Bool, false)
     }
 
+    // MARK: - HEVC sample-entry tag
+
+    func testHEVCProfileRequiresAnAVPlayerRenderableTag() async {
+        // An `hev1` MP4 direct-played as audio over a black screen. Listing
+        // only hvc1/dvh1 makes Jellyfin answer VideoCodecTagNotSupported, a
+        // direct-stream reason: a copy remux re-tagged hvc1, not a re-encode.
+        for supportsDolbyVision in [false, true] {
+            let profile = await JellyfinClient.shared.videoDeviceProfile(
+                engine: .avFoundation, streamingBitrate: 100_000_000, maxWidth: nil,
+                supportsDolbyVision: supportsDolbyVision
+            )
+            let codecProfiles = (profile["CodecProfiles"] as? [[String: Any]]) ?? []
+            let tag = codecProfiles
+                .filter { ($0["Codec"] as? String) == "hevc" }
+                .flatMap { ($0["Conditions"] as? [[String: Any]]) ?? [] }
+                .first { ($0["Property"] as? String) == "VideoCodecTag" }
+            XCTAssertEqual(tag?["Condition"] as? String, "EqualsAny")
+            let tags = Set(((tag?["Value"] as? String) ?? "").split(separator: "|").map(String.init))
+            XCTAssertEqual(tags, ["hvc1", "dvh1"])
+            XCTAssertFalse(tags.contains("hev1"))
+            // Not required: MKV sources report no tag and must keep copying.
+            XCTAssertEqual(tag?["IsRequired"] as? Bool, false)
+        }
+    }
+
+    func testVLCProfileHasNoCodecTagCondition() async {
+        // libVLC decodes hev1 fine; the tag rule is AVPlayer-only.
+        let profile = await JellyfinClient.shared.videoDeviceProfile(
+            engine: .vlc, streamingBitrate: 100_000_000, maxWidth: nil
+        )
+        XCTAssertTrue(conditions(profile, property: "VideoCodecTag").isEmpty)
+    }
+
     func testRangeConditionAndWidthConditionCoexist() async {
         let profile = await JellyfinClient.shared.videoDeviceProfile(
             engine: .avFoundation, streamingBitrate: 8_000_000, maxWidth: 1280, supportsDolbyVision: false

@@ -1603,19 +1603,43 @@ actor JellyfinClient {
         return supportsDolbyVision ? base + ["DOVI"] : base
     }
 
-    /// The VideoRangeType condition on HEVC. `IsRequired: false` so a stream
-    /// whose range the server could not determine still direct-plays, as it
-    /// did before this condition existed.
+    /// HEVC sample-entry tags AVPlayer renders when it plays a file directly.
+    /// `hev1` (and `dvhe`) carry the parameter sets in-band, which AVPlayer
+    /// refuses: the audio plays over a black screen. A WEB-DL MP4 tagged
+    /// `hev1` did exactly that at Auto while every lower tier (a transcode)
+    /// worked.
+    static let supportedHEVCCodecTags = ["hvc1", "dvh1"]
+
+    /// The HEVC codec profile: dynamic range and sample-entry tag.
+    ///
+    /// Both conditions are `IsRequired: false`, so a stream whose range or tag
+    /// the server could not determine still direct-plays, as it did before
+    /// they existed. MKV sources report no tag, so they are unaffected.
+    ///
+    /// A tag mismatch is a DIRECT-STREAM reason in Jellyfin
+    /// (`StreamBuilder.DirectStreamReasons` includes
+    /// `VideoCodecTagNotSupported`): the server remuxes with the video copied
+    /// and re-tagged `hvc1`, never re-encoding it. Measured on the server: an
+    /// HEVC MP4 failing the tag condition → FFmpeg.Remux, `-codec:v:0 copy
+    /// -tag:v:0 hvc1`; a DV MKV → `copy`, as before.
     static func videoRangeCodecProfile(supportsDolbyVision: Bool) -> [String: Any] {
         [
             "Type": "Video",
             "Codec": "hevc",
-            "Conditions": [[
-                "Condition": "EqualsAny",
-                "Property": "VideoRangeType",
-                "Value": supportedHEVCRangeTypes(supportsDolbyVision: supportsDolbyVision).joined(separator: "|"),
-                "IsRequired": false
-            ]]
+            "Conditions": [
+                [
+                    "Condition": "EqualsAny",
+                    "Property": "VideoRangeType",
+                    "Value": supportedHEVCRangeTypes(supportsDolbyVision: supportsDolbyVision).joined(separator: "|"),
+                    "IsRequired": false
+                ],
+                [
+                    "Condition": "EqualsAny",
+                    "Property": "VideoCodecTag",
+                    "Value": supportedHEVCCodecTags.joined(separator: "|"),
+                    "IsRequired": false
+                ]
+            ]
         ]
     }
 
