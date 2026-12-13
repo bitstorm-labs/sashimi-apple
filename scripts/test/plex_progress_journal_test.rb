@@ -27,7 +27,7 @@ TOKEN = "Tk9Zz8Yy7Xx6Ww5Vv4Uu"
 # is what keeps other rows.
 class FakePlex
   attr_reader :calls, :items, :history
-  attr_accessor :ignore_progress, :devices, :accounts, :root, :machine
+  attr_accessor :ignore_progress, :ignore_sort, :devices, :accounts, :root, :machine
 
   def initialize(page_size: 1000)
     @machine = MACHINE
@@ -149,7 +149,8 @@ class FakePlex
   def history_page(headers)
     start = headers.fetch("X-Plex-Container-Start", "0").to_i
     size = [headers.fetch("X-Plex-Container-Size", "50").to_i, @page_size].min
-    rows = @history.sort_by { |r| -r["viewedAt"] }[start, size] || [] # sort=viewedAt:desc
+    ordered = @ignore_sort ? @history.sort_by { |r| r["viewedAt"] } : @history.sort_by { |r| -r["viewedAt"] }
+    rows = ordered[start, size] || [] # sort=viewedAt:desc unless ignore_sort (oldest first)
     { "MediaContainer" => { "size" => rows.size, "totalSize" => @history.size, "Metadata" => rows } }
   end
 end
@@ -294,6 +295,20 @@ class PlexProgressJournalTest < Minitest::Test
     assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
     starts = plex.calls.select { |c| c[1] == "/status/sessions/history/all" }.map { |c| c[3]["X-Plex-Container-Start"] }
     assert_equal ["0"], starts.uniq # the first page already reaches pre-session rows
+  end
+
+  def test_history_paging_continues_when_server_ignores_sort
+    plex = FakePlex.new(page_size: 1)
+    plex.ignore_sort = true # oldest first: page 1 is the old row, page 2 the session row
+    plex.add_item("10", view_count: 1)
+    old = plex.add_history("10", viewed_at: SESSION_START - 86_400)
+    mine = plex.add_history("10", viewed_at: SESSION_START + 10)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 1) }))
+
+    assert ok, out
+    assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
+    assert_equal ["/status/sessions/history/#{old}"], plex.history.map { |r| r["historyKey"] }
   end
 
   def test_history_page_cap_warns_and_marks_row_not_ok
