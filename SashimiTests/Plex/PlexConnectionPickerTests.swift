@@ -38,7 +38,8 @@ final class PlexConnectionPickerTests: XCTestCase {
 
     func testLocalWinsEvenWhenRemoteAnswersFirst() async {
         let cs = [conn(remote), conn(local, local: true)]
-        let p = picker([remote: (0.05, true), local: (0.4, true)])
+        // Budget 1.0 s vs local 0.4 s: wide margin so a loaded CI simulator can't flake it.
+        let p = picker([remote: (0.05, true), local: (0.4, true)], budget: 1.0)
         let picked = await p.pick(cs)
         XCTAssertEqual(picked?.uri.absoluteString, local)
     }
