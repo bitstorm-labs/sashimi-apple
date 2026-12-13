@@ -23,6 +23,12 @@ final class JellyfinGuardRailTests: XCTestCase {
         JellyfinRouteStub.routes["GET /Playback/BitrateTest"] = (200, String(repeating: "0", count: 1_100_000))
     }
 
+    override func tearDown() async throws {
+        // switchServer(to:) configures the shared client; never let that leak.
+        await JellyfinClient.shared.clearCredentials()
+        try await super.tearDown()
+    }
+
     override func tearDown() {
         for key in defaultsKeys {
             if let value = savedDefaults[key] {
@@ -107,6 +113,7 @@ final class JellyfinGuardRailTests: XCTestCase {
     func testSubtitleRequestJellyfinShapeUnchanged() async throws {
         let server = makeServer(id: "sub1")
         saveToken("scoped-tok", forKey: "accessToken.sub1")
+        JellyfinRouteStub.routes["GET /Users/user-sub1"] = (200, #"{"Id":"user-sub1","Name":"tester","Policy":{}}"#)
         let manager = SessionManager(
             restoreOnLaunch: false,
             initialServers: [server],
@@ -137,7 +144,6 @@ final class JellyfinGuardRailTests: XCTestCase {
 
         // Unscoped: the active server's URL and the legacy token. Activating the
         // server populates the manager's URL the way a real sign-in does.
-        JellyfinRouteStub.routes["GET /Users/user-sub1"] = (200, #"{"Id":"user-sub1","Name":"tester","Policy":{}}"#)
         let signedOut = SessionManager(restoreOnLaunch: false, initialServers: [server])
         XCTAssertNil(SubtitleManager.subtitleRequest(
             itemId: "i", subtitleIndex: 3, serverID: nil, sessionManager: signedOut
