@@ -74,6 +74,22 @@ final class PlexTranslatorTests: XCTestCase {
         XCTAssertEqual(item.imageTag(for: "Backdrop", itemId: "47781"), "1700000000")
         XCTAssertEqual(item.imageTag(for: "Primary", itemId: "47781"), "1700000000")
         XCTAssertEqual(item.imageTags?["Primary"], "1700000000")
+        XCTAssertNil(item.backdropImageTags, "an episode's backdrop belongs to its show")
+    }
+
+    func testEpisodeWithoutArtFallsBackToGrandparentArt() throws {
+        let episode = try decode(PlexMetadata.self, """
+        {"ratingKey":"500","type":"episode","title":"E","grandparentRatingKey":"300",
+         "thumb":"/library/metadata/500/thumb/11",
+         "grandparentArt":"/library/metadata/300/art/22",
+         "grandparentThumb":"/library/metadata/300/thumb/33"}
+        """)
+        let item = PlexTranslator.item(episode, libraryName: nil)
+        XCTAssertEqual(item.imageTags?["Primary"], "11")
+        XCTAssertNil(item.backdropImageTags)
+        XCTAssertEqual(item.parentBackdropItemId, "300")
+        XCTAssertEqual(item.parentBackdropImageTags, ["22"])
+        XCTAssertEqual(item.seriesPrimaryImageTag, "33")
     }
 
     func testSeasonLinksToShowAndCarriesShowLogo() throws {

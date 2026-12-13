@@ -29,8 +29,9 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
         let isExplicitlyScoped = authorizedRequest.value(forHTTPHeaderField: scopedServerRequestHeader) == "true"
         if !isExplicitlyScoped,
            authorizedRequest.value(forHTTPHeaderField: "X-Emby-Token") == nil,
-           let accessToken = SashimiImagePipeline.accessToken(for: request.url) {
-            authorizedRequest.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+           authorizedRequest.value(forHTTPHeaderField: "X-Plex-Token") == nil,
+           let credential = SashimiImagePipeline.credential(for: request.url) {
+            authorizedRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
         }
         authorizedRequest.setValue(nil, forHTTPHeaderField: scopedServerRequestHeader)
         return loader.loadData(
@@ -111,10 +112,10 @@ enum SashimiImagePipeline {
             // tells the loader to fail closed; it is removed before transport.
             urlRequest.setValue("true", forHTTPHeaderField: scopedServerRequestHeader)
             if let accessToken = KeychainHelper.get(forKey: "accessToken.\(serverID)") {
-                urlRequest.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+                urlRequest.setValue(accessToken, forHTTPHeaderField: tokenHeader(forServerID: serverID))
             }
-        } else if let accessToken = accessToken(for: url) {
-            urlRequest.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        } else if let credential = credential(for: url) {
+            urlRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
         }
         return ImageRequest(urlRequest: urlRequest)
     }
@@ -123,25 +124,44 @@ enum SashimiImagePipeline {
     /// mutable global active-server slot. This keeps plain `LazyImage(url:)`
     /// callers safe while a temporary detail scope points the shared client at
     /// another server.
-    fileprivate static func accessToken(for url: URL?) -> String? {
-        guard let url else { return KeychainHelper.get(forKey: "accessToken") }
+    ///
+    /// The header depends on the matched server's kind: Plex servers take
+    /// `X-Plex-Token`, everything else `X-Emby-Token` exactly as before.
+    fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
+        guard let url else { return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) } }
         guard let data = UserDefaults.standard.data(forKey: "servers"),
               let servers = try? JSONDecoder().decode([ServerConfig].self, from: data) else {
-            return KeychainHelper.get(forKey: "accessToken")
+            return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) }
         }
         let matchingServer = servers
             .filter { savedServer in
-                serverURLMatches(savedServer.url, requestURL: url)
+                serverURLs(of: savedServer).contains { serverURLMatches($0, requestURL: url) }
             }
             .max { lhs, rhs in
                 normalizedPath(lhs.url.path).count < normalizedPath(rhs.url.path).count
             }
         guard let matchingServer else {
-            return KeychainHelper.get(forKey: "accessToken")
+            return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) }
         }
         // Once the URL identifies a saved server, fail closed if that server's
         // scoped credential is unavailable instead of leaking the global token.
-        return KeychainHelper.get(forKey: "accessToken.\(matchingServer.id)")
+        return KeychainHelper.get(forKey: "accessToken.\(matchingServer.id)").map {
+            (matchingServer.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", $0)
+        }
+    }
+
+    private static func tokenHeader(forServerID serverID: String) -> String {
+        guard let data = UserDefaults.standard.data(forKey: "servers"),
+              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data),
+              servers.first(where: { $0.id == serverID })?.kind == .plex else { return "X-Emby-Token" }
+        return "X-Plex-Token"
+    }
+
+    /// A Plex server is reachable at several addresses (local, plex.direct,
+    /// relay), and its image requests may use any it has resolved.
+    private static func serverURLs(of server: ServerConfig) -> [URL] {
+        guard server.kind == .plex, let plex = server.plex else { return [server.url] }
+        return [server.url] + (plex.lastGoodURI.map { [$0] } ?? []) + plex.connections.map(\.uri)
     }
 
     private static func serverURLMatches(_ savedURL: URL, requestURL: URL) -> Bool {

@@ -375,18 +375,9 @@ actor PlexClient: MediaServerClient {
     /// false: no server-side hiding, so the app's local hiding takes over.
     func hideFromContinueWatching(episodeId: String) async throws -> Bool { false }
     func unhideFromContinueWatching(episodeId: String) async throws {}
-
-    // Task 9.
-    nonisolated func syncImageURL(itemId: String, imageType: String, maxWidth: Int, tag: String?, serverURL: URL?) -> URL? {
-        nil
-    }
-
-    nonisolated func personImageURL(personId: String, maxWidth: Int, tag: String?, serverURL: URL?) -> URL? {
-        nil
-    }
 }
 
-// MARK: - Members Tasks 9–11 complete, and protocol forwarding
+// MARK: - Members Tasks 10–11 complete, and protocol forwarding
 
 extension PlexClient {
     // MARK: Watched filter
