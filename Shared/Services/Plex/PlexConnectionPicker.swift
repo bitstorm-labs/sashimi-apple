@@ -1,0 +1,115 @@
+import Foundation
+
+/// How good a way of reaching a Plex server is. Lower is better.
+enum PlexConnectionTier: Int, Comparable, Sendable {
+    case local = 0
+    case remoteHTTPS = 1
+    case relay = 2
+
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// Chooses which of a Plex server's connections to use. Real servers publish
+/// every connection (the local one too) as an `https://*.plex.direct` URL, so
+/// the tier comes from plex.tv's `local` and `relay` flags, never the hostname.
+struct PlexConnectionPicker: Sendable {
+    /// `GET {uri}/identity` with the server token; true when it answers 200.
+    typealias Probe = @Sendable (URL) async -> Bool
+
+    /// How long past the budget a slow connection may still win.
+    private static let grace: Duration = .seconds(7)
+
+    private let budget: Duration
+    private let probe: Probe
+
+    init(budget: Duration = .seconds(3), probe: @escaping Probe) {
+        self.budget = budget
+        self.probe = probe
+    }
+
+    static func tier(_ connection: PlexConnectionInfo) -> PlexConnectionTier {
+        if connection.isRelay { return .relay }
+        if connection.isLocal { return .local }
+        return .remoteHTTPS
+    }
+
+    /// By tier, then https before http, original order kept within each.
+    static func ordered(_ connections: [PlexConnectionInfo]) -> [PlexConnectionInfo] {
+        func isHTTPS(_ connection: PlexConnectionInfo) -> Bool { connection.uri.scheme?.lowercased() == "https" }
+        return connections.enumerated().sorted { lhs, rhs in
+            let (lt, rt) = (tier(lhs.element), tier(rhs.element))
+            if lt != rt { return lt < rt }
+            let (lh, rh) = (isHTTPS(lhs.element), isHTTPS(rhs.element))
+            if lh != rh { return lh }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    private enum Event: Sendable {
+        case answered(index: Int, alive: Bool)
+        case budgetElapsed
+        case graceElapsed
+    }
+
+    /// Probes every connection at once. Within the budget the best-tier live
+    /// connection wins (returning early once nothing better is still pending).
+    /// If none answered in time, the first to answer in the grace window wins.
+    func pick(_ connections: [PlexConnectionInfo]) async -> PlexConnectionInfo? {
+        guard !connections.isEmpty else { return nil }
+        let probe = probe, budget = budget
+        return await withTaskGroup(of: Event.self) { group -> PlexConnectionInfo? in
+            for (index, connection) in connections.enumerated() {
+                group.addTask { .answered(index: index, alive: await probe(connection.uri)) }
+            }
+            group.addTask {
+                try? await Task.sleep(for: budget)
+                return .budgetElapsed
+            }
+            group.addTask {
+                try? await Task.sleep(for: budget + Self.grace)
+                return .graceElapsed
+            }
+
+            var alive: [Int] = []        // arrival order
+            var pending = Set(connections.indices)
+            var budgetElapsed = false
+            var result: PlexConnectionInfo?
+
+            loop: while let event = await group.next() {
+                switch event {
+                case let .answered(index, isAlive):
+                    pending.remove(index)
+                    if isAlive { alive.append(index) }
+                case .budgetElapsed:
+                    budgetElapsed = true
+                case .graceElapsed:
+                    break loop
+                }
+                if budgetElapsed, let first = best(alive, in: connections) {
+                    result = connections[first]
+                    break loop
+                }
+                if let first = best(alive, in: connections) {
+                    let bestTier = Self.tier(connections[first])
+                    if !pending.contains(where: { Self.tier(connections[$0]) < bestTier }) {
+                        result = connections[first]
+                        break loop
+                    }
+                }
+                if pending.isEmpty { break loop }
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+
+    /// Best tier among `alive`; earliest arrival wins within a tier.
+    private func best(_ alive: [Int], in connections: [PlexConnectionInfo]) -> Int? {
+        var winner: Int?
+        for index in alive {
+            guard let current = winner else { winner = index; continue }
+            if Self.tier(connections[index]) < Self.tier(connections[current]) { winner = index }
+        }
+        return winner
+    }
+}
