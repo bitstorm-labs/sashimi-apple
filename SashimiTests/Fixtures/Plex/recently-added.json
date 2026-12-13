@@ -1,0 +1,252 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "totalSize": 50,
+    "offset": 0,
+    "allowSync": false,
+    "identifier": "com.plexapp.plugins.library",
+    "mixedParents": true,
+    "Metadata": [
+      {
+        "allowSync": true,
+        "librarySectionID": 2,
+        "librarySectionTitle": "TV Shows",
+        "librarySectionUUID": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+        "ratingKey": "49040",
+        "key": "/library/metadata/49040/children",
+        "parentRatingKey": "49039",
+        "guid": "plex://season/d42362daffd92661c70dd9ee",
+        "parentGuid": "plex://show/4dcef54ff46491d71546e2c7",
+        "parentSlug": "title-10",
+        "parentStudio": "Studio",
+        "type": "season",
+        "title": "Season 1",
+        "parentKey": "/library/metadata/49039",
+        "parentTitle": "Title 28",
+        "parentSummary": "A summary.",
+        "summary": "A summary.",
+        "index": 1,
+        "parentIndex": 1,
+        "parentYear": 2026,
+        "thumb": "/library/metadata/49040/thumb/1700000000",
+        "art": "/library/metadata/49039/art/1700000000",
+        "parentThumb": "/library/metadata/49039/thumb/1700000000",
+        "leafCount": 2,
+        "viewedLeafCount": 0,
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "Image": [
+          {
+            "alt": "Season 1",
+            "type": "coverPoster",
+            "url": "/library/metadata/49040/thumb/1700000000"
+          },
+          {
+            "alt": "Season 1",
+            "type": "background",
+            "url": "/library/metadata/49039/art/1700000000"
+          },
+          {
+            "alt": "Season 1",
+            "type": "clearLogo",
+            "url": "/library/metadata/49039/clearLogo/1700000000"
+          },
+          {
+            "alt": "Season 1",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/49039/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        }
+      },
+      {
+        "allowSync": true,
+        "librarySectionID": 1,
+        "librarySectionTitle": "Movies",
+        "librarySectionUUID": "a64c6177-6486-fbce-252c-79135874525c",
+        "ratingKey": "49037",
+        "key": "/library/metadata/49037",
+        "guid": "plex://movie/dcf53a07d4dac67b98b8dde4",
+        "slug": "title-11",
+        "studio": "Studio",
+        "type": "movie",
+        "title": "Title 29",
+        "contentRating": "PG",
+        "contentRatingAge": 10,
+        "summary": "A summary.",
+        "rating": 7.0,
+        "audienceRating": 7.0,
+        "year": 2015,
+        "tagline": "A tagline.",
+        "thumb": "/library/metadata/49037/thumb/1700000000",
+        "art": "/library/metadata/49037/art/1700000000",
+        "duration": 6420000,
+        "originallyAvailableAt": "2015-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "rottentomatoes://image.rating.spilled",
+        "chapterSource": "media",
+        "loudnessAnalysisVersion": "0.02",
+        "primaryExtraKey": "/library/metadata/49050",
+        "ratingImage": "rottentomatoes://image.rating.rotten",
+        "Media": [
+          {
+            "id": 86147,
+            "duration": 6420000,
+            "bitrate": 5584,
+            "width": 1920,
+            "height": 800,
+            "aspectRatio": 2.35,
+            "audioChannels": 6,
+            "audioCodec": "eac3",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 86147,
+                "key": "/library/parts/86147/1700000000/file.mkv",
+                "duration": 6420000,
+                "file": "/media/file-17.mkv",
+                "size": 4000000000,
+                "container": "mkv",
+                "videoProfile": "high"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 29",
+            "type": "coverPoster",
+            "url": "/library/metadata/49037/thumb/1700000000"
+          },
+          {
+            "alt": "Title 29",
+            "type": "background",
+            "url": "/library/metadata/49037/art/1700000000"
+          },
+          {
+            "alt": "Title 29",
+            "type": "clearLogo",
+            "url": "/library/metadata/49037/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 29",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/49037/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Genre": [
+          {
+            "tag": "Drama"
+          },
+          {
+            "tag": "Biography"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Person 115"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 116"
+          },
+          {
+            "tag": "Person 117"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 118"
+          },
+          {
+            "tag": "Person 119"
+          },
+          {
+            "tag": "Person 120"
+          }
+        ]
+      },
+      {
+        "allowSync": true,
+        "librarySectionID": 2,
+        "librarySectionTitle": "TV Shows",
+        "librarySectionUUID": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+        "ratingKey": "48969",
+        "key": "/library/metadata/48969/children",
+        "parentRatingKey": "48658",
+        "guid": "plex://season/c7182745930b111af3f1299a",
+        "parentGuid": "plex://show/f8caa86fe501d6fe34e193ff",
+        "parentSlug": "title-12",
+        "parentStudio": "Studio",
+        "type": "season",
+        "title": "Season 20",
+        "parentKey": "/library/metadata/48658",
+        "parentTitle": "Title 30",
+        "parentSummary": "A summary.",
+        "summary": "A summary.",
+        "index": 20,
+        "parentIndex": 1,
+        "parentYear": 1997,
+        "thumb": "/library/metadata/48969/thumb/1700000000",
+        "art": "/library/metadata/48658/art/1700000000",
+        "parentThumb": "/library/metadata/48658/thumb/1700000000",
+        "parentTheme": "/library/metadata/48658/theme/1700000000",
+        "leafCount": 51,
+        "viewedLeafCount": 20,
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "Image": [
+          {
+            "alt": "Season 20",
+            "type": "coverPoster",
+            "url": "/library/metadata/48969/thumb/1700000000"
+          },
+          {
+            "alt": "Season 20",
+            "type": "background",
+            "url": "/library/metadata/48658/art/1700000000"
+          },
+          {
+            "alt": "Season 20",
+            "type": "clearLogo",
+            "url": "/library/metadata/48658/clearLogo/1700000000"
+          },
+          {
+            "alt": "Season 20",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/48658/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "MediaContainer": {
+    "size": 1,
+    "allowSync": true,
+    "art": "/library/metadata/47781/art/1700000000",
+    "identifier": "com.plexapp.plugins.library",
+    "key": "47781",
+    "librarySectionID": 2,
+    "librarySectionTitle": "TV Shows",
+    "librarySectionUUID": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+    "nocache": true,
+    "parentIndex": 1,
+    "parentTitle": "Title 13",
+    "parentYear": 2026,
+    "summary": "A summary.",
+    "thumb": "/library/metadata/47781/thumb/1700000000",
+    "title1": "TV Shows",
+    "title2": "Title 13",
+    "viewGroup": "season",
+    "viewMode": 65593,
+    "Metadata": [
+      {
+        "ratingKey": "47782",
+        "key": "/library/metadata/47782/children",
+        "parentRatingKey": "47781",
+        "guid": "plex://season/2d18aab32bec7fd135624bce",
+        "parentGuid": "plex://show/96c1c1846ded2996f5813c37",
+        "parentSlug": "title-5",
+        "parentStudio": "Studio",
+        "type": "season",
+        "title": "Season 1",
+        "parentKey": "/library/metadata/47781",
+        "parentTitle": "Title 13",
+        "summary": "A summary.",
+        "index": 1,
+        "parentIndex": 1,
+        "parentYear": 2026,
+        "thumb": "/library/metadata/47782/thumb/1700000000",
+        "art": "/library/metadata/47781/art/1700000000",
+        "parentThumb": "/library/metadata/47781/thumb/1700000000",
+        "leafCount": 6,
+        "viewedLeafCount": 2,
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "Image": [
+          {
+            "alt": "Season 1",
+            "type": "coverPoster",
+            "url": "/library/metadata/47782/thumb/1700000000"
+          },
+          {
+            "alt": "Season 1",
+            "type": "background",
+            "url": "/library/metadata/47781/art/1700000000"
+          },
+          {
+            "alt": "Season 1",
+            "type": "clearLogo",
+            "url": "/library/metadata/47781/clearLogo/1700000000"
+          },
+          {
+            "alt": "Season 1",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/47781/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        }
+      }
+    ]
+  }
+}

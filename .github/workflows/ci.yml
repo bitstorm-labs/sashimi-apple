@@ -381,6 +381,12 @@ jobs:
       - name: TestFlight notes helper tests
         run: ruby scripts/test/release_notes_test.rb
 
+      - name: Plex fixture scrubber tests
+        run: ruby scripts/test/plex_fixture_scrub_test.rb
+
+      - name: Plex fixtures hold no tokens, addresses or names
+        run: scripts/plex-record-fixtures --check SashimiTests/Fixtures/Plex
+
       - name: Auto release change-detection tests
         run: scripts/test/app_changed_test.sh
 

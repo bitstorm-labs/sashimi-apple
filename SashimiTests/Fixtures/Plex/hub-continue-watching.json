@@ -1,0 +1,345 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "totalSize": 11,
+    "offset": 0,
+    "allowSync": true,
+    "identifier": "com.plexapp.plugins.library",
+    "Metadata": [
+      {
+        "ratingKey": "46326",
+        "key": "/library/metadata/46326",
+        "guid": "plex://movie/e66bb82bd7c21b69e1e2c8ff",
+        "slug": "title-6",
+        "type": "movie",
+        "title": "Title 20",
+        "librarySectionTitle": "Movies",
+        "librarySectionID": 1,
+        "librarySectionKey": "/library/sections/1",
+        "summary": "A summary.",
+        "audienceRating": 7.0,
+        "viewOffset": 600000,
+        "lastViewedAt": 1700000000,
+        "year": 2007,
+        "thumb": "/library/metadata/46326/thumb/1700000000",
+        "art": "/library/metadata/46326/art/1700000000",
+        "duration": 7020000,
+        "originallyAvailableAt": "2007-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "imdb://image.rating",
+        "chapterSource": "media",
+        "loudnessAnalysisVersion": "0.02",
+        "primaryExtraKey": "/library/metadata/46327",
+        "Media": [
+          {
+            "id": 80560,
+            "duration": 7020000,
+            "bitrate": 29000,
+            "width": 3840,
+            "height": 2160,
+            "aspectRatio": 1.78,
+            "audioChannels": 8,
+            "audioCodec": "truehd",
+            "videoCodec": "hevc",
+            "videoResolution": "4k",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "audioProfile": "dolby truehd + dolby atmos",
+            "videoProfile": "main 10",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 80560,
+                "key": "/library/parts/80560/1700000000/file.mkv",
+                "duration": 7020000,
+                "file": "/media/file-13.mkv",
+                "size": 25000000000,
+                "audioProfile": "dolby truehd + dolby atmos",
+                "container": "mkv",
+                "videoProfile": "main 10"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 20",
+            "type": "coverPoster",
+            "url": "/library/metadata/46326/thumb/1700000000"
+          },
+          {
+            "alt": "Title 20",
+            "type": "background",
+            "url": "/library/metadata/46326/art/1700000000"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 99"
+          },
+          {
+            "tag": "Person 100"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 99"
+          },
+          {
+            "tag": "Person 100"
+          },
+          {
+            "tag": "Person 101"
+          }
+        ]
+      },
+      {
+        "ratingKey": "43650",
+        "key": "/library/metadata/43650",
+        "parentRatingKey": "43642",
+        "grandparentRatingKey": "17169",
+        "guid": "plex://episode/5522a841e76df829a73bcc23",
+        "parentGuid": "plex://season/422e1ef5b83c0f80ab69a48f",
+        "grandparentGuid": "plex://show/011b0c8aea51876d55168b89",
+        "grandparentSlug": "title-7",
+        "studio": "Studio",
+        "type": "episode",
+        "title": "Title 21",
+        "grandparentKey": "/library/metadata/17169",
+        "parentKey": "/library/metadata/43642",
+        "librarySectionTitle": "TV Shows",
+        "librarySectionID": 2,
+        "librarySectionKey": "/library/sections/2",
+        "grandparentTitle": "Title 22",
+        "parentTitle": "Season 3",
+        "contentRating": "TV-14",
+        "summary": "A summary.",
+        "index": 8,
+        "parentIndex": 3,
+        "audienceRating": 7.0,
+        "viewOffset": 600000,
+        "viewCount": 1,
+        "lastViewedAt": 1700000000,
+        "year": 2016,
+        "thumb": "/library/metadata/43650/thumb/1700000000",
+        "art": "/library/metadata/17169/art/1700000000",
+        "parentThumb": "/library/metadata/43642/thumb/1700000000",
+        "grandparentThumb": "/library/metadata/17169/thumb/1700000000",
+        "grandparentArt": "/library/metadata/17169/art/1700000000",
+        "grandparentTheme": "/library/metadata/17169/theme/1700000000",
+        "duration": 2520000,
+        "originallyAvailableAt": "2016-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "chapterSource": "media",
+        "Media": [
+          {
+            "id": 75732,
+            "duration": 2520000,
+            "bitrate": 10000,
+            "width": 1920,
+            "height": 1080,
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "eac3",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 75732,
+                "key": "/library/parts/75732/1700000000/file.mkv",
+                "duration": 2520000,
+                "file": "/media/file-14.mkv",
+                "size": 3000000000,
+                "container": "mkv",
+                "videoProfile": "high"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 21",
+            "type": "coverPoster",
+            "url": "/library/metadata/17169/thumb/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "snapshot",
+            "url": "/library/metadata/43650/thumb/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "background",
+            "url": "/library/metadata/17169/art/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "clearLogo",
+            "url": "/library/metadata/17169/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/17169/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Director": [
+          {
+            "tag": "Person 102"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 103"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 104"
+          },
+          {
+            "tag": "Person 105"
+          },
+          {
+            "tag": "Person 106"
+          }
+        ]
+      },
+      {
+        "ratingKey": "40880",
+        "key": "/library/metadata/40880",
+        "parentRatingKey": "40873",
+        "grandparentRatingKey": "40872",
+        "guid": "plex://episode/e1174a4a2343a8eeed8046d1",
+        "parentGuid": "plex://season/6e1d0b65e8e83f0ce213f09d",
+        "grandparentGuid": "plex://show/94544edaf8ff736fccd17d8f",
+        "grandparentSlug": "title-9",
+        "studio": "Studio",
+        "type": "episode",
+        "title": "Title 26",
+        "grandparentKey": "/library/metadata/40872",
+        "parentKey": "/library/metadata/40873",
+        "librarySectionTitle": "TV Shows",
+        "librarySectionID": 2,
+        "librarySectionKey": "/library/sections/2",
+        "grandparentTitle": "Title 27",
+        "parentTitle": "Season 1",
+        "contentRating": "TV-MA",
+        "summary": "A summary.",
+        "index": 4,
+        "parentIndex": 1,
+        "audienceRating": 7.0,
+        "viewOffset": 600000,
+        "lastViewedAt": 1700000000,
+        "year": 2026,
+        "thumb": "/library/metadata/40880/thumb/1700000000",
+        "art": "/library/metadata/40872/art/1700000000",
+        "parentThumb": "/library/metadata/40873/thumb/1700000000",
+        "grandparentThumb": "/library/metadata/40872/thumb/1700000000",
+        "grandparentArt": "/library/metadata/40872/art/1700000000",
+        "duration": 2520000,
+        "originallyAvailableAt": "2026-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "chapterSource": "media",
+        "Media": [
+          {
+            "id": 71638,
+            "duration": 2520000,
+            "bitrate": 4808,
+            "width": 1920,
+            "height": 1080,
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "eac3",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 71638,
+                "key": "/library/parts/71638/1700000000/file.mkv",
+                "duration": 2520000,
+                "file": "/media/file-16.mkv",
+                "size": 1000000000,
+                "container": "mkv",
+                "videoProfile": "high"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 26",
+            "type": "coverPoster",
+            "url": "/library/metadata/40872/thumb/1700000000"
+          },
+          {
+            "alt": "Title 26",
+            "type": "snapshot",
+            "url": "/library/metadata/40880/thumb/1700000000"
+          },
+          {
+            "alt": "Title 26",
+            "type": "background",
+            "url": "/library/metadata/40872/art/1700000000"
+          },
+          {
+            "alt": "Title 26",
+            "type": "clearLogo",
+            "url": "/library/metadata/40872/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 26",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/40872/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Director": [
+          {
+            "tag": "Person 110"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 111"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 112"
+          },
+          {
+            "tag": "Person 113"
+          },
+          {
+            "tag": "Person 114"
+          }
+        ]
+      }
+    ]
+  }
+}
