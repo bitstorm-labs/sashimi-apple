@@ -321,6 +321,29 @@ extension PlexPlaybackTests {
         XCTAssertEqual(response.mediaSources?.first?.defaultAudioStreamIndex, 442_530)
     }
 
+    /// A friend's shared server may refuse to store a track pick. Playback
+    /// goes on with the server's stored tracks instead of failing.
+    func testRefusedTrackSelectionStillPlays() async throws {
+        try routeMovie(decision: "decision-transcode")
+        JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (403, "")
+        let response = try await play(try makeClient(), engine: .vlc, tracks: subtitleTracks(1_442_534))
+        XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 1)
+        XCTAssertEqual(try decisionRequest().query["subtitles"], "burn")
+        XCTAssertNotNil(response.mediaSources?.first?.transcodingUrl)
+    }
+
+    func testTrackSelectionAuthFailureStillThrows() async throws {
+        try routeMovie(decision: "decision-transcode")
+        JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (401, "")
+        do {
+            _ = try await play(try makeClient(), tracks: subtitleTracks(1_442_534))
+            XCTFail("a revoked token must not be swallowed")
+        } catch let error as PlexError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", decisionPath).isEmpty)
+    }
+
     func testNoTrackRequestChangesNoSelection() async throws {
         try routeMovie(decision: "decision-transcode")
         _ = try await play(try makeClient())

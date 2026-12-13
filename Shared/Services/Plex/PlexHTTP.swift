@@ -64,9 +64,11 @@ enum PlexHTTP {
         return headers
     }
 
-    /// Sends `request` and returns the body of a 2xx answer; maps every other
-    /// outcome to a `PlexError`. Cancellation stays a `CancellationError`.
-    static func data(for request: URLRequest, session: URLSession) async throws -> Data {
+    /// Sends `request` and returns the body and response of any HTTP answer
+    /// except a 401 (`.unauthorized`). Transport failures are `.network`, a
+    /// non-HTTP response `.decoding`; cancellation stays a `CancellationError`.
+    /// For callers that read a non-2xx body (the transcoder's refusals).
+    static func response(for request: URLRequest, session: URLSession) async throws -> (Data, HTTPURLResponse) {
         let data: Data
         let response: URLResponse
         do {
@@ -77,10 +79,15 @@ enum PlexHTTP {
             throw PlexError.network
         }
         guard let http = response as? HTTPURLResponse else { throw PlexError.decoding }
-        switch http.statusCode {
-        case 200..<300: return data
-        case 401: throw PlexError.unauthorized
-        default: throw PlexError.httpStatus(http.statusCode)
-        }
+        if http.statusCode == 401 { throw PlexError.unauthorized }
+        return (data, http)
+    }
+
+    /// Sends `request` and returns the body of a 2xx answer; maps every other
+    /// outcome to a `PlexError`. Cancellation stays a `CancellationError`.
+    static func data(for request: URLRequest, session: URLSession) async throws -> Data {
+        let (data, http) = try await response(for: request, session: session)
+        guard (200..<300).contains(http.statusCode) else { throw PlexError.httpStatus(http.statusCode) }
+        return data
     }
 }

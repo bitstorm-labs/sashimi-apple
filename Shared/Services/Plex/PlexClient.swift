@@ -83,13 +83,46 @@ actor PlexClient: MediaServerClient {
 
     // MARK: - Requests
 
-    /// `{base}{path}?{query}`, keeping any path the base URL already has.
-    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
+    /// `{base}{path}`, keeping any path the base URL already has; `setQuery`
+    /// fills in the query.
+    nonisolated func url(_ path: String, setQuery: (inout URLComponents) -> Void) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = basePath + path
-        components.queryItems = query.isEmpty ? nil : query
+        setQuery(&components)
         return components.url
+    }
+
+    /// `{base}{path}?{query}`.
+    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
+        url(path) { $0.queryItems = query.isEmpty ? nil : query }
+    }
+
+    /// A request to `url` carrying Plex's headers, the token among them.
+    func authorizedRequest(_ url: URL, method: String = "GET") -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        for (field, value) in PlexHTTP.headers(token: token, defaults: defaults) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+        return request
+    }
+
+    /// Sends `request` through `PlexHTTP.response`. A 401 or transport
+    /// failure is logged (endpoint path only: never the host, query or
+    /// token) and tells `onFailure` before it is thrown.
+    func perform(_ request: URLRequest, path: String) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await PlexHTTP.response(for: request, session: session)
+        } catch let error as PlexError {
+            logger.error("Plex \(path, privacy: .public) failed")
+            switch error {
+            case .unauthorized: await onFailure?(.unauthorized)
+            case .network: await onFailure?(.network)
+            default: break
+            }
+            throw error
+        }
     }
 
     /// GETs `path` and decodes its `MediaContainer`. `start`/`size` page
@@ -99,25 +132,14 @@ actor PlexClient: MediaServerClient {
         _ path: String, query: [URLQueryItem] = [], start: Int? = nil, size: Int? = nil
     ) async throws -> PlexMediaContainer {
         guard let url = url(path, query: query) else { throw PlexError.decoding }
-        var request = URLRequest(url: url)
-        for (field, value) in PlexHTTP.headers(token: token, defaults: defaults) {
-            request.setValue(value, forHTTPHeaderField: field)
-        }
+        var request = authorizedRequest(url)
         if let start { request.setValue(String(start), forHTTPHeaderField: "X-Plex-Container-Start") }
         if let size { request.setValue(String(size), forHTTPHeaderField: "X-Plex-Container-Size") }
 
-        let data: Data
-        do {
-            data = try await PlexHTTP.data(for: request, session: session)
-        } catch let error as PlexError {
-            // The endpoint path only: never the host, query or token.
+        let (data, response) = try await perform(request, path: path)
+        guard (200..<300).contains(response.statusCode) else {
             logger.error("Plex \(path, privacy: .public) failed")
-            switch error {
-            case .unauthorized: await onFailure?(.unauthorized)
-            case .network: await onFailure?(.network)
-            default: break
-            }
-            throw error
+            throw PlexError.httpStatus(response.statusCode)
         }
         guard let decoded = try? JSONDecoder().decode(PlexResponse<PlexMediaContainer>.self, from: data) else {
             throw PlexError.decoding

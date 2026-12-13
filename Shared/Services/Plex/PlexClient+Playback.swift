@@ -90,13 +90,9 @@ extension PlexClient {
         .joined(separator: "&")
     }
 
-    /// `{base}{path}?{percentEncodedQuery}`, keeping any path the base URL has.
+    /// `{base}{path}?{percentEncodedQuery}`.
     nonisolated private func url(_ path: String, percentEncodedQuery: String) -> URL? {
-        guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
-        let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
-        components.path = basePath + path
-        components.percentEncodedQuery = percentEncodedQuery
-        return components.url
+        url(path) { $0.percentEncodedQuery = percentEncodedQuery }
     }
 
     // MARK: - Part cache
@@ -119,30 +115,10 @@ extension PlexClient {
         _ path: String, query: [(String, String)], method: String = "GET", headers extra: [String: String] = [:]
     ) async throws -> (Data, Int) {
         guard let url = url(path, percentEncodedQuery: Self.encodedQuery(query)) else { throw PlexError.decoding }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        for (field, value) in PlexHTTP.headers(token: token, defaults: defaults).merging(extra, uniquingKeysWith: { $1 }) {
-            request.setValue(value, forHTTPHeaderField: field)
-        }
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
-            throw CancellationError()
-        } catch {
-            // The endpoint path only: never the host, query or token.
-            logger.error("Plex \(path, privacy: .public) failed")
-            await onFailure?(.network)
-            throw PlexError.network
-        }
-        guard let http = response as? HTTPURLResponse else { throw PlexError.decoding }
-        if http.statusCode == 401 {
-            logger.error("Plex \(path, privacy: .public) unauthorized")
-            await onFailure?(.unauthorized)
-            throw PlexError.unauthorized
-        }
-        return (data, http.statusCode)
+        var request = authorizedRequest(url, method: method)
+        for (field, value) in extra { request.setValue(value, forHTTPHeaderField: field) }
+        let (data, response) = try await perform(request, path: path)
+        return (data, response.statusCode)
     }
 
     /// `send`, throwing on any non-2xx answer.
@@ -235,12 +211,19 @@ extension PlexClient {
 
     /// `PUT /library/parts/{id}` when the request names an audio or subtitle
     /// stream; `subtitleStreamID=0` means none. Plex stores the pick per user.
+    /// A refused pick (a shared server may answer 403) doesn't stop playback:
+    /// it goes on with the server's stored tracks. A 401 or transport failure
+    /// still throws.
     private func selectTracks(_ tracks: StreamTrackRequest, partId: String) async throws {
         guard tracks.audioStreamIndex != nil || tracks.subtitleStreamIndex >= 0 else { return }
         var query: [(String, String)] = []
         if let audio = tracks.audioStreamIndex { query.append(("audioStreamID", String(audio))) }
         query.append(("subtitleStreamID", String(max(tracks.subtitleStreamIndex, 0))))
-        try await sendExpectingSuccess("/library/parts/\(partId)", query: query, method: "PUT")
+        let path = "/library/parts/\(partId)"
+        let (_, status) = try await send(path, query: query, method: "PUT")
+        if !(200..<300).contains(status) {
+            logger.error("Plex \(path, privacy: .public) answered \(status); playing the stored tracks")
+        }
     }
 
     /// AVPlayer can't send headers, so the start URL names the device and the
@@ -336,11 +319,7 @@ extension PlexClient {
         guard let stream = lookupStream(subtitleIndex, mediaSourceId: mediaSourceId),
               let path = stream.deliveryUrl, path.hasPrefix("/"), !Self.burnsIn(stream),
               let url = url(path) else { return nil }
-        var request = URLRequest(url: url)
-        for (field, value) in PlexHTTP.headers(token: token, defaults: defaults) {
-            request.setValue(value, forHTTPHeaderField: field)
-        }
-        return request
+        return authorizedRequest(url)
     }
 
     private func lookupStream(_ streamId: Int, mediaSourceId: String?) -> MediaStream? {
