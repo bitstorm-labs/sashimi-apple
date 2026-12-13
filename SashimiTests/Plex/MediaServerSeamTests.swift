@@ -96,9 +96,9 @@ final class MediaServerSeamTests: XCTestCase {
     private static func canonicalJSON(_ data: Data) -> String {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let sorted = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else {
-            return String(decoding: data, as: UTF8.self)
+            return String(bytes: data, encoding: .utf8) ?? data.base64EncodedString()
         }
-        return String(decoding: sorted, as: UTF8.self)
+        return String(bytes: sorted, encoding: .utf8) ?? ""
     }
 
     private func assertSameRequests(
@@ -254,5 +254,29 @@ final class MediaServerSeamTests: XCTestCase {
             "getPlaybackInfo(itemId:i itemType:Movie engine:avFoundation maxBitrate:nil maxWidth:nil "
                 + "forceDirectPlay:false forceTranscode:false allowVideoStreamCopy:true allowAudioStreamCopy:true tracks:nil)"
         ])
+    }
+
+    func testFakeCannedResultsAreSettableFromATest() async throws {
+        let fake = FakeMediaServerClient(kind: .plex)
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"12","Name":"Pilot","Type":"Episode"}"#.utf8))
+        await fake.configure {
+            $0.itemsResponse = ItemsResponse(items: [item], totalRecordCount: 7)
+            $0.items["12"] = item
+            $0.error = nil
+        }
+        let client: any MediaServerClient = fake
+        let response = try await client.getItems(parentId: "p")
+        XCTAssertEqual(response.totalRecordCount, 7)
+        XCTAssertEqual(response.items.map(\.id), ["12"])
+        let fetched = try await client.getItem(itemId: "12")
+        XCTAssertEqual(fetched.name, "Pilot")
+
+        await fake.configure { $0.error = FakeMediaServerClient.Failure() }
+        do {
+            _ = try await client.getItem(itemId: "12")
+            XCTFail("a configured error is thrown")
+        } catch {
+            XCTAssertTrue(error is FakeMediaServerClient.Failure)
+        }
     }
 }

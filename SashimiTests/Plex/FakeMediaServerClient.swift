@@ -55,9 +55,10 @@ actor FakeMediaServerClient: MediaServerClient {
         self.userId = userId
     }
 
-    /// Sets one canned value from a test.
-    func set<Value>(_ keyPath: ReferenceWritableKeyPath<FakeMediaServerClient, Value>, _ value: Value) {
-        self[keyPath: keyPath] = value
+    /// Sets canned values from a test: `await fake.configure { $0.items = ["1": item] }`.
+    /// (Key paths to actor-isolated properties can't be formed outside the actor.)
+    func configure(_ body: @Sendable (isolated FakeMediaServerClient) -> Void) {
+        body(self)
     }
 
     private func record(_ call: String) throws {
