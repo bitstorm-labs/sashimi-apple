@@ -104,16 +104,37 @@ final class PlexArtworkTests: XCTestCase {
 
     // MARK: - Pipeline credentials
 
-    private func savePlexServer(id: String, token: String) throws {
-        let server = ServerConfig(
-            id: id, name: id, url: try XCTUnwrap(URL(string: base)), username: "owner", userId: "u",
+    private func plexServer(
+        id: String, url: String? = nil, connections: [PlexConnectionInfo] = [], lastGood: URL? = nil
+    ) throws -> ServerConfig {
+        ServerConfig(
+            id: id, name: id, url: try XCTUnwrap(URL(string: url ?? base)), username: "owner", userId: "u",
             kind: .plex,
-            plex: PlexServerInfo(machineIdentifier: "m", accountUUID: "a", isOwned: true, sourceTitle: nil,
-                                 connections: [], lastGoodURI: nil)
+            plex: PlexServerInfo(machineIdentifier: "m-\(id)", accountUUID: "a", isOwned: true, sourceTitle: nil,
+                                 connections: connections, lastGoodURI: lastGood)
         )
-        UserDefaults.standard.set(try JSONEncoder().encode([server]), forKey: "servers")
-        XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken.\(id)"))
-        keychainToClean.append("accessToken.\(id)")
+    }
+
+    private func save(_ servers: [ServerConfig], tokens: [String: String]) throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(servers), forKey: "servers")
+        for (id, token) in tokens {
+            XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken.\(id)"))
+            keychainToClean.append("accessToken.\(id)")
+        }
+    }
+
+    private func savePlexServer(id: String, token: String) throws {
+        try save([plexServer(id: id)], tokens: [id: token])
+    }
+
+    private func headers(_ urlString: String) throws -> (plex: String?, emby: String?) {
+        let request = SashimiImagePipeline.request(url: try XCTUnwrap(URL(string: urlString))).urlRequest
+        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.value(forHTTPHeaderField: "X-Emby-Token"))
+    }
+
+    private func setLegacy(url: String, token: String) {
+        UserDefaults.standard.set(url, forKey: "serverURL")
+        XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken"))
     }
 
     func testPipelineSendsPlexTokenForPlexServer() throws {
@@ -127,5 +148,80 @@ final class PlexArtworkTests: XCTestCase {
         let scoped = SashimiImagePipeline.request(url: url, serverID: "plex-art").urlRequest
         XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
         XCTAssertNil(scoped?.value(forHTTPHeaderField: "X-Emby-Token"))
+    }
+
+    // MARK: - Credential selection
+
+    func testUnmatchedPlexTVURLGetsNoCredentialEvenWithLegacyToken() throws {
+        try save([], tokens: [:])
+        setLegacy(url: "https://jf.example:8920", token: "legacy-tok")
+        let result = try headers("https://metadata-static.plex.tv/people/abc.jpg")
+        XCTAssertNil(result.emby)
+        XCTAssertNil(result.plex)
+    }
+
+    func testLegacyTokenOnlyForLegacyServerOrigin() throws {
+        try save([], tokens: [:])
+        setLegacy(url: "https://jf.example:8920/base", token: "legacy-tok")
+        XCTAssertEqual(try headers("https://jf.example:8920/base/Items/a/Images/Primary").emby, "legacy-tok")
+        XCTAssertNil(try headers("https://elsewhere.example/img.jpg").emby)
+        XCTAssertNil(try headers("https://abc.1-2-3-4.plex.direct:32400/photo").emby)
+        XCTAssertNil(try headers("https://jf.example:9999/x").emby, "different port is a different origin")
+    }
+
+    func testJellyfinSavedServerStillGetsEmbyToken() throws {
+        let server = ServerConfig(id: "jf-art", name: "jf", url: try XCTUnwrap(URL(string: "https://jf.example:8920")),
+                                  username: "u", userId: "u")
+        try save([server], tokens: ["jf-art": "jf-tok"])
+        let result = try headers("https://jf.example:8920/Items/a/Images/Primary")
+        XCTAssertEqual(result.emby, "jf-tok")
+        XCTAssertNil(result.plex)
+    }
+
+    func testRepointedPlexServerKeepsItsTokenOnTheNewAddress() async throws {
+        try savePlexServer(id: "plex-repoint", token: "plex-tok")
+        let client = PlexClient(
+            serverID: "plex-repoint", baseURL: try XCTUnwrap(URL(string: base)), token: "t",
+            accountUUID: "a", machineIdentifier: "m", defaults: defaults)
+        let relay = "https://relay.example:8443"
+        XCTAssertNil(try headers("\(relay)/photo/:/transcode").plex, "not yet known")
+        await client.repoint(baseURL: try XCTUnwrap(URL(string: relay)))
+        XCTAssertEqual(try headers("\(relay)/photo/:/transcode").plex, "plex-tok")
+        XCTAssertNil(try headers("\(relay)/photo/:/transcode").emby)
+    }
+
+    func testPlexDirectAndRelayConnectionURIsMatch() throws {
+        let direct = try XCTUnwrap(URL(string: "https://192-0-2-5.abc.plex.direct:32400"))
+        let relay = try XCTUnwrap(URL(string: "https://192-0-2-9.abc.plex.direct:8443"))
+        let server = try plexServer(id: "plex-multi", connections: [
+            PlexConnectionInfo(uri: direct, isLocal: false, isRelay: false),
+            PlexConnectionInfo(uri: relay, isLocal: false, isRelay: true)
+        ])
+        try save([server], tokens: ["plex-multi": "multi-tok"])
+        XCTAssertEqual(try headers("\(direct.absoluteString)/photo/:/transcode").plex, "multi-tok")
+        XCTAssertEqual(try headers("\(relay.absoluteString)/photo/:/transcode").plex, "multi-tok")
+    }
+
+    func testTwoServersOneOriginSendNoCredential() throws {
+        let one = try plexServer(id: "plex-a")
+        let two = try plexServer(id: "plex-b")
+        try save([one, two], tokens: ["plex-a": "tok-a", "plex-b": "tok-b"])
+        let result = try headers("\(base)/photo/:/transcode")
+        XCTAssertNil(result.plex)
+        XCTAssertNil(result.emby)
+        // An explicit server scope still picks its own credential.
+        let scoped = SashimiImagePipeline.request(
+            url: try XCTUnwrap(URL(string: "\(base)/photo/:/transcode")), serverID: "plex-b").urlRequest
+        XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Plex-Token"), "tok-b")
+    }
+
+    func testMatchRanksByTheAddressThatMatchedNotServerURL() throws {
+        // `deep` lists a long path as its url but matches the request through a
+        // root connection URI; `shallow` has the more specific matching path.
+        let rootConn = PlexConnectionInfo(uri: try XCTUnwrap(URL(string: base)), isLocal: true, isRelay: false)
+        let deep = try plexServer(id: "plex-deep", url: "https://deep.example/a/b/c/d", connections: [rootConn])
+        let shallow = try plexServer(id: "plex-shallow", url: "\(base)/x")
+        try save([deep, shallow], tokens: ["plex-deep": "deep-tok", "plex-shallow": "shallow-tok"])
+        XCTAssertEqual(try headers("\(base)/x/photo").plex, "shallow-tok")
     }
 }

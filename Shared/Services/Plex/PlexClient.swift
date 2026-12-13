@@ -65,10 +65,12 @@ actor PlexClient: MediaServerClient {
         self.now = now
         self.randomIndex = randomIndex
         self.session = PlexHTTP.makeSession()
+        PlexLiveAddresses.set(baseURL, for: serverID)
     }
 
     func repoint(baseURL: URL) {
         base.withLock { $0 = baseURL }
+        PlexLiveAddresses.set(baseURL, for: serverID)
     }
 
     func setOnFailure(_ handler: (@Sendable (PlexClientFailure) async -> Void)?) {

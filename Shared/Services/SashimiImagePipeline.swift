@@ -1,5 +1,6 @@
 import Foundation
 import Nuke
+import os
 
 private let scopedServerRequestHeader = "X-Sashimi-Scoped-Server"
 
@@ -39,6 +40,21 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
             didReceiveData: didReceiveData,
             completion: completion
         )
+    }
+}
+
+/// The address each live `PlexClient` currently talks to, so artwork URLs
+/// built after a `repoint` still resolve to that server's token. `PlexClient`
+/// updates it in `init` and `repoint`; nothing else needs to.
+enum PlexLiveAddresses {
+    private static let addresses = OSAllocatedUnfairLock(initialState: [String: URL]())
+
+    static func set(_ url: URL, for serverID: String) {
+        addresses.withLock { $0[serverID] = url }
+    }
+
+    static func url(for serverID: String) -> URL? {
+        addresses.withLock { $0[serverID] }
     }
 }
 
@@ -127,27 +143,55 @@ enum SashimiImagePipeline {
     ///
     /// The header depends on the matched server's kind: Plex servers take
     /// `X-Plex-Token`, everything else `X-Emby-Token` exactly as before.
+    ///
+    /// A URL that identifies no saved server gets the legacy single-server
+    /// token only when it is that legacy server's own origin, and never when
+    /// it is a plex.tv / plex.direct host. If two different saved servers
+    /// match equally well (same origin, same path depth) no credential is
+    /// sent, because the choice would be a guess.
     fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
         guard let url else { return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) } }
-        guard let data = UserDefaults.standard.data(forKey: "servers"),
-              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data) else {
-            return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) }
-        }
-        let matchingServer = servers
-            .filter { savedServer in
-                serverURLs(of: savedServer).contains { serverURLMatches($0, requestURL: url) }
+        let servers = UserDefaults.standard.data(forKey: "servers")
+            .flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) } ?? []
+
+        var best: (depth: Int, servers: [ServerConfig]) = (-1, [])
+        for server in servers {
+            // Rank by the address that actually matched, not by server.url.
+            let depths = serverURLs(of: server)
+                .filter { serverURLMatches($0, requestURL: url) }
+                .map { normalizedPath($0.path).count }
+            guard let depth = depths.max() else { continue }
+            if depth > best.depth {
+                best = (depth, [server])
+            } else if depth == best.depth {
+                best.servers.append(server)
             }
-            .max { lhs, rhs in
-                normalizedPath(lhs.url.path).count < normalizedPath(rhs.url.path).count
+        }
+
+        if let match = best.servers.first {
+            guard best.servers.count == 1 else { return nil }
+            // Once the URL identifies a saved server, fail closed if that
+            // server's scoped credential is unavailable.
+            return KeychainHelper.get(forKey: "accessToken.\(match.id)").map {
+                (match.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", $0)
             }
-        guard let matchingServer else {
-            return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) }
         }
-        // Once the URL identifies a saved server, fail closed if that server's
-        // scoped credential is unavailable instead of leaking the global token.
-        return KeychainHelper.get(forKey: "accessToken.\(matchingServer.id)").map {
-            (matchingServer.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", $0)
-        }
+        return legacyCredential(for: url)
+    }
+
+    private static func legacyCredential(for url: URL) -> (header: String, token: String)? {
+        guard let host = url.host?.lowercased(),
+              !isPlexHost(host),
+              let legacy = UserDefaults.standard.string(forKey: "serverURL").flatMap(URL.init(string:)),
+              legacy.scheme?.lowercased() == url.scheme?.lowercased(),
+              legacy.host?.lowercased() == host,
+              effectivePort(for: legacy) == effectivePort(for: url),
+              let token = KeychainHelper.get(forKey: "accessToken") else { return nil }
+        return ("X-Emby-Token", token)
+    }
+
+    private static func isPlexHost(_ host: String) -> Bool {
+        ["plex.tv", "plex.direct"].contains { host == $0 || host.hasSuffix(".\($0)") }
     }
 
     private static func tokenHeader(forServerID serverID: String) -> String {
@@ -158,10 +202,12 @@ enum SashimiImagePipeline {
     }
 
     /// A Plex server is reachable at several addresses (local, plex.direct,
-    /// relay), and its image requests may use any it has resolved.
+    /// relay), and its image requests may use any it has resolved, including
+    /// the live address a `PlexClient` was repointed to.
     private static func serverURLs(of server: ServerConfig) -> [URL] {
         guard server.kind == .plex, let plex = server.plex else { return [server.url] }
         return [server.url] + (plex.lastGoodURI.map { [$0] } ?? []) + plex.connections.map(\.uri)
+            + (PlexLiveAddresses.url(for: server.id).map { [$0] } ?? [])
     }
 
     private static func serverURLMatches(_ savedURL: URL, requestURL: URL) -> Bool {
