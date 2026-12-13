@@ -89,7 +89,7 @@ actor PlexClient: MediaServerClient {
     /// GETs `path` and decodes its `MediaContainer`. `start`/`size` page
     /// through Plex's container headers. A 401 or transport failure tells
     /// `onFailure` before it is thrown.
-    private func fetch(
+    fileprivate func fetch(
         _ path: String, query: [URLQueryItem] = [], start: Int? = nil, size: Int? = nil
     ) async throws -> PlexMediaContainer {
         guard let url = url(path, query: query) else { throw PlexError.decoding }
@@ -119,7 +119,7 @@ actor PlexClient: MediaServerClient {
         return decoded.mediaContainer
     }
 
-    private func items(_ container: PlexMediaContainer) -> [BaseItemDto] {
+    fileprivate func items(_ container: PlexMediaContainer) -> [BaseItemDto] {
         (container.metadata ?? []).map { PlexTranslator.item($0, libraryName: container.librarySectionTitle) }
     }
 
@@ -195,6 +195,8 @@ actor PlexClient: MediaServerClient {
 
     /// A section id lists the section (`/all`); an item id lists its children,
     /// or every episode under it (`/allLeaves`) when episodes are asked for.
+    /// `isPlayed: false` sends `unwatched=1`; `isPlayed: true` uses
+    /// `watchedFilter` on a section and `playedChildren` under an item.
     /// Favorites, resumable and person filters have no Plex equivalent; their
     /// call sites are gated, so reaching one throws `.unsupported`.
     func getItems(
@@ -208,16 +210,23 @@ actor PlexClient: MediaServerClient {
         var query: [URLQueryItem] = []
         let path: String
         let section = sectionKey(parentId)
+        let type = Self.plexType(includeTypes)
         if let section {
             path = "/library/sections/\(section)/all"
-            if let type = Self.plexType(includeTypes) { query.append(URLQueryItem(name: "type", value: type)) }
+            if let type { query.append(URLQueryItem(name: "type", value: type)) }
         } else {
             path = try metadataPath(parentId, includeTypes?.contains(.episode) == true ? "/allLeaves" : "/children")
         }
         if let sort = Self.plexSort(sortBy: sortBy, sortOrder: sortOrder, isSection: section != nil) {
             query.append(URLQueryItem(name: "sort", value: sort))
         }
-        if let isPlayed { query.append(URLQueryItem(name: "unwatched", value: isPlayed ? "0" : "1")) }
+        if isPlayed == false { query.append(URLQueryItem(name: "unwatched", value: "1")) }
+        if isPlayed == true {
+            guard section != nil else {
+                return try await playedChildren(path, query: query, startIndex: startIndex, limit: limit)
+            }
+            query.append(Self.watchedFilter(sectionType: type))
+        }
 
         let container = try await fetch(path, query: query, start: startIndex, size: limit)
         let items = items(container)
@@ -243,10 +252,14 @@ actor PlexClient: MediaServerClient {
         guard let seriesId else {
             return items(try await fetch("/library/onDeck", size: limit))
         }
+        // The first unwatched episode outside the specials season, as
+        // firstRegularEpisode picks it.
         let container = try await fetch(
-            try metadataPath(seriesId, "/allLeaves"), query: [URLQueryItem(name: "unwatched", value: "1")], size: 1
+            try metadataPath(seriesId, "/allLeaves"), query: [URLQueryItem(name: "unwatched", value: "1")]
         )
-        return Array(items(container).prefix(1))
+        return (container.metadata ?? [])
+            .first { ($0.parentIndex ?? 0) > 0 }
+            .map { [PlexTranslator.item($0, libraryName: container.librarySectionTitle)] } ?? []
     }
 
     /// Continue Watching hub entries that have a resume position.
@@ -272,7 +285,8 @@ actor PlexClient: MediaServerClient {
         } else {
             path = "/library/recentlyAdded"
         }
-        return items(try await fetch(path, size: limit))
+        let query = includeWatched ? [] : [URLQueryItem(name: "unwatched", value: "1")]
+        return items(try await fetch(path, query: query, size: limit))
     }
 
     /// Movie, show and episode hubs, flattened in the order Plex ranks them.
@@ -282,9 +296,11 @@ actor PlexClient: MediaServerClient {
             URLQueryItem(name: "limit", value: String(limit))
         ])
         let kept: Set<String> = ["movie", "show", "episode"]
-        return (container.hubs ?? [])
+        let results = (container.hubs ?? [])
             .filter { kept.contains($0.type ?? "") }
             .flatMap { ($0.metadata ?? []).map { PlexTranslator.item($0, libraryName: nil) } }
+        // Plex's limit is per hub; the caller's is for the whole list.
+        return Array(results.prefix(max(0, limit)))
     }
 
     func getRandomItem(parentId: String, itemTypes: [ItemType]) async throws -> BaseItemDto? {
@@ -373,6 +389,30 @@ actor PlexClient: MediaServerClient {
 // MARK: - Members Tasks 9–11 complete, and protocol forwarding
 
 extension PlexClient {
+    // MARK: Watched filter
+
+    /// Plex's watched-only filter for a section listing. `viewCount>>=0` is
+    /// "viewCount greater than 0" (`>>` is Plex's greater-than; `viewCount>>=1`
+    /// would mean more than one play). A show counts as watched only when every
+    /// episode is, like Jellyfin's `IsPlayed` on a series: `unwatchedLeaves=0`
+    /// (`unwatched=0` on shows also returns partly watched ones).
+    static func watchedFilter(sectionType: String?) -> URLQueryItem {
+        sectionType == "2"
+            ? URLQueryItem(name: "unwatchedLeaves", value: "0")
+            : URLQueryItem(name: "viewCount>>", value: "0")
+    }
+
+    /// Watched-only children of an item. Plex's `/allLeaves` ignores every
+    /// watched filter (only `unwatched=1` works there), so the whole list is
+    /// fetched, filtered here and paged locally. A show's leaves are bounded.
+    fileprivate func playedChildren(
+        _ path: String, query: [URLQueryItem], startIndex: Int, limit: Int
+    ) async throws -> ItemsResponse {
+        let played = items(try await fetch(path, query: query)).filter { $0.userData?.played == true }
+        let page = played.dropFirst(max(0, startIndex)).prefix(max(0, limit))
+        return ItemsResponse(items: Array(page), totalRecordCount: played.count)
+    }
+
     // MARK: PlayerServerClient (Task 10)
 
     func getPlaybackInfo(

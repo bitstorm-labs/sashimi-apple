@@ -33,6 +33,25 @@ final class PlexClientBrowseTests: XCTestCase {
         JellyfinRouteStub.routes[key] = (200, try XCTUnwrap(String(bytes: PlexFixture.load(fixture), encoding: .utf8)))
     }
 
+    /// `children-episodes` with per-index field overrides, served at `key`.
+    private func routeEpisodes(_ key: String, edit: ([[String: Any]]) -> [[String: Any]]) throws {
+        var episodes = try XCTUnwrap(JSONSerialization.jsonObject(with: PlexFixture.load("children-episodes")) as? [String: Any])
+        var container = try XCTUnwrap(episodes["MediaContainer"] as? [String: Any])
+        container["Metadata"] = edit(try XCTUnwrap(container["Metadata"] as? [[String: Any]]))
+        episodes["MediaContainer"] = container
+        let body = try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: episodes), encoding: .utf8))
+        JellyfinRouteStub.routes[key] = (200, body)
+    }
+
+    /// The first episode moved into the specials season (season 0).
+    private func routeEpisodesWithSpecial(_ key: String) throws {
+        try routeEpisodes(key) { metadata in
+            var metadata = metadata
+            metadata[0]["parentIndex"] = 0
+            return metadata
+        }
+    }
+
     private func only(_ path: String) throws -> JellyfinRouteStub.Recorded {
         let requests = JellyfinRouteStub.requests("GET", path)
         XCTAssertEqual(requests.count, 1, "expected one GET \(path)")
@@ -125,6 +144,11 @@ final class PlexClientBrowseTests: XCTestCase {
         // PlayerViewModel+EpisodeNavigation: a season parent sorted by index.
         _ = try await client.getItems(parentId: "47782", sortBy: "IndexNumber", limit: 100)
         XCTAssertNil(try only("/library/metadata/47782/children").query["sort"])
+
+        // The default SortName on an item's children keeps Plex's index order too.
+        try route("GET /library/metadata/47781/children", fixture: "children-seasons")
+        _ = try await client.getItems(parentId: "47781")
+        XCTAssertNil(try only("/library/metadata/47781/children").query["sort"])
     }
 
     func testFilterOnlyPlexCannotAnswerThrowsUnsupported() async throws {
@@ -197,6 +221,14 @@ final class PlexClientBrowseTests: XCTestCase {
         XCTAssertEqual(try only("/library/metadata/47781/allLeaves").query["unwatched"], "1")
     }
 
+    func testNextUpForSeriesSkipsSpecials() async throws {
+        try routeEpisodesWithSpecial("GET /library/metadata/47781/allLeaves")
+        let items = try await makeClient().getNextUp(seriesId: "47781", limit: 1)
+        XCTAssertEqual(items.map(\.id), ["47785"])
+        // The whole unwatched list is read, so a run of specials can't hide season 1.
+        XCTAssertNil(try only("/library/metadata/47781/allLeaves").headers["X-Plex-Container-Size"])
+    }
+
     func testResumeItemsComeFromContinueWatchingHub() async throws {
         try route("GET /hubs/continueWatching/items", fixture: "hub-continue-watching")
         let items = try await makeClient().getResumeItems()
@@ -227,9 +259,13 @@ final class PlexClientBrowseTests: XCTestCase {
         let client = try makeClient()
         let section = try await client.getLatestMedia(parentId: "plex-section-2", limit: 16)
         XCTAssertEqual(section.count, 3)
-        XCTAssertEqual(try only("/library/sections/2/recentlyAdded").headers["X-Plex-Container-Size"], "16")
-        let all = try await client.getLatestMedia(parentId: nil, limit: 8)
+        let sectionRequest = try only("/library/sections/2/recentlyAdded")
+        XCTAssertEqual(sectionRequest.headers["X-Plex-Container-Size"], "16")
+        // HomeViewModel's hero relies on the default includeWatched: false.
+        XCTAssertEqual(sectionRequest.query["unwatched"], "1")
+        let all = try await client.getLatestMedia(parentId: nil, limit: 8, includeWatched: true)
         XCTAssertEqual(all.map(\.id), ["49040", "49037", "48969"])
+        XCTAssertNil(try only("/library/recentlyAdded").query["unwatched"])
     }
 
     // MARK: Search
@@ -244,6 +280,13 @@ final class PlexClientBrowseTests: XCTestCase {
         XCTAssertEqual(query["limit"], "10")
     }
 
+    func testSearchCapsFlattenedResultsAtLimit() async throws {
+        try route("GET /hubs/search", fixture: "hubs-search")
+        // Plex's limit is per hub; the whole list must still stop at 4.
+        let results = try await makeClient().search(query: "title", limit: 4)
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie])
+    }
+
     // MARK: Random, first episode, ancestors
 
     func testRandomEpisodeUsesInjectedIndex() async throws {
@@ -253,14 +296,7 @@ final class PlexClientBrowseTests: XCTestCase {
     }
 
     func testFirstRegularEpisodeSkipsSpecials() async throws {
-        var episodes = try XCTUnwrap(JSONSerialization.jsonObject(with: PlexFixture.load("children-episodes")) as? [String: Any])
-        var container = try XCTUnwrap(episodes["MediaContainer"] as? [String: Any])
-        var metadata = try XCTUnwrap(container["Metadata"] as? [[String: Any]])
-        metadata[0]["parentIndex"] = 0
-        container["Metadata"] = metadata
-        episodes["MediaContainer"] = container
-        let body = try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: episodes), encoding: .utf8))
-        JellyfinRouteStub.routes["GET /library/metadata/47781/allLeaves"] = (200, body)
+        try routeEpisodesWithSpecial("GET /library/metadata/47781/allLeaves")
 
         let first = try await makeClient().firstRegularEpisode(seriesId: "47781", unplayedOnly: true)
         XCTAssertEqual(first?.id, "47785")
@@ -401,6 +437,53 @@ extension PlexClientBrowseTests {
         }
         let failures = await received.items
         XCTAssertEqual(failures, [])
+    }
+}
+
+// MARK: - Watched-only filter
+
+extension PlexClientBrowseTests {
+    // LibraryView's Watched filter sends isPlayed: true. Checked against a real
+    // server: `viewCount>>=0` gives exactly the played movies, `viewCount>>=1`
+    // only those played more than once; `unwatchedLeaves=0` gives fully
+    // watched shows; `/allLeaves` ignores every watched filter.
+
+    func testWatchedFilterForMovieSection() async throws {
+        try route("GET /library/sections/1/all", fixture: "section-movies-all")
+        _ = try await makeClient().getItems(parentId: "plex-section-1", includeTypes: [.movie], isPlayed: true)
+        let request = try only("/library/sections/1/all")
+        XCTAssertEqual(request.query["viewCount>>"], "0")
+        XCTAssertTrue(request.url.contains("viewCount%3E%3E=0"), "the operator must be percent-encoded")
+        XCTAssertNil(request.query["unwatched"])
+        XCTAssertNil(request.query["unwatchedLeaves"])
+    }
+
+    func testWatchedFilterForShowSection() async throws {
+        try route("GET /library/sections/2/all", fixture: "section-movies-all")
+        _ = try await makeClient().getItems(parentId: "plex-section-2", includeTypes: [.series], isPlayed: true)
+        let request = try only("/library/sections/2/all")
+        XCTAssertEqual(request.query["type"], "2")
+        XCTAssertEqual(request.query["unwatchedLeaves"], "0")
+        XCTAssertNil(request.query["viewCount>>"])
+        XCTAssertNil(request.query["unwatched"])
+    }
+
+    func testWatchedChildrenAreFilteredAndPagedLocally() async throws {
+        try routeEpisodes("GET /library/metadata/47781/allLeaves") { metadata in
+            var metadata = metadata
+            for index in [1, 3, 5] { metadata[index]["viewCount"] = 1 }
+            return metadata
+        }
+        let response = try await makeClient().getItems(
+            parentId: "47781", includeTypes: [.episode], sortBy: "ParentIndexNumber,IndexNumber",
+            limit: 2, startIndex: 1, isPlayed: true
+        )
+        XCTAssertEqual(response.items.map(\.id), ["47787", "47789"])
+        XCTAssertEqual(response.totalRecordCount, 3)
+        let request = try only("/library/metadata/47781/allLeaves")
+        XCTAssertNil(request.query["unwatched"])
+        XCTAssertNil(request.headers["X-Plex-Container-Start"])
+        XCTAssertNil(request.headers["X-Plex-Container-Size"])
     }
 }
 
