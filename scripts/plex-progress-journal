@@ -394,9 +394,9 @@ module PlexJournal
       ["history ran past #{@max_history_pages} pages; not every row was checked"]
     end
 
-    # Asked newest-first; paging stops at the first row older than the cutoff
-    # only when the rows really came back in that order.
-    # Hitting the page cap marks the item (warned and not OK).
+    # Pages to totalSize (or the last short page) whatever order the rows come
+    # in: the server's sort and filters are never trusted to end the walk
+    # early. Hitting the page cap marks the item (warned and not OK).
     def newer_rows(rk)
       query = [["accountID", @account_id.to_s], ["viewedAt>", @cutoff.to_s], ["metadataItemID", rk], ["sort", "viewedAt:desc"]]
       rows = []
@@ -409,12 +409,7 @@ module PlexJournal
         total = container["totalSize"]&.to_i
         # totalSize when given (a server may cap the page below what was
         # asked for); otherwise a short page is the last.
-        last_page = batch.empty? || (total ? rows.size >= total : batch.size < HISTORY_PAGE)
-        # Stop early only when the server really sorted newest-first (two or
-        # more rows seen, none newer than the one before): if it ignored the
-        # sort, a session row may still be on a later page.
-        newest_first = rows.size >= 2 && rows.each_cons(2).all? { |x, y| x["viewedAt"].to_i >= y["viewedAt"].to_i }
-        complete = last_page || (newest_first && batch.any? { |h| h["viewedAt"].to_i < @cutoff })
+        complete = batch.empty? || (total ? rows.size >= total : batch.size < HISTORY_PAGE)
         break if complete
       end
       unless complete || @truncated.include?(rk)

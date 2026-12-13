@@ -149,8 +149,13 @@ class FakePlex
   def history_page(headers)
     start = headers.fetch("X-Plex-Container-Start", "0").to_i
     size = [headers.fetch("X-Plex-Container-Size", "50").to_i, @page_size].min
-    ordered = @ignore_sort ? @history.sort_by { |r| r["viewedAt"] } : @history.sort_by { |r| -r["viewedAt"] }
-    rows = ordered[start, size] || [] # sort=viewedAt:desc unless ignore_sort (oldest first)
+    # sort=viewedAt:desc unless ignore_sort: :oldest_first, or :as_added (insertion order).
+    ordered = case @ignore_sort
+              when :oldest_first then @history.sort_by { |r| r["viewedAt"] }
+              when :as_added then @history
+              else @history.sort_by { |r| -r["viewedAt"] }
+              end
+    rows = ordered[start, size] || []
     { "MediaContainer" => { "size" => rows.size, "totalSize" => @history.size, "Metadata" => rows } }
   end
 end
@@ -283,7 +288,7 @@ class PlexProgressJournalTest < Minitest::Test
     assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
   end
 
-  def test_history_paging_stops_at_first_row_older_than_cutoff
+  def test_history_paging_reads_to_total_size_even_past_old_rows
     plex = FakePlex.new(page_size: 2)
     plex.add_item("10", view_count: 1)
     mine = plex.add_history("10", viewed_at: SESSION_START + 10)
@@ -294,12 +299,29 @@ class PlexProgressJournalTest < Minitest::Test
     assert ok, out
     assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
     starts = plex.calls.select { |c| c[1] == "/status/sessions/history/all" }.map { |c| c[3]["X-Plex-Container-Start"] }
-    assert_equal ["0"], starts.uniq # the first page already reaches pre-session rows
+    assert_includes starts, "20" # the last page, though page 1 already held pre-session rows
+  end
+
+  def test_history_paging_finds_session_row_after_coincidentally_ordered_first_rows
+    plex = FakePlex.new(page_size: 2)
+    plex.ignore_sort = :as_added
+    plex.add_item("10", view_count: 1)
+    plex.add_history("10", viewed_at: SESSION_START - 86_400)     # page 1: newest-first by chance
+    plex.add_history("10", viewed_at: SESSION_START - 2 * 86_400)
+    plex.add_history("10", viewed_at: SESSION_START - 3 * 86_400) # page 2
+    plex.add_history("10", viewed_at: SESSION_START - 4 * 86_400)
+    mine = plex.add_history("10", viewed_at: SESSION_START + 10)  # page 3
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 1) }))
+
+    assert ok, out
+    assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
+    assert_equal 4, plex.history.size
   end
 
   def test_history_paging_continues_when_server_ignores_sort
     plex = FakePlex.new(page_size: 1)
-    plex.ignore_sort = true # oldest first: page 1 is the old row, page 2 the session row
+    plex.ignore_sort = :oldest_first #: page 1 is the old row, page 2 the session row
     plex.add_item("10", view_count: 1)
     old = plex.add_history("10", viewed_at: SESSION_START - 86_400)
     mine = plex.add_history("10", viewed_at: SESSION_START + 10)
