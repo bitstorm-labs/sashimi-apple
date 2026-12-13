@@ -122,6 +122,16 @@ final class PlexProgressTests: XCTestCase {
         XCTAssertEqual(PlexClient.timelineInterval, .seconds(10))
     }
 
+    func testOverlappingSameStateReportsSendOnce() async throws {
+        try routeMetadata()
+        JellyfinRouteStub.delays["GET \(timeline)"] = 0.3
+        let client = try await makeClient()
+        async let live: Void = client.reportPlaybackProgress(itemId: movie, positionTicks: 1, isPaused: false, playSessionId: "s")
+        async let flush: Void = client.reportPlaybackProgress(itemId: movie, positionTicks: 2, isPaused: false, playSessionId: "s")
+        _ = try await (live, flush)
+        XCTAssertEqual(timelines().count, 1, "the second report overlapped the first and is dropped")
+    }
+
     func testFailedTimelineIsNotCountedForTheThrottle() async throws {
         try routeMetadata()
         let client = try await makeClient()
@@ -250,7 +260,7 @@ extension PlexProgressTests {
         let journalFile = await sharedTestJournal.contents(serverMachineIdentifier: "machine-1")
         let file = try XCTUnwrap(journalFile)
         XCTAssertEqual(file.entries[movie], PlexProgressJournal.Entry(
-            ratingKey: movie, title: "Title 6", viewCount: 1, viewOffsetMs: nil, lastViewedAt: 1_700_000_000
+            ratingKey: movie, title: "Title 6", type: "movie", viewCount: 1, viewOffsetMs: nil, lastViewedAt: 1_700_000_000
         ))
         XCTAssertEqual(file.serverMachineIdentifier, "machine-1")
         XCTAssertEqual(file.accountUUID, "account-uuid")
@@ -356,7 +366,10 @@ extension PlexProgressTests {
             for _ in 0..<5 {
                 group.addTask {
                     try await journal.recordIfNeeded(
-                        serverMachineIdentifier: "machine-1", accountUUID: "account-uuid", ratingKey: "47673"
+                        PlexProgressJournal.Owner(
+                            serverMachineIdentifier: "machine-1", accountUUID: "account-uuid", clientIdentifier: "device"
+                        ),
+                        ratingKey: "47673"
                     ) {
                         fetches.increment()
                         try await Task.sleep(for: .milliseconds(50))
@@ -393,3 +406,90 @@ private final class Counter: @unchecked Sendable {
     var value: Int { lock.withLock { count } }
     func increment() { lock.withLock { count += 1 } }
 }
+
+// MARK: - Journal: containers and device (DEBUG only)
+
+#if DEBUG
+extension PlexProgressTests {
+    private var season: String { "47782" }
+
+    /// The season's episodes, with the first one already watched twice and resumed.
+    private func routeSeason() throws {
+        JellyfinRouteStub.routes["GET /library/metadata/\(season)"] = (200, """
+        {"MediaContainer":{"size":1,"Metadata":[{"ratingKey":"\(season)","type":"season","title":"Season 1"}]}}
+        """)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: PlexFixture.load("children-episodes")) as? [String: Any])
+        var container = try XCTUnwrap(json["MediaContainer"] as? [String: Any])
+        var episodes = try XCTUnwrap(container["Metadata"] as? [[String: Any]])
+        episodes[0]["viewCount"] = 2
+        episodes[0]["viewOffset"] = 1234
+        episodes[0]["lastViewedAt"] = 1_690_000_000
+        container["Metadata"] = episodes
+        json["MediaContainer"] = container
+        let body = try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: json), encoding: .utf8))
+        JellyfinRouteStub.routes["GET /library/metadata/\(season)/children"] = (200, body)
+        JellyfinRouteStub.routes["GET /library/metadata/47781/allLeaves"] = (200, body)
+    }
+
+    func testScrobblingASeasonJournalsEveryEpisodeBeforeTheWrite() async throws {
+        try routeSeason()
+        JellyfinRouteStub.delays["GET /:/scrobble"] = 0.5
+        let client = try await makeClient()
+        let write = Task { try await client.markPlayed(itemId: season) }
+        // Read the journal while the scrobble is still in flight.
+        let deadline = Date().addingTimeInterval(5)
+        while JellyfinRouteStub.requests("GET", "/:/scrobble").isEmpty, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").first?.query["key"], season)
+        let inFlight = await sharedTestJournal.contents(serverMachineIdentifier: "machine-1")
+        try await write.value
+
+        let file = try XCTUnwrap(inFlight)
+        let episodes = ["47783", "47785", "47786", "47787", "47788", "47789"]
+        XCTAssertEqual(Set(file.entries.keys), Set(episodes + [season]))
+        XCTAssertEqual(file.entries[season]?.isContainer, true, "restore skips the season itself")
+        XCTAssertEqual(file.entries["47783"], PlexProgressJournal.Entry(
+            ratingKey: "47783", title: try XCTUnwrap(file.entries["47783"]?.title), type: "episode",
+            viewCount: 2, viewOffsetMs: 1234, lastViewedAt: 1_690_000_000
+        ))
+        XCTAssertEqual(file.entries["47785"]?.viewCount, 0)
+        XCTAssertEqual(file.entries.values.filter { !$0.isContainer }.count, episodes.count)
+        XCTAssertEqual(JellyfinRouteStub.recorded.map(\.path),
+                       ["/library/metadata/\(season)", "/library/metadata/\(season)/children", "/:/scrobble"])
+    }
+
+    func testUnscrobblingAShowJournalsItsLeaves() async throws {
+        try routeSeason()
+        JellyfinRouteStub.routes["GET /library/metadata/47781"] =
+            (200, try XCTUnwrap(String(bytes: PlexFixture.load("metadata-show"), encoding: .utf8)))
+        let client = try await makeClient()
+        try await client.markUnplayed(itemId: "47781")
+        let file = await sharedTestJournal.contents(serverMachineIdentifier: "machine-1")
+        XCTAssertEqual(file?.entries["47781"]?.type, "show")
+        XCTAssertEqual(file?.entries["47783"]?.viewCount, 2)
+        XCTAssertEqual(file?.entries.count, 7)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/library/metadata/47781/allLeaves").count, 1)
+    }
+
+    func testContainerWriteIsNotSentWhenItsEpisodesCannotBeListed() async throws {
+        try routeSeason()
+        JellyfinRouteStub.routes["GET /library/metadata/\(season)/children"] = (500, "")
+        let client = try await makeClient()
+        do {
+            try await client.markPlayed(itemId: season)
+            XCTFail("the episodes' state must be recorded before the season is scrobbled")
+        } catch {}
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/scrobble").isEmpty)
+    }
+
+    func testJournalRecordsTheDeviceClientIdentifier() async throws {
+        try routeMetadata()
+        let client = try await makeClient()
+        try await client.markPlayed(itemId: movie)
+        let file = await sharedTestJournal.contents(serverMachineIdentifier: "machine-1")
+        XCTAssertEqual(file?.clientIdentifier, PlexClientIdentity.identifier(defaults: defaults))
+        XCTAssertFalse(file?.clientIdentifier.isEmpty ?? true)
+    }
+}
+#endif

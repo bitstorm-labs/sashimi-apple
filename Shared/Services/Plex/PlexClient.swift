@@ -140,7 +140,7 @@ actor PlexClient: MediaServerClient {
     /// GETs `path` and decodes its `MediaContainer`. `start`/`size` page
     /// through Plex's container headers. A 401 or transport failure tells
     /// `onFailure` before it is thrown.
-    fileprivate func fetch(
+    func fetch(
         _ path: String, query: [URLQueryItem] = [], start: Int? = nil, size: Int? = nil
     ) async throws -> PlexMediaContainer {
         guard let url = url(path, query: query) else { throw PlexError.decoding }

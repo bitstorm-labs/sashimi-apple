@@ -158,7 +158,9 @@ extension PlexClient {
         let burn = subtitle.map(Self.burnsIn) ?? false
         let embeddedText = subtitle.map { !burn && $0.isExternal != true } ?? false
 
-        if let tracks { try await selectTracks(tracks, partId: source.id) }
+        if let tracks {
+            try await selectTracks(tracks, itemId: itemId, partId: source.id, currentStreams: chosen.streams)
+        }
 
         // Force Direct Play is overridden by an explicit quality pick and by a
         // subtitle that needs the transcoder.
@@ -213,9 +215,13 @@ extension PlexClient {
     /// stream; `subtitleStreamID=0` means none. Plex stores the pick per user.
     /// A refused pick (a shared server may answer 403) doesn't stop playback:
     /// it goes on with the server's stored tracks. A 401 or transport failure
-    /// still throws.
-    private func selectTracks(_ tracks: StreamTrackRequest, partId: String) async throws {
+    /// still throws. In debug builds the part's current picks are journaled
+    /// first, and the PUT is not sent if they can't be.
+    private func selectTracks(
+        _ tracks: StreamTrackRequest, itemId: String, partId: String, currentStreams: [PlexStream]
+    ) async throws {
         guard tracks.audioStreamIndex != nil || tracks.subtitleStreamIndex >= 0 else { return }
+        try await journalBeforeTrackPick(itemId: itemId, partId: partId, streams: currentStreams)
         var query: [(String, String)] = []
         if let audio = tracks.audioStreamIndex { query.append(("audioStreamID", String(audio))) }
         query.append(("subtitleStreamID", String(max(tracks.subtitleStreamIndex, 0))))
@@ -240,20 +246,22 @@ extension PlexClient {
         let source: MediaSourceInfo
         let mediaIndex: Int
         let partIndex: Int
+        /// The part's raw streams, with Plex's `selected` flags.
+        let streams: [PlexStream]
     }
 
     /// The source `mediaSourceId` names (a part id), else the first, with its
     /// media and part positions for the decision call.
     private static func chooseSource(in metadata: PlexMetadata, mediaSourceId: String?) -> ChosenSource? {
         // `mediaSources` lists every part that has an id, in this same order.
-        var positions: [(mediaIndex: Int, partIndex: Int)] = []
+        var positions: [(index: (media: Int, part: Int), streams: [PlexStream])] = []
         for (mediaIndex, media) in (metadata.media ?? []).enumerated() {
             for (partIndex, part) in (media.parts ?? []).enumerated() where part.id != nil {
-                positions.append((mediaIndex, partIndex))
+                positions.append(((mediaIndex, partIndex), part.streams ?? []))
             }
         }
         let entries = zip(PlexTranslator.mediaSources(metadata), positions).map {
-            ChosenSource(source: $0, mediaIndex: $1.mediaIndex, partIndex: $1.partIndex)
+            ChosenSource(source: $0, mediaIndex: $1.index.media, partIndex: $1.index.part, streams: $1.streams)
         }
         return entries.first { $0.source.id == mediaSourceId } ?? entries.first
     }

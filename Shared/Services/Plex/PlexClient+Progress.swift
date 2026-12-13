@@ -1,7 +1,7 @@
 import Foundation
 
 /// The last timeline report sent: which item, session and state, and when.
-struct PlexTimelineMark: Sendable {
+struct PlexTimelineMark: Sendable, Equatable {
     let itemId: String
     let sessionId: String?
     let state: String
@@ -92,20 +92,29 @@ extension PlexClient {
     private func sendTimeline(itemId: String, ticks: Int64, state: String, sessionId: String?, throttled: Bool) async throws {
         let itemKey = try metadataPath(itemId)
         let reportedAt = now()
-        if throttled, let last = lastTimeline, last.itemId == itemId, last.sessionId == sessionId,
+        let previous = lastTimeline
+        if throttled, let last = previous, last.itemId == itemId, last.sessionId == sessionId,
            last.state == state, reportedAt.timeIntervalSince(last.sentAt) < Self.timelineSeconds {
             return
         }
 
-        try await journalBeforeWrite(itemId)
-        var query: [(String, String)] = [
-            ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(Self.milliseconds(ticks)))
-        ]
-        if let duration = try await duration(of: itemId) { query.append(("duration", String(duration))) }
-        let headers = sessionId.map { ["X-Plex-Session-Identifier": $0] } ?? [:]
-        try await sendExpectingSuccess("/:/timeline", query: query, headers: headers)
-        // Only a delivered report counts for the throttle, so a failed one is retried.
-        lastTimeline = PlexTimelineMark(itemId: itemId, sessionId: sessionId, state: state, sentAt: reportedAt)
+        // Marked before the first await, so an overlapping same-state report
+        // (the live one and a PlaybackReportStore flush) is dropped rather than
+        // sent twice. A failed send puts the previous mark back, so it is retried.
+        let mark = PlexTimelineMark(itemId: itemId, sessionId: sessionId, state: state, sentAt: reportedAt)
+        lastTimeline = mark
+        do {
+            try await journalBeforeWrite(itemId)
+            var query: [(String, String)] = [
+                ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(Self.milliseconds(ticks)))
+            ]
+            if let duration = try await duration(of: itemId) { query.append(("duration", String(duration))) }
+            let headers = sessionId.map { ["X-Plex-Session-Identifier": $0] } ?? [:]
+            try await sendExpectingSuccess("/:/timeline", query: query, headers: headers)
+        } catch {
+            if lastTimeline == mark { lastTimeline = previous }
+            throw error
+        }
     }
 
     /// The item's duration in ms from its last lookup; looked up once if missing.
@@ -116,16 +125,46 @@ extension PlexClient {
     }
 
     /// Debug builds: records the item's watch state before its first write.
-    /// Throws, so the write is not sent, when it can't be recorded.
+    /// A season or show write flips every episode under it, so the episodes
+    /// (listed fresh) are recorded too. Throws, so the write is not sent, when
+    /// anything can't be recorded.
     private func journalBeforeWrite(_ itemId: String) async throws {
         #if DEBUG
-        try await progressJournal.recordIfNeeded(
-            serverMachineIdentifier: machineIdentifier, accountUUID: accountUUID, ratingKey: itemId
-        ) { [self] in
+        let entry = try await progressJournal.recordIfNeeded(journalOwner, ratingKey: itemId) { [self] in
             try await self.metadata(itemId).0
+        }
+        let leavesSuffix: String?
+        switch entry.type {
+        case "season": leavesSuffix = "/children"
+        case "show": leavesSuffix = "/allLeaves"
+        default: leavesSuffix = nil
+        }
+        if let leavesSuffix {
+            let leaves = try await fetch(try metadataPath(itemId, leavesSuffix)).metadata ?? []
+            try await progressJournal.recordLeavesIfNeeded(journalOwner, leaves: leaves)
         }
         #endif
     }
+
+    /// Debug builds: records a part's selected streams before the first
+    /// track-pick PUT to it. Throws, so the PUT is not sent, when it can't.
+    func journalBeforeTrackPick(itemId: String, partId: String, streams: [PlexStream]) async throws {
+        #if DEBUG
+        let selected = { (type: Int) in streams.first { $0.streamType == type && $0.selected == true }?.id ?? 0 }
+        try await progressJournal.recordPartIfNeeded(journalOwner, part: PlexProgressJournal.PartEntry(
+            partId: partId, ratingKey: itemId, audioStreamID: selected(2), subtitleStreamID: selected(3)
+        ))
+        #endif
+    }
+
+    #if DEBUG
+    private var journalOwner: PlexProgressJournal.Owner {
+        PlexProgressJournal.Owner(
+            serverMachineIdentifier: machineIdentifier, accountUUID: accountUUID,
+            clientIdentifier: PlexClientIdentity.identifier(defaults: defaults)
+        )
+    }
+    #endif
 
     private static var timelineSeconds: TimeInterval {
         let parts = timelineInterval.components
