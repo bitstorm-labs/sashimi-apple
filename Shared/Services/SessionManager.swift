@@ -43,7 +43,7 @@ enum SessionError: LocalizedError {
     }
 }
 
-/// A saved Jellyfin server + account. Tokens live in the Keychain under
+/// A saved Jellyfin or Plex server + account. Tokens live in the Keychain under
 /// "accessToken.<id>"; everything else persists as JSON in UserDefaults.
 struct ServerConfig: Codable, Identifiable, Equatable {
     let id: String
@@ -55,6 +55,10 @@ struct ServerConfig: Codable, Identifiable, Equatable {
     var url: URL
     var username: String
     var userId: String
+    /// Missing in saved JSON from before Plex support; decodes as `.jellyfin`.
+    var kind: ServerKind
+    /// Plex-only details; nil for Jellyfin.
+    var plex: PlexServerInfo?
 
     init(
         id: String,
@@ -62,7 +66,9 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         url: URL,
         username: String,
         userId: String,
-        nameOverride: String? = nil
+        nameOverride: String? = nil,
+        kind: ServerKind = .jellyfin,
+        plex: PlexServerInfo? = nil
     ) {
         self.id = id
         self.name = name
@@ -70,6 +76,30 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         self.url = url
         self.username = username
         self.userId = userId
+        self.kind = kind
+        self.plex = plex
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, nameOverride, url, username, userId, kind, plex
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        nameOverride = try container.decodeIfPresent(String.self, forKey: .nameOverride)
+        url = try container.decode(URL.self, forKey: .url)
+        username = try container.decode(String.self, forKey: .username)
+        userId = try container.decode(String.self, forKey: .userId)
+        kind = try container.decodeIfPresent(ServerKind.self, forKey: .kind) ?? .jellyfin
+        plex = try container.decodeIfPresent(PlexServerInfo.self, forKey: .plex)
+    }
+
+    /// True when both are Plex servers for the same machine added by the same account.
+    func isSamePlexServer(_ other: ServerConfig) -> Bool {
+        guard kind == .plex, other.kind == .plex, let mine = plex, let theirs = other.plex else { return false }
+        return mine.machineIdentifier == theirs.machineIdentifier && mine.accountUUID == theirs.accountUUID
     }
 
     var displayName: String {
