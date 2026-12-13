@@ -146,9 +146,9 @@ enum SashimiImagePipeline {
     ///
     /// A URL that identifies no saved server gets the legacy single-server
     /// token only when it is that legacy server's own origin, and never when
-    /// it is a plex.tv / plex.direct host. If two different saved servers
-    /// match equally well (same origin, same path depth) no credential is
-    /// sent, because the choice would be a guess.
+    /// it is a plex.tv / plex.direct host. If different servers match equally
+    /// well (same origin and path depth) no credential is sent, because the
+    /// choice would be a guess (see `preferredMatch`).
     fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
         guard let url else { return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) } }
         let servers = UserDefaults.standard.data(forKey: "servers")
@@ -168,8 +168,7 @@ enum SashimiImagePipeline {
             }
         }
 
-        if let match = best.servers.first {
-            guard best.servers.count == 1 else { return nil }
+        if let match = preferredMatch(among: best.servers) {
             // Once the URL identifies a saved server, fail closed if that
             // server's scoped credential is unavailable.
             return KeychainHelper.get(forKey: "accessToken.\(match.id)").map {
@@ -177,6 +176,21 @@ enum SashimiImagePipeline {
             }
         }
         return legacyCredential(for: url)
+    }
+
+    /// One saved server among equally good matches, or nil when the choice
+    /// would be a guess. The same Jellyfin server saved for two users (or the
+    /// same Plex server saved twice) is not a guess: any of them reaches it, so
+    /// the active one wins, else the first saved, as before Plex support.
+    /// Different kinds, or different Plex machines, send nothing.
+    private static func preferredMatch(among tied: [ServerConfig]) -> ServerConfig? {
+        guard let first = tied.first else { return nil }
+        let sameServer = tied.allSatisfy {
+            $0.kind == first.kind && $0.plex?.machineIdentifier == first.plex?.machineIdentifier
+        }
+        guard sameServer else { return nil }
+        let activeID = UserDefaults.standard.string(forKey: "activeServerId")
+        return tied.first { $0.id == activeID } ?? first
     }
 
     private static func legacyCredential(for url: URL) -> (header: String, token: String)? {

@@ -8,11 +8,17 @@ final class PlexArtworkTests: XCTestCase {
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
     private let base = "https://plex.example:32400"
     private var savedServers: Any?
+    private var savedServerURL: Any?
+    private var savedActiveID: Any?
+    private var savedLegacyToken: String?
     private var keychainToClean: [String] = []
 
     override func setUp() {
         super.setUp()
         savedServers = UserDefaults.standard.object(forKey: "servers")
+        savedServerURL = UserDefaults.standard.object(forKey: "serverURL")
+        savedActiveID = UserDefaults.standard.object(forKey: "activeServerId")
+        savedLegacyToken = KeychainHelper.get(forKey: "accessToken")
     }
 
     override func tearDown() {
@@ -20,6 +26,18 @@ final class PlexArtworkTests: XCTestCase {
             UserDefaults.standard.set(savedServers, forKey: "servers")
         } else {
             UserDefaults.standard.removeObject(forKey: "servers")
+        }
+        for (key, value) in [("serverURL", savedServerURL), ("activeServerId", savedActiveID)] {
+            if let value {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        if let savedLegacyToken {
+            _ = KeychainHelper.save(savedLegacyToken, forKey: "accessToken")
+        } else {
+            _ = KeychainHelper.delete(forKey: "accessToken")
         }
         for key in keychainToClean { _ = KeychainHelper.delete(forKey: key) }
         keychainToClean = []
@@ -223,5 +241,35 @@ final class PlexArtworkTests: XCTestCase {
         let shallow = try plexServer(id: "plex-shallow", url: "\(base)/x")
         try save([deep, shallow], tokens: ["plex-deep": "deep-tok", "plex-shallow": "shallow-tok"])
         XCTAssertEqual(try headers("\(base)/x/photo").plex, "shallow-tok")
+    }
+
+    func testLegacyServerURLOnPlexHostNeverGetsLegacyCredential() throws {
+        try save([], tokens: [:])
+        setLegacy(url: "https://abc.192-0-2-5.plex.direct:32400", token: "legacy-tok")
+        let result = try headers("https://abc.192-0-2-5.plex.direct:32400/photo/:/transcode")
+        XCTAssertNil(result.emby)
+        XCTAssertNil(result.plex)
+    }
+
+    func testSameJellyfinServerSavedForTwoUsersStillGetsActiveUsersToken() throws {
+        let url = try XCTUnwrap(URL(string: "https://jf.example:8920"))
+        let alice = ServerConfig(id: "jf-alice", name: "jf", url: url, username: "alice", userId: "ua")
+        let bob = ServerConfig(id: "jf-bob", name: "jf", url: url, username: "bob", userId: "ub")
+        try save([alice, bob], tokens: ["jf-alice": "alice-tok", "jf-bob": "bob-tok"])
+        UserDefaults.standard.set("jf-bob", forKey: "activeServerId")
+        let active = try headers("https://jf.example:8920/Items/a/Images/Primary")
+        XCTAssertEqual(active.emby, "bob-tok")
+        XCTAssertNil(active.plex)
+        UserDefaults.standard.removeObject(forKey: "activeServerId")
+        XCTAssertEqual(try headers("https://jf.example:8920/Items/a/Images/Primary").emby, "alice-tok",
+                       "no active server: the first saved, as before")
+    }
+
+    func testJellyfinAndPlexOnOneOriginSendNoCredential() throws {
+        let jf = ServerConfig(id: "jf-mix", name: "jf", url: try XCTUnwrap(URL(string: base)), username: "u", userId: "u")
+        try save([jf, try plexServer(id: "plex-mix")], tokens: ["jf-mix": "j", "plex-mix": "p"])
+        let result = try headers("\(base)/x")
+        XCTAssertNil(result.emby)
+        XCTAssertNil(result.plex)
     }
 }
