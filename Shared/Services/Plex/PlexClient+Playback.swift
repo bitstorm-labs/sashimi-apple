@@ -111,7 +111,7 @@ extension PlexClient {
     /// Sends a request with Plex's headers and returns the body and status
     /// without judging the status (the decision call reads refusals out of a
     /// 4xx body). Transport failures and 401s tell `onFailure`, as `fetch` does.
-    private func send(
+    func send(
         _ path: String, query: [(String, String)], method: String = "GET", headers extra: [String: String] = [:]
     ) async throws -> (Data, Int) {
         guard let url = url(path, percentEncodedQuery: Self.encodedQuery(query)) else { throw PlexError.decoding }
@@ -122,10 +122,10 @@ extension PlexClient {
     }
 
     /// `send`, throwing on any non-2xx answer.
-    private func sendExpectingSuccess(
-        _ path: String, query: [(String, String)], method: String = "GET"
+    func sendExpectingSuccess(
+        _ path: String, query: [(String, String)], method: String = "GET", headers: [String: String] = [:]
     ) async throws {
-        let (_, status) = try await send(path, query: query, method: method)
+        let (_, status) = try await send(path, query: query, method: method, headers: headers)
         guard (200..<300).contains(status) else {
             logger.error("Plex \(path, privacy: .public) answered \(status)")
             throw PlexError.httpStatus(status)

@@ -19,8 +19,8 @@ enum PlexClientFailure: Equatable, Sendable {
 /// with a token in them are the ones handed to AVPlayer (`getAudioStreamURL`,
 /// `getPlaybackURL`, `resolveHLSStreamURL`), and those are never logged.
 ///
-/// Playback lives in PlexClient+Playback.swift. Progress arrives in Task 11;
-/// until then its throwing members throw `PlexError.unsupported`.
+/// Playback lives in PlexClient+Playback.swift; timeline, scrobble and
+/// progress writes in PlexClient+Progress.swift.
 actor PlexClient: MediaServerClient {
     nonisolated let serverID: String
     nonisolated let machineIdentifier: String
@@ -46,6 +46,18 @@ actor PlexClient: MediaServerClient {
     /// `MediaSourceInfo.id`): its file path for direct play and its streams
     /// for subtitle lookups. Filled by `metadata(_:)`.
     var partCache: [String: PlexPartInfo] = [:]
+
+    /// Each item's duration in ms from its last lookup, for timeline reports.
+    /// `.some(nil)`: looked up, and Plex gave none.
+    var durations: [String: Int?] = [:]
+
+    /// The last timeline report sent, for the 10 s throttle.
+    var lastTimeline: PlexTimelineMark?
+
+    #if DEBUG
+    /// Records each item's watch state before the first write (debug builds only).
+    var progressJournal: PlexProgressJournal = .shared
+    #endif
 
     /// Called on transport failures and 401s; SessionManager sets it (Task 13).
     private(set) var onFailure: (@Sendable (PlexClientFailure) async -> Void)?
@@ -158,7 +170,7 @@ actor PlexClient: MediaServerClient {
     }
 
     /// `/library/metadata/{id}`. A library section id is never an item id.
-    private func metadataPath(_ id: String, _ suffix: String = "") throws -> String {
+    func metadataPath(_ id: String, _ suffix: String = "") throws -> String {
         guard sectionKey(id) == nil, !id.isEmpty else { throw PlexError.unsupported }
         return "/library/metadata/\(id)\(suffix)"
     }
@@ -172,6 +184,7 @@ actor PlexClient: MediaServerClient {
         ])
         guard let first = container.metadata?.first else { throw PlexError.httpStatus(404) }
         cacheParts(of: first)
+        durations[id] = .some(first.duration)
         return (first, container)
     }
 
@@ -392,11 +405,6 @@ actor PlexClient: MediaServerClient {
         return url(itemId, query: [URLQueryItem(name: "X-Plex-Token", value: token)])
     }
 
-    // Task 11.
-    func markPlayed(itemId: String) async throws { throw PlexError.unsupported }
-    func markUnplayed(itemId: String) async throws { throw PlexError.unsupported }
-    func setPlaybackPosition(itemId: String, ticks: Int64) async throws { throw PlexError.unsupported }
-
     /// Plex has no favorites; the UI hides them, so these never call the server.
     func markFavorite(itemId: String) async throws {}
     func removeFavorite(itemId: String) async throws {}
@@ -406,7 +414,7 @@ actor PlexClient: MediaServerClient {
     func unhideFromContinueWatching(episodeId: String) async throws {}
 }
 
-// MARK: - Members Tasks 10–11 complete, and protocol forwarding
+// MARK: - Watched filter and protocol forwarding
 
 extension PlexClient {
     // MARK: Watched filter
@@ -431,20 +439,6 @@ extension PlexClient {
         let played = items(try await fetch(path, query: query)).filter { $0.userData?.played == true }
         let page = played.dropFirst(max(0, startIndex)).prefix(max(0, limit))
         return ItemsResponse(items: Array(page), totalRecordCount: played.count)
-    }
-
-    // MARK: PlaybackReportingClient (Task 11)
-
-    func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {
-        throw PlexError.unsupported
-    }
-
-    func reportPlaybackProgress(itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String?) async throws {
-        throw PlexError.unsupported
-    }
-
-    func reportPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
-        throw PlexError.unsupported
     }
 
     // MARK: TVShuffleSource
