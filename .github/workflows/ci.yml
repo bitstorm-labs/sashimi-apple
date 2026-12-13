@@ -384,6 +384,9 @@ jobs:
       - name: Plex fixture scrubber tests
         run: ruby scripts/test/plex_fixture_scrub_test.rb
 
+      - name: Plex progress journal restore tests
+        run: ruby scripts/test/plex_progress_journal_test.rb
+
       - name: Plex fixtures hold no tokens, addresses or names
         run: scripts/plex-record-fixtures --check SashimiTests/Fixtures/Plex
 
