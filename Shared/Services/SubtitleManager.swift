@@ -64,6 +64,36 @@ class SubtitleManager: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
+    /// The Jellyfin subtitle request for one track, or nil when the server or
+    /// its credential is unknown. A saved `serverID` uses that server's own
+    /// scoped token (with the legacy fallback); no `serverID` uses the active
+    /// server and the unscoped legacy token. The token travels in a header,
+    /// never in the URL.
+    static func subtitleRequest(
+        itemId: String,
+        subtitleIndex: Int,
+        serverID: String?,
+        sessionManager: SessionManager
+    ) -> URLRequest? {
+        let serverURL: URL?
+        let accessToken: String?
+        if let serverID,
+           let server = sessionManager.servers.first(where: { $0.id == serverID }) {
+            serverURL = server.url
+            accessToken = sessionManager.token(for: server, allowLegacyFallback: true)
+        } else {
+            serverURL = sessionManager.serverURL
+            accessToken = KeychainHelper.get(forKey: "accessToken")
+        }
+        guard let serverURL, let accessToken else { return nil }
+
+        let url = serverURL
+            .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
+        var request = URLRequest(url: url)
+        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        return request
+    }
+
     /// - Returns: whether the server returned subtitles for the track.
     @discardableResult
     func loadSubtitles(itemId: String, subtitleIndex: Int, serverID: String? = nil) async -> Bool {
@@ -71,29 +101,15 @@ class SubtitleManager: ObservableObject {
         currentCue = nil
         cues = []
 
-        let serverURL: URL?
-        let accessToken: String?
-        if let serverID,
-           let server = SessionManager.shared.servers.first(where: { $0.id == serverID }) {
-            serverURL = server.url
-            accessToken = SessionManager.shared.token(for: server, allowLegacyFallback: true)
-        } else {
-            serverURL = SessionManager.shared.serverURL
-            accessToken = KeychainHelper.get(forKey: "accessToken")
-        }
-
-        guard let serverURL, let accessToken else {
+        guard let request = Self.subtitleRequest(
+            itemId: itemId,
+            subtitleIndex: subtitleIndex,
+            serverID: serverID,
+            sessionManager: SessionManager.shared
+        ) else {
             isLoading = false
             return false
         }
-
-        // Build subtitle URL
-        let url = serverURL
-            .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
-
-        // Use header for authentication instead of query parameter
-        var request = URLRequest(url: url)
-        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
 
         do {
             let session = await JellyfinClient.shared.urlSession
