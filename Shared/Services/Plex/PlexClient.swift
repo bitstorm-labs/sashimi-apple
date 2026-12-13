@@ -16,12 +16,11 @@ enum PlexClientFailure: Equatable, Sendable {
 /// token. Translates Plex JSON into Sashimi's models through `PlexTranslator`.
 ///
 /// Every request carries the token in the `X-Plex-Token` header. The only URLs
-/// with a token in them are the ones handed to AVPlayer (`getAudioStreamURL`),
-/// and those are never logged.
+/// with a token in them are the ones handed to AVPlayer (`getAudioStreamURL`,
+/// `getPlaybackURL`, `resolveHLSStreamURL`), and those are never logged.
 ///
-/// Playback, artwork and progress arrive in Tasks 9–11; until then their
-/// throwing members throw `PlexError.unsupported` and the others return nil
-/// or do nothing.
+/// Playback lives in PlexClient+Playback.swift. Progress arrives in Task 11;
+/// until then its throwing members throw `PlexError.unsupported`.
 actor PlexClient: MediaServerClient {
     nonisolated let serverID: String
     nonisolated let machineIdentifier: String
@@ -34,14 +33,19 @@ actor PlexClient: MediaServerClient {
     nonisolated private let base: OSAllocatedUnfairLock<URL>
     nonisolated var baseURL: URL { base.withLock { $0 } }
 
-    private let token: String
-    private let defaults: UserDefaults
-    private let session: URLSession
+    let token: String
+    let defaults: UserDefaults
+    let session: URLSession
     /// Clock for the timeline throttle and journal (Task 11).
     let now: @Sendable () -> Date
     /// `randomIndex(n)` returns an index in `0..<n`; injected so tests can pick.
     private let randomIndex: @Sendable (Int) -> Int
-    private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "PlexClient")
+    let logger = Logger(subsystem: "com.mondominator.sashimi", category: "PlexClient")
+
+    /// What item lookups said about each part, keyed by part id (the
+    /// `MediaSourceInfo.id`): its file path for direct play and its streams
+    /// for subtitle lookups. Filled by `metadata(_:)`.
+    var partCache: [String: PlexPartInfo] = [:]
 
     /// Called on transport failures and 401s; SessionManager sets it (Task 13).
     private(set) var onFailure: (@Sendable (PlexClientFailure) async -> Void)?
@@ -80,7 +84,7 @@ actor PlexClient: MediaServerClient {
     // MARK: - Requests
 
     /// `{base}{path}?{query}`, keeping any path the base URL already has.
-    nonisolated private func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
+    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
         components.path = basePath + path
@@ -138,13 +142,14 @@ actor PlexClient: MediaServerClient {
     }
 
     /// The raw metadata of one item, with markers, guids and extras.
-    private func metadata(_ id: String) async throws -> (PlexMetadata, PlexMediaContainer) {
+    func metadata(_ id: String) async throws -> (PlexMetadata, PlexMediaContainer) {
         let container = try await fetch(try metadataPath(id), query: [
             URLQueryItem(name: "includeMarkers", value: "1"),
             URLQueryItem(name: "includeGuids", value: "1"),
             URLQueryItem(name: "includeExtras", value: "1")
         ])
         guard let first = container.metadata?.first else { throw PlexError.httpStatus(404) }
+        cacheParts(of: first)
         return (first, container)
     }
 
@@ -405,33 +410,6 @@ extension PlexClient {
         let page = played.dropFirst(max(0, startIndex)).prefix(max(0, limit))
         return ItemsResponse(items: Array(page), totalRecordCount: played.count)
     }
-
-    // MARK: PlayerServerClient (Task 10)
-
-    func getPlaybackInfo(
-        itemId: String, itemType: ItemType?, engine: PlaybackEngineKind, maxBitrate: Int?,
-        maxWidth: Int?, forceDirectPlay: Bool, forceTranscode: Bool,
-        allowVideoStreamCopy: Bool, allowAudioStreamCopy: Bool,
-        tracks: StreamTrackRequest?
-    ) async throws -> PlaybackInfoResponse {
-        throw PlexError.unsupported
-    }
-
-    func resolveHLSStreamURL(transcodingPath: String) async -> JellyfinClient.HLSStreamResolution? { nil }
-    func getPlaybackURL(itemId: String, mediaSourceId: String, container: String?) async -> URL? { nil }
-    func getMediaSegments(itemId: String) async throws -> [MediaSegmentDto] { throw PlexError.unsupported }
-    func stopActiveEncoding(playSessionId: String) async throws { throw PlexError.unsupported }
-    func getOwnSession() async throws -> SessionInfoDto? { throw PlexError.unsupported }
-
-    var bandwidthStatus: JellyfinClient.BandwidthStatus {
-        JellyfinClient.BandwidthStatus(measuredBitrate: nil, cap: 0, isLocalServer: false, isWired: false)
-    }
-
-    func waitForBandwidthMeasurement(upTo timeout: Duration) async {}
-    func waitForAnyBandwidthMeasurement(upTo timeout: Duration) async {}
-    func startBandwidthMeasurementIfNeverRun() async {}
-    func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async {}
-    func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) async -> URLRequest? { nil }
 
     // MARK: PlaybackReportingClient (Task 11)
 
