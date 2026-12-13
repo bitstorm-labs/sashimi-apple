@@ -45,7 +45,8 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
 
 /// The address each live `PlexClient` currently talks to, so artwork URLs
 /// built after a `repoint` still resolve to that server's token. `PlexClient`
-/// updates it in `init` and `repoint`; nothing else needs to.
+/// updates it in `init` and `repoint`; `SessionManager` removes a server's
+/// entry when the server is removed.
 enum PlexLiveAddresses {
     private static let addresses = OSAllocatedUnfairLock(initialState: [String: URL]())
 
@@ -55,6 +56,10 @@ enum PlexLiveAddresses {
 
     static func url(for serverID: String) -> URL? {
         addresses.withLock { $0[serverID] }
+    }
+
+    static func remove(for serverID: String) {
+        addresses.withLock { $0[serverID] = nil }
     }
 }
 

@@ -264,6 +264,33 @@ final class SessionManager: ObservableObject {
     /// session the old one's admin rights.
     private var policyGeneration = 0
 
+    // MARK: Plex
+
+    private let activeServerKindKey = "activeServerKind"
+    /// The active Plex server's client. Nil whenever the active server is
+    /// Jellyfin or nobody is signed in, so `currentClient` falls back to
+    /// `JellyfinClient.shared` itself.
+    private var activePlexClient: PlexClient?
+    /// A Plex server plex.tv no longer lists for this account ("no longer
+    /// shared with you"). The UI shows it and calls `dismissPlexServerUnavailable()`.
+    @Published private(set) var plexServerUnavailable: ServerConfig?
+    /// Seam for tests; the default builds a `PlexClient` for the saved server.
+    var plexClientFactory: (ServerConfig, String) -> PlexClient = SessionManager.makePlexClient
+    /// Seam for tests. Nil (the app) builds a picker per server whose probe is
+    /// that server's authenticated `/identity`.
+    var plexConnectionPicker: PlexConnectionPicker?
+    private var plexAccountStoreOverride: PlexAccountStore?
+    /// The one Plex account token's store. Tests swap in an in-memory one.
+    var plexAccountStore: PlexAccountStore {
+        get { plexAccountStoreOverride ?? .shared }
+        set { plexAccountStoreOverride = newValue }
+    }
+    /// Clock for the failure debounce; tests move it.
+    var plexNow: () -> Date = Date.init
+    /// When each "serverID|failure" was last handled, for the 30 s debounce.
+    private var plexFailureHandledAt: [String: Date] = [:]
+    private lazy var plexProbeSession = PlexHTTP.makeSession()
+
     var activeServer: ServerConfig? {
         servers.first(where: { $0.id == activeServerId })
     }
@@ -403,6 +430,7 @@ final class SessionManager: ObservableObject {
     /// send a delayed report to whichever server a different route selected.
     func makeClient(for serverID: String) -> JellyfinClient? {
         guard let server = servers.first(where: { $0.id == serverID }),
+              server.kind == .jellyfin,
               let token = token(for: server, allowLegacyFallback: true) else {
             return nil
         }
@@ -527,7 +555,7 @@ final class SessionManager: ObservableObject {
             }
         }
 
-        guard let token = token(for: server, allowLegacyFallback: true) else {
+        guard let token = token(for: server, allowLegacyFallback: server.kind == .jellyfin) else {
             // Keep the saved server visible and prefill its address/user in the
             // auth form. A missing token is a re-authentication case, not a
             // reason to make the user configure the server from scratch.
@@ -536,7 +564,11 @@ final class SessionManager: ObservableObject {
             return
         }
         reauthServer = nil
-        await activate(server, token: token)
+        if server.kind == .plex {
+            await activate(await plexServerResolvedForLaunch(server), token: token)
+        } else {
+            await activate(server, token: token)
+        }
     }
 
     /// Pre multi-server builds stored one server across three UserDefaults
@@ -585,6 +617,12 @@ final class SessionManager: ObservableObject {
             WrappedStore.shared.reset()
             watchlistSessionServerID = server.id
         }
+        if server.kind == .plex {
+            await activatePlex(server, token: token)
+            return
+        }
+        await dropPlexClient()
+        UserDefaults.standard.set(ServerKind.jellyfin.rawValue, forKey: activeServerKindKey)
         // Keep the legacy single-server keys in sync for unscoped legacy routes
         // that still read them directly. Multi-server downloads, subtitles, and
         // scoped artwork resolve their own server URL and token explicitly, so
@@ -734,6 +772,7 @@ final class SessionManager: ObservableObject {
         await clientConfigurationMutex.lock()
         guard clientScopeStack.isEmpty,
               let server = activeServer,
+              server.kind == .jellyfin,
               let token = token(for: server, allowLegacyFallback: true) else {
             await clientConfigurationMutex.unlock()
             return
@@ -748,7 +787,9 @@ final class SessionManager: ObservableObject {
     /// that began it. Scopes are serialized and retain their parent server so
     /// nested title and person routes restore the exact client they inherited.
     func beginServerScope(for serverID: String) async -> ServerClientScopeToken? {
+        // Scopes repoint JellyfinClient.shared, so they stay Jellyfin-only.
         guard let server = servers.first(where: { $0.id == serverID }),
+              server.kind == .jellyfin,
               let token = token(for: server, allowLegacyFallback: true) else {
             return nil
         }
@@ -824,6 +865,13 @@ final class SessionManager: ObservableObject {
     }
 
     private func configureClient(for server: ServerConfig, token: String, mirrorDefaults: Bool) async {
+        // The shared Jellyfin client never points at a Plex server: a scope
+        // ending back on an active Plex server leaves it unconfigured.
+        guard server.kind == .jellyfin else {
+            await JellyfinClient.shared.clearCredentials()
+            configuredServerID = nil
+            return
+        }
         if mirrorDefaults {
             mirrorServerDefaults(server, token: token)
         }
@@ -849,6 +897,7 @@ final class SessionManager: ObservableObject {
         let removedDefault = defaultServerId == id
         KeychainHelper.delete(forKey: tokenKey(id))
         servers.remove(at: idx)
+        forgetPlexServerState(id)
         _ = ensureDefaultServer(preferFirstSavedServer: removedDefault)
 
         if activeServerId == id {
@@ -859,6 +908,8 @@ final class SessionManager: ObservableObject {
             } else {
                 activeServerId = nil
                 saveServers()
+                await dropPlexClient()
+                UserDefaults.standard.removeObject(forKey: activeServerKindKey)
                 await clientConfigurationMutex.lock()
                 await JellyfinClient.shared.clearCredentials()
                 configuredServerID = nil
@@ -894,6 +945,9 @@ final class SessionManager: ObservableObject {
     /// "switch to my other server", which is not what the button says.
     func logout(reason: LogoutReason = .userInitiated) {
         forgetSessionStores()
+        let plexClient = activePlexClient
+        activePlexClient = nil
+        Task { await plexClient?.setOnFailure(nil) }
         self.serverURL = nil
         self.currentUser = nil
         clearAdministratorFlag()
@@ -923,6 +977,7 @@ final class SessionManager: ObservableObject {
                 if let idx = servers.firstIndex(where: { $0.id == active }) {
                     KeychainHelper.delete(forKey: tokenKey(active))
                     servers.remove(at: idx)
+                    forgetPlexServerState(active)
                 }
                 _ = ensureDefaultServer()
                 activeServerId = nil
@@ -932,6 +987,7 @@ final class SessionManager: ObservableObject {
         // Clear the mirrored global token so a signed-out app can't authorize a
         // download/subtitle fetch with the last session's token.
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
+        UserDefaults.standard.removeObject(forKey: activeServerKindKey)
         await clientConfigurationMutex.lock()
         await JellyfinClient.shared.clearCredentials()
         configuredServerID = nil
@@ -1017,5 +1073,308 @@ extension SessionManager {
         } else {
             reauthServer = prepared.server
         }
+    }
+}
+
+// MARK: - Plex servers
+
+extension SessionManager {
+    /// `JellyfinClient.shared` itself whenever the active server is Jellyfin
+    /// (or nobody is signed in); the active server's `PlexClient` only while a
+    /// Plex server is active. Identity, not a copy.
+    var currentClient: any MediaServerClient {
+        activePlexClient ?? JellyfinClient.shared
+    }
+
+    /// `currentClient.capabilities`; `.jellyfin` when signed out.
+    var activeCapabilities: ServerCapabilities {
+        currentClient.capabilities
+    }
+
+    /// A client permanently tied to one saved server: `makeClient(for:)` for
+    /// Jellyfin; for Plex the active server's own client when it is the one
+    /// asked for (one timeline throttle per server), otherwise a new one.
+    func makeMediaClient(for serverID: String) -> (any MediaServerClient)? {
+        guard let server = servers.first(where: { $0.id == serverID }) else { return nil }
+        switch server.kind {
+        case .jellyfin:
+            return makeClient(for: serverID)
+        case .plex:
+            if let activePlexClient, activePlexClient.serverID == serverID { return activePlexClient }
+            guard let token = token(for: server) else { return nil }
+            return plexClientFactory(server, token)
+        }
+    }
+
+    nonisolated static func makePlexClient(config: ServerConfig, token: String) -> PlexClient {
+        PlexClient(
+            serverID: config.id,
+            baseURL: config.url,
+            token: token,
+            accountUUID: config.plex?.accountUUID ?? config.userId,
+            machineIdentifier: config.plex?.machineIdentifier ?? ""
+        )
+    }
+
+    func dismissPlexServerUnavailable() {
+        plexServerUnavailable = nil
+    }
+
+    /// Adds the chosen Plex servers, each at the first of its connections to
+    /// answer, with its own token under `accessToken.<id>`, then activates the
+    /// first one added. Already-saved servers are skipped; servers with no
+    /// answering connection are not added. Returns how many were added, and
+    /// throws `duplicateServer` when every choice was already saved. Nothing is
+    /// saved when the task is cancelled or the Keychain refuses a token.
+    func addPlexServers(_ choices: [PlexServerChoice], account: PlexAccount) async throws -> Int {
+        let found = await plexCandidates(choices, account: account)
+        let (pending, duplicates, unreachable) = (found.pending, found.duplicates, found.unreachable)
+        try Task.checkCancellation()
+
+        guard let first = pending.first else {
+            if duplicates > 0 && unreachable == 0 { throw SessionError.duplicateServer }
+            if unreachable > 0 { logger.error("No connection answered for \(unreachable) Plex server(s)") }
+            return 0
+        }
+
+        var savedIDs: [String] = []
+        for entry in pending {
+            guard KeychainHelper.save(entry.token, forKey: tokenKey(entry.config.id)) else {
+                for id in savedIDs { KeychainHelper.delete(forKey: tokenKey(id)) }
+                logger.error("Keychain save for a Plex server token failed")
+                throw SessionError.credentialStorageFailed
+            }
+            savedIDs.append(entry.config.id)
+        }
+
+        _ = ensureDefaultServer()
+        servers.append(contentsOf: pending.map(\.config))
+        if defaultServerId == nil {
+            defaultServerId = first.config.id
+        }
+        activeServerId = first.config.id
+        saveServers()
+        logoutReason = nil
+        await activate(first.config, token: first.token)
+        return pending.count
+    }
+
+    private typealias PlexCandidate = (config: ServerConfig, token: String)
+
+    private struct PlexCandidates {
+        var pending: [PlexCandidate] = []
+        var duplicates = 0
+        var unreachable = 0
+    }
+
+    /// Each new choice at its first answering connection, plus how many were
+    /// already saved and how many had no connection answer.
+    private func plexCandidates(
+        _ choices: [PlexServerChoice], account: PlexAccount
+    ) async -> PlexCandidates {
+        var found = PlexCandidates()
+        for choice in choices {
+            guard let firstURI = choice.connections.first?.uri else {
+                found.unreachable += 1
+                continue
+            }
+            var candidate = ServerConfig(
+                id: UUID().uuidString,
+                name: choice.name,
+                url: firstURI,
+                username: account.username,
+                userId: account.uuid,
+                kind: .plex,
+                plex: PlexServerInfo(
+                    machineIdentifier: choice.id,
+                    accountUUID: account.uuid,
+                    isOwned: choice.isOwned,
+                    sourceTitle: choice.sourceTitle,
+                    connections: choice.connections,
+                    lastGoodURI: nil
+                )
+            )
+            if (servers + found.pending.map(\.config)).contains(where: { $0.isSamePlexServer(candidate) }) {
+                found.duplicates += 1
+                continue
+            }
+            let picker = plexPicker(machineIdentifier: choice.id, token: choice.accessToken)
+            guard let picked = await picker.pick(choice.connections) else {
+                found.unreachable += 1
+                continue
+            }
+            candidate.url = picked.uri
+            candidate.plex?.lastGoodURI = picked.uri
+            found.pending.append((candidate, choice.accessToken))
+        }
+        return found
+    }
+
+    /// Runs the connection picker again for a saved Plex server. On success
+    /// saves the new `url`/`lastGoodURI` and repoints the live client; on
+    /// failure changes nothing and returns false.
+    func reresolvePlexConnection(serverID: String) async -> Bool {
+        guard let server = servers.first(where: { $0.id == serverID }),
+              server.kind == .plex,
+              let info = server.plex,
+              let token = token(for: server) else { return false }
+        let picker = plexPicker(machineIdentifier: info.machineIdentifier, token: token)
+        guard let picked = await picker.pick(info.connections) else {
+            logger.info("No Plex connection answered on re-resolve")
+            return false
+        }
+        // The server may have been removed while the probes ran.
+        guard let index = servers.firstIndex(where: { $0.id == serverID }) else { return false }
+        servers[index].url = picked.uri
+        servers[index].plex?.lastGoodURI = picked.uri
+        saveServers()
+        if activeServerId == serverID {
+            serverURL = picked.uri
+        }
+        if let client = activePlexClient, client.serverID == serverID {
+            await client.repoint(baseURL: picked.uri)
+        }
+        return true
+    }
+
+    /// What the active Plex client reported. Each failure kind is handled at
+    /// most once per server per 30 s, so a burst of failing requests runs one
+    /// re-resolve (or one plex.tv lookup), never a storm.
+    func handlePlexFailure(_ failure: PlexClientFailure, serverID: String) async {
+        guard activeServerId == serverID, let server = activeServer, server.kind == .plex else { return }
+        let key = "\(serverID)|\(failure)"
+        let now = plexNow()
+        if let last = plexFailureHandledAt[key], now.timeIntervalSince(last) < 30 { return }
+        plexFailureHandledAt[key] = now
+
+        switch failure {
+        case .network:
+            // A failure leaves the screens' own unreachable state in charge.
+            _ = await reresolvePlexConnection(serverID: serverID)
+        case .unauthorized:
+            await refreshPlexServerAccess(server)
+        }
+    }
+
+    /// The server refused its token: ask plex.tv with the account token
+    /// whether this account still reaches the server.
+    private func refreshPlexServerAccess(_ server: ServerConfig) async {
+        guard let accountToken = plexAccountStore.token() else {
+            reauthServer = server
+            return
+        }
+        let choices: [PlexServerChoice]
+        do {
+            choices = try await PlexTVClient(accountToken: accountToken).servers()
+        } catch PlexError.unauthorized {
+            // The account token itself was revoked: sign out of Plex on this
+            // device and ask for sign-in for this server. Other servers stay.
+            plexAccountStore.signOutLocally()
+            reauthServer = server
+            return
+        } catch {
+            logger.error("Could not refresh Plex server access")
+            return
+        }
+        guard let machineIdentifier = server.plex?.machineIdentifier,
+              let match = choices.first(where: { $0.id == machineIdentifier }) else {
+            plexServerUnavailable = server
+            return
+        }
+        guard KeychainHelper.save(match.accessToken, forKey: tokenKey(server.id)) else {
+            logger.error("Keychain save for a refreshed Plex server token failed")
+            return
+        }
+        guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
+        if !match.connections.isEmpty {
+            servers[index].plex?.connections = match.connections
+            saveServers()
+        }
+        guard activeServerId == server.id else { return }
+        // The token is fixed for a client's life: replace the client.
+        await installPlexClient(for: servers[index], token: match.accessToken)
+    }
+
+    /// Plex activation: the shared Jellyfin client loses its credentials (so a
+    /// Jellyfin call fails `notConfigured` and never reaches the Plex host),
+    /// the legacy mirrors never get the Plex URL or token, and no Jellyfin
+    /// probe or admin lookup runs.
+    private func activatePlex(_ server: ServerConfig, token: String) async {
+        await clientConfigurationMutex.lock()
+        await JellyfinClient.shared.clearCredentials()
+        configuredServerID = nil
+        mirrorPlexServerDefaults(server)
+        await clientConfigurationMutex.unlock()
+        await installPlexClient(for: server, token: token)
+
+        serverURL = server.url
+        currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        isAuthenticated = true
+        clearAdministratorFlag()
+    }
+
+    private func installPlexClient(for server: ServerConfig, token: String) async {
+        await dropPlexClient()
+        let client = plexClientFactory(server, token)
+        await client.setOnFailure(plexFailureHandler(serverID: server.id))
+        activePlexClient = client
+    }
+
+    /// Forgets the held Plex client; a request of it still in flight can no
+    /// longer report failures.
+    private func dropPlexClient() async {
+        guard let client = activePlexClient else { return }
+        activePlexClient = nil
+        await client.setOnFailure(nil)
+    }
+
+    /// PlexClient awaits this before it throws, so it only starts the work.
+    private func plexFailureHandler(serverID: String) -> @Sendable (PlexClientFailure) async -> Void {
+        { [weak self] failure in
+            Task { @MainActor [weak self] in
+                await self?.handlePlexFailure(failure, serverID: serverID)
+            }
+        }
+    }
+
+    /// The legacy single-server keys feed unscoped Jellyfin routes and the
+    /// image pipeline's legacy fallback, which sends the legacy token as
+    /// X-Emby-Token to the legacy origin. With Plex active they must hold
+    /// neither the Plex URL nor its token.
+    private func mirrorPlexServerDefaults(_ server: ServerConfig) {
+        UserDefaults.standard.removeObject(forKey: userDefaultsServerURLKey)
+        UserDefaults.standard.set(server.userId, forKey: userDefaultsUserIdKey)
+        UserDefaults.standard.set(server.username, forKey: "userName")
+        UserDefaults.standard.set(ServerKind.plex.rawValue, forKey: activeServerKindKey)
+        KeychainHelper.delete(forKey: keychainAccessTokenKey)
+        UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
+    }
+
+    /// Launch: re-run the picker; if nothing answers, use the last good
+    /// address and let the first failing request re-resolve.
+    private func plexServerResolvedForLaunch(_ server: ServerConfig) async -> ServerConfig {
+        if await reresolvePlexConnection(serverID: server.id),
+           let resolved = servers.first(where: { $0.id == server.id }) {
+            return resolved
+        }
+        var fallback = servers.first(where: { $0.id == server.id }) ?? server
+        if let lastGood = fallback.plex?.lastGoodURI {
+            fallback.url = lastGood
+        }
+        return fallback
+    }
+
+    private func plexPicker(machineIdentifier: String, token: String) -> PlexConnectionPicker {
+        if let plexConnectionPicker { return plexConnectionPicker }
+        return PlexConnectionPicker(probe: PlexConnectionPicker.identityProbe(
+            machineIdentifier: machineIdentifier, token: token, session: plexProbeSession
+        ))
+    }
+
+    /// A removed server leaves nothing Plex behind.
+    private func forgetPlexServerState(_ serverID: String) {
+        PlexLiveAddresses.remove(for: serverID)
+        if plexServerUnavailable?.id == serverID { plexServerUnavailable = nil }
+        plexFailureHandledAt = plexFailureHandledAt.filter { !$0.key.hasPrefix("\(serverID)|") }
     }
 }

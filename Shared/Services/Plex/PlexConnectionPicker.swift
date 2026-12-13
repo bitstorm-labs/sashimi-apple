@@ -113,3 +113,27 @@ struct PlexConnectionPicker: Sendable {
         return winner
     }
 }
+
+extension PlexConnectionPicker {
+    /// The real probe: `GET {uri}/identity` with the server token in the header.
+    /// True only for a 200 whose `machineIdentifier` is this server's, so a
+    /// different Plex server now living at an old local address never wins.
+    /// URLSession's async call cancels with its task, so a slow loser stops
+    /// as soon as `pick` cancels the group.
+    static func identityProbe(
+        machineIdentifier: String, token: String, defaults: UserDefaults = .standard, session: URLSession
+    ) -> Probe {
+        { uri in
+            var request = URLRequest(url: uri.appendingPathComponent("identity"))
+            request.timeoutInterval = 10
+            for (field, value) in PlexHTTP.headers(token: token, defaults: defaults) {
+                request.setValue(value, forHTTPHeaderField: field)
+            }
+            guard let data = try? await PlexHTTP.data(for: request, session: session),
+                  let decoded = try? JSONDecoder().decode(PlexResponse<PlexMediaContainer>.self, from: data) else {
+                return false
+            }
+            return decoded.mediaContainer.machineIdentifier == machineIdentifier
+        }
+    }
+}
