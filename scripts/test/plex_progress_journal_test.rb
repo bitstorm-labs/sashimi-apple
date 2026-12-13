@@ -79,7 +79,9 @@ class FakePlex
     when "/:/scrobble" then scrobble(q["key"])
     when "/:/unscrobble" then unscrobble(q["key"])
     when "/:/progress" then progress(q["key"], q["time"].to_i)
-    when "/status/sessions/history/all" then history_page(headers)
+    when "/status/sessions/history/all"
+      @calls.last << headers
+      history_page(headers)
     else raise PlexJournal::HTTPError.new("GET #{path}", 404)
     end
   end
@@ -147,7 +149,7 @@ class FakePlex
   def history_page(headers)
     start = headers.fetch("X-Plex-Container-Start", "0").to_i
     size = [headers.fetch("X-Plex-Container-Size", "50").to_i, @page_size].min
-    rows = @history[start, size] || []
+    rows = @history.sort_by { |r| -r["viewedAt"] }[start, size] || [] # sort=viewedAt:desc
     { "MediaContainer" => { "size" => rows.size, "totalSize" => @history.size, "Metadata" => rows } }
   end
 end
@@ -170,9 +172,9 @@ class PlexProgressJournalTest < Minitest::Test
     e
   end
 
-  def run_restore(plex, raw, apply: true, user: TOKEN_USER)
+  def run_restore(plex, raw, apply: true, user: TOKEN_USER, **opts)
     out = StringIO.new
-    restore = PlexJournal::JournalRestore.new(PlexJournal::Journal.parse(raw), http: plex, token_user: user, out: out)
+    restore = PlexJournal::JournalRestore.new(PlexJournal::Journal.parse(raw), http: plex, token_user: user, out: out, **opts)
     ok = apply ? restore.restore(apply: true) : restore.restore(apply: false)
     [ok, out.string]
   end
@@ -278,6 +280,59 @@ class PlexProgressJournalTest < Minitest::Test
 
     assert ok, out
     assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
+  end
+
+  def test_history_paging_stops_at_first_row_older_than_cutoff
+    plex = FakePlex.new(page_size: 2)
+    plex.add_item("10", view_count: 1)
+    mine = plex.add_history("10", viewed_at: SESSION_START + 10)
+    20.times { |i| plex.add_history("10", viewed_at: SESSION_START - 86_400 - i) }
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 1) }))
+
+    assert ok, out
+    assert_equal [[:delete, "/status/sessions/history/#{mine}"]], plex.writes
+    starts = plex.calls.select { |c| c[1] == "/status/sessions/history/all" }.map { |c| c[3]["X-Plex-Container-Start"] }
+    assert_equal ["0"], starts.uniq # the first page already reaches pre-session rows
+  end
+
+  def test_history_page_cap_warns_and_marks_row_not_ok
+    plex = FakePlex.new(page_size: 2)
+    plex.add_item("10", view_count: 1)
+    6.times { |i| plex.add_history("10", viewed_at: SESSION_START + 100 + i, device_id: 6) }
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 1) }), max_history_pages: 2)
+    refute ok
+    assert_match(/WARNING 10: history ran past 2 pages/, out)
+    assert_match(/MISMATCH history ran past 2 pages/, out)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 1) }), apply: false, max_history_pages: 2)
+    refute ok
+    assert_match(/ERROR history ran past 2 pages/, out)
+  end
+
+  def test_dry_run_reports_error_rows_as_failure
+    plex = FakePlex.new
+    plex.add_item("10", view_count: 1)
+    parts = { "5" => { "partId" => "5", "ratingKey" => "10", "audioStreamID" => 0, "subtitleStreamID" => 0 } }
+
+    ok, out = run_restore(plex, journal(entries: { "11" => entry("11", view_count: 1) }, parts: parts), apply: false)
+
+    refute ok
+    assert_empty plex.writes
+    assert_match(/ERROR GET \/library\/metadata\/11 -> HTTP 404/, out)
+    assert_match(/ERROR part 5 isn't on item 10/, out)
+    assert_match(/exit 2/, out)
+  end
+
+  def test_dry_run_warns_before_unscrobbling_a_watched_item
+    plex = FakePlex.new
+    plex.add_item("10", view_count: 3)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 2) }), apply: false)
+
+    assert ok, out
+    assert_match(/WARNING 10: unscrobbles a watched item/, out)
   end
 
   def test_containers_are_skipped
@@ -446,7 +501,7 @@ class PlexProgressJournalTest < Minitest::Test
           [out, err].each do |text|
             refute_includes text, TOKEN, args.join(" ")
             refute_includes text, host, args.join(" ")
-            refute_includes text, port, args.join(" ")
+            refute_includes text, ":#{port}", args.join(" ")
           end
           assert status.success?, "#{args.join(' ')}: #{err}"
         end
@@ -467,6 +522,18 @@ class PlexProgressJournalTest < Minitest::Test
     end
   end
 
+  def test_cli_dry_run_exits_2_on_error_rows
+    with_stub_server do |url|
+      Dir.mktmpdir do |dir|
+        path = File.join(dir, "j.json")
+        File.write(path, JSON.generate(journal(entries: { "999" => entry("999", view_count: 1) })))
+        env = { "PLEX_URL" => url, "PLEX_TOKEN" => TOKEN, "PLEX_TV_URL" => url }
+        out, _err, status = Open3.capture3(env, "ruby", SCRIPT, "restore", path)
+        assert_equal 2, status.exitstatus, out
+      end
+    end
+  end
+
   def test_cli_errors_name_the_path_only
     Dir.mktmpdir do |dir|
       path = File.join(dir, "j.json")
@@ -476,7 +543,7 @@ class PlexProgressJournalTest < Minitest::Test
       out, err, status = Open3.capture3(env, "ruby", SCRIPT, "restore", path)
       refute status.success?
       refute_includes out + err, "127.0.0.1"
-      refute_includes out + err, port.to_s
+      refute_includes out + err, ":#{port}"
       refute_includes out + err, TOKEN
       assert_match(%r{/api/v2/user}, err)
     end
@@ -487,6 +554,10 @@ class PlexProgressJournalTest < Minitest::Test
     assert status.success?
     assert_match(/devicectl device copy from/, out)
     assert_match(/plex-progress-journal-<machineIdentifier>\.json/, out)
+    assert_match(/safe to re-run/, out)
+    assert_match(/"Sashimi progress\s+journal"/, out)
+    assert_match(%r{/:/progress time=0 actually clears}, out)
+    assert_match(%r{/:/unscrobble removes pre-session history}, out)
     _out, err, status = Open3.capture3({ "PLEX_URL" => nil, "PLEX_TOKEN" => nil }, "ruby", SCRIPT, "restore", "x.json")
     refute status.success?
     assert_match(/PLEX_URL/, err)

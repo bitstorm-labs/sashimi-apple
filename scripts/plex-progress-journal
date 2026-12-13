@@ -22,7 +22,8 @@ module PlexJournal
 
     show     Prints the journal next to the server's current state (read-only).
              Without PLEX_URL it prints the journal alone.
-    restore  Dry run by default: prints what it would change and writes nothing.
+    restore  Dry run by default: prints what it would change and writes nothing;
+             exits 2 if any planned row or part shows ERROR.
              --apply makes the writes, then re-reads every item and prints a
              before/after table. Exits 1 if any row isn't OK.
 
@@ -51,7 +52,22 @@ module PlexJournal
     Then each recorded part's audio/subtitle picks are PUT back.
 
     Plex can't set lastViewedAt back, so it is reported but doesn't fail a row.
+    An interrupted or MISMATCH run is safe to re-run: each step compares the
+    server's current state with the journal and only sends what still
+    differs, so a re-run resumes where the last one stopped.
     After a clean restore, delete the journal on the device (or reinstall).
+
+    The script shows up on the server as its own device, "Sashimi progress
+    journal" (client identifier sashimi-progress-journal). That is how it tells
+    the history rows its own scrobbles add from everyone else's.
+
+    Not yet confirmed on a real server (Task 20 checks these before trusting
+    the paths that depend on them):
+      - whether /:/unscrobble removes pre-session history rows; the dry run
+        warns before unscrobbling a watched item (viewCount above the journal)
+      - whether /:/progress time=0 actually clears the resume point
+      - whether /:/scrobble's history row is attributed to this script's device
+      - whether deleting a history row changes viewCount
     PLEX_TV_URL overrides https://plex.tv (tests only).
   HELP
 
@@ -190,7 +206,8 @@ module PlexJournal
     Row = Struct.new(:entry, :before, :now, :actions, :deleted, :kept, :errors, keyword_init: true)
     PartRow = Struct.new(:part, :now, :put, :errors, keyword_init: true)
 
-    def initialize(journal, http:, token_user:, out: $stdout)
+    def initialize(journal, http:, token_user:, out: $stdout, max_history_pages: MAX_HISTORY_PAGES)
+      @max_history_pages = max_history_pages
       @journal = journal
       @http = http
       @token_user = token_user
@@ -211,13 +228,15 @@ module PlexJournal
       true
     end
 
-    # Dry run unless apply. Returns true when every row is OK (always true
-    # for a dry run that got this far).
+    # Dry run unless apply. Returns true when every row is OK (for a dry
+    # run: when no planned row or part shows ERROR).
     def restore(apply:)
       guard!
       @account_id = account_id
       @cutoff = @journal.session_start - CLOCK_SKEW
-      @out.puts(apply ? "Restoring (writes)…" : "DRY RUN: nothing is written. Re-run with --apply to restore.")
+      @truncated = []
+      @out.puts(apply ? "Restoring (writes)… Safe to re-run if interrupted: it resumes." :
+                        "DRY RUN: nothing is written. Re-run with --apply to restore.")
       rows = @journal.leaves.map { |e| apply ? restore_item(e) : plan_item(e) }
       part_rows = @journal.parts.map { |p| apply ? restore_part(p) : plan_part(p) }
       apply ? report(rows, part_rows) : report_plan(rows, part_rows)
@@ -265,7 +284,7 @@ module PlexJournal
       actions.each { |a| simulate(a, state) }
       actions += offset_actions(entry, state)
       rows = history_rows(rk, script_rows: false)
-      Row.new(entry: entry, before: entry, now: now, actions: actions, deleted: rows.size, errors: [])
+      Row.new(entry: entry, before: entry, now: now, actions: actions, deleted: rows.size, errors: truncation(rk))
     rescue HTTPError => e
       Row.new(entry: entry, before: entry, now: nil, actions: [], deleted: 0, errors: [e.message])
     end
@@ -278,6 +297,7 @@ module PlexJournal
         watched_actions(entry, state).each { |a| send_action(rk, a, row) }
         offset_actions(entry, state_of(current(rk))).each { |a| send_action(rk, a, row) }
         delete_history(rk, row)
+        row.errors.concat(truncation(rk))
       rescue HTTPError => e
         row.errors << e.message
       end
@@ -368,10 +388,19 @@ module PlexJournal
       newer_rows(rk).select { |h| devices.include?(h["deviceID"].to_i) && h["historyKey"].to_s.match?(HISTORY_KEY) }
     end
 
+    def truncation(rk)
+      return [] unless @truncated.include?(rk)
+
+      ["history ran past #{@max_history_pages} pages; not every row was checked"]
+    end
+
+    # Newest first, so paging stops at the first row older than the cutoff.
+    # Hitting the page cap marks the item (warned and not OK).
     def newer_rows(rk)
       query = [["accountID", @account_id.to_s], ["viewedAt>", @cutoff.to_s], ["metadataItemID", rk], ["sort", "viewedAt:desc"]]
       rows = []
-      MAX_HISTORY_PAGES.times do
+      complete = false
+      @max_history_pages.times do
         headers = { "X-Plex-Container-Start" => rows.size.to_s, "X-Plex-Container-Size" => HISTORY_PAGE.to_s }
         container = @http.get("/status/sessions/history/all", query, headers: headers)&.dig("MediaContainer") || {}
         batch = container["Metadata"] || []
@@ -379,7 +408,13 @@ module PlexJournal
         total = container["totalSize"]&.to_i
         # totalSize when given (a server may cap the page below what was
         # asked for); otherwise a short page is the last.
-        break if batch.empty? || (total ? rows.size >= total : batch.size < HISTORY_PAGE)
+        last_page = batch.empty? || (total ? rows.size >= total : batch.size < HISTORY_PAGE)
+        complete = last_page || batch.any? { |h| h["viewedAt"].to_i < @cutoff }
+        break if complete
+      end
+      unless complete || @truncated.include?(rk)
+        @truncated << rk
+        @out.puts "WARNING #{rk}: history ran past #{@max_history_pages} pages; not every row was checked."
       end
       rows.select do |h|
         h["accountID"].to_i == @account_id && h["ratingKey"].to_s == rk && h["viewedAt"].to_i >= @cutoff
@@ -447,9 +482,18 @@ module PlexJournal
               row_cells(r, "←").first(5) + [r.deleted.to_s, plan]
             end)
       @out.puts "History: plus any rows the scrobbles above add, from this script's device." if rows.any? { |r| r.actions&.any? { |a| a[0] == :scrobble } }
+      rows.each do |r|
+        next unless r.entry["viewCount"].positive? && r.actions&.include?([:unscrobble])
+
+        @out.puts "WARNING #{r.entry['ratingKey']}: unscrobbles a watched item (viewCount #{r.now['viewCount']} is above " \
+                  "the journal's #{r.entry['viewCount']}) and scrobbles it back. Until Task 20 confirms /:/unscrobble " \
+                  "keeps pre-session history rows, check this item's history in Plex afterwards."
+      end
       part_table(part_rows, plan: true)
       footer
-      true
+      ok = rows.all? { |r| r.errors.empty? } && part_rows.all? { |p| p.errors.empty? }
+      @out.puts "Some planned rows show ERROR (exit 2)." unless ok
+      ok
     end
 
     def report(rows, part_rows)
@@ -467,7 +511,7 @@ module PlexJournal
       part_table(part_rows, plan: false)
       footer
       all_ok = ok_rows.all? && part_rows.all? { |p| part_ok?(p) }
-      @out.puts(all_ok ? "All rows OK." : "Some rows are not OK (exit 1).")
+      @out.puts(all_ok ? "All rows OK." : "Some rows are not OK (exit 1). Safe to re-run: it resumes and only sends what still differs.")
       all_ok
     end
 
@@ -572,7 +616,10 @@ module PlexJournal
     restore = JournalRestore.new(journal, http: HTTP.new(env["PLEX_URL"], env["PLEX_TOKEN"]), token_user: token_user)
     return(restore.show ? 0 : 1) if command == "show"
 
-    restore.restore(apply: flags.include?("--apply")) ? 0 : 1
+    apply = flags.include?("--apply")
+    return 0 if restore.restore(apply: apply)
+
+    apply ? 1 : 2
   rescue Refused => e
     warn "refused: #{e.message}"
     2
