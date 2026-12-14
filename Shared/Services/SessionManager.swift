@@ -1555,7 +1555,9 @@ extension SessionManager {
         } catch {
             return
         }
-        guard let match = choices.first(where: { $0.id == machineIdentifier }),
+        // Cancelled (logout, a switch away) while plex.tv answered: write nothing.
+        guard !Task.isCancelled,
+              let match = choices.first(where: { $0.id == machineIdentifier }),
               !match.connections.isEmpty,
               let index = servers.firstIndex(where: { $0.id == serverID }),
               servers[index].plex?.connections != match.connections else { return }
