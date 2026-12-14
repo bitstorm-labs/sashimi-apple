@@ -143,6 +143,39 @@ final class PlexRebuildSessionTests: XCTestCase {
     }
 }
 
+/// After a rebuild the stopped timeline has already ended the session, so
+/// the transcode stop finds nothing (404 on a real server, every time).
+/// That is the goal state, not a failure. Other errors still throw.
+final class PlexTranscodeStopTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        JellyfinRouteStub.reset()
+        PlexHTTP.testURLProtocolClasses = [JellyfinRouteStub.self]
+    }
+
+    override func tearDown() {
+        PlexHTTP.testURLProtocolClasses = []
+        JellyfinRouteStub.reset()
+        super.tearDown()
+    }
+
+    func testStoppingAnAlreadyEndedSessionIsNotAFailure() async throws {
+        let client = PlexClient(
+            serverID: "server-1", baseURL: try XCTUnwrap(URL(string: "https://plex.example:32400")), token: "server-token",
+            accountUUID: "account-uuid", machineIdentifier: "machine-1"
+        )
+        JellyfinRouteStub.routes["GET /video/:/transcode/universal/stop"] = (404, "")
+        try await client.stopActiveEncoding(playSessionId: "ended-session")
+        JellyfinRouteStub.routes["GET /video/:/transcode/universal/stop"] = (500, "")
+        do {
+            try await client.stopActiveEncoding(playSessionId: "ended-session")
+            XCTFail("a 500 is still an error")
+        } catch {
+            XCTAssertEqual(error as? PlexError, .httpStatus(500))
+        }
+    }
+}
+
 /// `endSession` that doesn't return until `release()`.
 @MainActor
 private final class HangingEndSessionReporter: PlayerPlaybackReporting {
