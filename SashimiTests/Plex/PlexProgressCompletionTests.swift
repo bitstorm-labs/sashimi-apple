@@ -9,12 +9,15 @@ import XCTest
 // is in PlexPlayStateVerifyTests.swift (the play count is checked).
 
 extension PlexProgressTests {
-    /// A completion short of Plex's threshold (credits skipped early) still
-    /// marks the item watched with one explicit scrobble.
+    /// A completion short of Plex's threshold (credits skipped early, 70%):
+    /// the stop under 90% checks only the resume point (the count is not
+    /// confirmed there), and the completion, finding the play count where it
+    /// was at the start, counts the play with one scrobble.
     @MainActor
     func testCompletionShortOfThresholdScrobblesOnce() async throws {
         try routeMetadata()
         let client = try await makeClient()
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
         let store = PlaybackReportStore(defaults: defaults)
         // 6_000_000 of 8_580_000 ms: 70%.
         await PlaybackReportDelivery(store: store).sendCompletion(
@@ -24,8 +27,10 @@ extension PlexProgressTests {
             ),
             client: client
         )
-        XCTAssertEqual(timelines().map { $0.query["state"] }, ["stopped"])
+        XCTAssertEqual(timelines().map { $0.query["state"] }, ["playing", "stopped"])
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] }, ["6000000"],
+                       "under 90% the resume point is checked (the fixture has none)")
         XCTAssertTrue(store.reports.isEmpty)
     }
 }

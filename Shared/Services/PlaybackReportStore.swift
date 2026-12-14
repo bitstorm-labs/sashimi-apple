@@ -213,9 +213,10 @@ protocol PlaybackReportingClient: Sendable {
     ) async throws
     func markPlayed(itemId: String) async throws
     /// Whether a completion at `positionTicks` still needs `markPlayed` after
-    /// its stopped report. A server that counts the play from the stopped
-    /// report itself (Plex, past its watched threshold) answers false, so one
-    /// natural end is one play rather than two.
+    /// its stopped report. A server that can confirm the play was already
+    /// counted (Plex reads its play count back and compares it with the one
+    /// at playback start) answers false, so one natural end is one play
+    /// rather than two; one that can't tell answers true.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool
 }
 
