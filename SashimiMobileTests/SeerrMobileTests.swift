@@ -18,6 +18,21 @@ final class SeerrMobileTests: XCTestCase {
         return defaults
     }
 
+    /// v1 offers the shared Plex account on Apple TV only: iOS sign-ins
+    /// never use or fill it, and the Plex row stays the Watchlist's.
+    func testIOSHasNoSharedPlexSignIn() async {
+        XCTAssertNil(PlexAccountStore.sharedSignIn)
+        let session = SeerrSession(defaults: defaults(), credentials: MemoryCredentials(), pollInterval: .zero)
+        XCTAssertTrue(session.setServerAddress("requests.example.com"))
+        let usedShared = await session.signInWithSharedPlexAccount()
+        XCTAssertFalse(usedShared, "the code/page shows every time")
+        let connect = PlexConnectModel(defaults: defaults(), pollInterval: .zero)
+        let linkedShared = await connect.connectWithSharedAccountIfAvailable()
+        XCTAssertFalse(linkedShared)
+        XCTAssertNotEqual(PlexSettingsModel().row, .account(username: "owner", watchlist: .hidden))
+        XCTAssertFalse(PlexSettingsModel().actions.contains(.signOut))
+    }
+
     func testAFreshInstallHasNoRequestServerUntilOneIsEntered() {
         let store = defaults()
         let session = SeerrSession(defaults: store, credentials: MemoryCredentials(), pollInterval: .zero)

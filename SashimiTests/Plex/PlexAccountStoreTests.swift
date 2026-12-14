@@ -3,8 +3,14 @@ import XCTest
 
 private final class MemoryTokenStore: PlexTokenStore {
     var token: String?
+    /// False: every write is refused, like a Keychain that won't save.
+    var accepts = true
     func get() -> String? { token }
-    func set(_ token: String?) { self.token = token }
+    func set(_ token: String?) -> Bool {
+        guard accepts else { return false }
+        self.token = token
+        return true
+    }
 }
 
 @MainActor
@@ -165,5 +171,25 @@ final class PlexAccountStoreTests: XCTestCase {
         for (field, value) in PlexHTTP.headers(token: nil, defaults: defaults) {
             XCTAssertEqual(request.headers[field], value, field)
         }
+    }
+
+    func testAdoptReportsAKeychainThatWontSave() async throws {
+        try stubUser()
+        let tokens = MemoryTokenStore()
+        tokens.accepts = false
+        let store = PlexAccountStore(defaults: defaults, keychain: tokens)
+        let adopted = await store.adopt(token: "t")
+        XCTAssertEqual(adopted, .notSaved)
+        XCTAssertNil(store.account, "no \"Signed in as\" without a saved token")
+        XCTAssertNil(store.token())
+        XCTAssertNil(defaults.data(forKey: PlexAccountStore.accountKey))
+    }
+
+    func testSharedSignInIsOfferedOnAppleTV() {
+        #if os(tvOS)
+        XCTAssertTrue(PlexAccountStore.sharedSignIn === PlexAccountStore.shared)
+        #else
+        XCTAssertNil(PlexAccountStore.sharedSignIn)
+        #endif
     }
 }

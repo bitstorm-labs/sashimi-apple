@@ -1,8 +1,9 @@
 import Foundation
 
 /// Connect Plex for the Watchlist, independent of Requests, so it works with
-/// or without a Requests account. With the shared Plex account it links with
-/// that token and shows no code; a code sign-in fills the shared account. This
+/// or without a Requests account. On Apple TV, with the shared Plex account it
+/// links with that token and shows no code, and a code sign-in fills the
+/// shared account; iOS has neither in v1. This
 /// model holds a token in memory only while a switch question waits, and never
 /// logs or shows it.
 @MainActor
@@ -41,7 +42,8 @@ final class PlexConnectModel: ObservableObject {
     private let pollInterval: Duration
     private let pinLifetime: Duration
     private let now: () -> Date
-    private let plexAccount: PlexAccountProviding
+    /// Nil (iOS in v1): no shared-token shortcut and no adopt.
+    private let plexAccount: PlexAccountProviding?
     /// The token a switch question waits on, and whose Watchlist it was for.
     private var heldToken: HeldToken?
 
@@ -58,7 +60,7 @@ final class PlexConnectModel: ObservableObject {
     init(store: WatchlistStore = .shared, defaults: UserDefaults = .standard,
          pollInterval: Duration = .seconds(2), pinLifetime: Duration = .seconds(15 * 60),
          now: @escaping () -> Date = Date.init,
-         plexAccount: PlexAccountProviding = PlexAccountStore.shared) {
+         plexAccount: PlexAccountProviding? = PlexAccountStore.sharedSignIn) {
         self.store = store
         self.plexAccount = plexAccount
         self.defaults = defaults
@@ -127,7 +129,7 @@ final class PlexConnectModel: ObservableObject {
         state = .linking
         // Fill the shared slot so servers and Requests skip their code. Its
         // outcome never changes this link.
-        _ = await plexAccount.adopt(token: token)
+        _ = await plexAccount?.adopt(token: token)
         guard state == .linking else { return } // Cancelled meanwhile.
         let result = await store.link(token: token, replace: false)
         guard state == .linking else { return } // Cancelled meanwhile.
@@ -139,7 +141,7 @@ final class PlexConnectModel: ObservableObject {
     /// then signed out locally): the caller shows a code instead. True once
     /// the token was tried; `state` says how it went.
     func connectWithSharedAccountIfAvailable() async -> Bool {
-        guard let token = plexAccount.token() else { return false }
+        guard let plexAccount, let token = plexAccount.token() else { return false }
         let epoch = cancelEpoch
         heldToken = nil
         message = nil
@@ -176,7 +178,7 @@ final class PlexConnectModel: ObservableObject {
         guard let token = try? await plexClient.checkPin(id: pending.pinId).authToken, !token.isEmpty,
               state == .idle, loadPending()?.pinId == pending.pinId else { return }
         state = .linking
-        _ = await plexAccount.adopt(token: token)
+        _ = await plexAccount?.adopt(token: token)
         guard state == .linking else { return }
         let result = await store.link(token: token, replace: false)
         guard state == .linking else { return }

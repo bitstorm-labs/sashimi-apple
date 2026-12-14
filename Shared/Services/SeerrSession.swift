@@ -90,8 +90,8 @@ final class SeerrSession: ObservableObject {
     private let pollInterval: Duration
     private let plexPinLifetime: Duration
     /// The one shared Plex account: a Plex sign-in uses its token with no
-    /// code, and a code sign-in fills it.
-    private let plexAccount: PlexAccountProviding
+    /// code, and a code sign-in fills it. Nil (iOS in v1): neither happens.
+    private let plexAccount: PlexAccountProviding?
     /// How many PIN checks have started, so Plex's web page can give the poll
     /// one more after it closes.
     private(set) var plexPinChecks = 0
@@ -112,7 +112,7 @@ final class SeerrSession: ObservableObject {
 
     init(defaults: UserDefaults, credentials: SeerrCredentialStore, pollInterval: Duration,
          plexPinLifetime: Duration = .seconds(15 * 60),
-         plexAccount: PlexAccountProviding = PlexAccountStore.shared) {
+         plexAccount: PlexAccountProviding? = PlexAccountStore.sharedSignIn) {
         self.defaults = defaults
         self.credentials = credentials
         self.pollInterval = pollInterval
@@ -281,7 +281,7 @@ final class SeerrSession: ObservableObject {
         if let token {
             // Fill the shared slot so servers and the Watchlist skip their
             // code. Its outcome never changes this sign-in.
-            _ = await plexAccount.adopt(token: token)
+            _ = await plexAccount?.adopt(token: token)
             await exchangePlexToken(token)
             return
         }
@@ -313,7 +313,7 @@ final class SeerrSession: ObservableObject {
     /// then signed out locally): the caller falls back to the code. True once
     /// the token was tried, whatever Seerr answered.
     func signInWithSharedPlexAccount() async -> Bool {
-        guard canSignIn, let token = plexAccount.token() else { return false }
+        guard canSignIn, let plexAccount, let token = plexAccount.token() else { return false }
         errorMessage = nil
         await exchangePlexToken(token)
         if isActive { return true }

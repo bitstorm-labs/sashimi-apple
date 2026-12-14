@@ -218,12 +218,17 @@ enum SashimiImagePipeline {
     /// hosts (person thumbs on plex.tv's CDN), and the server token must
     /// never travel there; those load uncredentialed. Jellyfin artwork URLs
     /// are built from the server's own address, so they always match.
+    ///
+    /// A server id missing from the saved list (a legacy single-server
+    /// install, or mid-migration) keeps the behaviour from before Plex
+    /// support: its token as `X-Emby-Token`. Only Jellyfin predates the list,
+    /// and a removed server's token is deleted with it.
     private static func scopedCredential(for url: URL, serverID: String) -> (header: String, token: String)? {
-        guard let data = UserDefaults.standard.data(forKey: "servers"),
-              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data),
-              let server = servers.first(where: { $0.id == serverID }),
-              serverURLs(of: server).contains(where: { sameOrigin($0, url) }),
-              let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
+        guard let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
+        let servers = UserDefaults.standard.data(forKey: "servers")
+            .flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) } ?? []
+        guard let server = servers.first(where: { $0.id == serverID }) else { return ("X-Emby-Token", token) }
+        guard serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }
         return (server.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", token)
     }
 

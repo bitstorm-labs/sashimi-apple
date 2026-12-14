@@ -5,7 +5,10 @@ final class InMemoryPlexTokenStore: PlexTokenStore {
     var token: String?
     init(_ token: String?) { self.token = token }
     func get() -> String? { token }
-    func set(_ token: String?) { self.token = token }
+    func set(_ token: String?) -> Bool {
+        self.token = token
+        return true
+    }
 }
 
 /// Counts probe calls (one connection per server here, so probes == picker runs).

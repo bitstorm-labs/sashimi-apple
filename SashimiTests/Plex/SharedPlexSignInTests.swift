@@ -405,4 +405,79 @@ extension SharedPlexSignInTests {
         XCTAssertEqual(manager.servers.map(\.id), [jellyfin.id])
         XCTAssertTrue(JellyfinRouteStub.requests("GET", "/api/v2/user").isEmpty, "nothing was adopted")
     }
+
+    // MARK: - Fix round 1
+
+    /// The confirmation promised to disconnect the Watchlist: if the plugin
+    /// refuses, nothing is signed out, so the person can try again.
+    func testSignOutEverywhereKeepsEverythingWhenTheWatchlistUnlinkFails() async throws {
+        let store = PlexAccountStore.testStore(token: "shared-token")
+        let (manager, _) = try await manager(plexCount: 1, account: store)
+        JellyfinRouteStub.routes["GET /SashimiLists/Watchlist"] = (
+            200, "{\"plex\":{\"username\":\"owner\",\"needsReconnect\":false},\"cardDismissed\":false,\"entries\":[]}"
+        )
+        JellyfinRouteStub.routes["DELETE \(plexPath)"] = (500, "")
+        let watchlist = watchlistStore()
+        await watchlist.refresh()
+        stubSeerrPlexAuth()
+        SeerrStubServer.on("POST", "/api/v1/auth/logout", body: "{}")
+        let session = seerr(account: store)
+        _ = await session.signInWithSharedPlexAccount()
+        let model = PlexSettingsModel(store: watchlist, account: store)
+
+        let signedOut = await model.signOutEverywhere(session: manager, seerr: session)
+
+        XCTAssertFalse(signedOut)
+        XCTAssertFalse(JellyfinRouteStub.requests("DELETE", plexPath).isEmpty, "the unlink was tried")
+        XCTAssertEqual(store.token(), "shared-token", "still signed in, so a retry can finish it")
+        XCTAssertEqual(manager.servers.filter { $0.kind == .plex }.count, 1, "no Plex server removed")
+        XCTAssertTrue(session.isActive, "Requests not signed out")
+        XCTAssertTrue(PlexAccountStore.isWatchlistLinked(watchlist))
+    }
+
+    /// iOS in v1 (no shared account): Requests shows the code every time and
+    /// a code sign-in fills nothing.
+    func testWithoutASharedAccountRequestsShowsTheCodeEachTime() async throws {
+        stubPin()
+        stubSeerrPlexAuth()
+        SeerrStubServer.on("POST", "/api/v1/auth/logout", body: "{}")
+        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: nil)
+        _ = session.setServerAddress(SeerrFixtures.server.absoluteString)
+
+        let shortcut = await session.signInWithSharedPlexAccount()
+        XCTAssertFalse(shortcut)
+        let first = await session.beginPlexSignIn(strong: true)
+        await session.completePlexSignIn(pin: try XCTUnwrap(first))
+        XCTAssertTrue(session.isActive)
+        await session.signOut()
+        let second = await session.beginPlexSignIn(strong: true)
+        XCTAssertNotNil(second)
+
+        XCTAssertEqual(SeerrStubServer.requests("POST", "/api/v2/pins").count, 2, "a code each time")
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/api/v2/user").isEmpty, "nothing adopted")
+    }
+
+    /// iOS in v1: Connect Plex shows the code every time and fills nothing.
+    func testWithoutASharedAccountConnectPlexShowsTheCodeEachTime() async throws {
+        stubPin()
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"owner\",\"needsReconnect\":false}")
+        let model = PlexConnectModel(store: watchlistStore(), defaults: defaults, pollInterval: .zero, plexAccount: nil)
+
+        let shortcut = await model.connectWithSharedAccountIfAvailable()
+        XCTAssertFalse(shortcut)
+        let first = await model.begin(strong: true)
+        await model.complete(pin: try XCTUnwrap(first))
+        XCTAssertEqual(model.state, .linked)
+        model.cancel()
+        model.startCodeFlow()
+        await waitUntil { SeerrStubServer.requests("POST", "/api/v2/pins").count == 2 }
+        await waitUntil { model.state == .linked }
+
+        XCTAssertEqual(SeerrStubServer.requests("POST", "/api/v2/pins").count, 2, "a code each time")
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/api/v2/user").isEmpty, "nothing adopted")
+    }
+
+    func testSignOutConfirmationAlwaysSaysSomething() {
+        XCTAssertEqual(PlexAccountText.signOutOnlyHere, "Signs you out of Plex on this Apple TV.")
+    }
 }

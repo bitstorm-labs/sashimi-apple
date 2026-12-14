@@ -61,7 +61,11 @@ struct PlexSettingsRow: View {
                 message: signOutMessage,
                 confirmTitle: PlexAccountText.signOut
             ) {
-                Task { await model.signOutEverywhere(session: sessionManager, seerr: seerr) }
+                Task {
+                    if !(await model.signOutEverywhere(session: sessionManager, seerr: seerr)) {
+                        ToastManager.shared.show(WatchlistText.couldntDisconnect)
+                    }
+                }
             }
         }
     }
@@ -69,7 +73,8 @@ struct PlexSettingsRow: View {
     /// Exactly what signing out removes, one line each.
     private var signOutMessage: String {
         guard let impact = model.signOutImpact(servers: sessionManager.servers, seerr: seerr) else { return "" }
-        return PlexAccountText.impactLines(impact).joined(separator: "\n")
+        let lines = PlexAccountText.impactLines(impact)
+        return lines.isEmpty ? PlexAccountText.signOutOnlyHere : lines.joined(separator: "\n")
     }
 
     /// One thing to do runs it; Reconnect or Disconnect asks which.

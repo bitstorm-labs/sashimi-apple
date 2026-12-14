@@ -332,4 +332,14 @@ final class PlexArtworkTests: XCTestCase {
         XCTAssertNil(try scopedHeaders("\(http.absoluteString)/photo", serverID: "plex-http").plex)
         XCTAssertEqual(try headers("\(https.absoluteString)/photo").plex, "http-tok")
     }
+
+    /// A legacy single-server install (or one mid-migration) has a scoped
+    /// token but no saved server entry: the token goes as before.
+    func testScopedRequestForAServerMissingFromTheSavedListKeepsTodaysEmbyToken() throws {
+        try save([], tokens: ["legacy-server": "legacy-tok"])
+        let result = try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "legacy-server")
+        XCTAssertEqual(result.emby, "legacy-tok")
+        XCTAssertNil(result.plex)
+        XCTAssertNil(try scopedHeaders("https://jf.example:8920/x", serverID: "unknown-no-token").emby)
+    }
 }

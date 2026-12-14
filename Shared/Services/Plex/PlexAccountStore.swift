@@ -3,7 +3,8 @@ import Foundation
 /// Where the one Plex account token lives: the Keychain in the app, memory in tests.
 protocol PlexTokenStore: AnyObject {
     func get() -> String?
-    func set(_ token: String?)
+    /// False when the store refused the write.
+    @discardableResult func set(_ token: String?) -> Bool
 }
 
 final class KeychainPlexTokenStore: PlexTokenStore {
@@ -11,12 +12,9 @@ final class KeychainPlexTokenStore: PlexTokenStore {
 
     func get() -> String? { KeychainHelper.get(forKey: Self.key) }
 
-    func set(_ token: String?) {
-        if let token {
-            _ = KeychainHelper.save(token, forKey: Self.key)
-        } else {
-            _ = KeychainHelper.delete(forKey: Self.key)
-        }
+    @discardableResult func set(_ token: String?) -> Bool {
+        if let token { return KeychainHelper.save(token, forKey: Self.key) }
+        return KeychainHelper.delete(forKey: Self.key)
     }
 }
 
@@ -30,6 +28,8 @@ enum PlexAccountCheck: Equatable, Sendable {
     case rejected
     /// plex.tv couldn't be reached or answered oddly. Nothing changed.
     case unreachable
+    /// plex.tv accepted it but the Keychain refused it. Nothing is saved.
+    case notSaved
 }
 
 protocol PlexAccountProviding: AnyObject {
@@ -56,6 +56,17 @@ struct SignOutImpact: Equatable {
 @MainActor
 final class PlexAccountStore: ObservableObject, PlexAccountProviding {
     static let shared = PlexAccountStore()
+
+    #if os(tvOS)
+    /// The shared account where v1 offers it: Apple TV has the Plex account
+    /// row and its sign-out.
+    static let sharedSignIn: PlexAccountStore? = .shared
+    #else
+    /// iOS has no Plex account row or sign-out in v1, so its Requests and
+    /// Watchlist sign-ins neither use nor fill a shared token: they behave
+    /// exactly as before Plex support.
+    static let sharedSignIn: PlexAccountStore? = nil
+    #endif
     static let accountKey = "plex.account"
 
     @Published private(set) var account: PlexAccount?
@@ -92,8 +103,7 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
         } catch {
             return .unreachable
         }
-        save(token: token, account: verified)
-        return .signedIn
+        return save(token: token, account: verified) ? .signedIn : .notSaved
     }
 
     func revalidate() async -> PlexAccountCheck {
@@ -102,7 +112,8 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
             let verified = try await PlexTVClient(accountToken: token, defaults: defaults).user()
             // Signed out while plex.tv answered: don't bring it back.
             guard self.token() == token else { return .rejected }
-            save(token: token, account: verified)
+            // The token is already saved; a failed refresh keeps the old account.
+            _ = save(token: token, account: verified)
             return .signedIn
         } catch PlexError.unauthorized {
             if self.token() == token { signOutLocally() }
@@ -145,10 +156,15 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
     /// link (while the active Jellyfin server's Watchlist is linked) and a
     /// Seerr session that came from Plex, then the token and account.
     /// Jellyfin servers are never touched.
-    func signOutEverywhere(session: SessionManager, watchlist: WatchlistStore, seerr: SeerrSession) async {
+    ///
+    /// False when the Watchlist couldn't be unlinked: then nothing else is
+    /// removed and the account stays signed in, so the confirmation's
+    /// promise never half-happens and the person can try again.
+    @discardableResult
+    func signOutEverywhere(session: SessionManager, watchlist: WatchlistStore, seerr: SeerrSession) async -> Bool {
         // The Watchlist first, while a Jellyfin server may still be active.
         if Self.isWatchlistLinked(watchlist) {
-            _ = await watchlist.unlink()
+            guard await watchlist.unlink() else { return false }
         }
         if seerr.signedInWithPlex {
             await seerr.signOut()
@@ -157,6 +173,7 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
             await session.removeServer(id: server.id)
         }
         signOutLocally()
+        return true
     }
 
     /// The Watchlist counts as linked only while its plugin answers for the
@@ -165,10 +182,12 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
         watchlist.isAvailable && watchlist.watchlist?.plex != nil
     }
 
-    private func save(token: String, account verified: PlexAccount) {
-        guard let data = try? JSONEncoder().encode(verified) else { return }
-        keychain.set(token)
+    /// False (nothing changed) when the account can't be encoded or the
+    /// Keychain refuses the token.
+    private func save(token: String, account verified: PlexAccount) -> Bool {
+        guard let data = try? JSONEncoder().encode(verified), keychain.set(token) else { return false }
         defaults.set(data, forKey: Self.accountKey)
         account = verified
+        return true
     }
 }

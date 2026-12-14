@@ -33,14 +33,9 @@ final class PlexSettingsModel: ObservableObject {
     private let account: PlexAccountStore?
     private var cancellables: Set<AnyCancellable> = []
 
-    #if os(tvOS)
-    static let defaultAccount: PlexAccountStore? = .shared
-    #else
-    /// iOS keeps today's Watchlist-only row.
-    static let defaultAccount: PlexAccountStore? = nil
-    #endif
-
-    init(store: WatchlistStore = .shared, account: PlexAccountStore? = PlexSettingsModel.defaultAccount) {
+    /// iOS gets no account (`sharedSignIn` is nil there), so it keeps today's
+    /// Watchlist-only row.
+    init(store: WatchlistStore = .shared, account: PlexAccountStore? = PlexAccountStore.sharedSignIn) {
         self.store = store
         self.account = account
         row = Self.row(
@@ -116,8 +111,11 @@ final class PlexSettingsModel: ObservableObject {
                         seerrSignedInWithPlex: seerr.signedInWithPlex)
     }
 
-    func signOutEverywhere(session: SessionManager, seerr: SeerrSession) async {
-        await account?.signOutEverywhere(session: session, watchlist: store, seerr: seerr)
+    /// False when nothing was signed out because the Watchlist couldn't be
+    /// unlinked.
+    func signOutEverywhere(session: SessionManager, seerr: SeerrSession) async -> Bool {
+        guard let account else { return true }
+        return await account.signOutEverywhere(session: session, watchlist: store, seerr: seerr)
     }
 
     private static func link(availability: WatchlistStore.Availability, plex: PlexLink?) -> WatchlistLinkState {
@@ -142,6 +140,8 @@ enum PlexAccountText {
     static func signedInAs(_ username: String) -> String { "Signed in as \(username)" }
     static let signOut = "Sign Out of Plex"
     static let signOutQuestion = "Sign out of Plex?"
+    /// The confirmation's line when signing out removes nothing else.
+    static let signOutOnlyHere = "Signs you out of Plex on this Apple TV."
 
     /// One line per thing signing out removes.
     static func impactLines(_ impact: SignOutImpact) -> [String] {

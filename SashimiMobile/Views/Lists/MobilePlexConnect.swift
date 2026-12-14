@@ -5,8 +5,6 @@ import SwiftUI
 /// nothing from Requests, so it works where Requests was never set up.
 @MainActor
 func connectPlex(model: PlexConnectModel) async {
-    // The shared Plex account links with no sign-in page.
-    if await model.connectWithSharedAccountIfAvailable() { return }
     guard let pin = await model.begin(strong: true) else { return }
     let page = PlexSignInPage()
     await PlexWebSignIn.run(
