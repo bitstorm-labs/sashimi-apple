@@ -9,7 +9,7 @@ private final class InMemoryPlexTokenStore: PlexTokenStore {
 }
 
 /// Counts probe calls (one connection per server here, so probes == picker runs).
-private final class ProbeCounter: @unchecked Sendable {
+final class ProbeCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0
     func bump() { lock.withLock { value += 1 } }
@@ -89,7 +89,7 @@ final class SessionManagerPlexTests: XCTestCase {
         keychainToClean.insert("accessToken.\(id)")
     }
 
-    private func choice(
+    func choice(
         id: String? = nil, token: String = "plex-server-token", connections: [PlexConnectionInfo]? = nil
     ) -> PlexServerChoice {
         PlexServerChoice(
@@ -98,7 +98,7 @@ final class SessionManagerPlexTests: XCTestCase {
         )
     }
 
-    private let account = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
+    let account = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
 
     /// A picker whose probe answers `alive` for every connection, counting calls.
     private func picker(alive: Bool = true, counter: ProbeCounter? = nil) -> PlexConnectionPicker {
@@ -108,7 +108,7 @@ final class SessionManagerPlexTests: XCTestCase {
         }
     }
 
-    private func makeManager(
+    func makeManager(
         servers: [ServerConfig] = [], active: String? = nil, accountToken: String? = "account-token"
     ) -> SessionManager {
         let manager = SessionManager(
@@ -126,7 +126,7 @@ final class SessionManagerPlexTests: XCTestCase {
     }
 
     /// Signed in to one Jellyfin server, shared client configured.
-    private func jellyfinSession() async -> (SessionManager, ServerConfig) {
+    func jellyfinSession() async -> (SessionManager, ServerConfig) {
         let server = jellyfinServer()
         saveToken("jf-token", for: server.id)
         let manager = makeManager(servers: [server])
@@ -134,7 +134,7 @@ final class SessionManagerPlexTests: XCTestCase {
         return (manager, server)
     }
 
-    private func addPlex(_ manager: SessionManager, token: String = "plex-server-token") async throws -> ServerConfig {
+    func addPlex(_ manager: SessionManager, token: String = "plex-server-token") async throws -> ServerConfig {
         let added = try await manager.addPlexServers([choice(token: token)], account: account)
         XCTAssertEqual(added, 1)
         let plex = try XCTUnwrap(manager.servers.first(where: { $0.kind == .plex }))
@@ -142,7 +142,7 @@ final class SessionManagerPlexTests: XCTestCase {
         return plex
     }
 
-    private func resourcesJSON(machineIdentifier: String, token: String) -> String {
+    func resourcesJSON(machineIdentifier: String, token: String) -> String {
         """
         [{"name":"Home","clientIdentifier":"\(machineIdentifier)","provides":"server","owned":true,
           "accessToken":"\(token)",
@@ -522,13 +522,16 @@ extension SessionManagerPlexTests {
     func testIdentityProbeChecksMachineIdentifier() async throws {
         let body = #"{"MediaContainer":{"size":0,"machineIdentifier":"machine-1"}}"#
         JellyfinRouteStub.routes["GET /identity"] = (200, body)
-        let right = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", token: "t", session: PlexHTTP.makeSession())
-        let wrong = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-2", token: "t", session: PlexHTTP.makeSession())
+        let right = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", session: PlexHTTP.makeSession())
+        let wrong = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-2", session: PlexHTTP.makeSession())
         let rightAnswer = await right(url(localURI))
         let wrongAnswer = await wrong(url(localURI))
         XCTAssertTrue(rightAnswer)
         XCTAssertFalse(wrongAnswer, "a different server at that address is not this one")
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/identity").last?.headers["X-Plex-Token"], "t")
+        let probeRequest = try XCTUnwrap(JellyfinRouteStub.requests("GET", "/identity").last)
+        XCTAssertNil(probeRequest.headers["X-Plex-Token"], "no token before the machine is verified")
+        XCTAssertNotNil(probeRequest.headers["X-Plex-Client-Identifier"])
+        XCTAssertEqual(probeRequest.headers["X-Plex-Product"], PlexPinClient.product)
     }
 
     func testPickReturnsWithinBudgetWhenLosingProbeIsSlow() async throws {
@@ -536,7 +539,7 @@ extension SessionManagerPlexTests {
         JellyfinRouteStub.routes["GET /identity"] = (200, body)
         JellyfinRouteStub.routes["GET /slow/identity"] = (200, body)
         JellyfinRouteStub.delays["GET /slow/identity"] = 20
-        let probe = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", token: "t", session: PlexHTTP.makeSession())
+        let probe = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", session: PlexHTTP.makeSession())
         let picker = PlexConnectionPicker(budget: .seconds(1), probe: probe)
         // The slow one is the better tier, so the picker waits out the budget,
         // takes the remote one, then must not wait 20 s for the local probe.

@@ -1,0 +1,84 @@
+import XCTest
+@testable import Sashimi
+
+/// Kinds of `currentClient` seen while a switch is in flight.
+@MainActor
+private final class KindLog {
+    var kinds: [ServerKind] = []
+}
+
+// Review fixes: in-flight switches, client swap, overlapping failures.
+extension SessionManagerPlexTests {
+    func testRevokedAccountAnswerAfterSwitchShowsNoPromptOverOtherServer() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager)
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (401, "")
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
+
+        let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
+        try await Task.sleep(for: .milliseconds(100))
+        await manager.switchServer(to: jellyfin.id)
+        await failure.value
+
+        XCTAssertEqual(manager.activeServerId, jellyfin.id)
+        XCTAssertNil(manager.reauthServer, "no Plex sign-in prompt over the Jellyfin server")
+        XCTAssertEqual(manager.plexAccountStore.token(), "account-token")
+    }
+
+    func testServerGoneAnswerAfterSwitchShowsNoPromptOverOtherServer() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager)
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: "another", token: "t"))
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
+
+        let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
+        try await Task.sleep(for: .milliseconds(100))
+        await manager.switchServer(to: jellyfin.id)
+        await failure.value
+
+        XCTAssertEqual(manager.activeServerId, jellyfin.id)
+        XCTAssertNil(manager.plexServerUnavailable)
+        XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
+    }
+
+    func testSwitchingPlexToPlexNeverFallsBackToJellyfinClient() async throws {
+        let manager = makeManager()
+        let second = choice(id: "machine-2", token: "second-token")
+        let added = try await manager.addPlexServers([choice(), second], account: account)
+        XCTAssertEqual(added, 2)
+        let first = try XCTUnwrap(manager.activeServer)
+        let other = try XCTUnwrap(manager.servers.first(where: { $0.id != first.id }))
+
+        let log = KindLog()
+        manager.plexClientFactory = { [weak manager] config, token in
+            // Runs on the main actor at the swap's next suspension point.
+            Task { @MainActor in
+                if let manager { log.kinds.append(manager.currentClient.kind) }
+            }
+            return SessionManager.makePlexClient(config: config, token: token)
+        }
+        await manager.switchServer(to: other.id)
+        await Task.yield()
+
+        XCTAssertEqual(log.kinds, [.plex], "currentClient stays a PlexClient throughout the swap")
+        let client = try XCTUnwrap(manager.currentClient as? PlexClient)
+        XCTAssertEqual(client.serverID, other.id)
+    }
+
+    func testOverlappingNetworkFailuresRunOneReresolve() async throws {
+        let manager = makeManager()
+        let plex = try await addPlex(manager)
+        let counter = ProbeCounter()
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .seconds(1)) { _ in
+            counter.bump()
+            try? await Task.sleep(for: .milliseconds(300))
+            return false
+        }
+
+        async let first: Void = manager.handlePlexFailure(.network, serverID: plex.id)
+        async let second: Void = manager.handlePlexFailure(.network, serverID: plex.id)
+        _ = await (first, second)
+
+        XCTAssertEqual(counter.count, 1)
+    }
+}

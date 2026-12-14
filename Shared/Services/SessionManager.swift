@@ -1198,7 +1198,7 @@ extension SessionManager {
                 found.duplicates += 1
                 continue
             }
-            let picker = plexPicker(machineIdentifier: choice.id, token: choice.accessToken)
+            let picker = plexPicker(machineIdentifier: choice.id)
             guard let picked = await picker.pick(choice.connections) else {
                 found.unreachable += 1
                 continue
@@ -1217,8 +1217,8 @@ extension SessionManager {
         guard let server = servers.first(where: { $0.id == serverID }),
               server.kind == .plex,
               let info = server.plex,
-              let token = token(for: server) else { return false }
-        let picker = plexPicker(machineIdentifier: info.machineIdentifier, token: token)
+              token(for: server) != nil else { return false }
+        let picker = plexPicker(machineIdentifier: info.machineIdentifier)
         guard let picked = await picker.pick(info.connections) else {
             logger.info("No Plex connection answered on re-resolve")
             return false
@@ -1267,6 +1267,9 @@ extension SessionManager {
         do {
             choices = try await PlexTVClient(accountToken: accountToken).servers()
         } catch PlexError.unauthorized {
+            // The user may have switched servers while plex.tv answered: no
+            // prompt over another server.
+            guard activeServerId == server.id else { return }
             // The account token itself was revoked: sign out of Plex on this
             // device and ask for sign-in for this server. Other servers stay.
             plexAccountStore.signOutLocally()
@@ -1276,6 +1279,7 @@ extension SessionManager {
             logger.error("Could not refresh Plex server access")
             return
         }
+        guard activeServerId == server.id else { return }
         guard let machineIdentifier = server.plex?.machineIdentifier,
               let match = choices.first(where: { $0.id == machineIdentifier }) else {
             plexServerUnavailable = server
@@ -1313,11 +1317,15 @@ extension SessionManager {
         clearAdministratorFlag()
     }
 
+    /// The new client is ready before it replaces the old one in one step,
+    /// so `currentClient` never falls back to the unconfigured shared
+    /// Jellyfin client between two Plex servers.
     private func installPlexClient(for server: ServerConfig, token: String) async {
-        await dropPlexClient()
         let client = plexClientFactory(server, token)
         await client.setOnFailure(plexFailureHandler(serverID: server.id))
+        let previous = activePlexClient
         activePlexClient = client
+        await previous?.setOnFailure(nil)
     }
 
     /// Forgets the held Plex client; a request of it still in flight can no
@@ -1364,10 +1372,10 @@ extension SessionManager {
         return fallback
     }
 
-    private func plexPicker(machineIdentifier: String, token: String) -> PlexConnectionPicker {
+    private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {
         if let plexConnectionPicker { return plexConnectionPicker }
         return PlexConnectionPicker(probe: PlexConnectionPicker.identityProbe(
-            machineIdentifier: machineIdentifier, token: token, session: plexProbeSession
+            machineIdentifier: machineIdentifier, session: plexProbeSession
         ))
     }
 
