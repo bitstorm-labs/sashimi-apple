@@ -111,8 +111,6 @@ final class PlexSettingsModel: ObservableObject {
                         seerrSignedInWithPlex: seerr.signedInWithPlex)
     }
 
-    /// False when nothing was signed out because the Watchlist couldn't be
-    /// unlinked.
     /// The sign-out confirmation's text: one line per thing it removes, or
     /// that it only signs out here when it removes nothing else.
     func signOutMessage(servers: [ServerConfig], seerr: SeerrSession) -> String {
@@ -121,6 +119,8 @@ final class PlexSettingsModel: ObservableObject {
         return lines.isEmpty ? PlexAccountText.signOutOnlyHere : lines.joined(separator: "\n")
     }
 
+    /// False when nothing was signed out because the Watchlist couldn't be
+    /// unlinked.
     func signOutEverywhere(session: SessionManager, seerr: SeerrSession) async -> Bool {
         guard let account else { return true }
         return await account.signOutEverywhere(session: session, watchlist: store, seerr: seerr)
