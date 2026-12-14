@@ -132,3 +132,20 @@ extension PlexProgressTests {
         XCTAssertEqual(libraryWrites(), ["/:/scrobble \(episode)", "/:/unscrobble \(episode)", "/:/unscrobble \(episode)"])
     }
 }
+
+// MARK: - Timeline time never past the duration (task 20d)
+
+extension PlexProgressTests {
+    /// AVPlayer's end can be a second past Plex's duration; Plex answers 400
+    /// "Time value greater than duration" and counts nothing. The time sent
+    /// is clamped to the duration sent with it.
+    func testStoppedTimelinePastTheDurationSendsTheDuration() async throws {
+        try routeMetadata()
+        let client = try await makeClient()
+        // 8_581_344 ms against the movie's 8_580_000.
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 85_813_440_000, playSessionId: "session-1")
+        let sent = try XCTUnwrap(timelines().last)
+        XCTAssertEqual(sent.query["duration"], "8580000")
+        XCTAssertEqual(sent.query["time"], "8580000")
+    }
+}

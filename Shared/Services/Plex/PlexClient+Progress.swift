@@ -168,10 +168,16 @@ extension PlexClient {
         lastTimeline = mark
         do {
             try await journalBeforeWrite(itemId)
+            // Never past the duration sent with it: AVPlayer's end can be a
+            // second or so past Plex's metadata duration, and Plex answers
+            // 400 "Time value greater than duration" and counts nothing
+            // (seen on a real Apple TV at a natural end).
+            let duration = try await duration(of: itemId)
+            let time = duration.map { min(Self.milliseconds(ticks), Int64($0)) } ?? Self.milliseconds(ticks)
             var query: [(String, String)] = [
-                ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(Self.milliseconds(ticks)))
+                ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(time))
             ]
-            if let duration = try await duration(of: itemId) { query.append(("duration", String(duration))) }
+            if let duration { query.append(("duration", String(duration))) }
             let headers = sessionId.map { ["X-Plex-Session-Identifier": $0] } ?? [:]
             try await sendExpectingSuccess("/:/timeline", query: query, headers: headers)
         } catch {
