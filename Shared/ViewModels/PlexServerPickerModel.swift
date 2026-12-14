@@ -157,8 +157,9 @@ final class PlexServerPickerModel: ObservableObject {
         }
     }
 
-    /// The account's servers, less those already saved. A revoked shared
-    /// token (signed out by `servers()`) falls back to the code, once.
+    /// The account's servers, less those already saved (signed out with all
+    /// of them saved, it signs back in to one). A revoked shared token
+    /// (signed out by `servers()`) falls back to the code, once.
     private func loadServers(epoch current: Int, codeOnRevoked: Bool) async {
         state = .loadingServers
         let choices: [PlexServerChoice]
@@ -191,11 +192,27 @@ final class PlexServerPickerModel: ObservableObject {
             }
         }
         guard !new.isEmpty else {
+            // Signed out with every server already saved (its token lost, its
+            // own sign-in cancelled): sign back in to one of them rather than
+            // a dead end. The default server if it is one, else the first.
+            if !session.isAuthenticated, let saved = savedServerToSignBackIn(for: choices, accountUUID: accountUUID) {
+                await reauthorize(saved, from: choices, epoch: current)
+                return
+            }
             state = .failed(PlexPickerText.allAdded)
             return
         }
         selected = Set(new.filter(\.isOwned).map(\.id))
         state = .choosing(new)
+    }
+
+    private func savedServerToSignBackIn(for choices: [PlexServerChoice], accountUUID: String?) -> ServerConfig? {
+        let ids = Set(choices.map(\.id))
+        let saved = session.servers.filter { server in
+            server.kind == .plex && server.plex?.accountUUID == accountUUID
+                && ids.contains(server.plex?.machineIdentifier ?? "")
+        }
+        return saved.first(where: { $0.id == session.defaultServer?.id }) ?? saved.first
     }
 
     private func reauthorize(_ server: ServerConfig, from choices: [PlexServerChoice], epoch current: Int) async {

@@ -357,6 +357,46 @@ final class PlexServerPickerModelTests: XCTestCase {
     }
 }
 
+// Split for type_body_length; same class, same helpers.
+extension PlexServerPickerModelTests {
+    /// PR 2 review: a Plex-only setup whose saved server lost its token,
+    /// after Cancel on its sign-in: Sign in with Plex signs back in to it
+    /// instead of "Every server is already added" forever.
+    func testSignedOutSignInWithEverySavedServerSignsBackIn() async {
+        let server = savedPlexServer()
+        let session = manager(servers: [server])
+        XCTAssertFalse(session.isAuthenticated)
+        XCTAssertNil(session.reauthServer)
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, session: session)
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .done)
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.plex-saved"), "REDACTED-m1")
+        XCTAssertEqual(session.servers.count, 1, "nothing added")
+        XCTAssertEqual(session.activeServerId, "plex-saved")
+        XCTAssertTrue(session.isAuthenticated)
+        XCTAssertEqual(session.currentClient.kind, .plex)
+    }
+
+    /// Signed in, every server already added is still just that.
+    func testSignedInWithEveryServerAddedSaysSo() async throws {
+        let session = manager()
+        let account = FakePlexAccount(token: "REDACTED")
+        let owner = try XCTUnwrap(account.account)
+        _ = try await session.addPlexServers([choice("m1", name: "Home")], account: owner)
+        XCTAssertTrue(session.isAuthenticated)
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, session: session)
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .failed(PlexPickerText.allAdded))
+    }
+}
+
 // MARK: - Helpers
 
 extension PlexServerPickerModelTests {
