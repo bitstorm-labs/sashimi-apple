@@ -364,3 +364,41 @@ extension PlexInStreamSubtitleTests {
         XCTAssertNil(viewModel.playbackNotice)
     }
 }
+
+// MARK: - One track pick, one PUT and one decision (task 20)
+
+extension PlexInStreamSubtitleTests {
+    /// Plex stream ids are the same whichever id names the source, so a
+    /// response naming the part (not the item id the first request used)
+    /// is no reason to ask again. Each pick used to send the PUT and the
+    /// decision twice.
+    func testPlexAsksForTheTracksOnce() async throws {
+        var source = try plexSource(embeddedOnly: true)
+        source.appliedSubtitleStreamIndex = 442_532
+        let fake = FakeMediaServerClient(kind: .plex)
+        let stream = try url("http://127.0.0.1:9/x.m3u8")
+        await fake.configure {
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "ps")
+            $0.hlsResolution = JellyfinClient.HLSStreamResolution(url: stream, pinnedVariant: false, pinnedMultivariantPlaylist: nil)
+        }
+        let viewModel = PlayerViewModel(client: fake)
+        viewModel.sessionSubtitlePreference = PlaybackTrackMemory.Subtitle(language: "eng", displayTitle: "English", isExternal: false)
+        let movieItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie","MediaStreams":\#(Self.subtitleStreamsJSON)}"#)
+        try? await viewModel.setupPlayer(for: movieItem)
+        let requests = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(viewModel.activeTrackRequest?.subtitleStreamIndex, 442_532)
+    }
+
+    /// Jellyfin still asks again when the response names another source: it
+    /// honours the indexes only for the source `MediaSourceId` names.
+    func testJellyfinStillRetriesForAnotherSource() {
+        let sent = StreamTrackRequest(mediaSourceId: "item", audioStreamIndex: 1, subtitleStreamIndex: -1)
+        var resolved = sent
+        resolved.mediaSourceId = "other-source"
+        XCTAssertTrue(PlaybackSelection.needsTrackRetry(sent: sent, resolved: resolved, serverAudioStreamIndex: 1))
+        XCTAssertFalse(PlaybackSelection.needsTrackRetry(
+            sent: sent, resolved: resolved, serverAudioStreamIndex: 1, sourceIdentifiesStreams: false
+        ))
+    }
+}

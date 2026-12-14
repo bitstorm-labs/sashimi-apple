@@ -216,6 +216,20 @@ final class PlexSettingsModelTests: XCTestCase {
                        "no Watchlist here, so the note must not promise to sync it")
     }
 
+    /// On a Plex server there is no Watchlist (the store goes unavailable
+    /// without a request), so the note never promises to sync one, even when
+    /// the Jellyfin server behind the store has the plugin.
+    func testSignedInAccountRowOnAPlexServerDoesNotMentionTheWatchlist() async throws {
+        serve(plex: "chad")
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
+        let store = WatchlistStore(service: WatchlistService(client: client), capabilities: { .plex })
+        let model = PlexSettingsModel(store: store, account: .testStore(token: "t"))
+        await model.load()
+        XCTAssertEqual(model.row, .account(username: "owner", watchlist: .hidden))
+        XCTAssertEqual(model.footer, "Signs you in to your Plex servers and Requests.")
+        XCTAssertFalse(model.footer.contains("Watchlist"))
+    }
+
     func testSignedInAccountRowWithTheWatchlistMentionsBoth() async throws {
         serve()
         let model = PlexSettingsModel(store: try makeStore(), account: .testStore(token: "t"))

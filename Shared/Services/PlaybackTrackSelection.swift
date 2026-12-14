@@ -140,16 +140,22 @@ extension PlaybackSelection {
     }
 
     /// Whether the PlaybackInfo response shows the request has to be made
-    /// again: it named a different source (the server ignores both indexes
+    /// again: it named a different source (Jellyfin ignores both indexes
     /// unless `MediaSourceId` matches), the source's own streams resolve the
     /// subtitle differently, or they resolve an audio stream that is neither
     /// the one sent nor the one the server picked.
+    ///
+    /// `sourceIdentifiesStreams: false` (Plex): stream ids are the server's
+    /// own and don't depend on the source id sent, which is the item id on
+    /// the first request and the part id in the response. That difference
+    /// alone used to send every Plex track pick's PUT and decision twice.
     static func needsTrackRetry(
         sent: StreamTrackRequest,
         resolved: StreamTrackRequest,
-        serverAudioStreamIndex: Int?
+        serverAudioStreamIndex: Int?,
+        sourceIdentifiesStreams: Bool = true
     ) -> Bool {
-        if sent.mediaSourceId != resolved.mediaSourceId
+        if (sourceIdentifiesStreams && sent.mediaSourceId != resolved.mediaSourceId)
             || sent.subtitleStreamIndex != resolved.subtitleStreamIndex { return true }
         guard let wanted = resolved.audioStreamIndex, wanted != sent.audioStreamIndex else { return false }
         return wanted != serverAudioStreamIndex

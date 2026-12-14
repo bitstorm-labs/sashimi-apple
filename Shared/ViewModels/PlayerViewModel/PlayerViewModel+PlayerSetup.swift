@@ -113,7 +113,8 @@ extension PlayerViewModel {
             if PlaybackSelection.needsTrackRetry(
                 sent: tracks,
                 resolved: resolved,
-                serverAudioStreamIndex: source.defaultAudioStreamIndex
+                serverAudioStreamIndex: source.defaultAudioStreamIndex,
+                sourceIdentifiesStreams: client.kind != .plex
             ) {
                 tracks = resolved
                 playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)

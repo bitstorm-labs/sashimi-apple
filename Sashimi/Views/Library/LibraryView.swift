@@ -75,6 +75,11 @@ enum LibraryFilterOption: String, CaseIterable {
     var displayName: String {
         rawValue
     }
+
+    /// The filters a server can answer: Plex has no favorites.
+    static func available(for capabilities: ServerCapabilities) -> [LibraryFilterOption] {
+        allCases.filter { $0 != .favorites || capabilities.favorites }
+    }
 }
 
 // MARK: - Library Detail View
@@ -158,6 +163,7 @@ struct LibraryDetailView: View {
 
                             FilterMenuButton(
                                 currentFilter: filterOption,
+                                options: LibraryFilterOption.available(for: SessionManager.shared.currentClient.capabilities),
                                 onSelect: { filter in
                                     if filterOption != filter {
                                         filterOption = filter
@@ -678,6 +684,7 @@ struct SortOrderButton: View {
 // MARK: - Filter Menu Button
 struct FilterMenuButton: View {
     let currentFilter: LibraryFilterOption
+    let options: [LibraryFilterOption]
     let onSelect: (LibraryFilterOption) -> Void
     @State private var showingOptions = false
     @FocusState private var isFocused: Bool
@@ -701,7 +708,7 @@ struct FilterMenuButton: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .confirmationDialog("Filter", isPresented: $showingOptions) {
-            ForEach(LibraryFilterOption.allCases, id: \.self) { option in
+            ForEach(options, id: \.self) { option in
                 Button(option.displayName) {
                     onSelect(option)
                 }

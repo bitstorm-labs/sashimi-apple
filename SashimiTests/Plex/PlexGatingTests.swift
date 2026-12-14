@@ -310,3 +310,13 @@ final class PlexGatingTests: XCTestCase {
         XCTAssertTrue(JellyfinRouteStub.requests(host: "px.gating").isEmpty)
     }
 }
+
+// MARK: - Library filter (task 20)
+
+extension PlexGatingTests {
+    /// Plex has no favorites: the library filter menu doesn't offer them.
+    func testLibraryFilterHidesFavoritesOnPlex() {
+        XCTAssertEqual(LibraryFilterOption.available(for: .plex), [.all, .unwatched, .watched])
+        XCTAssertEqual(LibraryFilterOption.available(for: .jellyfin), LibraryFilterOption.allCases)
+    }
+}
