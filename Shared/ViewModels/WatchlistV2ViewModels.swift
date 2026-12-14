@@ -29,12 +29,12 @@ final class SashimiListsFeatures: ObservableObject {
 
     /// A 404 (older plugin, or none) is "no v2, no server address". Any other
     /// failure (offline, not signed in) changes nothing: the last answer stands.
-    /// A server with no Lists (Plex) is "no v2, no server address" without a
-    /// request, so nothing of the last Jellyfin server's answer stays.
+    /// A server with no Lists (Plex) is "no v2" without a request. The Requests
+    /// address the last Jellyfin server set is left as it is: Seerr stays
+    /// signed in on Plex, and the next Jellyfin refresh updates it as usual.
     func refresh() async {
         guard capabilities().lists else {
             availability = .unavailable
-            await seerr.setServerManagedAddress(nil)
             return
         }
         let config: SashimiListsConfig?

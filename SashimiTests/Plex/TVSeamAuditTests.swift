@@ -80,6 +80,8 @@ final class TVSeamAuditTests: XCTestCase {
         "quickConnect": ["SashimiMobile/Views/Settings/MobileSettingsView.swift"],
         "adaptiveQuality": ["Sashimi/Views/Library/SettingsView.swift", "Shared/Services/NetworkConnectionMonitor.swift"],
         "settingsSync": ["Shared/Services/SettingsSyncService.swift"],
+        // Not an allowlist entry (WrappedService takes the client), gated anyway.
+        "wrapped": ["Shared/ViewModels/WrappedStore.swift"],
         // The coordinator's socket follows SessionManager.remoteControlIdentity.
         "remoteControl": ["Shared/Services/SessionManager.swift"]
     ]
@@ -92,25 +94,27 @@ final class TVSeamAuditTests: XCTestCase {
     }
 
     /// Carried from Task 15: every "capabilities.*" or "Task 17 launch gate"
-    /// tag names a real ServerCapabilities flag that Plex turns off, and the
-    /// gate files for it check that flag.
+    /// tag names a gate listed in `gates`, and every gate there is a real
+    /// ServerCapabilities flag that Plex turns off whose files check it.
     func testEveryCapabilityTagHasARealGate() throws {
+        for (entry, tag) in Self.allowlist where tag.hasPrefix("capabilities.") || tag.hasPrefix("Task 17 launch gate") {
+            let flag = try XCTUnwrap(Self.capabilityFlag(in: tag), "\(entry): tag names no capability")
+            XCTAssertNotNil(Self.gates[flag], "\(entry): no gate listed for \(flag)")
+        }
         let flags: [String: Bool] = Dictionary(uniqueKeysWithValues: Mirror(reflecting: ServerCapabilities.plex).children.compactMap { child in
             guard let label = child.label, let value = child.value as? Bool else { return nil }
             return (label, value)
         })
         let jellyfinFlags = Mirror(reflecting: ServerCapabilities.jellyfin).children
-        for (entry, tag) in Self.allowlist where tag.hasPrefix("capabilities.") || tag.hasPrefix("Task 17 launch gate") {
-            let flag = try XCTUnwrap(Self.capabilityFlag(in: tag), "\(entry): tag names no capability")
-            XCTAssertEqual(flags[flag], false, "\(entry): \(flag) is not a ServerCapabilities flag Plex turns off")
-            XCTAssertTrue(jellyfinFlags.contains { $0.label == flag && ($0.value as? Bool) == true }, "\(entry): Jellyfin keeps \(flag)")
-            let files = try XCTUnwrap(Self.gates[flag], "\(entry): no gate listed for \(flag)")
+        for (flag, files) in Self.gates {
+            XCTAssertEqual(flags[flag], false, "\(flag) is not a ServerCapabilities flag Plex turns off")
+            XCTAssertTrue(jellyfinFlags.contains { $0.label == flag && ($0.value as? Bool) == true }, "Jellyfin keeps \(flag)")
+            let check = try NSRegularExpression(pattern: "apabilities(\\(\\))?\\.\(flag)\\b")
             for file in files {
                 let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(file), encoding: .utf8)
                     .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
                     .joined(separator: "\n")
-                let check = try NSRegularExpression(pattern: "apabilities(\\(\\))?\\.\(flag)\\b")
-                XCTAssertNotNil(check.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), "\(file) does not check capabilities.\(flag) (for \(entry))")
+                XCTAssertNotNil(check.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), "\(file) does not check capabilities.\(flag)")
             }
         }
     }

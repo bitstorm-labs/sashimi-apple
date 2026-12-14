@@ -118,20 +118,65 @@ final class PlexGatingTests: XCTestCase {
         XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty, "no request on Plex")
     }
 
-    func testListsFeaturesOnPlexHandRequestsBackToTheManualAddress() async throws {
+    /// Seerr stays when configured: an address the Jellyfin server's Lists
+    /// plugin set keeps working on Plex, signed in, and Jellyfin is as today.
+    func testSeerrKeepsThePluginsAddressAndSessionOnPlex() async throws {
+        credentials.setCookie(SeerrFixtures.sessionCookie, forKey: SeerrSession.cookieKey(for: SeerrFixtures.server))
+        SeerrStubServer.on("GET", "/api/v1/auth/me", body: SeerrFixtures.user())
         let seerr = signedOutSeerr()
-        XCTAssertTrue(seerr.setServerAddress("requests.example.com"))
-        await seerr.setServerManagedAddress(URL(string: "https://managed.example"))
-        XCTAssertTrue(seerr.isServerAddressManaged)
-
-        // What the last Jellyfin server's plugin would answer, if asked.
-        JellyfinRouteStub.routes["GET /SashimiLists/Config"] = (200, #"{"requestsUrl":"https://managed.example"}"#)
+        var capabilities = ServerCapabilities.jellyfin
+        JellyfinRouteStub.routes["GET /SashimiLists/Config"] = (200, #"{"requestsUrl":"\#(SeerrFixtures.server.absoluteString)"}"#)
         let features = SashimiListsFeatures(service: WatchlistService(client: try jellyfinClient()), seerr: seerr,
-                                            capabilities: { .plex })
-        await features.refresh()
+                                            capabilities: { capabilities })
 
+        func assertSignedInOnPluginAddress(_ when: String, line: UInt = #line) {
+            XCTAssertEqual(seerr.serverURL, SeerrFixtures.server, when, line: line)
+            XCTAssertTrue(seerr.isServerAddressManaged, when, line: line)
+            XCTAssertEqual(seerr.state.user?.name, "mom", when, line: line)
+            XCTAssertNotNil(seerr.client, when, line: line)
+        }
+
+        await features.refresh()
+        assertSignedInOnPluginAddress("on Jellyfin")
+
+        capabilities = .plex
+        JellyfinRouteStub.reset()
+        await features.refresh()
+        assertSignedInOnPluginAddress("on Plex")
+        XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty)
+
+        capabilities = .jellyfin
+        JellyfinRouteStub.routes["GET /SashimiLists/Config"] = (200, #"{"requestsUrl":"\#(SeerrFixtures.server.absoluteString)"}"#)
+        await features.refresh()
+        assertSignedInOnPluginAddress("back on Jellyfin")
+
+        // A Jellyfin plugin that sets no address still hands it back, as today.
+        JellyfinRouteStub.routes["GET /SashimiLists/Config"] = (200, #"{"requestsUrl":null}"#)
+        await features.refresh()
         XCTAssertFalse(seerr.isServerAddressManaged)
-        XCTAssertEqual(seerr.serverURL?.absoluteString, "https://requests.example.com")
+    }
+
+    func testWrappedLoadsNothingOnPlex() async throws {
+        var capabilities = ServerCapabilities.jellyfin
+        JellyfinRouteStub.routes["GET /SashimiLists/Wrapped"] = (200, WrappedFixtures.fullJSON)
+        let suite = "PlexGatingTests.wrapped"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = WrappedStore(service: WrappedService(client: try jellyfinClient()),
+                                 dismissals: WrappedDismissals(defaults: defaults), capabilities: { capabilities })
+        await store.refresh()
+        XCTAssertTrue(store.showsEntry)
+
+        capabilities = .plex
+        JellyfinRouteStub.reset()
+        await store.refresh()
+        await store.refreshOnReturn()
+
+        XCTAssertNil(store.wrapped, "never the last Jellyfin user's year")
+        XCTAssertFalse(store.showsEntry)
+        XCTAssertFalse(store.showsHomeRow)
+        XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty)
     }
 
     func testWatchlistBecomesUnavailableOnPlexWithoutARequest() async throws {

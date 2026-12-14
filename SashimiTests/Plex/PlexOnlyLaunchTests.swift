@@ -68,19 +68,35 @@ extension SessionManagerPlexTests {
             userId: manager.currentUser?.id, capabilities: manager.activeCapabilities))
         await SettingsSyncService(defaults: suite, client: { jellyfin }, capabilities: capabilities).reconcile()
 
-        // Seerr: restore, then Lists features hand Requests back to the manual address.
-        let seerr = SeerrSession(defaults: suite, credentials: InMemorySeerrCredentials(), pollInterval: .zero,
+        // Seerr: an address the last Jellyfin server's Lists plugin set, with a
+        // saved session. Restore checks it with Seerr (not Jellyfin), and the
+        // Lists refresh on Plex leaves it signed in on that address.
+        suite.set(SeerrFixtures.server.absoluteString, forKey: "seerr.managedServerURL")
+        let seerrCredentials = InMemorySeerrCredentials()
+        seerrCredentials.setCookie(SeerrFixtures.sessionCookie, forKey: SeerrSession.cookieKey(for: SeerrFixtures.server))
+        SeerrStubServer.on("GET", "/api/v1/auth/me", body: SeerrFixtures.user())
+        let seerr = SeerrSession(defaults: suite, credentials: seerrCredentials, pollInterval: .zero,
                                  plexAccount: FakePlexAccount())
         await seerr.restore()
+        XCTAssertEqual(SeerrStubServer.requests("GET", "/api/v1/auth/me").count, 1, "restore ran")
         let features = SashimiListsFeatures(service: watchlistService, seerr: seerr, capabilities: capabilities)
         await features.refresh()
         XCTAssertEqual(features.availability, .unavailable)
+        XCTAssertEqual(seerr.serverURL, SeerrFixtures.server)
+        XCTAssertEqual(seerr.state.user?.name, "mom", "Requests still signed in")
+        XCTAssertNil(seerr.errorMessage)
 
         // Watchlist: unavailable, so no rail entry.
         let watchlist = WatchlistStore(service: watchlistService, capabilities: capabilities)
         await watchlist.refresh()
         XCTAssertEqual(watchlist.availability, .unavailable)
         XCTAssertNil(watchlist.notice)
+
+        // Wrapped: nothing to load.
+        let wrapped = WrappedStore(service: WrappedService(client: jellyfin), dismissals: WrappedDismissals(defaults: suite),
+                                   capabilities: capabilities)
+        await wrapped.refresh()
+        XCTAssertNil(wrapped.wrapped)
 
         // resumingPlexConnect: a saved Connect Plex PIN waits.
         let expires = Date().addingTimeInterval(600).timeIntervalSinceReferenceDate

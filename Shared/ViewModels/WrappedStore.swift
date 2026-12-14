@@ -35,6 +35,8 @@ final class WrappedStore: ObservableObject {
     private let dismissals: WrappedDismissals
     private let timeZone: () -> TimeZone
     private let now: () -> Date
+    /// The active server's capabilities: no Wrapped on Plex.
+    private let capabilities: @MainActor () -> ServerCapabilities
     private var loadedScope: Scope?
     /// When the last answer (a year, a 404, a closed window) landed for
     /// `loadedScope`. A failed load leaves it alone.
@@ -59,8 +61,10 @@ final class WrappedStore: ObservableObject {
         service: WrappedService = WrappedService(),
         dismissals: WrappedDismissals = WrappedDismissals(),
         timeZone: @escaping () -> TimeZone = { .current },
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }
     ) {
+        self.capabilities = capabilities
         self.service = service
         self.dismissals = dismissals
         self.timeZone = timeZone
@@ -115,9 +119,15 @@ final class WrappedStore: ObservableObject {
     /// first loses the last one's year and story. A failed load keeps a year
     /// that already landed for this scope (a blip is not "no Wrapped"); a real
     /// 404, closed or ineligible answer still hides it.
+    /// A server without Wrapped (Plex): nothing shows, with no request and no
+    /// failure logged; anything still on its way is dropped.
     func refresh() async {
         refreshGeneration += 1
         let generation = refreshGeneration
+        guard capabilities().wrapped else {
+            forgetScope(nil)
+            return
+        }
         let scope = await currentScope()
         guard generation == refreshGeneration else { return }
         if scope != loadedScope { forgetScope(scope) }
@@ -142,6 +152,7 @@ final class WrappedStore: ObservableObject {
     /// Returning to the app: refetches unless this user's answer on this
     /// server landed within `returnRefreshInterval`.
     func refreshOnReturn() async {
+        guard capabilities().wrapped else { return }
         let scope = await currentScope()
         if scope == loadedScope, let landed = lastLandedAt,
            now().timeIntervalSince(landed) < Self.returnRefreshInterval {
