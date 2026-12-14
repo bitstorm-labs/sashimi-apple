@@ -19,9 +19,17 @@ final class ThemeSongDownloadTests: XCTestCase {
     }
 
     private func stubSession() -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [JellyfinRouteStub.self]
-        return URLSession(configuration: configuration)
+        ThemeSongDownload.makeSession(protocolClasses: [JellyfinRouteStub.self])
+    }
+
+    /// Theme URLs carry a token: the download keeps nothing on disk (#942,
+    /// review I3), unlike `URLSession.shared` and its `URLCache.shared`.
+    func testTheDownloadSessionCachesNothing() {
+        let configuration = ThemeSongDownload.session.configuration
+        XCTAssertNil(configuration.urlCache)
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertEqual(configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertFalse(ThemeSongDownload.session === URLSession.shared)
     }
 
     /// The download is one GET to a file of its own, under an extension

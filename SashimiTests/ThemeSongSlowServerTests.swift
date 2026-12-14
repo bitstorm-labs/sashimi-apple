@@ -13,12 +13,10 @@ final class ThemeSongSlowServerTests: XCTestCase {
     override func setUp() {
         super.setUp()
         JellyfinRouteStub.reset()
-        URLProtocol.registerClass(JellyfinRouteStub.self)
         PlaybackSettings.shared.playThemeSongs = true
     }
 
     override func tearDown() {
-        URLProtocol.unregisterClass(JellyfinRouteStub.self)
         JellyfinRouteStub.reset()
         super.tearDown()
     }
@@ -31,6 +29,8 @@ final class ThemeSongSlowServerTests: XCTestCase {
         player.isOtherAudioPlaying = { false }
         player.resolver = { _ in "theme-1" }
         player.urlBuilder = { _ in url }
+        let session = ThemeSongDownload.makeSession(protocolClasses: [JellyfinRouteStub.self])
+        player.localCopy = { await ThemeSongDownload.playableURL(for: $0, session: session) }
 
         let started = Date()
         player.showAppeared(seriesId: "show-1")

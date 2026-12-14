@@ -16,6 +16,23 @@ enum ThemeSongDownload {
     static let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("ThemeSongs", isDirectory: true)
     static let deadline: Duration = .milliseconds(3500)
+
+    /// Theme URLs carry the server token in the query (Plex's `X-Plex-Token`,
+    /// Jellyfin's `api_key`), so the download never touches a disk cache or
+    /// cookie store: `URLSession.shared` would write the URL, token and all,
+    /// to `URLCache.shared`. AVPlayer, which fetched themes before, never did.
+    static let session = makeSession()
+
+    static func makeSession(protocolClasses: [AnyClass] = []) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.protocolClasses = protocolClasses + (configuration.protocolClasses ?? [])
+        return URLSession(configuration: configuration)
+    }
     static let maxBytes: Int64 = 20 * 1024 * 1024
 
     private enum Outcome: Sendable {
@@ -27,7 +44,7 @@ enum ThemeSongDownload {
     /// The file to play, the server URL to stream, or nil (an HTTP error, or
     /// the visit ended: the task was cancelled).
     static func playableURL(
-        for url: URL, session: URLSession = .shared,
+        for url: URL, session: URLSession = session,
         deadline: Duration = deadline, maxBytes: Int64 = maxBytes
     ) async -> URL? {
         let outcome = await withTaskGroup(of: Outcome.self) { group in
