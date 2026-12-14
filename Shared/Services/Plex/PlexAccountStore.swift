@@ -173,8 +173,16 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
         if seerr.signedInWithPlex {
             await seerr.signOut()
         }
-        for server in session.servers where server.kind == .plex {
-            await session.removeServer(id: server.id)
+        // The active Plex server last, so removing it hands over to a
+        // Jellyfin server (or signs out), never to another Plex server that
+        // is about to go too.
+        let plexIDs = session.servers.filter { $0.kind == .plex }.map(\.id)
+        let activeID = session.activeServerId
+        for id in plexIDs where id != activeID {
+            await session.removeServer(id: id)
+        }
+        if let activeID, plexIDs.contains(activeID) {
+            await session.removeServer(id: activeID)
         }
         signOutLocally()
         return true

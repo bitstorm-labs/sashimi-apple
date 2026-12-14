@@ -478,6 +478,60 @@ extension SharedPlexSignInTests {
         XCTAssertTrue(JellyfinRouteStub.requests("GET", "/api/v2/user").isEmpty, "nothing adopted")
     }
 
+    /// PR 2 review: removing the active Plex server first used to activate
+    /// the next Plex server (probes, gold flash) only to remove it too.
+    func testSignOutEverywhereNeverActivatesAnotherPlexServer() async throws {
+        let store = PlexAccountStore.testStore(token: "shared-token")
+        let manager = SessionManager(restoreOnLaunch: false)
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in true }
+        manager.plexAccountStore = store
+        managers.append(manager)
+        let owner = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
+        _ = try await manager.addPlexServers([choice(id: "machine-1", name: "Plex 1"),
+                                              choice(id: "machine-2", name: "Plex 2")], account: owner)
+        XCTAssertEqual(manager.activeServerId, manager.servers.first?.id)
+        var clientsMade = 0
+        manager.plexClientFactory = { config, token in
+            clientsMade += 1
+            return SessionManager.makePlexClient(config: config, token: token)
+        }
+
+        await store.signOutEverywhere(session: manager, watchlist: watchlistStore(), seerr: seerr(account: store))
+
+        XCTAssertEqual(clientsMade, 0, "no other Plex server is activated on the way out")
+        XCTAssertTrue(manager.servers.isEmpty)
+        XCTAssertNil(manager.activeServerId)
+        XCTAssertFalse(manager.isAuthenticated)
+    }
+
+    /// A Jellyfin server saved after the Plex ones takes over, with no Plex
+    /// server activated in between.
+    func testSignOutEverywhereHandsOverToJellyfinSavedAfterPlex() async throws {
+        let store = PlexAccountStore.testStore(token: "shared-token")
+        let (seed, jellyfin) = try await manager(plexCount: 2, account: store)
+        let plexServers = seed.servers.filter { $0.kind == .plex }
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: plexServers + [jellyfin],
+                                     initialActiveServerId: nil, initialDefaultServerId: jellyfin.id)
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in true }
+        manager.plexAccountStore = store
+        managers.append(manager)
+        await manager.switchServer(to: plexServers[0].id)
+        XCTAssertEqual(manager.currentClient.kind, .plex)
+        var clientsMade = 0
+        manager.plexClientFactory = { config, token in
+            clientsMade += 1
+            return SessionManager.makePlexClient(config: config, token: token)
+        }
+
+        await store.signOutEverywhere(session: manager, watchlist: watchlistStore(), seerr: seerr(account: store))
+
+        XCTAssertEqual(clientsMade, 0, "no other Plex server is activated on the way out")
+        XCTAssertEqual(manager.servers.map(\.id), [jellyfin.id])
+        XCTAssertEqual(manager.activeServerId, jellyfin.id)
+        XCTAssertTrue(manager.isAuthenticated)
+        XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
+    }
+
     /// The confirmation lists what signing out removes, or says it only
     /// signs out here when it removes nothing else.
     func testSignOutConfirmationAlwaysSaysSomething() async throws {
