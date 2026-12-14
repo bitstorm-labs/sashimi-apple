@@ -87,7 +87,7 @@ extension PlayerViewModel {
 
     /// The image subtitle burned into the current stream, if any (#595).
     var burnedInSubtitleIndex: Int? {
-        guard !isOfflinePlayback, let request = activeTrackRequest, request.burnsInSubtitle else { return nil }
+        guard !isOfflinePlayback, let request = activeTrackRequest, request.carriesSubtitleInStream else { return nil }
         return request.subtitleStreamIndex
     }
 
@@ -271,10 +271,11 @@ extension PlayerViewModel {
                 subtitlesEnabled: playbackSettings.subtitlesEnabled,
                 audioLanguage: audioLanguage ?? playingAudioLanguageHint,
                 // A preference never starts a burn-in or a stream rebuild, so
-                // it never lands on a track that only the stream can carry
-                // (on Plex, embedded text too: picked automatically it would
-                // just fail to load).
-                burnsIn: subtitleTravelsInStream
+                // it never lands on a track only the stream can carry (on
+                // Plex, embedded text too: it would fail to load), unless the
+                // stream already carries it (Plex's first request asked for
+                // the preferred embedded text track).
+                burnsIn: { [self] stream in subtitleTravelsInStream(stream) && !streamAlreadyCarries(stream) }
               ) else { return }
 
         selectSubtitleTrack(Self.subtitleTrackOption(for: stream), isUserSelection: false)
@@ -514,6 +515,12 @@ extension PlayerViewModel {
         if !isBurnedInSubtitleTrack(track) {
             Task { await selectInStreamTextSubtitle(track) }
         }
+    }
+
+    /// Plex: the stream was asked for this track already (the Settings
+    /// preference in the first request), so picking it needs no rebuild.
+    private func streamAlreadyCarries(_ stream: MediaStream) -> Bool {
+        client.kind == .plex && stream.index != nil && stream.index == activeTrackRequest?.subtitleStreamIndex
     }
 
     /// Selects the stream's own text rendition (Plex's segmented WebVTT).

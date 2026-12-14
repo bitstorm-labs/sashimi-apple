@@ -37,9 +37,9 @@ final class PlayerAuditLogicTests: XCTestCase {
 
     func testBodyCarriesARequestedBurnInSubtitle() {
         let request = StreamTrackRequest(mediaSourceId: "item-1", audioStreamIndex: 1, subtitleStreamIndex: 4)
-        XCTAssertTrue(request.burnsInSubtitle)
+        XCTAssertTrue(request.carriesSubtitleInStream)
         XCTAssertEqual(body(request)["SubtitleStreamIndex"] as? Int, 4)
-        XCTAssertFalse(StreamTrackRequest(mediaSourceId: "item-1").burnsInSubtitle)
+        XCTAssertFalse(StreamTrackRequest(mediaSourceId: "item-1").carriesSubtitleInStream)
     }
 
     // MARK: - #590 which audio stream
@@ -287,7 +287,8 @@ final class PlayerAuditLogicTests: XCTestCase {
         codec: String,
         language: String?,
         index: Int,
-        isDefault: Bool? = nil,
+        // MediaStream.isDefault is tri-state.
+        isDefault: Bool? = nil, // swiftlint:disable:this discouraged_optional_boolean
         title: String? = nil
     ) -> MediaStream {
         MediaStream(

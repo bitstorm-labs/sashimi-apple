@@ -19,9 +19,14 @@ struct StreamTrackRequest: Equatable {
     /// Nil leaves the choice to the server (the user's server-side default).
     var audioStreamIndex: Int?
     var subtitleStreamIndex: Int = StreamTrackRequest.noSubtitle
+    /// The viewer turned an in-stream subtitle off, so a server that stores
+    /// track picks (Plex) is told "no subtitle". Without it, a request naming
+    /// no subtitle leaves the server's stored subtitle pick alone.
+    var clearsStoredSubtitle = false
 
-    /// Whether the server is being asked to burn a subtitle into the picture.
-    var burnsInSubtitle: Bool { subtitleStreamIndex >= 0 }
+    /// Whether the server is being asked to put a subtitle into the stream:
+    /// burned into the picture, or (Plex) a segmented WebVTT rendition.
+    var carriesSubtitleInStream: Bool { subtitleStreamIndex >= 0 }
 }
 
 extension PlaybackSelection {

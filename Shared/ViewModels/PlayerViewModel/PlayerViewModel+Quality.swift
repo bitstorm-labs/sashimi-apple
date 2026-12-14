@@ -135,6 +135,8 @@ extension PlayerViewModel {
             // source under the cap would otherwise make the pick a no-op.
             // The audio and subtitle streams to ask for are resolved inside
             // setupPlayer, from the session's picks.
+            clearsStoredSubtitle = change == .removeBurnedInSubtitle
+            defer { clearsStoredSubtitle = false }
             try await withLoadDeadline {
                 try await self.setupPlayer(
                     for: item,

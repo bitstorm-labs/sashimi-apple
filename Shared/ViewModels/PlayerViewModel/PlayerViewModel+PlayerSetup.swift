@@ -92,7 +92,7 @@ extension PlayerViewModel {
                 maxWidth: maxWidth,
                 // A burn-in is a transcode by definition, so it beats Force
                 // Direct Play the same way an explicit quality pick does.
-                forceDirectPlay: playbackSettings.forceDirectPlay && !tracks.burnsInSubtitle,
+                forceDirectPlay: playbackSettings.forceDirectPlay && !tracks.carriesSubtitleInStream,
                 forceTranscode: forceTranscode,
                 allowVideoStreamCopy: allowVideoStreamCopy,
                 allowAudioStreamCopy: audioStreamCopyAllowed,
@@ -249,7 +249,7 @@ extension PlayerViewModel {
         readingsMeasureLink = PlaybackSelection.readingsMeasureLink(
             isTranscode: mediaSource.transcodingUrl?.isEmpty == false,
             transcodeReasons: mediaSource.transcodeReasons,
-            burnsInSubtitle: tracks.burnsInSubtitle,
+            burnsInSubtitle: tracks.carriesSubtitleInStream,
             allowVideoStreamCopy: allowVideoStreamCopy
         )
         videoResolution = mediaSource.videoResolution
@@ -335,7 +335,7 @@ extension PlayerViewModel {
     }
 
     func trackRequest(mediaSourceId: String, streams: [MediaStream]) -> StreamTrackRequest {
-        PlaybackSelection.streamTrackRequest(
+        var request = PlaybackSelection.streamTrackRequest(
             mediaSourceId: mediaSourceId,
             streams: streams,
             audio: sessionAudioPreference.map {
@@ -351,5 +351,28 @@ extension PlayerViewModel {
             },
             burnsIn: subtitleTravelsInStream
         )
+        if let index = preferredInStreamTextSubtitle(in: streams) {
+            request.subtitleStreamIndex = index
+        }
+        request.clearsStoredSubtitle = clearsStoredSubtitle
+        return request
+    }
+
+    /// Plex only: with subtitles on and no pick this session, the Settings
+    /// preference may land on an embedded text track, which only the stream
+    /// can carry (a segmented WebVTT rendition, no re-encode). It is asked for
+    /// in the first request, so "subtitles on" holds without a rebuild;
+    /// `applyPreferredSubtitles` then selects it. Never a burn-in, and never
+    /// on Jellyfin (its text tracks are sideloaded VTT).
+    private func preferredInStreamTextSubtitle(in streams: [MediaStream]) -> Int? {
+        guard client.kind == .plex, sessionSubtitlePreference == nil, playbackSettings.subtitlesEnabled,
+              let preferred = PlaybackSelection.preferredSubtitleStream(
+                from: streams.filter { $0.type == "Subtitle" },
+                preferredLanguage: playbackSettings.preferredSubtitleLanguage,
+                subtitlesEnabled: true,
+                burnsIn: subtitleBurnsIn
+              ),
+              subtitleTravelsInStream(preferred) else { return nil }
+        return preferred.index
     }
 }

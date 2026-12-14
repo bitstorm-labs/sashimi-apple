@@ -1,0 +1,239 @@
+import XCTest
+import AVFoundation
+@testable import Sashimi
+
+/// Task 14: Plex subtitles that travel in the stream (embedded text as a
+/// segmented WebVTT rendition, burned ASS/SSA/image formats), and the tracks
+/// a server really applied. Jellyfin keeps its own behaviour throughout.
+@MainActor
+final class PlexInStreamSubtitleTests: XCTestCase {
+    private func url(_ string: String) throws -> URL { try XCTUnwrap(URL(string: string)) }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    private static let subtitleStreamsJSON = """
+    [{"Type":"Audio","Index":442529,"Codec":"truehd","Language":"eng"},
+     {"Type":"Subtitle","Index":442532,"Codec":"srt","Language":"eng","DisplayTitle":"English","IsExternal":false},
+     {"Type":"Subtitle","Index":1442535,"Codec":"srt","Language":"fra","DisplayTitle":"Français (SRT External)",
+      "IsExternal":true,"DeliveryUrl":"/library/streams/1442535"}]
+    """
+
+    private func plexSource(embeddedOnly: Bool = false) throws -> MediaSourceInfo {
+        var streams = try decode([MediaStream].self, Self.subtitleStreamsJSON)
+        if embeddedOnly { streams.removeAll { $0.isExternal == true } }
+        let data = try JSONEncoder().encode(streams)
+        let json = String(bytes: data, encoding: .utf8) ?? "[]"
+        return try decode(MediaSourceInfo.self, #"{"Id":"83566","TranscodingUrl":"/video/x.m3u8","MediaStreams":\#(json)}"#)
+    }
+
+    /// An embedded text pick on Plex goes into the request (Plex sends it as
+    /// a WebVTT rendition); on Jellyfin it stays a sideloaded VTT.
+    func testPlexEmbeddedTextPickTravelsInTheStream() throws {
+        let streams = try decode([MediaStream].self, Self.subtitleStreamsJSON)
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        let jellyfin = PlayerViewModel(client: JellyfinClient())
+        let embedded = PlaybackTrackMemory.Subtitle(language: "eng", displayTitle: "English", isExternal: false)
+        plex.sessionSubtitlePreference = embedded
+        jellyfin.sessionSubtitlePreference = embedded
+        XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, 442_532)
+        XCTAssertEqual(jellyfin.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, -1)
+
+        let external = PlaybackTrackMemory.Subtitle(language: "fra", displayTitle: "Français (SRT External)", isExternal: true)
+        plex.sessionSubtitlePreference = external
+        XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, -1, "sideloaded")
+    }
+
+    func testPickingAnEmbeddedTextTrackOnPlexRebuildsTheStreamWithIt() async throws {
+        let fake = FakeMediaServerClient(kind: .plex)
+        let source = try plexSource()
+        let movieItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie","MediaStreams":\#(Self.subtitleStreamsJSON)}"#)
+        await fake.configure {
+            $0.items = ["47673": movieItem]
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "ps")
+        }
+        let viewModel = PlayerViewModel(client: fake)
+        viewModel.currentItem = movieItem
+        viewModel.currentMediaSource = source
+        viewModel.player = AVPlayer()
+        viewModel.loadSubtitleTracks()
+        let track = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 442_532 })
+
+        viewModel.selectSubtitleTrack(track)
+
+        let deadline = Date().addingTimeInterval(5)
+        var sent: StreamTrackRequest?
+        while Date() < deadline {
+            sent = await fake.lastTracks
+            if sent != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(sent?.subtitleStreamIndex, 442_532, "the rebuilt stream is asked to carry it")
+    }
+
+    /// The safety net: a preference never auto-picks a Plex track only the
+    /// stream can carry (it would fail to load on every play).
+    func testPreferenceNeverAutoPicksAPlexInStreamTrack() throws {
+        let settings = PlaybackSettings.shared
+        let (enabled, language) = (settings.subtitlesEnabled, settings.preferredSubtitleLanguage)
+        defer {
+            settings.subtitlesEnabled = enabled
+            settings.preferredSubtitleLanguage = language
+        }
+        settings.subtitlesEnabled = true
+        settings.preferredSubtitleLanguage = "eng"
+
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        plex.currentMediaSource = try plexSource(embeddedOnly: true)
+        plex.selectedSubtitleTrackId = "off"
+        plex.applyPreferredSubtitles()
+        XCTAssertEqual(plex.selectedSubtitleTrackId, "off")
+
+        settings.preferredSubtitleLanguage = "fra"
+        plex.currentMediaSource = try plexSource()
+        plex.applyPreferredSubtitles()
+        XCTAssertEqual(plex.selectedSubtitleTrackId, "1442535", "a sideloaded track still applies")
+
+        // Jellyfin is unchanged: an embedded text track is a VTT it serves.
+        settings.preferredSubtitleLanguage = "eng"
+        let jellyfin = PlayerViewModel(client: JellyfinClient())
+        jellyfin.currentMediaSource = try plexSource(embeddedOnly: true)
+        jellyfin.applyPreferredSubtitles()
+        XCTAssertEqual(jellyfin.selectedSubtitleTrackId, "442532")
+    }
+
+    func testInStreamLegibleOptionChoice() {
+        typealias Option = PlaybackSelection.LegibleCandidate
+        let options = [
+            Option(language: "en", isForcedOnly: true), Option(language: "en", isForcedOnly: false),
+            Option(language: "fr", isForcedOnly: false)
+        ]
+        XCTAssertEqual(PlaybackSelection.inStreamLegibleOptionIndex(options, language: "eng"), 1, "full track before forced")
+        XCTAssertEqual(PlaybackSelection.inStreamLegibleOptionIndex(options, language: "fra"), 2)
+        XCTAssertNil(PlaybackSelection.inStreamLegibleOptionIndex(options, language: "deu"), "two full tracks: no guess")
+        XCTAssertEqual(PlaybackSelection.inStreamLegibleOptionIndex([Option(language: nil, isForcedOnly: false)], language: "eng"), 0)
+        XCTAssertNil(PlaybackSelection.inStreamLegibleOptionIndex([], language: "eng"))
+    }
+
+    /// Carried from Task 10: the player's state follows what the server
+    /// applied, not what was asked.
+    func testRefusedPickLeavesTheMenusOnWhatPlays() async throws {
+        var applied = try plexSource()
+        applied = MediaSourceInfo(
+            id: applied.id, path: nil, container: nil, supportsDirectPlay: false, supportsDirectStream: nil,
+            supportsTranscoding: true, transcodingUrl: applied.transcodingUrl, mediaStreams: applied.mediaStreams,
+            bitrate: nil, defaultAudioStreamIndex: 442_529
+        )
+        applied.appliedSubtitleStreamIndex = StreamTrackRequest.noSubtitle
+        let requested = StreamTrackRequest(mediaSourceId: "83566", audioStreamIndex: 442_530, subtitleStreamIndex: 442_532)
+        let effective = PlayerViewModel.appliedTracks(requested: requested, source: applied)
+        XCTAssertEqual(effective.audioStreamIndex, 442_529)
+        XCTAssertEqual(effective.subtitleStreamIndex, -1)
+        let jellyfinSource = try decode(MediaSourceInfo.self, #"{"Id":"a","DefaultAudioStreamIndex":1}"#)
+        XCTAssertEqual(PlayerViewModel.appliedTracks(requested: requested, source: jellyfinSource), requested, "Jellyfin honours the request")
+
+        // Through setupPlayer: the menu does not tick the refused subtitle.
+        let fake = FakeMediaServerClient(kind: .plex)
+        let stream = try url("http://127.0.0.1:9/x.m3u8")
+        await fake.configure {
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [applied], playSessionId: "ps")
+            $0.hlsResolution = JellyfinClient.HLSStreamResolution(url: stream, pinnedVariant: false, pinnedMultivariantPlaylist: nil)
+        }
+        let viewModel = PlayerViewModel(client: fake)
+        viewModel.sessionSubtitlePreference = PlaybackTrackMemory.Subtitle(language: "eng", displayTitle: "English", isExternal: false)
+        viewModel.selectedSubtitleTrackId = "442532"
+        let movieItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie","MediaStreams":\#(Self.subtitleStreamsJSON)}"#)
+        try? await viewModel.setupPlayer(for: movieItem)
+        let sent = await fake.lastTracks
+        XCTAssertEqual(sent?.subtitleStreamIndex, 442_532, "asked for")
+        XCTAssertEqual(viewModel.activeTrackRequest?.subtitleStreamIndex, -1, "not carried")
+        XCTAssertEqual(viewModel.activeAudioStreamIndex, 442_529)
+        XCTAssertEqual(viewModel.selectedSubtitleTrackId, "off")
+    }
+
+    private func withSubtitleSettings(enabled: Bool, language: String, _ body: () async throws -> Void) async rethrows {
+        let settings = PlaybackSettings.shared
+        let saved = (settings.subtitlesEnabled, settings.preferredSubtitleLanguage)
+        defer {
+            settings.subtitlesEnabled = saved.0
+            settings.preferredSubtitleLanguage = saved.1
+        }
+        settings.subtitlesEnabled = enabled
+        settings.preferredSubtitleLanguage = language
+        try await body()
+    }
+
+    /// Ruling (round 2): "subtitles on" holds for a Plex embedded text track
+    /// from the first request, with no rebuild.
+    func testSubtitlesOnAsksPlexForThePreferredEmbeddedTrackFirstTime() async throws {
+        let streams = try decode([MediaStream].self, Self.subtitleStreamsJSON)
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        let jellyfin = PlayerViewModel(client: JellyfinClient())
+        try await withSubtitleSettings(enabled: true, language: "eng") {
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, 442_532)
+            XCTAssertEqual(jellyfin.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, -1, "Jellyfin unchanged")
+        }
+        try await withSubtitleSettings(enabled: true, language: "fra") {
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, -1, "external: sideloaded")
+        }
+        try await withSubtitleSettings(enabled: false, language: "eng") {
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, -1, "subtitles off")
+        }
+        try await withSubtitleSettings(enabled: true, language: "eng") {
+            plex.sessionSubtitlePreference = PlaybackTrackMemory.Subtitle(
+                language: "fra", displayTitle: "Français (SRT External)", isExternal: true
+            )
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, -1, "a pick wins")
+        }
+    }
+
+    func testPreferenceSelectsAnEmbeddedTrackTheStreamAlreadyCarries() async throws {
+        let fake = FakeMediaServerClient(kind: .plex)
+        let plex = PlayerViewModel(client: fake)
+        plex.currentMediaSource = try plexSource(embeddedOnly: true)
+        plex.activeTrackRequest = StreamTrackRequest(mediaSourceId: "83566", subtitleStreamIndex: 442_532)
+        plex.selectedSubtitleTrackId = "off"
+        try await withSubtitleSettings(enabled: true, language: "eng") {
+            plex.applyPreferredSubtitles()
+        }
+        XCTAssertEqual(plex.selectedSubtitleTrackId, "442532")
+        XCTAssertFalse(plex.transitionState.isTransitioning, "no rebuild: the stream carries it")
+        try await Task.sleep(for: .milliseconds(50))
+        let calls = await fake.calls
+        XCTAssertFalse(calls.contains { $0.hasPrefix("getPlaybackInfo(") })
+    }
+
+    /// Turning an in-stream subtitle off tells Plex to store "none"; other
+    /// rebuilds leave the stored pick alone.
+    func testTurningAnInStreamSubtitleOffClearsTheStoredPick() async throws {
+        let fake = FakeMediaServerClient(kind: .plex)
+        let source = try plexSource()
+        let movieItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie","MediaStreams":\#(Self.subtitleStreamsJSON)}"#)
+        await fake.configure { $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "ps") }
+        let viewModel = PlayerViewModel(client: fake)
+        viewModel.currentItem = movieItem
+        viewModel.currentMediaSource = source
+        viewModel.player = AVPlayer()
+        viewModel.activeTrackRequest = StreamTrackRequest(mediaSourceId: "83566", subtitleStreamIndex: 442_532)
+
+        try await withSubtitleSettings(enabled: true, language: "eng") {
+            viewModel.disableSubtitles()
+            let deadline = Date().addingTimeInterval(5)
+            var sent: StreamTrackRequest?
+            while Date() < deadline {
+                sent = await fake.lastTracks
+                if sent != nil { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(sent?.clearsStoredSubtitle, true)
+            XCTAssertEqual(sent?.subtitleStreamIndex, -1)
+        }
+        let settled = Date().addingTimeInterval(5)
+        while viewModel.transitionState.isTransitioning, Date() < settled {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(viewModel.clearsStoredSubtitle, "only for that rebuild")
+        XCTAssertFalse(viewModel.trackRequest(mediaSourceId: "83566", streams: []).clearsStoredSubtitle)
+    }
+}

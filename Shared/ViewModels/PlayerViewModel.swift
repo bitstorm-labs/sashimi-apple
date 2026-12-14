@@ -318,6 +318,9 @@ final class PlayerViewModel: ObservableObject {
     /// The audio and subtitle streams the current stream was requested with
     /// (#590). Nil for offline playback and before the first request.
     var activeTrackRequest: StreamTrackRequest?
+    /// Set while a rebuild takes an in-stream subtitle away, so the request
+    /// tells a server that stores picks (Plex) to store "none".
+    var clearsStoredSubtitle = false
 
     /// The subtitle track the session wants, described by content rather
     /// than stream index (indexes are not stable across media sources).

@@ -227,7 +227,8 @@ extension PlexClient {
     }
 
     /// `PUT /library/parts/{id}` when the request names an audio or subtitle
-    /// stream; `subtitleStreamID=0` means none. Plex stores the pick per user.
+    /// stream; `subtitleStreamID=0` means none, sent only when the viewer
+    /// turned an in-stream subtitle off. Plex stores the pick per user.
     /// A refused pick (a shared server may answer 403) doesn't stop playback:
     /// it goes on with the server's stored tracks. A 401 or transport failure
     /// still throws. In debug builds the part's current picks are journaled
@@ -236,11 +237,16 @@ extension PlexClient {
     private func selectTracks(
         _ tracks: StreamTrackRequest, itemId: String, partId: String, currentStreams: [PlexStream]
     ) async throws -> Bool {
-        guard tracks.audioStreamIndex != nil || tracks.subtitleStreamIndex >= 0 else { return true }
+        let subtitleChoice: Int? = tracks.subtitleStreamIndex >= 0
+            ? tracks.subtitleStreamIndex
+            : (tracks.clearsStoredSubtitle ? 0 : nil)
+        guard tracks.audioStreamIndex != nil || subtitleChoice != nil else { return true }
         try await journalBeforeTrackPick(itemId: itemId, partId: partId, streams: currentStreams)
         var query: [(String, String)] = []
         if let audio = tracks.audioStreamIndex { query.append(("audioStreamID", String(audio))) }
-        query.append(("subtitleStreamID", String(max(tracks.subtitleStreamIndex, 0))))
+        // Only a subtitle choice is stored: an audio-only pick leaves the
+        // viewer's stored subtitle alone (0 = an explicit "none").
+        if let subtitleChoice { query.append(("subtitleStreamID", String(subtitleChoice))) }
         let path = "/library/parts/\(partId)"
         let (_, status) = try await send(path, query: query, method: "PUT")
         guard (200..<300).contains(status) else {

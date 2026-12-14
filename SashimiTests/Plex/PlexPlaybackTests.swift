@@ -329,8 +329,19 @@ extension PlexPlaybackTests {
         let response = try await play(try await makeClient(), tracks: tracks)
         let put = try XCTUnwrap(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").first)
         XCTAssertEqual(put.query["audioStreamID"], "442530")
-        XCTAssertEqual(put.query["subtitleStreamID"], "0")
+        XCTAssertNil(put.query["subtitleStreamID"], "an audio-only pick leaves the stored subtitle alone")
         XCTAssertEqual(response.mediaSources?.first?.defaultAudioStreamIndex, 442_530)
+    }
+
+    /// Turning an in-stream subtitle off is a choice: Plex stores "none".
+    func testExplicitSubtitleOffStoresNone() async throws {
+        try routeMovie(decision: "decision-transcode")
+        var tracks = StreamTrackRequest(mediaSourceId: partId)
+        tracks.clearsStoredSubtitle = true
+        _ = try await play(try await makeClient(), tracks: tracks)
+        let put = try XCTUnwrap(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").first)
+        XCTAssertEqual(put.query["subtitleStreamID"], "0")
+        XCTAssertNil(put.query["audioStreamID"])
     }
 
     /// A friend's shared server may refuse to store a track pick. Playback
