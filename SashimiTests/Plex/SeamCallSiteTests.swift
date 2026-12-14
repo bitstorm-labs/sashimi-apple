@@ -404,4 +404,55 @@ extension SeamCallSiteTests {
         let calls = await fake.calls
         XCTAssertEqual(calls, ["getThemeSongs(s1)"], "no trailer lookups on Plex")
     }
+
+    /// Carried from Task 10: Plex can show styled ASS/SSA only burned in
+    /// (`PlexClient.burnsIn`); Jellyfin converts it to VTT, so only image
+    /// formats burn there.
+    func testPlexBurnsInStyledSubtitlesJellyfinOnlyImages() throws {
+        let ass = try decode(MediaStream.self, #"{"Type":"Subtitle","Index":3,"Codec":"ass","Language":"eng","DisplayTitle":"English (ASS)"}"#)
+        let pgs = try decode(MediaStream.self, #"{"Type":"Subtitle","Index":4,"Codec":"pgs","Language":"eng","DisplayTitle":"English (PGS)"}"#)
+        let srt = try decode(MediaStream.self, #"{"Type":"Subtitle","Index":5,"Codec":"srt","Language":"eng","DisplayTitle":"English"}"#)
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        let jellyfin = PlayerViewModel(client: JellyfinClient())
+
+        XCTAssertTrue(plex.subtitleBurnsIn(ass))
+        XCTAssertTrue(plex.subtitleBurnsIn(pgs))
+        XCTAssertFalse(plex.subtitleBurnsIn(srt))
+        XCTAssertFalse(jellyfin.subtitleBurnsIn(ass), "Jellyfin serves ASS as VTT")
+        XCTAssertTrue(jellyfin.subtitleBurnsIn(pgs))
+
+        let pick = PlaybackTrackMemory.Subtitle(language: "eng", displayTitle: "English (ASS)", isExternal: false)
+        plex.sessionSubtitlePreference = pick
+        jellyfin.sessionSubtitlePreference = pick
+        XCTAssertEqual(plex.trackRequest(mediaSourceId: "p1", streams: [ass, srt]).subtitleStreamIndex, 3, "Plex is asked to burn it")
+        XCTAssertEqual(jellyfin.trackRequest(mediaSourceId: "p1", streams: [ass, srt]).subtitleStreamIndex, -1, "Jellyfin unchanged")
+
+        // A language preference never starts a burn-in: on Plex it skips ASS.
+        let preferred = PlaybackSelection.preferredSubtitleStream(
+            from: [ass, srt], preferredLanguage: "eng", subtitlesEnabled: true, burnsIn: plex.subtitleBurnsIn
+        )
+        XCTAssertEqual(preferred?.index, 5)
+    }
+
+    /// Carried from Task 10: a remote-playback refusal shows Plex's own text
+    /// once. The player asks once and never retries on its own.
+    func testRemotePlaybackRefusalIsShownOnceWithPlexText() async throws {
+        let fake = FakeMediaServerClient(kind: .plex)
+        let movieItem = try item(movie)
+        let message = "Remote playback requires an active Plex Pass on this server."
+        await fake.configure {
+            $0.items = [self.movie: movieItem]
+            $0.playbackInfoError = PlexError.remotePlaybackRefused(message: message)
+        }
+        let viewModel = PlayerViewModel(client: fake)
+
+        await viewModel.loadMedia(item: movieItem)
+
+        XCTAssertEqual(viewModel.errorMessage, message, "Plex's words, not a label of ours")
+        XCTAssertFalse(viewModel.isLoading)
+        XCTAssertNil(viewModel.player)
+        try await Task.sleep(for: .milliseconds(200))
+        let calls = await fake.calls
+        XCTAssertEqual(calls.filter { $0.hasPrefix("getPlaybackInfo(") }.count, 1, "asked once, never retried: \(calls)")
+    }
 }

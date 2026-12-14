@@ -29,16 +29,17 @@ final class HomeViewModel: ObservableObject {
     private var client: any MediaLibraryClient { clientProvider() }
     private let hideStore: ContinueWatchingHideStore
 
+    /// `hideStore` nil means `ContinueWatchingHideStore.shared`.
     init(
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
-        hideStore: ContinueWatchingHideStore = .shared
+        hideStore: ContinueWatchingHideStore? = nil
     ) {
         self.clientProvider = clientProvider
-        self.hideStore = hideStore
+        self.hideStore = hideStore ?? .shared
     }
 
     /// Always this one client (tests, and screens tied to one server).
-    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore = .shared) {
+    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil) {
         self.init(clientProvider: { client }, hideStore: hideStore)
     }
 

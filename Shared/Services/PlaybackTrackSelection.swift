@@ -97,7 +97,14 @@ extension PlaybackSelection {
     /// otherwise `noSubtitle`. Only an explicit pick this session burns in; the
     /// Settings preference never does (see `preferredSubtitleStream`), because
     /// a burn-in is a full video re-encode.
-    static func burnInSubtitleIndex(in streams: [MediaStream], session: SubtitleIntent?) -> Int {
+    /// `burnsIn` says which streams only a burn-in can show: image formats
+    /// on Jellyfin (the default); on Plex also styled ASS/SSA
+    /// (`PlexClient.burnsIn`).
+    static func burnInSubtitleIndex(
+        in streams: [MediaStream],
+        session: SubtitleIntent?,
+        burnsIn: (MediaStream) -> Bool = isImageSubtitle
+    ) -> Int {
         guard let session,
               let match = matchingSubtitleStream(
                 in: streams.filter { $0.type == "Subtitle" },
@@ -105,7 +112,7 @@ extension PlaybackSelection {
                 displayTitle: session.displayTitle,
                 isExternal: session.isExternal
               ),
-              isImageSubtitle(match),
+              burnsIn(match),
               let index = match.index else { return StreamTrackRequest.noSubtitle }
         return index
     }
@@ -117,12 +124,13 @@ extension PlaybackSelection {
         streams: [MediaStream],
         audio: AudioIntent?,
         preferredAudioLanguage: String,
-        subtitle: SubtitleIntent?
+        subtitle: SubtitleIntent?,
+        burnsIn: (MediaStream) -> Bool = isImageSubtitle
     ) -> StreamTrackRequest {
         StreamTrackRequest(
             mediaSourceId: mediaSourceId,
             audioStreamIndex: audioStreamIndex(in: streams, session: audio, preferredLanguage: preferredAudioLanguage),
-            subtitleStreamIndex: burnInSubtitleIndex(in: streams, session: subtitle)
+            subtitleStreamIndex: burnInSubtitleIndex(in: streams, session: subtitle, burnsIn: burnsIn)
         )
     }
 

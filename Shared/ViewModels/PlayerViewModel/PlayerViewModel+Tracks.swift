@@ -269,7 +269,8 @@ extension PlayerViewModel {
                 from: availableSubtitleStreams,
                 preferredLanguage: playbackSettings.preferredSubtitleLanguage,
                 subtitlesEnabled: playbackSettings.subtitlesEnabled,
-                audioLanguage: audioLanguage ?? playingAudioLanguageHint
+                audioLanguage: audioLanguage ?? playingAudioLanguageHint,
+                burnsIn: subtitleBurnsIn
               ) else { return }
 
         selectSubtitleTrack(Self.subtitleTrackOption(for: stream), isUserSelection: false)
@@ -484,7 +485,14 @@ extension PlayerViewModel {
         guard !isOfflinePlayback,
               let stream = currentMediaSource?.subtitleStreams.first(where: { $0.index == track.index })
         else { return false }
-        return PlaybackSelection.isImageSubtitle(stream)
+        return subtitleBurnsIn(stream)
+    }
+
+    /// Whether this server can show `stream` only burned into the picture.
+    /// Jellyfin: image formats (it converts every text format, ASS included,
+    /// to VTT). Plex: image formats and styled ASS/SSA (`PlexClient.burnsIn`).
+    func subtitleBurnsIn(_ stream: MediaStream) -> Bool {
+        client.kind == .plex ? PlexClient.burnsIn(stream) : PlaybackSelection.isImageSubtitle(stream)
     }
 
     func loadAllTracks() {

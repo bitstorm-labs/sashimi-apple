@@ -413,13 +413,16 @@ enum PlaybackSelection {
         from streams: [MediaStream],
         preferredLanguage: String,
         subtitlesEnabled: Bool,
-        audioLanguage: String? = nil
+        audioLanguage: String? = nil,
+        burnsIn: (MediaStream) -> Bool = isImageSubtitle
     ) -> MediaStream? {
         // Text streams only (#595): an image subtitle (PGS, VobSub) can only
         // be shown by having the server burn it in, which is a full video
         // re-encode. That happens when the viewer picks one in the player,
         // never as a side effect of a language preference.
-        let streams = streams.filter { !isImageSubtitle($0) }
+        // On Plex `burnsIn` also covers styled ASS/SSA, which Plex can only
+        // show burned in.
+        let streams = streams.filter { !burnsIn($0) }
         guard !streams.isEmpty else { return nil }
 
         let forcedForAudio = streams.first { $0.isForced == true && languagesMatch($0.language, audioLanguage) }

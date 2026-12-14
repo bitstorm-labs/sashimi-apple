@@ -327,7 +327,8 @@ extension PlayerViewModel {
                     displayTitle: $0.displayTitle,
                     isExternal: $0.isExternal
                 )
-            }
+            },
+            burnsIn: subtitleBurnsIn
         )
     }
 }

@@ -18,6 +18,8 @@ actor FakeMediaServerClient: MediaServerClient {
     private(set) var calls: [String] = []
     /// Thrown by every throwing call when set.
     var error: Error?
+    /// Thrown by `getPlaybackInfo` alone when set.
+    var playbackInfoError: Error?
 
     var serverURL: URL?
     var userId: String?
@@ -220,6 +222,7 @@ actor FakeMediaServerClient: MediaServerClient {
             "tracks:\(tracks == nil ? "nil" : "set")"
         ]
         try record("getPlaybackInfo(\(args.joined(separator: " ")))")
+        if let playbackInfoError { throw playbackInfoError }
         return playbackInfo
     }
 
