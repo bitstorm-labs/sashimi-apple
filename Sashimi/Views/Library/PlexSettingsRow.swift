@@ -58,7 +58,7 @@ struct PlexSettingsRow: View {
             .destructiveConfirmation(
                 PlexAccountText.signOutQuestion,
                 isPresented: $confirmSignOut,
-                message: signOutMessage,
+                message: model.signOutMessage(servers: sessionManager.servers, seerr: seerr),
                 confirmTitle: PlexAccountText.signOut
             ) {
                 Task {
@@ -68,13 +68,6 @@ struct PlexSettingsRow: View {
                 }
             }
         }
-    }
-
-    /// Exactly what signing out removes, one line each.
-    private var signOutMessage: String {
-        guard let impact = model.signOutImpact(servers: sessionManager.servers, seerr: seerr) else { return "" }
-        let lines = PlexAccountText.impactLines(impact)
-        return lines.isEmpty ? PlexAccountText.signOutOnlyHere : lines.joined(separator: "\n")
     }
 
     /// One thing to do runs it; Reconnect or Disconnect asks which.

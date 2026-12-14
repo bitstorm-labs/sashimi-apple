@@ -272,7 +272,10 @@ final class PlexArtworkTests: XCTestCase {
         XCTAssertNil(result.emby)
         XCTAssertNil(result.plex)
     }
+}
 
+// Split for type_body_length; same class, same helpers.
+extension PlexArtworkTests {
     // MARK: - Scoped requests attach a credential only on the server's own origin
 
     private func scopedHeaders(_ urlString: String, serverID: String) throws -> (plex: String?, emby: String?) {
@@ -341,5 +344,36 @@ final class PlexArtworkTests: XCTestCase {
         XCTAssertEqual(result.emby, "legacy-tok")
         XCTAssertNil(result.plex)
         XCTAssertNil(try scopedHeaders("https://jf.example:8920/x", serverID: "unknown-no-token").emby)
+    }
+
+    /// A saved list that won't decode (one entry from a newer build) can't say
+    /// the id is Jellyfin: no legacy fallback, so a Plex token never goes out
+    /// as X-Emby-Token, and never to plex.tv's CDN.
+    func testScopedRequestWithAnUndecodableServerListSendsNothing() throws {
+        UserDefaults.standard.set(Data("[{\"id\":\"plex-x\",\"kind\":\"futurekind\"}]".utf8), forKey: "servers")
+        XCTAssertTrue(KeychainHelper.save("plex-tok", forKey: "accessToken.plex-x"))
+        keychainToClean.append("accessToken.plex-x")
+        let cdn = try scopedHeaders("https://metadata-static.plex.tv/people/abc.jpg", serverID: "plex-x")
+        XCTAssertNil(cdn.emby)
+        XCTAssertNil(cdn.plex)
+        XCTAssertNil(try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "plex-x").emby)
+    }
+
+    /// The legacy fallback never sends a token to a Plex host.
+    func testLegacyScopedFallbackRefusesPlexHosts() throws {
+        try save([], tokens: ["legacy-server": "legacy-tok"])
+        XCTAssertNil(try scopedHeaders("https://metadata-static.plex.tv/people/abc.jpg", serverID: "legacy-server").emby)
+        XCTAssertNil(try scopedHeaders("https://plex.tv/x", serverID: "legacy-server").emby)
+        XCTAssertNil(try scopedHeaders("https://192-0-2-5.abc.plex.direct:32400/photo", serverID: "legacy-server").emby)
+    }
+
+    /// No `servers` key at all (a legacy single-server install) keeps the
+    /// scoped token as before.
+    func testScopedRequestWithNoServerListKeepsTodaysEmbyToken() throws {
+        UserDefaults.standard.removeObject(forKey: "servers")
+        XCTAssertTrue(KeychainHelper.save("legacy-tok", forKey: "accessToken.legacy-only"))
+        keychainToClean.append("accessToken.legacy-only")
+        XCTAssertEqual(try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "legacy-only").emby,
+                       "legacy-tok")
     }
 }

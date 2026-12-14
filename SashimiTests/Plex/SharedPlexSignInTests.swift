@@ -416,7 +416,8 @@ extension SharedPlexSignInTests {
         JellyfinRouteStub.routes["GET /SashimiLists/Watchlist"] = (
             200, "{\"plex\":{\"username\":\"owner\",\"needsReconnect\":false},\"cardDismissed\":false,\"entries\":[]}"
         )
-        JellyfinRouteStub.routes["DELETE \(plexPath)"] = (500, "")
+        // A refusal the client doesn't retry (a 5xx would be retried with backoff).
+        JellyfinRouteStub.routes["DELETE \(plexPath)"] = (403, "")
         let watchlist = watchlistStore()
         await watchlist.refresh()
         stubSeerrPlexAuth()
@@ -428,7 +429,7 @@ extension SharedPlexSignInTests {
         let signedOut = await model.signOutEverywhere(session: manager, seerr: session)
 
         XCTAssertFalse(signedOut)
-        XCTAssertFalse(JellyfinRouteStub.requests("DELETE", plexPath).isEmpty, "the unlink was tried")
+        XCTAssertEqual(JellyfinRouteStub.requests("DELETE", plexPath).count, 1, "the unlink was tried once")
         XCTAssertEqual(store.token(), "shared-token", "still signed in, so a retry can finish it")
         XCTAssertEqual(manager.servers.filter { $0.kind == .plex }.count, 1, "no Plex server removed")
         XCTAssertTrue(session.isActive, "Requests not signed out")
@@ -477,7 +478,27 @@ extension SharedPlexSignInTests {
         XCTAssertTrue(JellyfinRouteStub.requests("GET", "/api/v2/user").isEmpty, "nothing adopted")
     }
 
-    func testSignOutConfirmationAlwaysSaysSomething() {
-        XCTAssertEqual(PlexAccountText.signOutOnlyHere, "Signs you out of Plex on this Apple TV.")
+    /// The confirmation lists what signing out removes, or says it only
+    /// signs out here when it removes nothing else.
+    func testSignOutConfirmationAlwaysSaysSomething() async throws {
+        let store = PlexAccountStore.testStore(token: "t")
+        let watchlist = watchlistStore()
+        let model = PlexSettingsModel(store: watchlist, account: store)
+        let session = seerr(account: store)
+
+        XCTAssertEqual(model.signOutMessage(servers: [jellyfinServer()], seerr: session),
+                       "Signs you out of Plex on this Apple TV.")
+
+        let plex = ServerConfig(id: "p1", name: "Movies", url: url("https://a.plex.example"), username: "owner",
+                                userId: "u", kind: .plex)
+        JellyfinRouteStub.routes["GET /SashimiLists/Watchlist"] = (
+            200, "{\"plex\":{\"username\":\"owner\",\"needsReconnect\":false},\"cardDismissed\":false,\"entries\":[]}"
+        )
+        await watchlist.refresh()
+        XCTAssertEqual(model.signOutMessage(servers: [jellyfinServer(), plex], seerr: session),
+                       "Removes 1 Plex server\nDisconnects your Watchlist from Plex")
+
+        let noAccount = PlexSettingsModel(store: watchlist, account: nil)
+        XCTAssertEqual(noAccount.signOutMessage(servers: [plex], seerr: session), "")
     }
 }

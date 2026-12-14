@@ -219,15 +219,24 @@ enum SashimiImagePipeline {
     /// never travel there; those load uncredentialed. Jellyfin artwork URLs
     /// are built from the server's own address, so they always match.
     ///
-    /// A server id missing from the saved list (a legacy single-server
-    /// install, or mid-migration) keeps the behaviour from before Plex
-    /// support: its token as `X-Emby-Token`. Only Jellyfin predates the list,
-    /// and a removed server's token is deleted with it.
+    /// A server id missing from the saved list (no list yet: a legacy
+    /// single-server install; or a list that decodes without it:
+    /// mid-migration) keeps the behaviour from before Plex support: its token
+    /// as `X-Emby-Token`. Only Jellyfin predates the list, and a removed
+    /// server's token is deleted with it. A list that exists but won't decode
+    /// says nothing about the id's kind, so it sends nothing, and the fallback
+    /// never goes to a plex.tv or plex.direct host.
     private static func scopedCredential(for url: URL, serverID: String) -> (header: String, token: String)? {
         guard let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
-        let servers = UserDefaults.standard.data(forKey: "servers")
-            .flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) } ?? []
-        guard let server = servers.first(where: { $0.id == serverID }) else { return ("X-Emby-Token", token) }
+        var servers: [ServerConfig] = []
+        if let data = UserDefaults.standard.data(forKey: "servers") {
+            guard let decoded = try? JSONDecoder().decode([ServerConfig].self, from: data) else { return nil }
+            servers = decoded
+        }
+        guard let server = servers.first(where: { $0.id == serverID }) else {
+            guard let host = url.host?.lowercased(), !isPlexHost(host) else { return nil }
+            return ("X-Emby-Token", token)
+        }
         guard serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }
         return (server.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", token)
     }
