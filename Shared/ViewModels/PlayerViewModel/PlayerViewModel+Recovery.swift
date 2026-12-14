@@ -139,7 +139,7 @@ extension PlayerViewModel {
         if positionTicks > 0 {
             pendingResumeTicks = positionTicks
         }
-        await endOutgoingSessionForRebuild(itemID: item.id, positionTicks: positionTicks)
+        endOutgoingSessionForRebuild(itemID: item.id, positionTicks: positionTicks)
         await stopActiveEncodingIfNeeded(reason: .recovery)
         guard isCurrentPlaybackGeneration(recoveryGeneration), !Task.isCancelled else { return }
 

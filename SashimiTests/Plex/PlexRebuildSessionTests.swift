@@ -60,6 +60,7 @@ final class PlexRebuildSessionTests: XCTestCase {
 
         _ = await viewModel.rebuildStream(for: .streamSubtitle(name: "English"))
         XCTAssertEqual(viewModel.playSessionId, "new-session")
+        await viewModel.outgoingSessionEndTask?.value
         return (await recorder.events, reporter)
     }
 
@@ -99,8 +100,66 @@ final class PlexRebuildSessionTests: XCTestCase {
         await reporter.start(itemID: item.id, positionTicks: 0, playSessionID: "old-session", playMethod: "Transcode")
 
         await model.attemptPlaybackRecovery(reason: "item-failed", itemID: item.id, attempt: model.playbackAttempt)
+        await model.outgoingSessionEndTask?.value
 
         let stops = await recorder.events.filter { $0.hasPrefix("stopped") }
         XCTAssertEqual(stops, ["stopped old-session 60000000"])
+    }
+
+    /// Review I1: the old session's stopped report must not hold up the
+    /// rebuild (Plex allows 20 s a request). Its call hangs here; the new
+    /// stream is set up anyway.
+    func testRebuildDoesNotWaitForTheOldSessionsStop() async throws {
+        let reporter = HangingEndSessionReporter()
+        let fake = FakeMediaServerClient(kind: .plex)
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"47673","Name":"m","Type":"Movie"}"#.utf8))
+        let source = try JSONDecoder().decode(
+            MediaSourceInfo.self, from: Data(#"{"Id":"83566","TranscodingUrl":"/video/x.m3u8","MediaStreams":[]}"#.utf8)
+        )
+        let stream = try XCTUnwrap(URL(string: "http://127.0.0.1:9/x.m3u8"))
+        await fake.configure {
+            $0.items = ["47673": item]
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "new-session")
+            $0.hlsResolution = JellyfinClient.HLSStreamResolution(url: stream, pinnedVariant: false, pinnedMultivariantPlaylist: nil)
+        }
+        let viewModel = PlayerViewModel(serverID: "server-1", client: fake, reporter: reporter)
+        viewModel.currentItem = item
+        viewModel.currentMediaSource = source
+        viewModel.playSessionId = "old-session"
+        viewModel.player = AVPlayer()
+
+        // Released after 6 s, so a rebuild that waits for it ends (and fails).
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            reporter.release()
+        }
+        let started = Date()
+        _ = await viewModel.rebuildStream(for: .streamSubtitle(name: "English"))
+
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5, "the rebuild didn't wait out the hanging report")
+        XCTAssertEqual(viewModel.playSessionId, "new-session")
+        XCTAssertEqual(reporter.endedSessions, ["old-session"], "the old session's stop was still sent")
+        reporter.release()
+    }
+}
+
+/// `endSession` that doesn't return until `release()`.
+@MainActor
+private final class HangingEndSessionReporter: PlayerPlaybackReporting {
+    private(set) var endedSessions: [String] = []
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+    func reset() {}
+    func prepareStopped(itemID: String, positionTicks: Int64, playSessionID: String?) {}
+    func start(itemID: String, positionTicks: Int64, playSessionID: String?, playMethod: String) async {}
+    func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async {}
+    func stopped(itemID: String, positionTicks: Int64, playSessionID: String?) async {}
+    func completed(itemID: String, positionTicks: Int64, playSessionID: String?) async {}
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async {
+        endedSessions.append(playSessionID)
+        await withCheckedContinuation { waiting.append($0) }
+    }
+    func release() {
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }

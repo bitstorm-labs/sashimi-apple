@@ -137,7 +137,7 @@ extension PlayerViewModel {
             ])
         }
 
-        await endOutgoingSessionForRebuild(itemID: item.id, positionTicks: positionTicks)
+        endOutgoingSessionForRebuild(itemID: item.id, positionTicks: positionTicks)
 
         // Kill the old transcode session before requesting a new one, so the
         // server isn't left encoding a stream nobody is watching.
@@ -215,9 +215,18 @@ extension PlayerViewModel {
     /// that never ends (seen on a real Apple TV after subtitle picks).
     /// Jellyfin keys sessions by device and the new session's reports carry
     /// on from this one, so it gets nothing extra.
-    func endOutgoingSessionForRebuild(itemID: String, positionTicks: Int64) async {
+    ///
+    /// Sent without waiting: a slow server would otherwise hold the rebuild
+    /// (or a recovery) for the request's whole timeout before the new stream
+    /// is even asked for. The report is persisted when the task starts, ahead
+    /// of its network attempt, and a failure is retried by the delivery
+    /// layer, as for any report.
+    func endOutgoingSessionForRebuild(itemID: String, positionTicks: Int64) {
         guard client.kind == .plex, let outgoingSession = playSessionId else { return }
-        await playbackReporter.endSession(itemID: itemID, positionTicks: positionTicks, playSessionID: outgoingSession)
+        let reporter = playbackReporter
+        outgoingSessionEndTask = Task { @MainActor in
+            await reporter.endSession(itemID: itemID, positionTicks: positionTicks, playSessionID: outgoingSession)
+        }
     }
 
     private func finishNotice(for change: StreamChange) -> String? {
