@@ -175,3 +175,27 @@ extension PlexProgressTests {
         XCTAssertEqual(scrobbleCount, 1)
     }
 }
+
+// MARK: - The start count is noted even if the start report fails (review m1)
+
+extension PlexProgressTests {
+    /// Play 1 noted a count of 0. The item was then finished elsewhere (1).
+    /// Play 2's start report fails: the count it noted must be 1, not the
+    /// stale 0, or a LAN end (count still 1) reads as counted and the play is
+    /// lost.
+    func testFailedStartStillNotesTheCurrentCount() async throws {
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = try [0, 1].map {
+            (200, try metadataBody("metadata-movie", ["viewCount": $0, "viewOffset": nil]))
+        }
+        let client = try await makeClient()
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "play-1", playMethod: "Transcode")
+        _ = try await client.getItem(itemId: movie) // play 2's load reads the new count
+
+        JellyfinRouteStub.routes["GET /:/timeline"] = (500, "")
+        _ = try? await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "play-2", playMethod: "Transcode")
+        JellyfinRouteStub.routes["GET /:/timeline"] = (200, "")
+
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 85_800_000_000, playSessionId: "play-2")
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1, "count unchanged since play 2's load")
+    }
+}

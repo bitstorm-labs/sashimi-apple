@@ -31,11 +31,18 @@ extension PlexClient {
     // MARK: - PlaybackReportingClient
 
     /// Also notes the item's play count as playback starts (from the lookup
-    /// that set it up), for `completionNeedsMarkPlayed` to compare with.
+    /// that set it up), for `completionNeedsMarkPlayed` and
+    /// `confirmPlayCounted` to compare with. Noted before the timeline is
+    /// sent, so a start report that fails can't leave an earlier play's
+    /// count in place. With nothing cached yet (playback set up without a
+    /// lookup of this item), the lookup the timeline itself makes fills it.
     func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {
-        try await sendTimeline(itemId: itemId, ticks: positionTicks, state: "playing", sessionId: playSessionId, throttled: false)
         playStartViewCounts[itemId] = viewCounts[itemId]
         playsCounted[itemId] = nil
+        try await sendTimeline(itemId: itemId, ticks: positionTicks, state: "playing", sessionId: playSessionId, throttled: false)
+        if playStartViewCounts[itemId].flatMap({ $0 }) == nil {
+            playStartViewCounts[itemId] = viewCounts[itemId]
+        }
     }
 
     /// Dropped (and counted as delivered) when it repeats the last report's
