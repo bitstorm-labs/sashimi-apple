@@ -7,6 +7,11 @@
 #   PLEX_URL=… PLEX_TOKEN=… PLEX_ACCOUNT_TOKEN=… \
 #     scripts/plex-record-fixtures --out SashimiTests/Fixtures/Plex
 #   scripts/plex-record-fixtures --check SashimiTests/Fixtures/Plex
+#   scripts/plex-record-fixtures --rescrub SashimiTests/Fixtures/Plex
+#
+# `--rescrub` runs the current scrub over already-recorded fixtures (in
+# recording order, one shared context), then the check. Scrubbed values map
+# to themselves, so only what a newer scrub rule covers changes.
 #
 # Recording makes read-only GETs (plus a transcode `stop` for the decision
 # sessions it opened). Set the env vars in your own shell; never write them
@@ -24,6 +29,8 @@
 # The scrub also hides the owner's library and viewing activity: titles,
 # summaries, people, external ids and file names become placeholders, watch
 # timestamps/counts/offsets become fixed values, and ports become 32400.
+# Server/OS versions (productVersion, platformVersion, /identity's version)
+# and the subscription plan become constants.
 #
 # `--check` exits 1 when the directory is missing or has no .json files, or
 # any file still holds a key matching /token/i that isn't REDACTED, an
@@ -65,6 +72,10 @@ module Scrub
   ACCOUNT_NAME_KEYS = %w[username title friendlyName email].freeze
   HOST_KEYS = %w[address host publicAddress].freeze
   PORT = 32_400
+  # Server/OS versions and the plan narrow down whose server this is.
+  VERSION_KEYS = %w[productVersion platformVersion].freeze
+  FIXTURE_VERSION = "1.0.0"
+  FIXTURE_PLAN = "fixture"
 
   # Library and activity scrubbing.
   TITLE_KEYS = %w[title grandparentTitle parentTitle titleSort originalTitle title1 title2 reasonTitle alt].freeze
@@ -209,6 +220,10 @@ module Scrub
     return value.nil? ? nil : "friend" if key == "sourceTitle"
     return "Home" if key == "friendlyName" && value.is_a?(String)
     return PORT if key == "port" && value.is_a?(Integer)
+    return FIXTURE_VERSION if VERSION_KEYS.include?(key) && value.is_a?(String)
+    # /identity's server version (the server's own MediaContainer).
+    return FIXTURE_VERSION if key == "version" && hash.key?("machineIdentifier") && value.is_a?(String)
+    return FIXTURE_PLAN if key == "plan" && kind[:parent] == "subscription" && value.is_a?(String)
 
     NOT_HANDLED
   end
@@ -407,6 +422,28 @@ module LeakCheck
     findings.uniq.each { |line| warn line }
     warn "plex fixtures: #{files.size} files, #{findings.uniq.size} leaks"
     findings.empty?
+  end
+end
+
+# Re-applies the scrub to recorded fixtures, without the network.
+module Rescrub
+  # The order Recorder records (and so first meets each real value) in.
+  ORDER = %w[resources user identity sections section-movies-all metadata-movie extras metadata-episode-dv
+             metadata-show children-seasons children-episodes ondeck hub-continue-watching recently-added
+             hubs-search decision-directplay decision-transcode decision-remote-refused].freeze
+
+  module_function
+
+  def run(dir)
+    context = Scrub::Context.new
+    names = Dir.glob(File.join(dir, "*.json")).map { |f| File.basename(f, ".json") }
+    (ORDER + (names - ORDER).sort).each do |name|
+      path = File.join(dir, "#{name}.json")
+      next unless File.exist?(path)
+
+      File.write(path, "#{JSON.pretty_generate(Scrub.call(JSON.parse(File.read(path, encoding: 'UTF-8')), context))}\n")
+    end
+    LeakCheck.run(dir)
   end
 end
 
@@ -670,6 +707,9 @@ if $PROGRAM_NAME == __FILE__
   when "--check"
     dir = ARGV[1] or abort "usage: #{$PROGRAM_NAME} --check <dir>"
     exit(LeakCheck.run(dir) ? 0 : 1)
+  when "--rescrub"
+    dir = ARGV[1] or abort "usage: #{$PROGRAM_NAME} --rescrub <dir>"
+    exit(Rescrub.run(dir) ? 0 : 1)
   when "--out"
     dir = ARGV[1] or abort "usage: #{$PROGRAM_NAME} --out <dir>"
     %w[PLEX_URL PLEX_TOKEN].each { |k| abort "#{k} is not set" if ENV[k].to_s.empty? }
@@ -680,6 +720,6 @@ if $PROGRAM_NAME == __FILE__
       abort e.message
     end
   else
-    abort "usage: #{$PROGRAM_NAME} --out <dir> | --check <dir>"
+    abort "usage: #{$PROGRAM_NAME} --out <dir> | --check <dir> | --rescrub <dir>"
   end
 end

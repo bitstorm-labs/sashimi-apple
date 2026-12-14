@@ -5,6 +5,7 @@ require "minitest/autorun"
 require "json"
 require "tmpdir"
 require "open3"
+require "fileutils"
 
 SCRIPT = File.expand_path("../plex-record-fixtures", __dir__)
 load SCRIPT
@@ -379,5 +380,51 @@ class PlexFixtureScrubTest < Minitest::Test
     assert_equal [1_700_000_000, 1_700_000_000, 3_778_126], section.values_at("createdAt", "scannedAt", "contentChangedAt")
     text = JSON.generate(out)
     %w[1795953260 1688219384 2491008 03-10 2401234 35077048839 1a2b3c 7.7 8.3 73079 7.43].each { |v| refute_includes text, v }
+  end
+
+  # Server/OS versions and the subscription plan narrow down whose account
+  # and server this is; they become constants.
+  def test_versions_and_subscription_plan_become_constants
+    raw = {
+      "resources" => [{ "name" => "Box", "provides" => "server", "clientIdentifier" => "d" * 40,
+                        "productVersion" => "1.43.6.11212-fa660d0cd", "platformVersion" => "6.18.64-Unraid" }],
+      "user" => { "username" => "realname", "subscription" => { "active" => true, "status" => "Active", "plan" => "lifetime" } },
+      "MediaContainer" => { "claimed" => true, "machineIdentifier" => "e" * 40, "version" => "1.43.6.11212-fa660d0cd",
+                            "apiVersion" => "1.2.5" }
+    }
+    out = Scrub.call(raw)
+    assert_equal Scrub::FIXTURE_VERSION, out["resources"][0]["productVersion"]
+    assert_equal Scrub::FIXTURE_VERSION, out["resources"][0]["platformVersion"]
+    assert_equal Scrub::FIXTURE_VERSION, out["MediaContainer"]["version"]
+    assert_equal "1.2.5", out["MediaContainer"]["apiVersion"], "the API version is Plex's, not the owner's"
+    assert_equal Scrub::FIXTURE_PLAN, out["user"]["subscription"]["plan"]
+    assert_equal [true, "Active"], out["user"]["subscription"].values_at("active", "status")
+    text = JSON.generate(out)
+    %w[11212 Unraid lifetime].each { |v| refute_includes text, v }
+  end
+
+  # The committed fixtures were scrubbed by this script; re-scrubbing them
+  # changes nothing but the constants above.
+  def test_committed_fixtures_hold_no_versions_or_plan
+    dir = File.expand_path("../../SashimiTests/Fixtures/Plex", __dir__)
+    leaks = Dir.glob(File.join(dir, "*.json")).flat_map do |file|
+      text = File.read(file)
+      %w[Unraid truenas 11212 monthly].select { |v| text.include?(v) }.map { |v| "#{File.basename(file)}: #{v}" }
+    end
+    assert_empty leaks
+  end
+
+  # --rescrub over already-scrubbed fixtures changes nothing.
+  def test_rescrub_leaves_scrubbed_fixtures_unchanged
+    src = File.expand_path("../../SashimiTests/Fixtures/Plex", __dir__)
+    Dir.mktmpdir do |dir|
+      Dir.glob(File.join(src, "*.json")).each { |f| FileUtils.cp(f, dir) }
+      before = Dir.glob(File.join(dir, "*.json")).sort.to_h { |f| [File.basename(f), File.read(f)] }
+      _, err, status = Open3.capture3("ruby", SCRIPT, "--rescrub", dir)
+      assert status.success?, err
+      after = Dir.glob(File.join(dir, "*.json")).sort.to_h { |f| [File.basename(f), File.read(f)] }
+      changed = after.keys.reject { |name| after[name] == before[name] }
+      assert_empty changed
+    end
   end
 end

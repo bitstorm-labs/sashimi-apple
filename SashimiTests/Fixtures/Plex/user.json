@@ -15,6 +15,6 @@
   "subscription": {
     "active": true,
     "status": "Active",
-    "plan": "monthly"
+    "plan": "fixture"
   }
 }
