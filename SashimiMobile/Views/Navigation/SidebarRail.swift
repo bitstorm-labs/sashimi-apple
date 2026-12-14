@@ -282,7 +282,7 @@ struct SidebarRail<Footer: View>: View {
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.white.opacity(0.4))
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.5)
             .frame(maxWidth: .infinity, alignment: isExpanded ? .leading : .center)
             .padding(.top, 6)
             .padding(.leading, isExpanded ? SidebarRailMetrics.expandedRowInset : 0)
