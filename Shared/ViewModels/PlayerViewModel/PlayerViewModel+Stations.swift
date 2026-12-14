@@ -35,12 +35,12 @@ extension PlayerViewModel {
     }
 
     func upNextCard(for item: BaseItemDto, channelID: String, startsAt: Date) async -> UpNext {
-        if stations.isEmpty { stations = (try? await client.getVirtualChannels()) ?? [] }
+        if stations.isEmpty { stations = (try? await jellyfinClient?.getVirtualChannels()) ?? [] }
         let key = Self.stationKey(channelID)
         let station = stations.first { Self.stationKey($0.id) == key }
         var logoURL: URL?
         if let logo = station?.logo {
-            logoURL = await client.channelLogoURL(channelId: channelID, key: logo)
+            logoURL = await jellyfinClient?.channelLogoURL(channelId: channelID, key: logo)
         }
         let isEpisode = item.type == .episode
         var detail: String?
@@ -96,7 +96,7 @@ extension PlayerViewModel {
     /// order, skipping any that are off air, wrapping at the ends.
     func changeStation(by delta: Int) async {
         guard let current = channelContext, delta != 0 else { return }
-        if stations.isEmpty { stations = (try? await client.getVirtualChannels()) ?? [] }
+        if stations.isEmpty { stations = (try? await jellyfinClient?.getVirtualChannels()) ?? [] }
         let count = stations.count
         let key = Self.stationKey(current.channelID)
         guard count > 1, let here = stations.firstIndex(where: { Self.stationKey($0.id) == key }) else { return }
@@ -110,7 +110,7 @@ extension PlayerViewModel {
     /// Tune a station picked from the guide over the picture.
     func tuneStation(id: String) async {
         guard isWatchingStation else { return }
-        if stations.isEmpty { stations = (try? await client.getVirtualChannels()) ?? [] }
+        if stations.isEmpty { stations = (try? await jellyfinClient?.getVirtualChannels()) ?? [] }
         let key = Self.stationKey(id)
         guard let station = stations.first(where: { Self.stationKey($0.id) == key }) else { return }
         _ = await tune(station, kind: "guide")
@@ -119,7 +119,7 @@ extension PlayerViewModel {
     /// Join `station` where it is now. False when it is off air or its
     /// programme cannot be fetched, so channel up/down can skip past it.
     private func tune(_ station: VirtualChannel, kind: String) async -> Bool {
-        guard let now = try? await client.getChannelNowPlaying(channelId: station.id),
+        guard let now = try? await jellyfinClient?.getChannelNowPlaying(channelId: station.id),
               let item = try? await client.getItem(itemId: now.itemId) else { return false }
         guard !Task.isCancelled else { return true }
         channelContext = ChannelPlaybackContext(channelID: station.id, now: now)
@@ -142,11 +142,11 @@ extension PlayerViewModel {
     /// flag, so the banner reads the same as the guide.
     func announceStation() async {
         guard let channel = channelContext else { return }
-        if stations.isEmpty { stations = (try? await client.getVirtualChannels()) ?? [] }
+        if stations.isEmpty { stations = (try? await jellyfinClient?.getVirtualChannels()) ?? [] }
         let key = Self.stationKey(channel.channelID)
         let station = stations.first { Self.stationKey($0.id) == key }
 
-        let guide = (try? await client.getChannelGuide(hours: 0.5)) ?? []
+        let guide = (try? await jellyfinClient?.getChannelGuide(hours: 0.5)) ?? []
         let row = guide.first { Self.stationKey($0.id) == key }
         let clock = Date()
         let now = row?.programs.first { $0.isAiring(at: clock) } ?? row?.programs.first
@@ -171,8 +171,8 @@ extension PlayerViewModel {
         var logoURL: URL?
         var monoURL: URL?
         if let logoKey {
-            logoURL = await client.channelLogoURL(channelId: channel.channelID, key: logoKey)
-            monoURL = await client.channelLogoURL(channelId: channel.channelID, key: logoKey, mono: true)
+            logoURL = await jellyfinClient?.channelLogoURL(channelId: channel.channelID, key: logoKey)
+            monoURL = await jellyfinClient?.channelLogoURL(channelId: channel.channelID, key: logoKey, mono: true)
         }
         stationMark = StationMark(
             logoURL: monoURL,
@@ -239,13 +239,13 @@ extension PlayerViewModel {
     private func nowPlayingAfterBoundary(channelID: String) async throws -> ChannelNowPlaying? {
         let finished = currentItem?.id
         for _ in 0..<4 {
-            let now = try await client.getChannelNowPlaying(channelId: channelID)
+            let now = try await jellyfinClient?.getChannelNowPlaying(channelId: channelID)
             guard let now, now.itemId == finished else { return now }
             let wait = min(max(now.endUtc.timeIntervalSinceNow, 0) + 1, 20)
             try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             guard !Task.isCancelled else { return nil }
         }
-        return try await client.getChannelNowPlaying(channelId: channelID)
+        return try await jellyfinClient?.getChannelNowPlaying(channelId: channelID)
     }
 
     func rollToNextChannelProgramme(attempt: Int) async {

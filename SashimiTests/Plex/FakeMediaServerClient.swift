@@ -1,0 +1,311 @@
+import Foundation
+@testable import Sashimi
+
+// swiftlint:disable discouraged_optional_boolean function_parameter_count
+// The fake implements the protocol requirements, whose parameter lists mirror
+// JellyfinClient's (tri-state filters included).
+
+/// A scriptable `MediaServerClient` for tests: canned results in settable
+/// properties, every call recorded in `calls` with its full argument list
+/// (after default-argument forwarding), so a test can check what reached the
+/// server seam without a network.
+actor FakeMediaServerClient: MediaServerClient {
+    struct Failure: Error, Equatable {}
+
+    nonisolated let kind: ServerKind
+    nonisolated let capabilities: ServerCapabilities
+
+    private(set) var calls: [String] = []
+    /// Thrown by every throwing call when set.
+    var error: Error?
+    /// Thrown by `getPlaybackInfo` alone when set.
+    var playbackInfoError: Error?
+    /// The `tracks` of the last `getPlaybackInfo`.
+    private(set) var lastTracks: StreamTrackRequest?
+
+    var serverURL: URL?
+    var userId: String?
+    var libraryViews: [JellyfinLibrary] = []
+    var itemsResponse = ItemsResponse(items: [], totalRecordCount: 0)
+    var items: [String: BaseItemDto] = [:]
+    var seasons: [BaseItemDto] = []
+    var episodes: [BaseItemDto] = []
+    var nextUp: [BaseItemDto] = []
+    var resumeItems: [BaseItemDto] = []
+    var continueWatching: [BaseItemDto]?
+    var recentlyPlayedEpisodes: [BaseItemDto] = []
+    var latestMedia: [BaseItemDto] = []
+    var searchResults: [BaseItemDto] = []
+    var randomItem: BaseItemDto?
+    var firstRegularEpisode: BaseItemDto?
+    var ancestors: [BaseItemDto] = []
+    var localTrailers: [BaseItemDto] = []
+    var themeSongs: [BaseItemDto] = []
+    var audioStreamURL: URL?
+    var hideFromContinueWatchingResult = false
+    var playbackInfo = PlaybackInfoResponse(mediaSources: nil, playSessionId: nil)
+    var hlsResolution: JellyfinClient.HLSStreamResolution?
+    var playbackURL: URL?
+    var mediaSegments: [MediaSegmentDto] = []
+    var ownSession: SessionInfoDto?
+    var bandwidth = JellyfinClient.BandwidthStatus(measuredBitrate: nil, cap: 0, isLocalServer: true, isWired: true)
+    var subtitle: URLRequest?
+    var playerItems = ItemsResponse(items: [], totalRecordCount: 0)
+
+    init(kind: ServerKind = .plex, capabilities: ServerCapabilities? = nil, serverURL: URL? = nil, userId: String? = nil) {
+        self.kind = kind
+        self.capabilities = capabilities ?? (kind == .plex ? .plex : .jellyfin)
+        self.serverURL = serverURL
+        self.userId = userId
+    }
+
+    /// Sets canned values from a test: `await fake.configure { $0.items = ["1": item] }`.
+    /// (Key paths to actor-isolated properties can't be formed outside the actor.)
+    func configure(_ body: @Sendable (isolated FakeMediaServerClient) -> Void) {
+        body(self)
+    }
+
+    private func record(_ call: String) throws {
+        calls.append(call)
+        if let error { throw error }
+    }
+
+    private static func text(_ value: Any?) -> String {
+        guard let value else { return "nil" }
+        if let types = value as? [ItemType] { return "[" + types.map(\.rawValue).joined(separator: ",") + "]" }
+        return "\(value)"
+    }
+
+    // MARK: MediaLibraryClient
+
+    var currentServerURL: URL? { serverURL }
+    var currentUserId: String? { userId }
+
+    func getLibraryViews() async throws -> [JellyfinLibrary] {
+        try record("getLibraryViews")
+        return libraryViews
+    }
+
+    func getItems(
+        parentId: String?, includeTypes: [ItemType]?, sortBy: String, sortOrder: String,
+        limit: Int, startIndex: Int, isPlayed: Bool?, isFavorite: Bool?, isResumable: Bool?,
+        personId: String?
+    ) async throws -> ItemsResponse {
+        let args = [
+            "parentId:\(Self.text(parentId))", "includeTypes:\(Self.text(includeTypes))",
+            "sortBy:\(sortBy)", "sortOrder:\(sortOrder)", "limit:\(limit)", "startIndex:\(startIndex)",
+            "isPlayed:\(Self.text(isPlayed))", "isFavorite:\(Self.text(isFavorite))",
+            "isResumable:\(Self.text(isResumable))", "personId:\(Self.text(personId))"
+        ]
+        try record("getItems(\(args.joined(separator: " ")))")
+        return itemsResponse
+    }
+
+    func getItem(itemId: String) async throws -> BaseItemDto {
+        try record("getItem(\(itemId))")
+        guard let item = items[itemId] else { throw Failure() }
+        return item
+    }
+
+    func getSeasons(seriesId: String) async throws -> [BaseItemDto] {
+        try record("getSeasons(\(seriesId))")
+        return seasons
+    }
+
+    func getEpisodes(seriesId: String, seasonId: String?) async throws -> [BaseItemDto] {
+        try record("getEpisodes(seriesId:\(seriesId) seasonId:\(Self.text(seasonId)))")
+        return episodes
+    }
+
+    func getNextUp(seriesId: String?, limit: Int) async throws -> [BaseItemDto] {
+        try record("getNextUp(seriesId:\(Self.text(seriesId)) limit:\(limit))")
+        return nextUp
+    }
+
+    func getResumeItems(limit: Int) async throws -> [BaseItemDto] {
+        try record("getResumeItems(limit:\(limit))")
+        return resumeItems
+    }
+
+    func getContinueWatching(limit: Int) async throws -> [BaseItemDto]? {
+        try record("getContinueWatching(limit:\(limit))")
+        return continueWatching
+    }
+
+    func getRecentlyPlayedEpisodes(limit: Int) async throws -> [BaseItemDto] {
+        try record("getRecentlyPlayedEpisodes(limit:\(limit))")
+        return recentlyPlayedEpisodes
+    }
+
+    func getLatestMedia(
+        parentId: String?, limit: Int, includeWatched: Bool, collectionType: String?, groupItems: Bool
+    ) async throws -> [BaseItemDto] {
+        try record(
+            "getLatestMedia(parentId:\(Self.text(parentId)) limit:\(limit) includeWatched:\(includeWatched) "
+                + "collectionType:\(Self.text(collectionType)) groupItems:\(groupItems))"
+        )
+        return latestMedia
+    }
+
+    func search(query: String, limit: Int) async throws -> [BaseItemDto] {
+        try record("search(query:\(query) limit:\(limit))")
+        return searchResults
+    }
+
+    func getRandomItem(parentId: String, itemTypes: [ItemType]) async throws -> BaseItemDto? {
+        try record("getRandomItem(parentId:\(parentId) itemTypes:\(Self.text(itemTypes)))")
+        return randomItem
+    }
+
+    func firstRegularEpisode(seriesId: String, unplayedOnly: Bool) async throws -> BaseItemDto? {
+        try record("firstRegularEpisode(seriesId:\(seriesId) unplayedOnly:\(unplayedOnly))")
+        return firstRegularEpisode
+    }
+
+    func getItemAncestors(itemId: String) async throws -> [BaseItemDto] {
+        try record("getItemAncestors(\(itemId))")
+        return ancestors
+    }
+
+    func getLocalTrailers(itemId: String) async throws -> [BaseItemDto] {
+        try record("getLocalTrailers(\(itemId))")
+        return localTrailers
+    }
+
+    func getThemeSongs(itemId: String) async throws -> [BaseItemDto] {
+        try record("getThemeSongs(\(itemId))")
+        return themeSongs
+    }
+
+    func getAudioStreamURL(itemId: String) async -> URL? {
+        calls.append("getAudioStreamURL(\(itemId))")
+        return audioStreamURL
+    }
+
+    func markPlayed(itemId: String) async throws { try record("markPlayed(\(itemId))") }
+    func markUnplayed(itemId: String) async throws { try record("markUnplayed(\(itemId))") }
+    func markFavorite(itemId: String) async throws { try record("markFavorite(\(itemId))") }
+    func removeFavorite(itemId: String) async throws { try record("removeFavorite(\(itemId))") }
+
+    func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
+        try record("setPlaybackPosition(\(itemId) ticks:\(ticks))")
+    }
+
+    func hideFromContinueWatching(episodeId: String) async throws -> Bool {
+        try record("hideFromContinueWatching(\(episodeId))")
+        return hideFromContinueWatchingResult
+    }
+
+    func unhideFromContinueWatching(episodeId: String) async throws {
+        try record("unhideFromContinueWatching(\(episodeId))")
+    }
+
+    nonisolated func syncImageURL(itemId: String, imageType: String, maxWidth: Int, tag: String?, serverURL: URL?) -> URL? {
+        URL(string: "https://fake.example/image/\(itemId)/\(imageType)?maxWidth=\(maxWidth)&tag=\(tag ?? "nil")")
+    }
+
+    nonisolated func personImageURL(personId: String, maxWidth: Int, tag: String?, serverURL: URL?) -> URL? {
+        URL(string: "https://fake.example/person/\(personId)?maxWidth=\(maxWidth)&tag=\(tag ?? "nil")")
+    }
+
+    // MARK: PlayerServerClient
+
+    func getPlaybackInfo(
+        itemId: String, itemType: ItemType?, engine: PlaybackEngineKind, maxBitrate: Int?,
+        maxWidth: Int?, forceDirectPlay: Bool, forceTranscode: Bool,
+        allowVideoStreamCopy: Bool, allowAudioStreamCopy: Bool,
+        tracks: StreamTrackRequest?
+    ) async throws -> PlaybackInfoResponse {
+        let args = [
+            "itemId:\(itemId)", "itemType:\(Self.text(itemType?.rawValue))", "engine:\(engine.rawValue)",
+            "maxBitrate:\(Self.text(maxBitrate))", "maxWidth:\(Self.text(maxWidth))",
+            "forceDirectPlay:\(forceDirectPlay)", "forceTranscode:\(forceTranscode)",
+            "allowVideoStreamCopy:\(allowVideoStreamCopy)", "allowAudioStreamCopy:\(allowAudioStreamCopy)",
+            "tracks:\(tracks == nil ? "nil" : "set")"
+        ]
+        try record("getPlaybackInfo(\(args.joined(separator: " ")))")
+        lastTracks = tracks
+        if let playbackInfoError { throw playbackInfoError }
+        return playbackInfo
+    }
+
+    func resolveHLSStreamURL(transcodingPath: String) async -> JellyfinClient.HLSStreamResolution? {
+        calls.append("resolveHLSStreamURL")
+        return hlsResolution
+    }
+
+    func getPlaybackURL(itemId: String, mediaSourceId: String, container: String?) async -> URL? {
+        calls.append("getPlaybackURL(\(itemId) mediaSourceId:\(mediaSourceId) container:\(Self.text(container)))")
+        return playbackURL
+    }
+
+    func getMediaSegments(itemId: String) async throws -> [MediaSegmentDto] {
+        try record("getMediaSegments(\(itemId))")
+        return mediaSegments
+    }
+
+    func stopActiveEncoding(playSessionId: String) async throws {
+        try record("stopActiveEncoding(\(playSessionId))")
+    }
+
+    func getOwnSession() async throws -> SessionInfoDto? {
+        try record("getOwnSession")
+        return ownSession
+    }
+
+    var bandwidthStatus: JellyfinClient.BandwidthStatus { bandwidth }
+
+    func waitForBandwidthMeasurement(upTo timeout: Duration) async {
+        calls.append("waitForBandwidthMeasurement")
+    }
+
+    func waitForAnyBandwidthMeasurement(upTo timeout: Duration) async {
+        calls.append("waitForAnyBandwidthMeasurement")
+    }
+
+    func startBandwidthMeasurementIfNeverRun() async {
+        calls.append("startBandwidthMeasurementIfNeverRun")
+    }
+
+    func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async {
+        calls.append("recordSustainedThroughput")
+    }
+
+    func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) async -> URLRequest? {
+        calls.append("subtitleRequest(\(itemId) mediaSourceId:\(Self.text(mediaSourceId)) index:\(subtitleIndex))")
+        return subtitle
+    }
+
+    // MARK: PlaybackReportingClient
+
+    func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {
+        try record("reportPlaybackStart(\(itemId) ticks:\(positionTicks) method:\(playMethod))")
+    }
+
+    func reportPlaybackProgress(itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String?) async throws {
+        try record("reportPlaybackProgress(\(itemId) ticks:\(positionTicks) paused:\(isPaused))")
+    }
+
+    func reportPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
+        try record("reportPlaybackStopped(\(itemId) ticks:\(positionTicks))")
+    }
+
+    // MARK: TVShuffleSource
+
+    func randomItem(parentId: String, itemTypes: [ItemType]) async throws -> BaseItemDto? {
+        try await getRandomItem(parentId: parentId, itemTypes: itemTypes)
+    }
+
+    func nextUpEpisode(seriesId: String) async throws -> BaseItemDto? {
+        try await getNextUp(seriesId: seriesId, limit: 1).first
+    }
+
+    // MARK: PlayerEpisodeNavigationClient
+
+    func getPlayerItems(parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int) async throws -> ItemsResponse {
+        try record("getPlayerItems(parentId:\(parentId) includeTypes:\(Self.text(includeTypes)) sortBy:\(sortBy) limit:\(limit))")
+        return playerItems
+    }
+}
+
+// swiftlint:enable discouraged_optional_boolean function_parameter_count

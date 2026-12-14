@@ -1,0 +1,167 @@
+[
+  {
+    "name": "Home",
+    "product": "Plex Media Server",
+    "productVersion": "1.0.0",
+    "platform": "tvOS",
+    "platformVersion": "1.0.0",
+    "device": "Docker Container",
+    "clientIdentifier": "69138d3f7cc161a1a0472154cae8a6e3103da0bc",
+    "provides": "server",
+    "ownerId": null,
+    "sourceTitle": null,
+    "publicAddress": "192.0.2.1",
+    "accessToken": "REDACTED",
+    "searchEnabled": true,
+    "createdAt": "2025-01-01T00:00:00Z",
+    "lastSeenAt": "2025-01-01T00:00:00Z",
+    "owned": true,
+    "home": false,
+    "synced": false,
+    "relay": true,
+    "presence": true,
+    "httpsRequired": false,
+    "publicAddressMatches": true,
+    "dnsRebindingProtection": true,
+    "natLoopbackSupported": true,
+    "connections": [
+      {
+        "protocol": "https",
+        "address": "192.0.2.2",
+        "port": 32400,
+        "uri": "https://192-0-2-2.0241c4482e717ffaff3776867fddee7f.plex.example:32400",
+        "local": true,
+        "relay": false,
+        "IPv6": false
+      },
+      {
+        "protocol": "https",
+        "address": "192.0.2.1",
+        "port": 32400,
+        "uri": "https://192-0-2-1.0241c4482e717ffaff3776867fddee7f.plex.example:32400",
+        "local": false,
+        "relay": false,
+        "IPv6": false
+      },
+      {
+        "protocol": "https",
+        "address": "192.0.2.3",
+        "port": 32400,
+        "uri": "https://192-0-2-3.0241c4482e717ffaff3776867fddee7f.plex.example:32400",
+        "local": false,
+        "relay": true,
+        "IPv6": false
+      }
+    ]
+  },
+  {
+    "name": "Movies",
+    "product": "Plex Media Server",
+    "productVersion": "1.0.0",
+    "platform": "Linux",
+    "platformVersion": "1.0.0",
+    "device": "Docker Container",
+    "clientIdentifier": "ef25c3b68e5f3eaeb9529d85b7b8d6a72b211e39",
+    "provides": "server",
+    "ownerId": 2,
+    "sourceTitle": "friend",
+    "publicAddress": "192.0.2.4",
+    "accessToken": "REDACTED",
+    "searchEnabled": true,
+    "createdAt": "2025-01-01T00:00:00Z",
+    "lastSeenAt": "2025-01-01T00:00:00Z",
+    "owned": false,
+    "home": false,
+    "synced": false,
+    "relay": true,
+    "presence": true,
+    "httpsRequired": false,
+    "publicAddressMatches": false,
+    "dnsRebindingProtection": false,
+    "natLoopbackSupported": true,
+    "connections": [
+      {
+        "protocol": "https",
+        "address": "192.0.2.5",
+        "port": 32400,
+        "uri": "https://192-0-2-5.848c182e032b5681c329f22b0e341ce2.plex.example:32400",
+        "local": true,
+        "relay": false,
+        "IPv6": false
+      },
+      {
+        "protocol": "https",
+        "address": "192.0.2.4",
+        "port": 32400,
+        "uri": "https://192-0-2-4.848c182e032b5681c329f22b0e341ce2.plex.example:32400",
+        "local": false,
+        "relay": false,
+        "IPv6": false
+      },
+      {
+        "protocol": "https",
+        "address": "192.0.2.3",
+        "port": 32400,
+        "uri": "https://192-0-2-3.848c182e032b5681c329f22b0e341ce2.plex.example:32400",
+        "local": false,
+        "relay": true,
+        "IPv6": false
+      }
+    ]
+  },
+  {
+    "name": "Movies",
+    "product": "Plex Media Server",
+    "productVersion": "1.0.0",
+    "platform": "Linux",
+    "platformVersion": "1.0.0",
+    "device": "Linux",
+    "clientIdentifier": "9001c433c23df8f03d9912ea6662928f2cc7d15f",
+    "provides": "sync",
+    "ownerId": 3,
+    "sourceTitle": "friend",
+    "publicAddress": "192.0.2.6",
+    "accessToken": "REDACTED",
+    "searchEnabled": true,
+    "createdAt": "2025-01-01T00:00:00Z",
+    "lastSeenAt": "2025-01-01T00:00:00Z",
+    "owned": false,
+    "home": false,
+    "synced": false,
+    "relay": true,
+    "presence": true,
+    "httpsRequired": false,
+    "publicAddressMatches": false,
+    "dnsRebindingProtection": false,
+    "natLoopbackSupported": true,
+    "connections": [
+      {
+        "protocol": "https",
+        "address": "192.0.2.7",
+        "port": 32400,
+        "uri": "https://192-0-2-7.e7ffdcce786291ad366680c7f94d468e.plex.example:32400",
+        "local": true,
+        "relay": false,
+        "IPv6": false
+      },
+      {
+        "protocol": "https",
+        "address": "192.0.2.6",
+        "port": 32400,
+        "uri": "https://192-0-2-6.e7ffdcce786291ad366680c7f94d468e.plex.example:32400",
+        "local": false,
+        "relay": false,
+        "IPv6": false
+      },
+      {
+        "protocol": "https",
+        "address": "192.0.2.3",
+        "port": 32400,
+        "uri": "https://192-0-2-3.e7ffdcce786291ad366680c7f94d468e.plex.example:32400",
+        "local": false,
+        "relay": true,
+        "IPv6": false
+      }
+    ]
+  }
+]

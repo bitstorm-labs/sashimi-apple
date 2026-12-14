@@ -84,7 +84,7 @@ final class PlayerViewModel: ObservableObject {
 
     init(
         serverID: String? = nil,
-        client: JellyfinClient? = nil,
+        client: (any MediaServerClient)? = nil,
         reportDelivery: PlaybackReportDelivery? = nil,
         navigationClient: (any PlayerEpisodeNavigationClient)? = nil,
         reporter: (any PlayerPlaybackReporting)? = nil,
@@ -96,8 +96,8 @@ final class PlayerViewModel: ObservableObject {
         self.channelContext = channelContext
         keepsScreenAwake = channelContext != nil
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
-        let resolvedClient = client
-            ?? resolvedServerID.flatMap { SessionManager.shared.makeClient(for: $0) }
+        let resolvedClient: any MediaServerClient = client
+            ?? resolvedServerID.flatMap { SessionManager.shared.makeMediaClient(for: $0) }
             // A known server must never fall back to the mutable shared client:
             // that client may currently point at a different saved server.
             // An unconfigured client fails visibly and lets the durable report
@@ -318,6 +318,9 @@ final class PlayerViewModel: ObservableObject {
     /// The audio and subtitle streams the current stream was requested with
     /// (#590). Nil for offline playback and before the first request.
     var activeTrackRequest: StreamTrackRequest?
+    /// Set while a rebuild takes an in-stream subtitle away, so the request
+    /// tells a server that stores picks (Plex) to store "none".
+    var clearsStoredSubtitle = false
 
     /// The subtitle track the session wants, described by content rather
     /// than stream index (indexes are not stable across media sources).
@@ -382,7 +385,13 @@ final class PlayerViewModel: ObservableObject {
     /// stream-copy only, #449). `AVAssetResourceLoader` holds its delegate
     /// weakly, so it lives here for as long as the asset it feeds.
     var hlsPlaylistLoader: HLSPlaylistResourceLoader?
-    let client: JellyfinClient
+    /// The server this player talks to: a scoped `JellyfinClient` for a
+    /// Jellyfin server (exactly as before the seam), the server's `PlexClient`
+    /// for a Plex server.
+    let client: any MediaServerClient
+    /// The Jellyfin client, for what only Jellyfin has (SashimiTV stations);
+    /// nil on Plex.
+    var jellyfinClient: JellyfinClient? { client as? JellyfinClient }
     let navigationClient: any PlayerEpisodeNavigationClient
     let transitionLoader: (any PlayerTransitionLoader)?
     let playbackSettings = PlaybackSettings.shared
@@ -391,6 +400,20 @@ final class PlayerViewModel: ObservableObject {
         currentItem = item
         transitionState.currentItem = item
         restoreRememberedTracks(for: item)
+    }
+
+    /// Track-memory keys for this player's server (Plex ids repeat across
+    /// servers; Jellyfin keys are the bare ids, as before).
+    func trackMemoryKey(_ itemID: String) -> String {
+        PlaybackTrackMemory.key(itemID: itemID, serverID: trackMemoryServerID, kind: client.kind)
+    }
+
+    func trackMemorySeriesKey(_ seriesID: String) -> String {
+        PlaybackTrackMemory.seriesKey(seriesID: seriesID, serverID: trackMemoryServerID, kind: client.kind)
+    }
+
+    private var trackMemoryServerID: String? {
+        (client as? PlexClient)?.serverID ?? serverID ?? SessionManager.shared.activeServerId
     }
 
     /// A player opened on an item the viewer left earlier (switched apps,
@@ -403,7 +426,9 @@ final class PlayerViewModel: ObservableObject {
         guard let item, !hasRestoredRememberedTracks else { return }
         hasRestoredRememberedTracks = true
         guard sessionSubtitlePreference == nil, sessionAudioPreference == nil,
-              let remembered = trackMemory.recall(itemID: item.id, seriesID: item.seriesId) else { return }
+              let remembered = trackMemory.recall(
+                key: trackMemoryKey(item.id), seriesKey: item.seriesId.map(trackMemorySeriesKey)
+              ) else { return }
         sessionSubtitlePreference = remembered.subtitle
         sessionAudioPreference = remembered.audio
     }

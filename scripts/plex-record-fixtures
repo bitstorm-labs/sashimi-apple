@@ -1,0 +1,725 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Records the Plex JSON fixtures the Swift tests load, scrubbed so the
+# public repo never holds a token, address, hostname or account name.
+#
+#   PLEX_URL=… PLEX_TOKEN=… PLEX_ACCOUNT_TOKEN=… \
+#     scripts/plex-record-fixtures --out SashimiTests/Fixtures/Plex
+#   scripts/plex-record-fixtures --check SashimiTests/Fixtures/Plex
+#   scripts/plex-record-fixtures --rescrub SashimiTests/Fixtures/Plex
+#
+# `--rescrub` runs the current scrub over already-recorded fixtures (in
+# recording order, one shared context), then the check. Scrubbed values map
+# to themselves, so only what a newer scrub rule covers changes.
+#
+# Recording makes read-only GETs (plus a transcode `stop` for the decision
+# sessions it opened). Set the env vars in your own shell; never write them
+# into a file. The script never prints them, and errors name only the path.
+# Optional: PLEX_MOVIE_KEY and PLEX_EPISODE_KEY pin the titles it records
+# instead of picking them; PLEX_TV_URL points plex.tv calls elsewhere (tests).
+#
+# Not everything is recorded as-is (each change is listed here and tagged
+# `"sashimiSynthetic": true` in the JSON, a key the app ignores):
+# - metadata-movie: missing intro marker, second audio stream, external SRT,
+#   embedded SRT or PGS stream are added so the translator tests have them.
+# - decision-remote-refused: hand-built in Plex's decision shape (the owner's
+#   account is never refused).
+#
+# The scrub also hides the owner's library and viewing activity: titles,
+# summaries, people, external ids and file names become placeholders, watch
+# timestamps/counts/offsets become fixed values, and ports become 32400.
+# Server/OS versions (productVersion, platformVersion, /identity's version)
+# and the subscription plan become constants.
+#
+# `--check` exits 1 when the directory is missing or has no .json files, or
+# any file still holds a key matching /token/i that isn't REDACTED, an
+# X-Plex-Token= query, an IP outside 192.0.2.0/24, a host (in a URL of any
+# scheme except id schemes like plex:// and imdb://, or in an
+# address/host/publicAddress value) other than plex.example /
+# *.plex.example / plex.tv / *.plex.tv, a plex.direct name, an email
+# address, or a 20-char token-shaped string. It names the file and JSON
+# path, never the value.
+
+require "json"
+require "digest"
+
+Encoding.default_external = Encoding::UTF_8
+
+# Pure JSON scrubber. `Scrub.call(obj_or_json_string)` returns the same kind.
+#
+# Beyond secrets it also hides the owner's library and viewing activity:
+# every media title and descriptive text becomes a placeholder, external ids
+# become fakes, and watch/add timestamps, counts and offsets become fixed
+# synthetic values. Structure, ratingKeys, stream and media technical fields
+# are kept.
+module Scrub
+  REDACTED = "REDACTED"
+  ALLOWED_HOST = /\A(?:(?:[\w-]+\.)*plex\.example|(?:[\w-]+\.)*plex\.tv)\z/i
+  TEST_NET = /\A192\.0\.2\.\d{1,3}\z/
+  IPV4 = /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])/
+  PLEX_DIRECT = /(\d{1,3}(?:-\d{1,3}){3})\.([0-9a-f]{32})\.plex\.direct/i
+  ANY_PLEX_DIRECT = /[\w.-]*\.plex\.direct/i
+  # Any scheme://host. Guid-style schemes whose "host" is a type name, not a
+  # machine (plex://movie/…, imdb://tt…, rottentomatoes://image.rating…), are
+  # exempt.
+  URL_HOST = %r{(?<![\w.+-])([a-z][\w.+-]*://)(?:[^/@\s"]*@)?(\[[^\]]+\]|[^/:\s"?#]+)}i
+  ID_SCHEMES = %w[plex:// imdb:// tmdb:// tvdb:// themoviedb:// rottentomatoes:// local://].freeze
+  EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/
+  AVATAR = %r{https://plex\.tv/users/[0-9a-f]+/avatar[^"\s]*}
+  TOKEN_QUERY = /(X-Plex-Token=)[^&\s"]*/i
+  ID_KEYS = %w[machineIdentifier clientIdentifier].freeze
+  ACCOUNT_NAME_KEYS = %w[username title friendlyName email].freeze
+  HOST_KEYS = %w[address host publicAddress].freeze
+  PORT = 32_400
+  # Server/OS versions and the plan narrow down whose server this is.
+  VERSION_KEYS = %w[productVersion platformVersion].freeze
+  FIXTURE_VERSION = "1.0.0"
+  FIXTURE_PLAN = "fixture"
+
+  # Library and activity scrubbing.
+  TITLE_KEYS = %w[title grandparentTitle parentTitle titleSort originalTitle title1 title2 reasonTitle alt].freeze
+  TEXT_KEYS = {
+    "summary" => "A summary.", "parentSummary" => "A summary.", "grandparentSummary" => "A summary.",
+    "tagline" => "A tagline.", "studio" => "Studio", "parentStudio" => "Studio", "grandparentStudio" => "Studio"
+  }.freeze
+  SLUG_KEYS = %w[slug parentSlug grandparentSlug].freeze
+  DROP_KEYS = %w[CommonSenseMedia Review].freeze
+  PEOPLE_KEYS = %w[Role Director Writer Producer].freeze
+  TIME_KEYS = %w[addedAt updatedAt lastViewedAt lastRatedAt].freeze
+  SYNTHETIC_TIME = 1_700_000_000
+  SYNTHETIC_OFFSET = 600_000
+  SYNTHETIC_DATE = "2025-01-01T00:00:00Z"
+  # Plex bakes the item's real updatedAt into artwork and part URLs.
+  ART_STAMP = %r{(/library/metadata/\d+/[A-Za-z]+/)\d+}
+  PART_STAMP = %r{(/library/parts/\d+/)\d+(/)}
+  # Titles that name nothing: seasons and Plex's own section/hub names.
+  GENERIC_TITLE = /\A(?:Season \d+|Specials|Movies|TV Shows|Forced|SDH)\z/
+  GUID = %r{\b(plex://[a-z]+/)([0-9a-f]{24})\b|\b(imdb://tt|tmdb://|tvdb://)(\d+)\b}
+  IVA = /(iva:\/\/)[^"\s]*|(\/services\/iva\/assets\/)(\d+)/
+  STATIC_IMAGE = %r{https://metadata-static\.plex\.tv/[^"\s?]+?(\.\w+)?(?=["\s?]|\z)}
+
+  # Stable replacements for one scrub run (one recording shares one context,
+  # so the same real value maps to the same fake across every fixture).
+  class Context
+    def initialize
+      @maps = Hash.new { |h, k| h[k] = {} }
+    end
+
+    def fake(kind, real, &block)
+      map = @maps[kind]
+      map[real] ||= block.call(map.size + 1)
+    end
+
+    def id(real) = fake(:id, real) { |n| Digest::SHA1.hexdigest("sashimi-fixture-id-#{n}") }
+    def real_ids = @maps[:id].keys
+    def section_title?(title) = @maps[:section].key?(title)
+    def keep_section(title) = @maps[:section][title] = title
+    def section_path?(path) = @maps[:section_path].key?(path)
+    def keep_section_path(path) = @maps[:section_path][path] = path
+
+    def uuid(real)
+      fake(:uuid, real) do |n|
+        hex = Digest::SHA1.hexdigest("sashimi-fixture-uuid-#{n}")
+        real.include?("-") ? "#{hex[0, 8]}-#{hex[8, 4]}-#{hex[12, 4]}-#{hex[16, 4]}-#{hex[20, 12]}" : hex[0, real.length]
+      end
+    end
+
+    def ip(real)
+      return real if real.match?(TEST_NET)
+
+      fake(:ip, real) { |n| "192.0.2.#{n}" }
+    end
+
+    def hash32(real) = fake(:hash32, real.downcase) { |n| Digest::MD5.hexdigest("sashimi-plex-direct-#{n}") }
+    def owner_id(real) = fake(:owner, real) { |n| n + 1 }
+    def title(real) = fake(:title, real) { |n| "Title #{n}" }
+    def person(real) = fake(:person, real) { |n| "Person #{n}" }
+    def character(real) = fake(:character, real) { |n| "Character #{n}" }
+    def slug(real) = fake(:slug, real) { |n| "title-#{n}" }
+    def hex(real, len) = fake(:hex, real) { |n| Digest::SHA1.hexdigest("sashimi-fixture-hex-#{n}")[0, len] }
+    def number(real) = fake(:number, real) { |n| (9_000_000 + n).to_s }
+    def file(real) = fake(:file, real) { |n| "file-#{n}" }
+    def folder(real) = fake(:folder, real) { |n| "folder-#{n}" }
+  end
+
+  module_function
+
+  def call(input, context = Context.new)
+    return JSON.pretty_generate(call(JSON.parse(input), context)) if input.is_a?(String)
+
+    collect(input, nil, context)
+    walk(input, nil, nil, context)
+  end
+
+  # Pass 1: real ids (replaced wherever they appear) and section names (kept).
+  def collect(obj, parent, ctx)
+    case obj
+    when Hash
+      if parent == "Directory" && obj.key?("agent")
+        ctx.keep_section(obj["title"]) if obj["title"].is_a?(String)
+        (obj["Location"] || []).each { |loc| ctx.keep_section_path(loc["path"]) if loc.is_a?(Hash) }
+      end
+      obj.each do |k, v|
+        ctx.id(v) if ID_KEYS.include?(k) && v.is_a?(String) && !v.empty?
+        collect(v, k, ctx)
+      end
+    when Array then obj.each { |v| collect(v, parent, ctx) }
+    end
+  end
+
+  # `parent` is the key holding this value (for arrays, the array's key).
+  def walk(obj, key, parent, ctx)
+    case obj
+    when Hash then scrub_hash(obj, key, ctx)
+    when Array then obj.map { |v| walk(v, key, parent, ctx) }
+    when String then scrub_value(key, obj, ctx)
+    else obj
+    end
+  end
+
+  def scrub_hash(hash, parent, ctx)
+    kind = {
+      account: hash.key?("username") || hash.key?("email"),
+      resource: hash.key?("provides") && hash.key?("clientIdentifier"),
+      stream: hash.key?("streamType"),
+      hub: hash.key?("hubIdentifier"),
+      section: parent == "Directory" && hash.key?("agent"),
+      person: PEOPLE_KEYS.include?(parent) || (parent == "Directory" && hash.key?("tag") && hash.key?("filter")),
+      parent: parent,
+      display_title: hash["displayTitle"]
+    }
+    out = hash.reject { |k, _| DROP_KEYS.include?(k) }.to_h do |k, v|
+      [k, scrub_pair(k, v, hash, ctx, kind)]
+    end
+    synthesize_watch_counts(out)
+    coarsen_fingerprints(out)
+    out
+  end
+
+  def scrub_pair(key, value, hash, ctx, kind)
+    secret = scrub_secret(key, value, hash, ctx, kind)
+    return secret unless secret.equal?(NOT_HANDLED)
+
+    library = scrub_library(key, value, ctx, kind)
+    return library unless library.equal?(NOT_HANDLED)
+
+    walk(value, key, kind[:parent], ctx)
+  end
+
+  NOT_HANDLED = Object.new.freeze
+
+  def scrub_secret(key, value, hash, ctx, kind)
+    return redact(value) if key.match?(/token/i) && scalar?(value)
+    return ctx.id(value) if ID_KEYS.include?(key) && value.is_a?(String) && !value.empty?
+    return ctx.uuid(value) if key.match?(/uuid/i) && value.is_a?(String) && !value.empty?
+    return "owner" if kind[:account] && ACCOUNT_NAME_KEYS.include?(key) && value.is_a?(String)
+    return 1 if kind[:account] && key == "id" && value.is_a?(Integer)
+    return (hash["owned"] ? "Home" : "Movies") if kind[:resource] && key == "name"
+    return ctx.owner_id(value) if key == "ownerId" && value.is_a?(Integer)
+    return value.nil? ? nil : "friend" if key == "sourceTitle"
+    return "Home" if key == "friendlyName" && value.is_a?(String)
+    return PORT if key == "port" && value.is_a?(Integer)
+    return FIXTURE_VERSION if VERSION_KEYS.include?(key) && value.is_a?(String)
+    # /identity's server version (the server's own MediaContainer).
+    return FIXTURE_VERSION if key == "version" && hash.key?("machineIdentifier") && value.is_a?(String)
+    return FIXTURE_PLAN if key == "plan" && kind[:parent] == "subscription" && value.is_a?(String)
+
+    NOT_HANDLED
+  end
+
+  def scrub_library(key, value, ctx, kind)
+    return NOT_HANDLED unless value.is_a?(String) || (value.is_a?(Integer) && key == "viewOffset")
+    return SYNTHETIC_OFFSET if key == "viewOffset"
+    return "/media/#{ctx.file(File.basename(value, '.*'))}#{File.extname(value)}" if key == "file"
+    return scrub_path(value, ctx, kind) if key == "path"
+    return scrub_stream_text(key, value, kind) if kind[:stream] && %w[title extendedDisplayTitle].include?(key)
+    return value if kind[:hub] || kind[:section]
+    return ctx.person(value) if kind[:person] && key == "tag"
+    return ctx.character(value) if kind[:person] && key == "role"
+    return title_placeholder(value, ctx) if TITLE_KEYS.include?(key)
+    return TEXT_KEYS[key] if TEXT_KEYS.key?(key)
+    return ctx.slug(value) if SLUG_KEYS.include?(key)
+    return ctx.hex(value, value.length) if key == "tagKey"
+    return "file:///media/#{ctx.file(File.basename(value, '.*'))}#{File.extname(value)}" if value.start_with?("file://")
+
+    NOT_HANDLED
+  end
+
+  def scrub_path(value, ctx, kind)
+    return value unless value.start_with?("/") && !value.start_with?("/library")
+    # Section folders (/data/movies) name nothing; item folders name a title.
+    return "/media/#{File.basename(value)}" if ctx.section_path?(value)
+
+    "/media/#{ctx.folder(File.basename(value))}"
+  end
+
+  # Embedded track titles are often the release name, and
+  # extendedDisplayTitle repeats them; displayTitle is language + codec only.
+  def scrub_stream_text(key, value, kind)
+    return value.match?(GENERIC_TITLE) ? value : "Track" if key == "title"
+
+    kind[:display_title] || "Track"
+  end
+
+  def title_placeholder(value, ctx)
+    return value if value.match?(GENERIC_TITLE) || ctx.section_title?(value)
+
+    ctx.title(value)
+  end
+
+  # Watch state: present counts become fixed synthetic values, keeping
+  # leafCount and a partial viewedLeafCount so translator maths still works.
+  def synthesize_watch_counts(hash)
+    TIME_KEYS.each { |k| hash[k] = SYNTHETIC_TIME if hash[k].is_a?(Integer) }
+    # Any other epoch timestamp (sections' createdAt/scannedAt, …).
+    hash.each_key { |k| hash[k] = SYNTHETIC_TIME if k.end_with?("At") && hash[k].is_a?(Integer) && hash[k] > 1_000_000_000 }
+    hash["viewCount"] = 1 if hash["viewCount"].is_a?(Integer)
+    hash["skipCount"] = 0 if hash["skipCount"].is_a?(Integer)
+    leaves = hash["leafCount"]
+    hash["viewedLeafCount"] = (leaves * 2) / 5 if leaves.is_a?(Integer) && hash["viewedLeafCount"].is_a?(Integer)
+  end
+
+  # Exact air dates, millisecond durations, file sizes and bitrates would let
+  # a metadata lookup name a title even with every name replaced.
+  def coarsen_fingerprints(hash)
+    date = hash["originallyAvailableAt"]
+    hash["originallyAvailableAt"] = "#{date[0, 4]}-01-01" if date.is_a?(String) && date.match?(/\A\d{4}/)
+    %w[duration startTimeOffset endTimeOffset].each do |k|
+      hash[k] = ((hash[k] + 30_000) / 60_000) * 60_000 if hash[k].is_a?(Integer)
+    end
+    hash["bitrate"] = ((hash["bitrate"] + 500) / 1000) * 1000 if hash["bitrate"].is_a?(Integer) && hash["bitrate"] >= 10_000
+    size = hash["size"]
+    if size.is_a?(Integer) && (hash.key?("file") || hash["key"].to_s.start_with?("/library/parts"))
+      unit = size >= 1_000_000_000 ? 1_000_000_000 : 1_000_000
+      hash["size"] = ((size + (unit / 2)) / unit) * unit
+    end
+    %w[createdAt lastSeenAt].each { |k| hash[k] = SYNTHETIC_DATE if hash[k].is_a?(String) && hash[k].match?(/\A\d{4}-/) }
+    hash["UltraBlurColors"] = hash["UltraBlurColors"].transform_values { "000000" } if hash["UltraBlurColors"].is_a?(Hash)
+    # Exact ratings (IMDb 7.7, …) plus year and runtime name a title; so do
+    # audio loudness figures and search scores.
+    fixed = { "audienceRating" => 7.0, "rating" => 7.0, "userRating" => 7.0, "gainOffset" => 0.0, "lra" => 0.0,
+              "peak" => 0.0, "loudness" => 0.0, "threshold" => 0.0, "score" => 0.5 }
+    fixed["value"] = 7.0 if hash.key?("image")
+    fixed.each { |k, v| hash[k] = synthetic(hash[k], v) if hash.key?(k) }
+  end
+
+  # A fixed number in the field's own type (Plex sends some as strings).
+  def synthetic(value, fixed)
+    case value
+    when Numeric then fixed
+    when /\A-?\d+(?:\.\d+)?\z/ then fixed.to_s
+    else value
+    end
+  end
+
+  def scalar?(value) = !value.is_a?(Hash) && !value.is_a?(Array) && value != true && value != false
+  def redact(value) = value.nil? || value == "" ? value : REDACTED
+
+  def scrub_value(key, str, ctx)
+    s = str.gsub(TOKEN_QUERY) { "#{Regexp.last_match(1)}#{REDACTED}" }
+    ctx.real_ids.each { |real| s = s.gsub(real, ctx.id(real)) }
+    s = scrub_ids(s, ctx)
+    s = s.gsub(ART_STAMP) { "#{Regexp.last_match(1)}#{SYNTHETIC_TIME}" }
+    s = s.gsub(PART_STAMP) { "#{Regexp.last_match(1)}#{SYNTHETIC_TIME}#{Regexp.last_match(2)}" }
+    s = s.gsub(PLEX_DIRECT) do
+      ip = ctx.ip(Regexp.last_match(1).tr("-", "."))
+      "#{ip.tr('.', '-')}.#{ctx.hash32(Regexp.last_match(2))}.plex.example"
+    end
+    s = s.gsub(ANY_PLEX_DIRECT, "plex.example")
+    s = s.gsub(AVATAR, "https://plex.tv/users/0000000000000000/avatar")
+    s = s.gsub(URL_HOST) do |match|
+      scheme = Regexp.last_match(1)
+      id_scheme?(scheme) ? match : "#{scheme}#{scrub_host(Regexp.last_match(2), ctx)}"
+    end
+    s = s.gsub(IPV4) { |ip| valid_ip?(ip) ? ctx.ip(ip) : ip } unless key.to_s.match?(/version/i)
+    s = scrub_host(s, ctx) if HOST_KEYS.include?(key) && !s.match?(IPV4)
+    s = s.gsub(/((?:plex\.example|192\.0\.2\.\d{1,3})):\d+/) { "#{Regexp.last_match(1)}:#{PORT}" }
+    s.gsub(EMAIL, "owner")
+  end
+
+  # External ids and asset ids that would name the real title.
+  def scrub_ids(str, ctx)
+    s = str.gsub(GUID) do
+      m = Regexp.last_match
+      m[1] ? "#{m[1]}#{ctx.hex(m[2], 24)}" : "#{m[3]}#{ctx.number(m[3] + m[4])}"
+    end
+    s = s.gsub(IVA) do
+      m = Regexp.last_match
+      m[1] ? "iva://plex.example/VideoAssets(#{ctx.number(m[0])})" : "#{m[2]}#{ctx.number(m[3])}"
+    end
+    s.gsub(STATIC_IMAGE) { |url| "https://metadata-static.plex.tv/fixture/#{ctx.hex(url, 32)}#{Regexp.last_match(1)}" }
+  end
+
+  # `imdb://` and legacy agent forms such as `com.plexapp.agents.imdb://`.
+  def id_scheme?(scheme)
+    s = scheme.downcase
+    ID_SCHEMES.any? { |id| s == id || s.end_with?(".#{id}") }
+  end
+
+  def scrub_host(host, ctx)
+    return ctx.ip(host) if host.match?(/\A#{IPV4}\z/) && valid_ip?(host)
+    return host if host.match?(ALLOWED_HOST)
+
+    "plex.example"
+  end
+
+  def valid_ip?(str) = str.split(".").all? { |o| o.to_i <= 255 }
+end
+
+# Leak scan over a fixture directory.
+module LeakCheck
+  TOKEN_SHAPED = /\A(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[A-Za-z0-9_-]{20}\z/
+
+  module_function
+
+  def scan(obj, path = "$", key = nil, out = [])
+    case obj
+    when Hash then obj.each { |k, v| scan(v, "#{path}.#{k}", k, out) }
+    when Array then obj.each_with_index { |v, i| scan(v, "#{path}[#{i}]", key, out) }
+    else check_value(obj, path, key, out)
+    end
+    out
+  end
+
+  def check_value(value, path, key, out)
+    if key.to_s.match?(/token/i) && ![nil, "", true, false, Scrub::REDACTED].include?(value)
+      out << [path, "token key not REDACTED"]
+    end
+    return unless value.is_a?(String)
+
+    out << [path, "X-Plex-Token query"] if value.match?(/X-Plex-Token=(?!REDACTED(?:[&\s"]|\z))/i)
+    out << [path, "plex.direct host"] if value.match?(Scrub::ANY_PLEX_DIRECT)
+    out << [path, "email address"] if value.match?(Scrub::EMAIL)
+    out << [path, "token-shaped string"] if value.match?(TOKEN_SHAPED)
+    unless key.to_s.match?(/version/i)
+      ips = value.scan(Scrub::IPV4).select { |ip| Scrub.valid_ip?(ip) && !ip.match?(Scrub::TEST_NET) }
+      out << [path, "IP outside 192.0.2.0/24"] unless ips.empty?
+    end
+    out << [path, "host not allowed"] if Scrub::HOST_KEYS.include?(key) && !allowed_host?(value)
+    value.scan(Scrub::URL_HOST).each do |(scheme, host)|
+      next if Scrub.id_scheme?(scheme) || allowed_host?(host)
+
+      out << [path, "host not allowed"]
+    end
+  end
+
+  def allowed_host?(host) = host.match?(Scrub::ALLOWED_HOST) || host.match?(Scrub::TEST_NET)
+
+  # False (exit 1) for a missing or empty directory too: a check that read
+  # nothing must not pass.
+  def run(dir)
+    files = Dir.exist?(dir) ? Dir.glob(File.join(dir, "*.json")).sort : []
+    if files.empty?
+      warn "plex fixtures: no .json files in #{dir}"
+      return false
+    end
+    findings = files.flat_map do |file|
+      scan(JSON.parse(File.read(file, encoding: "UTF-8"))).map { |path, reason| "#{File.basename(file)}: #{path}: #{reason}" }
+    rescue JSON::ParserError
+      ["#{File.basename(file)}: not valid JSON"]
+    end
+    findings.uniq.each { |line| warn line }
+    warn "plex fixtures: #{files.size} files, #{findings.uniq.size} leaks"
+    findings.empty?
+  end
+end
+
+# Re-applies the scrub to recorded fixtures, without the network.
+module Rescrub
+  # The order Recorder records (and so first meets each real value) in.
+  ORDER = %w[resources user identity sections section-movies-all metadata-movie extras metadata-episode-dv
+             metadata-show children-seasons children-episodes ondeck hub-continue-watching recently-added
+             hubs-search decision-directplay decision-transcode decision-remote-refused].freeze
+
+  module_function
+
+  def run(dir)
+    context = Scrub::Context.new
+    names = Dir.glob(File.join(dir, "*.json")).map { |f| File.basename(f, ".json") }
+    (ORDER + (names - ORDER).sort).each do |name|
+      path = File.join(dir, "#{name}.json")
+      next unless File.exist?(path)
+
+      File.write(path, "#{JSON.pretty_generate(Scrub.call(JSON.parse(File.read(path, encoding: 'UTF-8')), context))}\n")
+    end
+    LeakCheck.run(dir)
+  end
+end
+
+# Talks to the owner's Plex server and plex.tv. Never prints URLs or tokens.
+class Recorder
+  class HTTPError < StandardError; end
+
+  PLEX_TV = ENV.fetch("PLEX_TV_URL", "https://clients.plex.tv")
+  PAGE = 3
+  CLIENT_HEADERS = {
+    "Accept" => "application/json",
+    "X-Plex-Product" => "Sashimi",
+    "X-Plex-Platform" => "tvOS",
+    "X-Plex-Device-Name" => "Sashimi fixture recorder",
+    "X-Plex-Client-Identifier" => "sashimi-fixture-recorder"
+  }.freeze
+  # Lets the decision say "directplay" for an HEVC MKV, as Sashimi's own
+  # profile will.
+  PROFILE_EXTRA = "add-direct-play-profile(type=videoProfile&container=mkv,mp4,mov&videoCodec=hevc,h264" \
+                  "&audioCodec=aac,ac3,eac3,truehd,dts&protocol=http)"
+
+  REMOTE_REFUSED = {
+    "MediaContainer" => {
+      "size" => 0, "allowSync" => "0", "identifier" => "com.plexapp.plugins.library",
+      "generalDecisionCode" => 2000,
+      "generalDecisionText" => "Remote playback requires a Plex Pass or Remote Watch Pass.",
+      "directPlayDecisionCode" => 3000,
+      "directPlayDecisionText" => "App cannot direct play this item. Remote playback is not allowed.",
+      "transcodeDecisionCode" => 2000,
+      "transcodeDecisionText" => "Remote playback requires a Plex Pass or Remote Watch Pass.",
+      "sashimiSynthetic" => true
+    }
+  }.freeze
+
+  def initialize(out)
+    require "net/http"
+    require "uri"
+    require "securerandom"
+    @out = out
+    @base = ENV.fetch("PLEX_URL").chomp("/")
+    @token = ENV.fetch("PLEX_TOKEN")
+    @account_token = ENV.fetch("PLEX_ACCOUNT_TOKEN", @token)
+    @context = Scrub::Context.new
+    @fixtures = {}
+  end
+
+  def run
+    record_account
+    record_server
+    @fixtures.each do |name, json|
+      File.write(File.join(@out, "#{name}.json"), "#{JSON.pretty_generate(Scrub.call(json, @context))}\n")
+    end
+    puts "wrote #{@fixtures.size} fixtures"
+    LeakCheck.run(@out)
+  end
+
+  private
+
+  def record_account
+    resources = get(PLEX_TV, "/api/v2/resources?includeHttps=1&includeRelay=1&includeIPv6=0", @account_token)
+    @fixtures["resources"] = pick_resources(resources)
+    user = get(PLEX_TV, "/api/v2/user", @account_token)
+    @fixtures["user"] = user.slice("id", "uuid", "username", "title", "email", "friendlyName", "thumb",
+                                   "authToken", "locale", "home", "homeAdmin", "restricted", "protected")
+                            .merge("subscription" => (user["subscription"] || {}).slice("active", "status", "plan"))
+  end
+
+  def record_server
+    sections = server("/library/sections")
+    @fixtures["identity"] = server("/identity")
+    @fixtures["sections"] = sections
+    dirs = sections.dig("MediaContainer", "Directory") || []
+    movies = dirs.find { |d| d["type"] == "movie" } or abort "no movie section"
+    shows = dirs.find { |d| d["type"] == "show" } or abort "no show section"
+
+    @fixtures["section-movies-all"] = server("/library/sections/#{movies['key']}/all", page: PAGE)
+    movie_key = ENV["PLEX_MOVIE_KEY"] || pick_movie(movies["key"])
+    movie = server("/library/metadata/#{movie_key}?includeMarkers=1")
+    augment_movie(movie)
+    @fixtures["metadata-movie"] = movie
+    @fixtures["extras"] = first_page(server("/library/metadata/#{movie_key}/extras"))
+
+    episode_key = ENV["PLEX_EPISODE_KEY"] || pick_dv_episode(shows["key"])
+    episode = server("/library/metadata/#{episode_key}?includeMarkers=1")
+    @fixtures["metadata-episode-dv"] = episode
+    meta = episode.dig("MediaContainer", "Metadata", 0)
+    @fixtures["metadata-show"] = server("/library/metadata/#{meta['grandparentRatingKey']}")
+    @fixtures["children-seasons"] = server("/library/metadata/#{meta['grandparentRatingKey']}/children")
+    @fixtures["children-episodes"] = server("/library/metadata/#{meta['parentRatingKey']}/children")
+
+    @fixtures["ondeck"] = server("/library/onDeck", page: PAGE)
+    @fixtures["hub-continue-watching"] = server("/hubs/home/continueWatching", page: PAGE)
+    @fixtures["recently-added"] = server("/library/recentlyAdded", page: PAGE)
+    query = URI.encode_www_form_component(meta["grandparentTitle"].to_s.split.first.to_s)
+    @fixtures["hubs-search"] = server("/hubs/search?query=#{query}&limit=#{PAGE}")
+
+    @fixtures["decision-directplay"] = decision(movie_key, "directPlay=1&directStream=1&directStreamAudio=1")
+    @fixtures["decision-transcode"] = decision(movie_key, "directPlay=0&directStream=0&directStreamAudio=1" \
+                                                          "&maxVideoBitrate=4000&videoResolution=1280x720")
+    @fixtures["decision-remote-refused"] = REMOTE_REFUSED
+  end
+
+  # One owned server, one shared server with local + remote + relay, and one
+  # resource that isn't a server; one connection of each kind.
+  def pick_resources(resources)
+    servers = resources.select { |r| r["provides"].to_s.split(",").include?("server") }
+    owned = servers.find { |r| r["owned"] } or abort "no owned server on the account"
+    shared = servers.reject { |r| r["owned"] }
+    shared = shared.find { |r| connection_kinds(r).size == 3 } || shared.first
+    other = resources.find { |r| !r["provides"].to_s.split(",").include?("server") }
+    [owned, shared, other].compact.map { |r| r.merge("connections" => one_per_kind(r["connections"] || [])) }
+  end
+
+  def connection_kind(conn)
+    return :relay if conn["relay"]
+
+    conn["local"] ? :local : :remote
+  end
+
+  def connection_kinds(resource) = (resource["connections"] || []).map { |c| connection_kind(c) }.uniq
+  def one_per_kind(conns) = conns.group_by { |c| connection_kind(c) }.values.map(&:first)
+
+  def streams_of(meta) = (meta["Media"] || []).flat_map { |m| (m["Part"] || []).flat_map { |p| p["Stream"] || [] } }
+
+  def movie_needs(meta)
+    streams = streams_of(meta)
+    subs = streams.select { |s| s["streamType"] == 3 }
+    markers = (meta["Marker"] || []).map { |m| m["type"] }
+    {
+      intro: markers.include?("intro"), credits: markers.include?("credits"),
+      audio: streams.count { |s| s["streamType"] == 2 } >= 2,
+      external_srt: subs.any? { |s| s["codec"] == "srt" && s["key"] },
+      embedded_srt: subs.any? { |s| s["codec"] == "srt" && !s["key"] },
+      pgs: subs.any? { |s| s["codec"] == "pgs" }
+    }
+  end
+
+  # The HDR10 (not Dolby Vision) movie that already meets the most needs.
+  def pick_movie(section)
+    items = server("/library/sections/#{section}/all?hdr=1").dig("MediaContainer", "Metadata") || []
+    best = nil
+    items.first(200).each do |item|
+      meta = server("/library/metadata/#{item['ratingKey']}?includeMarkers=1").dig("MediaContainer", "Metadata", 0)
+      next unless meta && (meta["Media"] || []).size == 1
+
+      video = streams_of(meta).find { |s| s["streamType"] == 1 }
+      next unless video && video["colorTrc"] == "smpte2084" && !video["DOVIPresent"]
+
+      score = movie_needs(meta).values.count(true)
+      best = [score, meta["ratingKey"]] if best.nil? || score > best[0]
+    end
+    best&.last or abort "no HDR10 movie found; set PLEX_MOVIE_KEY"
+  end
+
+  def pick_dv_episode(section)
+    items = server("/library/sections/#{section}/all?type=4&hdr=1", page: 300).dig("MediaContainer", "Metadata") || []
+    items.each do |item|
+      meta = server("/library/metadata/#{item['ratingKey']}?includeMarkers=1").dig("MediaContainer", "Metadata", 0)
+      next unless meta && (meta["Media"] || []).size == 1
+
+      video = streams_of(meta).find { |s| s["streamType"] == 1 }
+      intro = (meta["Marker"] || []).any? { |m| m["type"] == "intro" }
+      return meta["ratingKey"] if video && video["DOVIProfile"] == 8 && intro
+    end
+    abort "no Dolby Vision profile 8 episode with an intro marker; set PLEX_EPISODE_KEY"
+  end
+
+  # Adds whatever the movie lacks, tagged sashimiSynthetic.
+  def augment_movie(json)
+    meta = json.dig("MediaContainer", "Metadata", 0)
+    needs = movie_needs(meta)
+    part = meta.dig("Media", 0, "Part", 0)
+    streams = part["Stream"] ||= []
+    next_id = (streams.map { |s| s["id"].to_i }.max || 0) + 1_000_000
+    add = lambda do |stream|
+      streams << stream.merge("id" => next_id, "sashimiSynthetic" => true)
+      next_id += 1
+    end
+    duration = meta["duration"].to_i
+    markers = meta["Marker"] ||= []
+    unless needs[:intro]
+      markers.unshift({ "id" => next_id, "type" => "intro", "startTimeOffset" => 60_000, "endTimeOffset" => 150_000,
+                        "final" => false, "sashimiSynthetic" => true })
+      next_id += 1
+    end
+    unless needs[:credits]
+      markers << { "id" => next_id, "type" => "credits", "startTimeOffset" => duration - 300_000,
+                   "endTimeOffset" => duration, "final" => true, "sashimiSynthetic" => true }
+      next_id += 1
+    end
+    unless needs[:audio]
+      add.call({ "streamType" => 2, "codec" => "ac3", "channels" => 6, "languageCode" => "spa",
+                 "displayTitle" => "Español (AC3 5.1)", "extendedDisplayTitle" => "Español (AC3 5.1)" })
+    end
+    unless needs[:embedded_srt]
+      add.call({ "streamType" => 3, "codec" => "srt", "languageCode" => "eng",
+                 "displayTitle" => "English (SRT)", "extendedDisplayTitle" => "English (SRT)" })
+    end
+    unless needs[:pgs]
+      add.call({ "streamType" => 3, "codec" => "pgs", "languageCode" => "eng",
+                 "displayTitle" => "English (PGS)", "extendedDisplayTitle" => "English (PGS)" })
+    end
+    return if needs[:external_srt]
+
+    add.call({ "streamType" => 3, "codec" => "srt", "languageCode" => "fra", "format" => "srt",
+               "key" => "/library/streams/#{next_id}", "displayTitle" => "Français (SRT External)",
+               "extendedDisplayTitle" => "Français (SRT External)" })
+  end
+
+  # For endpoints that ignore X-Plex-Container-Size.
+  def first_page(json)
+    container = json["MediaContainer"]
+    container["Metadata"] = (container["Metadata"] || []).first(PAGE)
+    container["size"] = container["Metadata"].size
+    json
+  end
+
+  def decision(key, query)
+    session = SecureRandom.uuid
+    path = "/video/:/transcode/universal/decision?path=#{URI.encode_www_form_component("/library/metadata/#{key}")}" \
+           "&mediaIndex=0&partIndex=0&protocol=hls&fastSeek=1&location=lan&subtitles=none&session=#{session}&#{query}"
+    headers = { "X-Plex-Session-Identifier" => session, "X-Plex-Client-Profile-Extra" => PROFILE_EXTRA }
+    server(path, headers: headers)
+  ensure
+    begin
+      server("/video/:/transcode/universal/stop?session=#{session}", headers: { "X-Plex-Session-Identifier" => session },
+                                                                     json: false)
+    rescue HTTPError => e
+      warn "decision session not stopped: #{e.message}" # path and error class only
+    end
+  end
+
+  def server(path, page: nil, headers: {}, json: true)
+    extra = headers.dup
+    extra.merge!("X-Plex-Container-Start" => "0", "X-Plex-Container-Size" => page.to_s) if page
+    get(@base, path, @token, extra, json: json)
+  end
+
+  def get(base, path, token, extra = {}, json: true)
+    uri = URI("#{base}#{path}")
+    req = Net::HTTP::Get.new(uri)
+    CLIENT_HEADERS.merge(extra).each { |k, v| req[k] = v }
+    req["X-Plex-Token"] = token
+    res = begin
+      Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: 10, read_timeout: 120) do |h|
+        h.request(req)
+      end
+    rescue StandardError => e
+      # Socket, TLS and timeout messages name the host or IP: report the path
+      # and the error class only.
+      raise HTTPError, "GET #{path.split('?').first} -> #{e.class}"
+    end
+    # Only the path is printed: never the base URL or the token.
+    raise HTTPError, "GET #{path.split('?').first} -> HTTP #{res.code}" unless res.code.start_with?("2")
+    json ? JSON.parse(res.body) : res.body
+  end
+end
+
+if $PROGRAM_NAME == __FILE__
+  case ARGV[0]
+  when "--check"
+    dir = ARGV[1] or abort "usage: #{$PROGRAM_NAME} --check <dir>"
+    exit(LeakCheck.run(dir) ? 0 : 1)
+  when "--rescrub"
+    dir = ARGV[1] or abort "usage: #{$PROGRAM_NAME} --rescrub <dir>"
+    exit(Rescrub.run(dir) ? 0 : 1)
+  when "--out"
+    dir = ARGV[1] or abort "usage: #{$PROGRAM_NAME} --out <dir>"
+    %w[PLEX_URL PLEX_TOKEN].each { |k| abort "#{k} is not set" if ENV[k].to_s.empty? }
+    Dir.mkdir(dir) unless Dir.exist?(dir)
+    begin
+      exit(Recorder.new(dir).run ? 0 : 1)
+    rescue Recorder::HTTPError => e
+      abort e.message
+    end
+  else
+    abort "usage: #{$PROGRAM_NAME} --out <dir> | --check <dir> | --rescrub <dir>"
+  end
+end

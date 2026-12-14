@@ -1,0 +1,430 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "identifier": "com.plexapp.plugins.library",
+    "Metadata": [
+      {
+        "ratingKey": "47791",
+        "key": "/library/metadata/47791",
+        "guid": "file:///media/file-5.mkv",
+        "type": "clip",
+        "title": "Title 8",
+        "titleSort": "Title 9",
+        "summary": "A summary.",
+        "index": 1,
+        "thumb": "/library/metadata/47791/thumb/1700000000",
+        "primaryGuid": "plex://movie/f6ea97c984fbbddf9dbb4fe5",
+        "art": "/library/metadata/47673/art/1700000000",
+        "subtype": "trailer",
+        "duration": 60000,
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "extraType": 1,
+        "Media": [
+          {
+            "id": 83875,
+            "duration": 60000,
+            "bitrate": 3300,
+            "width": 1280,
+            "height": 720,
+            "aspectRatio": 1.78,
+            "audioChannels": 2,
+            "audioCodec": "opus",
+            "videoCodec": "vp9",
+            "videoResolution": "720",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "videoProfile": "profile 0",
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 83875,
+                "key": "/library/parts/83875/1700000000/file.mkv",
+                "duration": 60000,
+                "file": "/media/file-6.mkv",
+                "size": 32000000,
+                "container": "mkv",
+                "videoProfile": "profile 0",
+                "Stream": [
+                  {
+                    "id": 443361,
+                    "streamType": 1,
+                    "default": true,
+                    "codec": "vp9",
+                    "index": 0,
+                    "bitrate": 3300,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "bitDepth": 8,
+                    "chromaLocation": "left",
+                    "chromaSubsampling": "4:2:0",
+                    "codedHeight": 720,
+                    "codedWidth": 1280,
+                    "colorPrimaries": "bt709",
+                    "colorRange": "tv",
+                    "colorSpace": "bt709",
+                    "colorTrc": "bt709",
+                    "frameRate": 23.976,
+                    "height": 720,
+                    "profile": "profile 0",
+                    "refFrames": 1,
+                    "scanType": "progressive",
+                    "width": 1280,
+                    "displayTitle": "720p",
+                    "extendedDisplayTitle": "720p"
+                  },
+                  {
+                    "id": 443362,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "default": true,
+                    "codec": "opus",
+                    "index": 1,
+                    "channels": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "audioChannelLayout": "stereo",
+                    "samplingRate": 48000,
+                    "displayTitle": "English (OPUS Stereo)",
+                    "extendedDisplayTitle": "English (OPUS Stereo)"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 8",
+            "type": "coverPoster",
+            "url": "/library/metadata/47791/thumb/1700000000"
+          }
+        ]
+      },
+      {
+        "ratingKey": "47674",
+        "key": "/library/metadata/47674",
+        "guid": "iva://plex.example/VideoAssets(9000004)",
+        "type": "clip",
+        "title": "Title 6",
+        "titleSort": "Title 7",
+        "summary": "A summary.",
+        "index": 2,
+        "year": 2022,
+        "thumb": "/library/metadata/47674/thumb/1700000000",
+        "art": "/library/metadata/47674/art/1700000000",
+        "primaryGuid": "plex://movie/f6ea97c984fbbddf9dbb4fe5",
+        "subtype": "trailer",
+        "duration": 120000,
+        "originallyAvailableAt": "2022-01-01",
+        "addedAt": 1700000000,
+        "extraType": 1,
+        "Media": [
+          {
+            "id": 83876,
+            "duration": 120000,
+            "bitrate": 2500,
+            "width": 1280,
+            "height": 720,
+            "aspectRatio": 1.78,
+            "audioCodec": "aac",
+            "videoCodec": "h264",
+            "videoResolution": "720",
+            "container": "mp4",
+            "optimizedForStreaming": 1,
+            "protocol": "mp4",
+            "premium": true,
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 83876,
+                "duration": 120000,
+                "container": "mp4",
+                "key": "/services/iva/assets/9000005/video.mp4?fmt=4&bitrate=2500",
+                "Stream": [
+                  {
+                    "id": 443363,
+                    "streamType": 1,
+                    "codec": "h264",
+                    "index": 0,
+                    "bitrate": 2500,
+                    "height": 720,
+                    "width": 1280,
+                    "displayTitle": "720p",
+                    "extendedDisplayTitle": "720p"
+                  },
+                  {
+                    "id": 443364,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "codec": "aac",
+                    "index": 1,
+                    "channels": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 83877,
+            "duration": 120000,
+            "bitrate": 1500,
+            "width": 720,
+            "height": 405,
+            "aspectRatio": 1.78,
+            "audioCodec": "aac",
+            "videoCodec": "h264",
+            "videoResolution": "sd",
+            "container": "mp4",
+            "optimizedForStreaming": 1,
+            "protocol": "mp4",
+            "premium": true,
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 83877,
+                "duration": 120000,
+                "container": "mp4",
+                "key": "/services/iva/assets/9000005/video.mp4?fmt=4&bitrate=1500",
+                "Stream": [
+                  {
+                    "id": 443365,
+                    "streamType": 1,
+                    "codec": "h264",
+                    "index": 0,
+                    "bitrate": 1500,
+                    "height": 405,
+                    "width": 720,
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD"
+                  },
+                  {
+                    "id": 443366,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "codec": "aac",
+                    "index": 1,
+                    "channels": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 83878,
+            "duration": 120000,
+            "bitrate": 750,
+            "width": 480,
+            "height": 270,
+            "aspectRatio": 1.78,
+            "audioCodec": "aac",
+            "videoCodec": "h264",
+            "videoResolution": "sd",
+            "container": "mp4",
+            "optimizedForStreaming": 1,
+            "protocol": "mp4",
+            "premium": true,
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 83878,
+                "duration": 120000,
+                "container": "mp4",
+                "key": "/services/iva/assets/9000005/video.mp4?fmt=4&bitrate=750",
+                "Stream": [
+                  {
+                    "id": 443367,
+                    "streamType": 1,
+                    "codec": "h264",
+                    "index": 0,
+                    "bitrate": 750,
+                    "height": 270,
+                    "width": 480,
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD"
+                  },
+                  {
+                    "id": 443368,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "codec": "aac",
+                    "index": 1,
+                    "channels": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 6",
+            "type": "coverPoster",
+            "url": "/library/metadata/47674/thumb/1700000000"
+          },
+          {
+            "alt": "Title 6",
+            "type": "background",
+            "url": "/library/metadata/47674/art/1700000000"
+          }
+        ]
+      },
+      {
+        "ratingKey": "47675",
+        "key": "/library/metadata/47675",
+        "guid": "iva://plex.example/VideoAssets(9000006)",
+        "type": "clip",
+        "title": "Title 10",
+        "titleSort": "Title 11",
+        "summary": "A summary.",
+        "index": 3,
+        "year": 2022,
+        "thumb": "/library/metadata/47675/thumb/1700000000",
+        "art": "/library/metadata/47675/art/1700000000",
+        "primaryGuid": "plex://movie/f6ea97c984fbbddf9dbb4fe5",
+        "subtype": "trailer",
+        "duration": 180000,
+        "originallyAvailableAt": "2022-01-01",
+        "addedAt": 1700000000,
+        "extraType": 1,
+        "Media": [
+          {
+            "id": 83879,
+            "duration": 180000,
+            "bitrate": 1500,
+            "width": 720,
+            "height": 309,
+            "aspectRatio": 2.35,
+            "audioCodec": "aac",
+            "videoCodec": "h264",
+            "videoResolution": "sd",
+            "container": "mp4",
+            "optimizedForStreaming": 1,
+            "protocol": "mp4",
+            "premium": true,
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 83879,
+                "duration": 180000,
+                "container": "mp4",
+                "key": "/services/iva/assets/9000007/video.mp4?fmt=4&bitrate=1500",
+                "Stream": [
+                  {
+                    "id": 443369,
+                    "streamType": 1,
+                    "codec": "h264",
+                    "index": 0,
+                    "bitrate": 1500,
+                    "height": 309,
+                    "width": 720,
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD"
+                  },
+                  {
+                    "id": 443370,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "codec": "aac",
+                    "index": 1,
+                    "channels": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 83880,
+            "duration": 180000,
+            "bitrate": 750,
+            "width": 480,
+            "height": 206,
+            "aspectRatio": 2.35,
+            "audioCodec": "aac",
+            "videoCodec": "h264",
+            "videoResolution": "sd",
+            "container": "mp4",
+            "optimizedForStreaming": 1,
+            "protocol": "mp4",
+            "premium": true,
+            "hasVoiceActivity": false,
+            "Part": [
+              {
+                "id": 83880,
+                "duration": 180000,
+                "container": "mp4",
+                "key": "/services/iva/assets/9000007/video.mp4?fmt=4&bitrate=750",
+                "Stream": [
+                  {
+                    "id": 443371,
+                    "streamType": 1,
+                    "codec": "h264",
+                    "index": 0,
+                    "bitrate": 750,
+                    "height": 206,
+                    "width": 480,
+                    "displayTitle": "SD",
+                    "extendedDisplayTitle": "SD"
+                  },
+                  {
+                    "id": 443372,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "codec": "aac",
+                    "index": 1,
+                    "channels": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "displayTitle": "English (AAC Stereo)",
+                    "extendedDisplayTitle": "English (AAC Stereo)"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 10",
+            "type": "coverPoster",
+            "url": "/library/metadata/47675/thumb/1700000000"
+          },
+          {
+            "alt": "Title 10",
+            "type": "background",
+            "url": "/library/metadata/47675/art/1700000000"
+          }
+        ]
+      }
+    ]
+  }
+}

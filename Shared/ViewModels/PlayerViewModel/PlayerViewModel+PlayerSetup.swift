@@ -34,7 +34,11 @@ extension PlayerViewModel {
         // default (the #341/#342 Auto-cap work). An unexplained transcode is
         // almost always this value, and it was previously only visible in the
         // JellyfinClient log, disconnected from the play attempt it belonged to.
-        if effectiveBitrate == nil {
+        // Adaptive Auto (measured caps, constrained retries, upward
+        // renegotiation) is Jellyfin-only. On Plex, Auto sends no cap and
+        // Plex's own decision call picks the stream.
+        let adaptiveQuality = client.capabilities.adaptiveQuality
+        if effectiveBitrate == nil, adaptiveQuality {
             // Auto on a remote server whose probe hasn't landed: wait briefly
             // rather than lock the session to the unmeasured default. A later
             // item or quality change reads the measured cap either way.
@@ -46,8 +50,11 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("item", item.id),
             PlayerDiagnostics.field("itemType", item.type?.rawValue),
             PlayerDiagnostics.field("requestedBitrate", effectiveBitrate),
-            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? bandwidth.cap),
-            PlayerDiagnostics.field("capSource", effectiveBitrate != nil ? "explicit" : bandwidth.capSource),
+            // Plex has no Auto cap: its (0) bandwidth cap is never in force.
+            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)),
+            PlayerDiagnostics.field(
+                "capSource", effectiveBitrate != nil ? "explicit" : (adaptiveQuality ? bandwidth.capSource : "none")
+            ),
             PlayerDiagnostics.field("measuredBitrate", bandwidth.measuredBitrate),
             PlayerDiagnostics.field("localServer", bandwidth.isLocalServer),
             PlayerDiagnostics.field("sustainedBitrate", bandwidth.sustainedBitrate),
@@ -85,7 +92,7 @@ extension PlayerViewModel {
                 maxWidth: maxWidth,
                 // A burn-in is a transcode by definition, so it beats Force
                 // Direct Play the same way an explicit quality pick does.
-                forceDirectPlay: playbackSettings.forceDirectPlay && !tracks.burnsInSubtitle,
+                forceDirectPlay: playbackSettings.forceDirectPlay && !tracks.carriesSubtitleInStream,
                 forceTranscode: forceTranscode,
                 allowVideoStreamCopy: allowVideoStreamCopy,
                 allowAudioStreamCopy: audioStreamCopyAllowed,
@@ -124,7 +131,7 @@ extension PlayerViewModel {
         // (no transcodingUrl, or cap >= source), so a wired/fast client keeps
         // native 4K; explicit quality picks and forceTranscode are untouched.
         var requestedBitrateCap: Int?
-        if effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
+        if adaptiveQuality, effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
            let source = playbackInfo.mediaSources?.first,
            source.transcodingUrl?.isEmpty == false,
            let override = PlaybackSelection.constrainedAutoOverride(
@@ -153,8 +160,9 @@ extension PlayerViewModel {
             noteLoadProgress()
         }
 
-        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? bandwidth.cap
-        activeCapIsUnmeasuredDefault = effectiveBitrate == nil && !bandwidth.isMeasured
+        // Plex reports no Auto cap (0): its Auto stream is uncapped (nil).
+        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)
+        activeCapIsUnmeasuredDefault = adaptiveQuality && effectiveBitrate == nil && !bandwidth.isMeasured
 
         guard let mediaSource = playbackInfo.mediaSources?.first else {
             diagFailure(.playbackInfoResponse, [
@@ -230,11 +238,18 @@ extension PlayerViewModel {
         try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
         playSessionId = playbackInfo.playSessionId
         currentMediaSource = mediaSource
-        activeTrackRequest = tracks
+        activeTrackRequest = Self.appliedTracks(requested: tracks, source: mediaSource)
+        let requestedSubtitle = tracks.subtitleStreamIndex
+        if requestedSubtitle >= 0, activeTrackRequest?.subtitleStreamIndex != requestedSubtitle,
+           selectedSubtitleTrackId == "\(requestedSubtitle)" {
+            // The server kept its stored tracks: the menu must not tick a
+            // subtitle the stream doesn't carry.
+            selectedSubtitleTrackId = "off"
+        }
         readingsMeasureLink = PlaybackSelection.readingsMeasureLink(
             isTranscode: mediaSource.transcodingUrl?.isEmpty == false,
             transcodeReasons: mediaSource.transcodeReasons,
-            burnsInSubtitle: tracks.burnsInSubtitle,
+            carriesSubtitleInStream: tracks.carriesSubtitleInStream,
             allowVideoStreamCopy: allowVideoStreamCopy
         )
         videoResolution = mediaSource.videoResolution
@@ -308,8 +323,19 @@ extension PlayerViewModel {
 
     /// The audio and subtitle streams this session wants from the server,
     /// resolved against `streams` (#590, #595).
+    /// The tracks the stream really carries. A server that reports what it
+    /// applied (Plex, whose track pick can be refused) wins over the
+    /// request; Jellyfin always honours the request, so it stands.
+    static func appliedTracks(requested: StreamTrackRequest, source: MediaSourceInfo) -> StreamTrackRequest {
+        guard let subtitle = source.appliedSubtitleStreamIndex else { return requested }
+        var applied = requested
+        applied.audioStreamIndex = source.defaultAudioStreamIndex
+        applied.subtitleStreamIndex = subtitle
+        return applied
+    }
+
     func trackRequest(mediaSourceId: String, streams: [MediaStream]) -> StreamTrackRequest {
-        PlaybackSelection.streamTrackRequest(
+        var request = PlaybackSelection.streamTrackRequest(
             mediaSourceId: mediaSourceId,
             streams: streams,
             audio: sessionAudioPreference.map {
@@ -322,7 +348,36 @@ extension PlayerViewModel {
                     displayTitle: $0.displayTitle,
                     isExternal: $0.isExternal
                 )
-            }
+            },
+            burnsIn: subtitleTravelsInStream
         )
+        if let index = preferredInStreamTextSubtitle(in: streams, audioStreamIndex: request.audioStreamIndex) {
+            request.subtitleStreamIndex = index
+        }
+        request.clearsStoredSubtitle = clearsStoredSubtitle
+        return request
+    }
+
+    /// Plex only: with subtitles on and no pick this session, the Settings
+    /// preference may land on an embedded text track, which only the stream
+    /// can carry (a segmented WebVTT rendition, no re-encode). It is asked for
+    /// in the first request, so "subtitles on" holds without a rebuild;
+    /// `applyPreferredSubtitles` then selects it. Never a burn-in, and never
+    /// on Jellyfin (its text tracks are sideloaded VTT). The audio-language
+    /// hint matches `playingAudioLanguageHint` (the requested audio stream,
+    /// else the first), so both picks land on the same forced track.
+    private func preferredInStreamTextSubtitle(in streams: [MediaStream], audioStreamIndex: Int?) -> Int? {
+        let audio = streams.filter { $0.type == "Audio" }
+        let audioLanguage = (audio.first { $0.index == audioStreamIndex } ?? audio.first)?.language
+        guard client.kind == .plex, sessionSubtitlePreference == nil, playbackSettings.subtitlesEnabled,
+              let preferred = PlaybackSelection.preferredSubtitleStream(
+                from: streams.filter { $0.type == "Subtitle" },
+                preferredLanguage: playbackSettings.preferredSubtitleLanguage,
+                subtitlesEnabled: true,
+                audioLanguage: audioLanguage,
+                burnsIn: subtitleBurnsIn
+              ),
+              subtitleTravelsInStream(preferred) else { return nil }
+        return preferred.index
     }
 }

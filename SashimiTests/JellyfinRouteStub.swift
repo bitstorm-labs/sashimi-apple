@@ -12,6 +12,7 @@ final class JellyfinRouteStub: URLProtocol {
         let path: String
         let query: [String: String]
         let body: Data?
+        var headers: [String: String] = [:]
     }
 
     nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
@@ -48,13 +49,13 @@ final class JellyfinRouteStub: URLProtocol {
         let delay = Self.lock.withLock { Self.delays["\(method) \(url.path)"] ?? 0 }
         if Self.lock.withLock({ Self.transportFailures.contains("\(method) \(url.path)") }) {
             Self.lock.withLock {
-                Self.recorded.append(Recorded(host: url.host ?? "", url: url.absoluteString, method: method, path: url.path, query: query, body: body))
+                Self.recorded.append(Recorded(host: url.host ?? "", url: url.absoluteString, method: method, path: url.path, query: query, body: body, headers: request.allHTTPHeaderFields ?? [:]))
             }
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
             return
         }
         let (status, text) = Self.lock.withLock {
-            Self.recorded.append(Recorded(host: url.host ?? "", url: url.absoluteString, method: method, path: url.path, query: query, body: body))
+            Self.recorded.append(Recorded(host: url.host ?? "", url: url.absoluteString, method: method, path: url.path, query: query, body: body, headers: request.allHTTPHeaderFields ?? [:]))
             let key = "\(method) \(url.path)"
             if var answers = Self.sequences[key], let first = answers.first {
                 if answers.count > 1 { answers.removeFirst() }

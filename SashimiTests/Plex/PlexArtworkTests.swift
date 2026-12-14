@@ -1,0 +1,275 @@
+import XCTest
+@testable import Sashimi
+
+/// Plex artwork goes through `/photo/:/transcode`; the token rides in a
+/// request header (set by `SashimiImagePipeline`), never in the URL.
+final class PlexArtworkTests: XCTestCase {
+    private let suite = "PlexArtworkTests-\(UUID().uuidString)"
+    private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
+    private let base = "https://plex.example:32400"
+    private var savedServers: Any?
+    private var savedServerURL: Any?
+    private var savedActiveID: Any?
+    private var savedLegacyToken: String?
+    private var keychainToClean: [String] = []
+
+    override func setUp() {
+        super.setUp()
+        savedServers = UserDefaults.standard.object(forKey: "servers")
+        savedServerURL = UserDefaults.standard.object(forKey: "serverURL")
+        savedActiveID = UserDefaults.standard.object(forKey: "activeServerId")
+        savedLegacyToken = KeychainHelper.get(forKey: "accessToken")
+    }
+
+    override func tearDown() {
+        if let savedServers {
+            UserDefaults.standard.set(savedServers, forKey: "servers")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "servers")
+        }
+        for (key, value) in [("serverURL", savedServerURL), ("activeServerId", savedActiveID)] {
+            if let value {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        if let savedLegacyToken {
+            _ = KeychainHelper.save(savedLegacyToken, forKey: "accessToken")
+        } else {
+            _ = KeychainHelper.delete(forKey: "accessToken")
+        }
+        for key in keychainToClean { _ = KeychainHelper.delete(forKey: key) }
+        keychainToClean = []
+        defaults.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private func makeClient() throws -> PlexClient {
+        PlexClient(
+            serverID: "server-1", baseURL: try XCTUnwrap(URL(string: base)), token: "server-token",
+            accountUUID: "account-uuid", machineIdentifier: "machine-1", defaults: defaults
+        )
+    }
+
+    private func query(_ url: URL?) throws -> [String: String] {
+        let url = try XCTUnwrap(url)
+        let items = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+    }
+
+    func testPosterURLUsesPhotoTranscodeWithTag() throws {
+        let url = try XCTUnwrap(try makeClient().syncImageURL(
+            itemId: "7", imageType: "Primary", maxWidth: 400, tag: "1699", serverURL: nil))
+        XCTAssertEqual(url.host, "plex.example")
+        XCTAssertEqual(url.path, "/photo/:/transcode")
+        let params = try query(url)
+        XCTAssertEqual(params["width"], "400")
+        XCTAssertEqual(params["height"], "600")
+        XCTAssertEqual(params["minSize"], "1")
+        XCTAssertEqual(params["upscale"], "1")
+        XCTAssertEqual(params["url"], "/library/metadata/7/thumb/1699")
+    }
+
+    func testUntaggedURLOmitsTagSegment() throws {
+        let url = try makeClient().syncImageURL(itemId: "7", imageType: "Primary", maxWidth: 200, tag: nil, serverURL: nil)
+        XCTAssertEqual(try query(url)["url"], "/library/metadata/7/thumb")
+    }
+
+    func testBackdropUsesArtWithSixteenNine() throws {
+        let client = try makeClient()
+        for type in ["Backdrop", "Thumb"] {
+            let params = try query(client.syncImageURL(itemId: "7", imageType: type, maxWidth: 1920, tag: "5", serverURL: nil))
+            XCTAssertEqual(params["height"], "1080")
+            XCTAssertEqual(params["url"], "/library/metadata/7/art/5")
+        }
+    }
+
+    func testLogoUsesClearLogoWithHalfHeight() throws {
+        let params = try query(makeClient().syncImageURL(itemId: "7", imageType: "Logo", maxWidth: 600, tag: "9", serverURL: nil))
+        XCTAssertEqual(params["height"], "300")
+        XCTAssertEqual(params["url"], "/library/metadata/7/clearLogo/9")
+    }
+
+    func testUnknownImageTypeReturnsNil() throws {
+        XCTAssertNil(try makeClient().syncImageURL(itemId: "7", imageType: "Banner", maxWidth: 400, tag: nil, serverURL: nil))
+    }
+
+    func testServerURLOverrideWinsAndRepointIsFollowed() async throws {
+        let client = try makeClient()
+        let other = try XCTUnwrap(URL(string: "https://other.example:32400"))
+        XCTAssertEqual(client.syncImageURL(itemId: "7", imageType: "Primary", maxWidth: 100, tag: nil, serverURL: other)?.host,
+                       "other.example")
+        await client.repoint(baseURL: other)
+        XCTAssertEqual(client.syncImageURL(itemId: "7", imageType: "Primary", maxWidth: 100, tag: nil, serverURL: nil)?.host,
+                       "other.example")
+    }
+
+    func testPersonThumbAbsoluteURLReturnedAsIs() throws {
+        let client = try makeClient()
+        let thumb = "https://metadata-static.plex.tv/people/abc.jpg"
+        XCTAssertEqual(client.personImageURL(personId: "Some Actor", maxWidth: 150, tag: thumb, serverURL: nil)?.absoluteString, thumb)
+        XCTAssertNil(client.personImageURL(personId: "Some Actor", maxWidth: 150, tag: nil, serverURL: nil))
+        XCTAssertNil(client.personImageURL(personId: "Some Actor", maxWidth: 150, tag: "not-a-url", serverURL: nil))
+    }
+
+    func testImageURLHasNoToken() throws {
+        let url = try XCTUnwrap(try makeClient().syncImageURL(
+            itemId: "7", imageType: "Primary", maxWidth: 400, tag: "1", serverURL: nil))
+        XCTAssertFalse(url.absoluteString.contains("X-Plex-Token"))
+        XCTAssertFalse(url.absoluteString.contains("server-token"))
+    }
+
+    // MARK: - Pipeline credentials
+
+    private func plexServer(
+        id: String, url: String? = nil, connections: [PlexConnectionInfo] = [], lastGood: URL? = nil
+    ) throws -> ServerConfig {
+        ServerConfig(
+            id: id, name: id, url: try XCTUnwrap(URL(string: url ?? base)), username: "owner", userId: "u",
+            kind: .plex,
+            plex: PlexServerInfo(machineIdentifier: "m-\(id)", accountUUID: "a", isOwned: true, sourceTitle: nil,
+                                 connections: connections, lastGoodURI: lastGood)
+        )
+    }
+
+    private func save(_ servers: [ServerConfig], tokens: [String: String]) throws {
+        UserDefaults.standard.set(try JSONEncoder().encode(servers), forKey: "servers")
+        for (id, token) in tokens {
+            XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken.\(id)"))
+            keychainToClean.append("accessToken.\(id)")
+        }
+    }
+
+    private func savePlexServer(id: String, token: String) throws {
+        try save([plexServer(id: id)], tokens: [id: token])
+    }
+
+    private func headers(_ urlString: String) throws -> (plex: String?, emby: String?) {
+        let request = SashimiImagePipeline.request(url: try XCTUnwrap(URL(string: urlString))).urlRequest
+        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.value(forHTTPHeaderField: "X-Emby-Token"))
+    }
+
+    private func setLegacy(url: String, token: String) {
+        UserDefaults.standard.set(url, forKey: "serverURL")
+        XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken"))
+    }
+
+    func testPipelineSendsPlexTokenForPlexServer() throws {
+        try savePlexServer(id: "plex-art", token: "plex-tok")
+        let url = try XCTUnwrap(URL(string: "\(base)/photo/:/transcode?width=1"))
+
+        let unscoped = SashimiImagePipeline.request(url: url).urlRequest
+        XCTAssertEqual(unscoped?.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
+        XCTAssertNil(unscoped?.value(forHTTPHeaderField: "X-Emby-Token"))
+
+        let scoped = SashimiImagePipeline.request(url: url, serverID: "plex-art").urlRequest
+        XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
+        XCTAssertNil(scoped?.value(forHTTPHeaderField: "X-Emby-Token"))
+    }
+
+    // MARK: - Credential selection
+
+    func testUnmatchedPlexTVURLGetsNoCredentialEvenWithLegacyToken() throws {
+        try save([], tokens: [:])
+        setLegacy(url: "https://jf.example:8920", token: "legacy-tok")
+        let result = try headers("https://metadata-static.plex.tv/people/abc.jpg")
+        XCTAssertNil(result.emby)
+        XCTAssertNil(result.plex)
+    }
+
+    func testLegacyTokenOnlyForLegacyServerOrigin() throws {
+        try save([], tokens: [:])
+        setLegacy(url: "https://jf.example:8920/base", token: "legacy-tok")
+        XCTAssertEqual(try headers("https://jf.example:8920/base/Items/a/Images/Primary").emby, "legacy-tok")
+        XCTAssertNil(try headers("https://elsewhere.example/img.jpg").emby)
+        XCTAssertNil(try headers("https://abc.1-2-3-4.plex.direct:32400/photo").emby)
+        XCTAssertNil(try headers("https://jf.example:9999/x").emby, "different port is a different origin")
+    }
+
+    func testJellyfinSavedServerStillGetsEmbyToken() throws {
+        let server = ServerConfig(id: "jf-art", name: "jf", url: try XCTUnwrap(URL(string: "https://jf.example:8920")),
+                                  username: "u", userId: "u")
+        try save([server], tokens: ["jf-art": "jf-tok"])
+        let result = try headers("https://jf.example:8920/Items/a/Images/Primary")
+        XCTAssertEqual(result.emby, "jf-tok")
+        XCTAssertNil(result.plex)
+    }
+
+    func testRepointedPlexServerKeepsItsTokenOnTheNewAddress() async throws {
+        try savePlexServer(id: "plex-repoint", token: "plex-tok")
+        let client = PlexClient(
+            serverID: "plex-repoint", baseURL: try XCTUnwrap(URL(string: base)), token: "t",
+            accountUUID: "a", machineIdentifier: "m", defaults: defaults)
+        let relay = "https://relay.example:8443"
+        XCTAssertNil(try headers("\(relay)/photo/:/transcode").plex, "not yet known")
+        await client.repoint(baseURL: try XCTUnwrap(URL(string: relay)))
+        XCTAssertEqual(try headers("\(relay)/photo/:/transcode").plex, "plex-tok")
+        XCTAssertNil(try headers("\(relay)/photo/:/transcode").emby)
+    }
+
+    func testPlexDirectAndRelayConnectionURIsMatch() throws {
+        let direct = try XCTUnwrap(URL(string: "https://192-0-2-5.abc.plex.direct:32400"))
+        let relay = try XCTUnwrap(URL(string: "https://192-0-2-9.abc.plex.direct:8443"))
+        let server = try plexServer(id: "plex-multi", connections: [
+            PlexConnectionInfo(uri: direct, isLocal: false, isRelay: false),
+            PlexConnectionInfo(uri: relay, isLocal: false, isRelay: true)
+        ])
+        try save([server], tokens: ["plex-multi": "multi-tok"])
+        XCTAssertEqual(try headers("\(direct.absoluteString)/photo/:/transcode").plex, "multi-tok")
+        XCTAssertEqual(try headers("\(relay.absoluteString)/photo/:/transcode").plex, "multi-tok")
+    }
+
+    func testTwoServersOneOriginSendNoCredential() throws {
+        let one = try plexServer(id: "plex-a")
+        let two = try plexServer(id: "plex-b")
+        try save([one, two], tokens: ["plex-a": "tok-a", "plex-b": "tok-b"])
+        let result = try headers("\(base)/photo/:/transcode")
+        XCTAssertNil(result.plex)
+        XCTAssertNil(result.emby)
+        // An explicit server scope still picks its own credential.
+        let scoped = SashimiImagePipeline.request(
+            url: try XCTUnwrap(URL(string: "\(base)/photo/:/transcode")), serverID: "plex-b").urlRequest
+        XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Plex-Token"), "tok-b")
+    }
+
+    func testMatchRanksByTheAddressThatMatchedNotServerURL() throws {
+        // `deep` lists a long path as its url but matches the request through a
+        // root connection URI; `shallow` has the more specific matching path.
+        let rootConn = PlexConnectionInfo(uri: try XCTUnwrap(URL(string: base)), isLocal: true, isRelay: false)
+        let deep = try plexServer(id: "plex-deep", url: "https://deep.example/a/b/c/d", connections: [rootConn])
+        let shallow = try plexServer(id: "plex-shallow", url: "\(base)/x")
+        try save([deep, shallow], tokens: ["plex-deep": "deep-tok", "plex-shallow": "shallow-tok"])
+        XCTAssertEqual(try headers("\(base)/x/photo").plex, "shallow-tok")
+    }
+
+    func testLegacyServerURLOnPlexHostNeverGetsLegacyCredential() throws {
+        try save([], tokens: [:])
+        setLegacy(url: "https://abc.192-0-2-5.plex.direct:32400", token: "legacy-tok")
+        let result = try headers("https://abc.192-0-2-5.plex.direct:32400/photo/:/transcode")
+        XCTAssertNil(result.emby)
+        XCTAssertNil(result.plex)
+    }
+
+    func testSameJellyfinServerSavedForTwoUsersStillGetsActiveUsersToken() throws {
+        let url = try XCTUnwrap(URL(string: "https://jf.example:8920"))
+        let alice = ServerConfig(id: "jf-alice", name: "jf", url: url, username: "alice", userId: "ua")
+        let bob = ServerConfig(id: "jf-bob", name: "jf", url: url, username: "bob", userId: "ub")
+        try save([alice, bob], tokens: ["jf-alice": "alice-tok", "jf-bob": "bob-tok"])
+        UserDefaults.standard.set("jf-bob", forKey: "activeServerId")
+        let active = try headers("https://jf.example:8920/Items/a/Images/Primary")
+        XCTAssertEqual(active.emby, "bob-tok")
+        XCTAssertNil(active.plex)
+        UserDefaults.standard.removeObject(forKey: "activeServerId")
+        XCTAssertEqual(try headers("https://jf.example:8920/Items/a/Images/Primary").emby, "alice-tok",
+                       "no active server: the first saved, as before")
+    }
+
+    func testJellyfinAndPlexOnOneOriginSendNoCredential() throws {
+        let jf = ServerConfig(id: "jf-mix", name: "jf", url: try XCTUnwrap(URL(string: base)), username: "u", userId: "u")
+        try save([jf, try plexServer(id: "plex-mix")], tokens: ["jf-mix": "j", "plex-mix": "p"])
+        let result = try headers("\(base)/x")
+        XCTAssertNil(result.emby)
+        XCTAssertNil(result.plex)
+    }
+}

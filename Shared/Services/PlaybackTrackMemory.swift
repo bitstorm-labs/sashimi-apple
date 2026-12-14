@@ -51,11 +51,17 @@ struct PlaybackTrackMemory {
     /// brought it back with subtitles off. A session that ended with no pick
     /// is recorded too, so turning subtitles off sticks the same way.
     func remember(itemID: String, seriesID: String? = nil, subtitle: Subtitle?, audio: Audio?) {
+        remember(key: itemID, seriesKey: seriesID.map { Self.seriesKey($0) }, subtitle: subtitle, audio: audio)
+    }
+
+    /// `remember` under keys from `key(itemID:serverID:kind:)` and
+    /// `seriesKey(seriesID:serverID:kind:)`.
+    func remember(key: String, seriesKey: String?, subtitle: Subtitle?, audio: Audio?) {
         var entries = load()
         let entry = Entry(subtitle: subtitle, audio: audio, savedAt: now())
-        entries[itemID] = entry
-        if let seriesID {
-            entries[Self.seriesKey(seriesID)] = entry
+        entries[key] = entry
+        if let seriesKey {
+            entries[seriesKey] = entry
         }
         save(entries)
     }
@@ -64,8 +70,14 @@ struct PlaybackTrackMemory {
     /// Nil when the most recent record holds no pick at all: the viewer
     /// turned them off, and the Settings preference decides.
     func recall(itemID: String, seriesID: String? = nil) -> Entry? {
+        recall(key: itemID, seriesKey: seriesID.map { Self.seriesKey($0) })
+    }
+
+    /// `recall` under keys from `key(itemID:serverID:kind:)` and
+    /// `seriesKey(seriesID:serverID:kind:)`.
+    func recall(key: String, seriesKey: String?) -> Entry? {
         let entries = load()
-        let candidates = [entries[itemID], seriesID.flatMap { entries[Self.seriesKey($0)] }]
+        let candidates = [entries[key], seriesKey.flatMap { entries[$0] }]
             .compactMap { $0 }
             .filter { now().timeIntervalSince($0.savedAt) < Self.lifetime }
         guard let latest = candidates.max(by: { $0.savedAt < $1.savedAt }),
@@ -75,6 +87,24 @@ struct PlaybackTrackMemory {
 
     /// Series share the dictionary with items; Jellyfin ids never contain ":".
     private static func seriesKey(_ seriesID: String) -> String { "series:\(seriesID)" }
+
+    /// An item's key. Jellyfin ids are unique across servers and stay as they
+    /// are (existing memory keeps working); Plex `ratingKey`s are small
+    /// integers that repeat across servers, so they are scoped by server.
+    static func key(itemID: String, serverID: String?, kind: ServerKind) -> String {
+        switch kind {
+        case .jellyfin: return itemID
+        case .plex: return "plex:\(serverID ?? ""):\(itemID)"
+        }
+    }
+
+    /// A series' key, scoped the same way.
+    static func seriesKey(seriesID: String, serverID: String?, kind: ServerKind) -> String {
+        switch kind {
+        case .jellyfin: return seriesKey(seriesID)
+        case .plex: return "plex:\(serverID ?? ""):series:\(seriesID)"
+        }
+    }
 
     private func load() -> [String: Entry] {
         guard let data = defaults.data(forKey: Self.defaultsKey),

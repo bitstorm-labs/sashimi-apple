@@ -1,0 +1,20 @@
+{
+  "id": 1,
+  "uuid": "114c62421aeb44f1",
+  "username": "owner",
+  "title": "owner",
+  "email": "owner",
+  "friendlyName": "owner",
+  "thumb": "https://plex.tv/users/0000000000000000/avatar",
+  "authToken": "REDACTED",
+  "locale": null,
+  "home": false,
+  "homeAdmin": false,
+  "restricted": false,
+  "protected": false,
+  "subscription": {
+    "active": true,
+    "status": "Active",
+    "plan": "fixture"
+  }
+}

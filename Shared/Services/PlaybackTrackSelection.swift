@@ -19,9 +19,14 @@ struct StreamTrackRequest: Equatable {
     /// Nil leaves the choice to the server (the user's server-side default).
     var audioStreamIndex: Int?
     var subtitleStreamIndex: Int = StreamTrackRequest.noSubtitle
+    /// The viewer turned an in-stream subtitle off, so a server that stores
+    /// track picks (Plex) is told "no subtitle". Without it, a request naming
+    /// no subtitle leaves the server's stored subtitle pick alone.
+    var clearsStoredSubtitle = false
 
-    /// Whether the server is being asked to burn a subtitle into the picture.
-    var burnsInSubtitle: Bool { subtitleStreamIndex >= 0 }
+    /// Whether the server is being asked to put a subtitle into the stream:
+    /// burned into the picture, or (Plex) a segmented WebVTT rendition.
+    var carriesSubtitleInStream: Bool { subtitleStreamIndex >= 0 }
 }
 
 extension PlaybackSelection {
@@ -97,7 +102,14 @@ extension PlaybackSelection {
     /// otherwise `noSubtitle`. Only an explicit pick this session burns in; the
     /// Settings preference never does (see `preferredSubtitleStream`), because
     /// a burn-in is a full video re-encode.
-    static func burnInSubtitleIndex(in streams: [MediaStream], session: SubtitleIntent?) -> Int {
+    /// `burnsIn` says which streams only a burn-in can show: image formats
+    /// on Jellyfin (the default); on Plex also styled ASS/SSA
+    /// (`PlexClient.burnsIn`).
+    static func burnInSubtitleIndex(
+        in streams: [MediaStream],
+        session: SubtitleIntent?,
+        burnsIn: (MediaStream) -> Bool = isImageSubtitle
+    ) -> Int {
         guard let session,
               let match = matchingSubtitleStream(
                 in: streams.filter { $0.type == "Subtitle" },
@@ -105,7 +117,7 @@ extension PlaybackSelection {
                 displayTitle: session.displayTitle,
                 isExternal: session.isExternal
               ),
-              isImageSubtitle(match),
+              burnsIn(match),
               let index = match.index else { return StreamTrackRequest.noSubtitle }
         return index
     }
@@ -117,12 +129,13 @@ extension PlaybackSelection {
         streams: [MediaStream],
         audio: AudioIntent?,
         preferredAudioLanguage: String,
-        subtitle: SubtitleIntent?
+        subtitle: SubtitleIntent?,
+        burnsIn: (MediaStream) -> Bool = isImageSubtitle
     ) -> StreamTrackRequest {
         StreamTrackRequest(
             mediaSourceId: mediaSourceId,
             audioStreamIndex: audioStreamIndex(in: streams, session: audio, preferredLanguage: preferredAudioLanguage),
-            subtitleStreamIndex: burnInSubtitleIndex(in: streams, session: subtitle)
+            subtitleStreamIndex: burnInSubtitleIndex(in: streams, session: subtitle, burnsIn: burnsIn)
         )
     }
 
@@ -140,5 +153,26 @@ extension PlaybackSelection {
             || sent.subtitleStreamIndex != resolved.subtitleStreamIndex { return true }
         guard let wanted = resolved.audioStreamIndex, wanted != sent.audioStreamIndex else { return false }
         return wanted != serverAudioStreamIndex
+    }
+}
+
+extension PlaybackSelection {
+    /// One option of an HLS stream's legible group, as the selection needs it.
+    struct LegibleCandidate: Equatable {
+        let language: String?
+        let isForcedOnly: Bool
+    }
+
+    /// Which legible option shows a subtitle the stream itself carries
+    /// (Plex's segmented WebVTT rendition): the one in the track's language,
+    /// a full track before a forced-only one; else the only full track. Nil
+    /// when the stream carries none.
+    static func inStreamLegibleOptionIndex(_ options: [LegibleCandidate], language: String?) -> Int? {
+        let full = options.indices.filter { !options[$0].isForcedOnly }
+        if let language, !language.isEmpty {
+            let matching = options.indices.filter { languagesMatch(options[$0].language, language) }
+            if let index = matching.first(where: { !options[$0].isForcedOnly }) ?? matching.first { return index }
+        }
+        return full.count == 1 ? full.first : nil
     }
 }

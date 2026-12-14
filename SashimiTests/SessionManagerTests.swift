@@ -240,6 +240,8 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertNil(manager.currentUser)
         XCTAssertNil(manager.serverURL)
         XCTAssertEqual(manager.logoutReason, .userInitiated)
+        // Finish the async teardown here, not inside the next test.
+        await manager.pendingTeardown?.value
     }
 
     @MainActor
@@ -250,6 +252,7 @@ final class SessionManagerTests: XCTestCase {
 
         XCTAssertEqual(manager.logoutReason, .sessionExpired)
         XCTAssertFalse(manager.isAuthenticated)
+        await manager.pendingTeardown?.value
     }
 
     /// Regression: signing out with a second server saved used to silently
@@ -263,8 +266,7 @@ final class SessionManagerTests: XCTestCase {
         let manager = SessionManager.shared
 
         manager.logout(reason: .userInitiated)
-        // Let the teardown task run.
-        try await Task.sleep(for: .milliseconds(50))
+        await manager.pendingTeardown?.value
 
         XCTAssertFalse(manager.isAuthenticated,
                        "Sign-out must not leave the app authenticated against a successor server")

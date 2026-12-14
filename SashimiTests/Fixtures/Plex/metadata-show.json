@@ -1,0 +1,272 @@
+{
+  "MediaContainer": {
+    "size": 1,
+    "allowSync": true,
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 2,
+    "librarySectionTitle": "TV Shows",
+    "librarySectionUUID": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+    "Metadata": [
+      {
+        "ratingKey": "47781",
+        "key": "/library/metadata/47781/children",
+        "guid": "plex://show/96c1c1846ded2996f5813c37",
+        "slug": "title-5",
+        "studio": "Studio",
+        "type": "show",
+        "title": "Title 13",
+        "librarySectionTitle": "TV Shows",
+        "librarySectionID": 2,
+        "librarySectionKey": "/library/sections/2",
+        "contentRating": "TV-MA",
+        "contentRatingAge": 15,
+        "summary": "A summary.",
+        "index": 1,
+        "audienceRating": 7.0,
+        "year": 2026,
+        "thumb": "/library/metadata/47781/thumb/1700000000",
+        "art": "/library/metadata/47781/art/1700000000",
+        "duration": 2100000,
+        "originallyAvailableAt": "2026-01-01",
+        "leafCount": 6,
+        "viewedLeafCount": 2,
+        "childCount": 1,
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "primaryExtraKey": "/library/metadata/48081",
+        "Image": [
+          {
+            "alt": "Title 13",
+            "type": "coverPoster",
+            "url": "/library/metadata/47781/thumb/1700000000"
+          },
+          {
+            "alt": "Title 13",
+            "type": "background",
+            "url": "/library/metadata/47781/art/1700000000"
+          },
+          {
+            "alt": "Title 13",
+            "type": "clearLogo",
+            "url": "/library/metadata/47781/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 13",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/47781/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Genre": [
+          {
+            "id": 35,
+            "filter": "genre=35",
+            "tag": "Science Fiction"
+          },
+          {
+            "id": 882,
+            "filter": "genre=882",
+            "tag": "Animation"
+          },
+          {
+            "id": 186,
+            "filter": "genre=186",
+            "tag": "Action"
+          },
+          {
+            "id": 9976,
+            "filter": "genre=9976",
+            "tag": "Western"
+          },
+          {
+            "id": 591,
+            "filter": "genre=591",
+            "tag": "Fantasy"
+          },
+          {
+            "id": 17199,
+            "filter": "genre=17199",
+            "tag": "Sci-Fi & Fantasy"
+          },
+          {
+            "id": 17529,
+            "filter": "genre=17529",
+            "tag": "Mini-Series"
+          },
+          {
+            "id": 36,
+            "filter": "genre=36",
+            "tag": "Drama"
+          }
+        ],
+        "Country": [
+          {
+            "id": 25927,
+            "filter": "country=25927",
+            "tag": "Republic of Korea"
+          },
+          {
+            "id": 130,
+            "filter": "country=130",
+            "tag": "United States of America"
+          }
+        ],
+        "Guid": [
+          {
+            "id": "imdb://tt9000011"
+          },
+          {
+            "id": "tmdb://9000012"
+          },
+          {
+            "id": "tvdb://9000013"
+          }
+        ],
+        "Rating": [
+          {
+            "image": "imdb://image.rating",
+            "value": 7.0,
+            "type": "audience"
+          },
+          {
+            "image": "rottentomatoes://image.rating.ripe",
+            "value": 7.0,
+            "type": "critic"
+          },
+          {
+            "image": "rottentomatoes://image.rating.upright",
+            "value": 7.0,
+            "type": "audience"
+          },
+          {
+            "image": "themoviedb://image.rating",
+            "value": 7.0,
+            "type": "audience"
+          }
+        ],
+        "Role": [
+          {
+            "id": 5251,
+            "filter": "actor=5251",
+            "tag": "Person 80",
+            "tagKey": "f4e5a36ac995181d3c10cb6a",
+            "role": "Character 54",
+            "thumb": "https://metadata-static.plex.tv/fixture/dca5fa8d0d5475a378214026da51cd60.jpg"
+          },
+          {
+            "id": 79884,
+            "filter": "actor=79884",
+            "tag": "Person 81",
+            "tagKey": "5f6f1f9d3358e8912c8375d2",
+            "role": "Character 55",
+            "thumb": "https://metadata-static.plex.tv/fixture/57ce0d6520100bec7732882c313242bb.jpg"
+          },
+          {
+            "id": 14533,
+            "filter": "actor=14533",
+            "tag": "Person 82",
+            "tagKey": "4a500d8dd5bf3d0e7b72fe2f",
+            "role": "Character 56",
+            "thumb": "https://metadata-static.plex.tv/fixture/3dae24b431844bfe685202c9fdf1e3eb.jpg"
+          },
+          {
+            "id": 118476,
+            "filter": "actor=118476",
+            "tag": "Person 83",
+            "tagKey": "2799e5aab03885efa6e5bd64",
+            "role": "Character 57",
+            "thumb": "https://metadata-static.plex.tv/fixture/1420d04f6a0621f8cdf30a9650cb9100.jpg"
+          },
+          {
+            "id": 58583,
+            "filter": "actor=58583",
+            "tag": "Person 84",
+            "tagKey": "141823b61478f175da548007",
+            "role": "Character 58",
+            "thumb": "https://metadata-static.plex.tv/fixture/f3a5c917b0beb8cce10b7eee2a9203a2.jpg"
+          },
+          {
+            "id": 161035,
+            "filter": "actor=161035",
+            "tag": "Person 85",
+            "tagKey": "7ff779c5f236acbae1d68cf1",
+            "role": "Character 59",
+            "thumb": "https://metadata-static.plex.tv/fixture/2b8d0cad54b5143b92223c7ceeabfd94.jpg"
+          },
+          {
+            "id": 195734,
+            "filter": "actor=195734",
+            "tag": "Person 86",
+            "tagKey": "72d09bcb70c2a2abbdff89b3",
+            "role": "Character 60"
+          },
+          {
+            "id": 3351,
+            "filter": "actor=3351",
+            "tag": "Person 87",
+            "tagKey": "7fbb8f7f1e4c42b0b668f8b8",
+            "role": "Character 61",
+            "thumb": "https://metadata-static.plex.tv/fixture/fe6ba2f02e8835025e87ee955cf44b99.jpg"
+          },
+          {
+            "id": 41253,
+            "filter": "actor=41253",
+            "tag": "Person 88",
+            "tagKey": "d5d92ccd03981be1c683d117",
+            "role": "Character 62",
+            "thumb": "https://metadata-static.plex.tv/fixture/49418af9d4b002343ea42ed5fc915b6a.jpg"
+          },
+          {
+            "id": 3078,
+            "filter": "actor=3078",
+            "tag": "Person 89",
+            "tagKey": "ee6d9869db7bf7469e8ded07",
+            "role": "Character 63"
+          },
+          {
+            "id": 195735,
+            "filter": "actor=195735",
+            "tag": "Person 90",
+            "tagKey": "5baaa4b05ba7dd71589ac3df",
+            "role": "Character 64",
+            "thumb": "https://metadata-static.plex.tv/fixture/6849ef768ade64240b92d784efd141da.jpg"
+          },
+          {
+            "id": 195736,
+            "filter": "actor=195736",
+            "tag": "Person 91",
+            "tagKey": "273e30d0b016cf2d2cedd476",
+            "role": "Character 65"
+          },
+          {
+            "id": 67956,
+            "filter": "actor=67956",
+            "tag": "Person 92",
+            "tagKey": "f71ad527d374433d0ed17b3b",
+            "role": "Character 66",
+            "thumb": "https://metadata-static.plex.tv/fixture/1346d72581a18679a1b471a5ec101ae5.jpg"
+          },
+          {
+            "id": 58356,
+            "filter": "actor=58356",
+            "tag": "Person 93",
+            "tagKey": "4987f1771053f9ba053f3433",
+            "role": "Character 67",
+            "thumb": "https://metadata-static.plex.tv/fixture/046d0389f2683abf67242de22bb88d5a.jpg"
+          }
+        ],
+        "Location": [
+          {
+            "path": "/media/folder-1"
+          }
+        ]
+      }
+    ]
+  }
+}

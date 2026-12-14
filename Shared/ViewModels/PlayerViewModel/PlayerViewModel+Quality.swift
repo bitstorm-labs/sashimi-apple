@@ -135,6 +135,8 @@ extension PlayerViewModel {
             // source under the cap would otherwise make the pick a no-op.
             // The audio and subtitle streams to ask for are resolved inside
             // setupPlayer, from the session's picks.
+            clearsStoredSubtitle = change == .removeBurnedInSubtitle
+            defer { clearsStoredSubtitle = false }
             try await withLoadDeadline {
                 try await self.setupPlayer(
                     for: item,
@@ -213,7 +215,8 @@ extension PlayerViewModel {
     /// and subtitle picks carry over through the normal rebuild path.
     func watchForMeasuredBandwidth(generation: PlaybackGeneration) {
         bandwidthUpgradeTask?.cancel()
-        guard !bandwidthUpgradeDone else { return }
+        // Adaptive Auto is Jellyfin-only: Plex measures nothing to upgrade on.
+        guard client.capabilities.adaptiveQuality, !bandwidthUpgradeDone else { return }
         let client = self.client
         bandwidthUpgradeTask = Task { [weak self] in
             // A player on a server the session never probed (another saved
@@ -281,7 +284,7 @@ extension PlayerViewModel {
     /// the whole session, behind the adaptive cool-down. "Not yet" waits for
     /// the next reading.
     func considerSustainedUpgrade(now: Date = Date()) {
-        guard !adaptiveUpgradeInFlight,
+        guard client.capabilities.adaptiveQuality, !adaptiveUpgradeInFlight,
               let generation = currentItem.map({ PlaybackGeneration(itemID: $0.id, attempt: playbackAttempt) })
         else { return }
         adaptiveUpgradeInFlight = true

@@ -1,0 +1,391 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "totalSize": 307,
+    "offset": 0,
+    "allowSync": true,
+    "art": "/:/resources/movie-fanart.jpg",
+    "identifier": "com.plexapp.plugins.library",
+    "librarySectionID": 1,
+    "librarySectionTitle": "Movies",
+    "librarySectionUUID": "a64c6177-6486-fbce-252c-79135874525c",
+    "thumb": "/:/resources/movie.png",
+    "title1": "Movies",
+    "title2": "Title 2",
+    "viewGroup": "movie",
+    "viewMode": 65592,
+    "Metadata": [
+      {
+        "ratingKey": "46147",
+        "key": "/library/metadata/46147",
+        "guid": "plex://movie/2b37a47f5f58b49364c204a2",
+        "slug": "title-1",
+        "studio": "Studio",
+        "type": "movie",
+        "title": "Title 3",
+        "contentRating": "PG-13",
+        "contentRatingAge": 13,
+        "summary": "A summary.",
+        "rating": 7.0,
+        "audienceRating": 7.0,
+        "year": 1999,
+        "tagline": "A tagline.",
+        "thumb": "/library/metadata/46147/thumb/1700000000",
+        "art": "/library/metadata/46147/art/1700000000",
+        "duration": 5880000,
+        "originallyAvailableAt": "1999-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "chapterSource": "media",
+        "loudnessAnalysisVersion": "0.02",
+        "primaryExtraKey": "/library/metadata/46160",
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "Media": [
+          {
+            "id": 80171,
+            "duration": 5880000,
+            "bitrate": 28000,
+            "width": 3840,
+            "height": 2160,
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "dca-ma",
+            "videoCodec": "hevc",
+            "videoResolution": "4k",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "audioProfile": "ma",
+            "videoProfile": "main 10",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 80171,
+                "key": "/library/parts/80171/1700000000/file.mkv",
+                "duration": 5880000,
+                "file": "/media/file-1.mkv",
+                "size": 21000000000,
+                "audioProfile": "ma",
+                "container": "mkv",
+                "videoProfile": "main 10"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 3",
+            "type": "coverPoster",
+            "url": "/library/metadata/46147/thumb/1700000000"
+          },
+          {
+            "alt": "Title 3",
+            "type": "background",
+            "url": "/library/metadata/46147/art/1700000000"
+          },
+          {
+            "alt": "Title 3",
+            "type": "clearLogo",
+            "url": "/library/metadata/46147/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 3",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/46147/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Genre": [
+          {
+            "tag": "Comedy"
+          },
+          {
+            "tag": "Romance"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Person 1"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 2"
+          },
+          {
+            "tag": "Person 3"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 4"
+          },
+          {
+            "tag": "Person 5"
+          },
+          {
+            "tag": "Person 6"
+          }
+        ]
+      },
+      {
+        "ratingKey": "45513",
+        "key": "/library/metadata/45513",
+        "guid": "plex://movie/819bf45653bec9c628e6e694",
+        "slug": "title-2",
+        "studio": "Studio",
+        "type": "movie",
+        "title": "Title 4",
+        "contentRating": "R",
+        "contentRatingAge": 16,
+        "summary": "A summary.",
+        "rating": 7.0,
+        "audienceRating": 7.0,
+        "year": 2012,
+        "tagline": "A tagline.",
+        "thumb": "/library/metadata/45513/thumb/1700000000",
+        "art": "/library/metadata/45513/art/1700000000",
+        "duration": 6600000,
+        "originallyAvailableAt": "2012-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "chapterSource": "media",
+        "loudnessAnalysisVersion": "0.02",
+        "primaryExtraKey": "/library/metadata/45527",
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "Media": [
+          {
+            "id": 78728,
+            "duration": 6600000,
+            "bitrate": 13000,
+            "width": 1920,
+            "height": 804,
+            "aspectRatio": 2.35,
+            "audioChannels": 6,
+            "audioCodec": "dca",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "audioProfile": "dts",
+            "videoProfile": "high",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 78728,
+                "key": "/library/parts/78728/1700000000/file.mkv",
+                "duration": 6600000,
+                "file": "/media/file-2.mkv",
+                "size": 11000000000,
+                "audioProfile": "dts",
+                "container": "mkv",
+                "videoProfile": "high"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 4",
+            "type": "coverPoster",
+            "url": "/library/metadata/45513/thumb/1700000000"
+          },
+          {
+            "alt": "Title 4",
+            "type": "background",
+            "url": "/library/metadata/45513/art/1700000000"
+          },
+          {
+            "alt": "Title 4",
+            "type": "clearLogo",
+            "url": "/library/metadata/45513/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 4",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/45513/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Genre": [
+          {
+            "tag": "Comedy"
+          },
+          {
+            "tag": "Action"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Person 7"
+          },
+          {
+            "tag": "Person 8"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 9"
+          },
+          {
+            "tag": "Person 10"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 10"
+          },
+          {
+            "tag": "Person 11"
+          },
+          {
+            "tag": "Person 12"
+          }
+        ]
+      },
+      {
+        "ratingKey": "40705",
+        "key": "/library/metadata/40705",
+        "guid": "plex://movie/6d714e14e2f77fc58ff1499d",
+        "slug": "title-3",
+        "studio": "Studio",
+        "type": "movie",
+        "title": "Title 5",
+        "contentRating": "R",
+        "contentRatingAge": 16,
+        "summary": "A summary.",
+        "rating": 7.0,
+        "audienceRating": 7.0,
+        "year": 2026,
+        "tagline": "A tagline.",
+        "thumb": "/library/metadata/40705/thumb/1700000000",
+        "art": "/library/metadata/40705/art/1700000000",
+        "duration": 6300000,
+        "originallyAvailableAt": "2026-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "rottentomatoes://image.rating.spilled",
+        "loudnessAnalysisVersion": "0.02",
+        "primaryExtraKey": "/library/metadata/40845",
+        "ratingImage": "rottentomatoes://image.rating.rotten",
+        "Media": [
+          {
+            "id": 58713,
+            "duration": 6300000,
+            "bitrate": 7052,
+            "width": 1920,
+            "height": 1080,
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "eac3",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "audioProfile": "dolby digital plus + dolby atmos",
+            "videoProfile": "main",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 58713,
+                "key": "/library/parts/58713/1700000000/file.mkv",
+                "duration": 6300000,
+                "file": "/media/file-3.mkv",
+                "size": 6000000000,
+                "audioProfile": "dolby digital plus + dolby atmos",
+                "container": "mkv",
+                "videoProfile": "main"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 5",
+            "type": "coverPoster",
+            "url": "/library/metadata/40705/thumb/1700000000"
+          },
+          {
+            "alt": "Title 5",
+            "type": "background",
+            "url": "/library/metadata/40705/art/1700000000"
+          },
+          {
+            "alt": "Title 5",
+            "type": "clearLogo",
+            "url": "/library/metadata/40705/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 5",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/40705/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Genre": [
+          {
+            "tag": "Comedy"
+          },
+          {
+            "tag": "Crime"
+          }
+        ],
+        "Country": [
+          {
+            "tag": "United States of America"
+          }
+        ],
+        "Director": [
+          {
+            "tag": "Person 13"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 14"
+          },
+          {
+            "tag": "Person 15"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 16"
+          },
+          {
+            "tag": "Person 17"
+          },
+          {
+            "tag": "Person 18"
+          }
+        ]
+      }
+    ]
+  }
+}

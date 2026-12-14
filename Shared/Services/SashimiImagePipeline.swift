@@ -1,5 +1,6 @@
 import Foundation
 import Nuke
+import os
 
 private let scopedServerRequestHeader = "X-Sashimi-Scoped-Server"
 
@@ -29,8 +30,9 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
         let isExplicitlyScoped = authorizedRequest.value(forHTTPHeaderField: scopedServerRequestHeader) == "true"
         if !isExplicitlyScoped,
            authorizedRequest.value(forHTTPHeaderField: "X-Emby-Token") == nil,
-           let accessToken = SashimiImagePipeline.accessToken(for: request.url) {
-            authorizedRequest.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+           authorizedRequest.value(forHTTPHeaderField: "X-Plex-Token") == nil,
+           let credential = SashimiImagePipeline.credential(for: request.url) {
+            authorizedRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
         }
         authorizedRequest.setValue(nil, forHTTPHeaderField: scopedServerRequestHeader)
         return loader.loadData(
@@ -38,6 +40,26 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
             didReceiveData: didReceiveData,
             completion: completion
         )
+    }
+}
+
+/// The address each live `PlexClient` currently talks to, so artwork URLs
+/// built after a `repoint` still resolve to that server's token. `PlexClient`
+/// updates it in `init` and `repoint`; `SessionManager` removes a server's
+/// entry when the server is removed.
+enum PlexLiveAddresses {
+    private static let addresses = OSAllocatedUnfairLock(initialState: [String: URL]())
+
+    static func set(_ url: URL, for serverID: String) {
+        addresses.withLock { $0[serverID] = url }
+    }
+
+    static func url(for serverID: String) -> URL? {
+        addresses.withLock { $0[serverID] }
+    }
+
+    static func remove(for serverID: String) {
+        addresses.withLock { $0[serverID] = nil }
     }
 }
 
@@ -111,10 +133,10 @@ enum SashimiImagePipeline {
             // tells the loader to fail closed; it is removed before transport.
             urlRequest.setValue("true", forHTTPHeaderField: scopedServerRequestHeader)
             if let accessToken = KeychainHelper.get(forKey: "accessToken.\(serverID)") {
-                urlRequest.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+                urlRequest.setValue(accessToken, forHTTPHeaderField: tokenHeader(forServerID: serverID))
             }
-        } else if let accessToken = accessToken(for: url) {
-            urlRequest.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        } else if let credential = credential(for: url) {
+            urlRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
         }
         return ImageRequest(urlRequest: urlRequest)
     }
@@ -123,25 +145,88 @@ enum SashimiImagePipeline {
     /// mutable global active-server slot. This keeps plain `LazyImage(url:)`
     /// callers safe while a temporary detail scope points the shared client at
     /// another server.
-    fileprivate static func accessToken(for url: URL?) -> String? {
-        guard let url else { return KeychainHelper.get(forKey: "accessToken") }
+    ///
+    /// The header depends on the matched server's kind: Plex servers take
+    /// `X-Plex-Token`, everything else `X-Emby-Token` exactly as before.
+    ///
+    /// A URL that identifies no saved server gets the legacy single-server
+    /// token only when it is that legacy server's own origin, and never when
+    /// it is a plex.tv / plex.direct host. If different servers match equally
+    /// well (same origin and path depth) no credential is sent, because the
+    /// choice would be a guess (see `preferredMatch`).
+    fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
+        guard let url else { return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) } }
+        let servers = UserDefaults.standard.data(forKey: "servers")
+            .flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) } ?? []
+
+        var best: (depth: Int, servers: [ServerConfig]) = (-1, [])
+        for server in servers {
+            // Rank by the address that actually matched, not by server.url.
+            let depths = serverURLs(of: server)
+                .filter { serverURLMatches($0, requestURL: url) }
+                .map { normalizedPath($0.path).count }
+            guard let depth = depths.max() else { continue }
+            if depth > best.depth {
+                best = (depth, [server])
+            } else if depth == best.depth {
+                best.servers.append(server)
+            }
+        }
+
+        if let match = preferredMatch(among: best.servers) {
+            // Once the URL identifies a saved server, fail closed if that
+            // server's scoped credential is unavailable.
+            return KeychainHelper.get(forKey: "accessToken.\(match.id)").map {
+                (match.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", $0)
+            }
+        }
+        return legacyCredential(for: url)
+    }
+
+    /// One saved server among equally good matches, or nil when the choice
+    /// would be a guess. The same Jellyfin server saved for two users (or the
+    /// same Plex server saved twice) is not a guess: any of them reaches it, so
+    /// the active one wins, else the first saved, as before Plex support.
+    /// Different kinds, or different Plex machines, send nothing.
+    private static func preferredMatch(among tied: [ServerConfig]) -> ServerConfig? {
+        guard let first = tied.first else { return nil }
+        let sameServer = tied.allSatisfy {
+            $0.kind == first.kind && $0.plex?.machineIdentifier == first.plex?.machineIdentifier
+        }
+        guard sameServer else { return nil }
+        let activeID = UserDefaults.standard.string(forKey: "activeServerId")
+        return tied.first { $0.id == activeID } ?? first
+    }
+
+    private static func legacyCredential(for url: URL) -> (header: String, token: String)? {
+        guard let host = url.host?.lowercased(),
+              !isPlexHost(host),
+              let legacy = UserDefaults.standard.string(forKey: "serverURL").flatMap(URL.init(string:)),
+              legacy.scheme?.lowercased() == url.scheme?.lowercased(),
+              legacy.host?.lowercased() == host,
+              effectivePort(for: legacy) == effectivePort(for: url),
+              let token = KeychainHelper.get(forKey: "accessToken") else { return nil }
+        return ("X-Emby-Token", token)
+    }
+
+    private static func isPlexHost(_ host: String) -> Bool {
+        ["plex.tv", "plex.direct"].contains { host == $0 || host.hasSuffix(".\($0)") }
+    }
+
+    private static func tokenHeader(forServerID serverID: String) -> String {
         guard let data = UserDefaults.standard.data(forKey: "servers"),
-              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data) else {
-            return KeychainHelper.get(forKey: "accessToken")
-        }
-        let matchingServer = servers
-            .filter { savedServer in
-                serverURLMatches(savedServer.url, requestURL: url)
-            }
-            .max { lhs, rhs in
-                normalizedPath(lhs.url.path).count < normalizedPath(rhs.url.path).count
-            }
-        guard let matchingServer else {
-            return KeychainHelper.get(forKey: "accessToken")
-        }
-        // Once the URL identifies a saved server, fail closed if that server's
-        // scoped credential is unavailable instead of leaking the global token.
-        return KeychainHelper.get(forKey: "accessToken.\(matchingServer.id)")
+              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data),
+              servers.first(where: { $0.id == serverID })?.kind == .plex else { return "X-Emby-Token" }
+        return "X-Plex-Token"
+    }
+
+    /// A Plex server is reachable at several addresses (local, plex.direct,
+    /// relay), and its image requests may use any it has resolved, including
+    /// the live address a `PlexClient` was repointed to.
+    private static func serverURLs(of server: ServerConfig) -> [URL] {
+        guard server.kind == .plex, let plex = server.plex else { return [server.url] }
+        return [server.url] + (plex.lastGoodURI.map { [$0] } ?? []) + plex.connections.map(\.uri)
+            + (PlexLiveAddresses.url(for: server.id).map { [$0] } ?? [])
     }
 
     private static func serverURLMatches(_ savedURL: URL, requestURL: URL) -> Bool {

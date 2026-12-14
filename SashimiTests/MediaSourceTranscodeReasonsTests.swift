@@ -68,7 +68,7 @@ final class MediaSourceTranscodeReasonsTests: XCTestCase {
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
             isTranscode: source.transcodingUrl?.isEmpty == false,
             transcodeReasons: source.transcodeReasons,
-            burnsInSubtitle: false,
+            carriesSubtitleInStream: false,
             allowVideoStreamCopy: true
         ))
     }
@@ -79,7 +79,7 @@ final class MediaSourceTranscodeReasonsTests: XCTestCase {
         XCTAssertTrue(PlaybackSelection.readingsMeasureLink(
             isTranscode: true,
             transcodeReasons: source.transcodeReasons,
-            burnsInSubtitle: false,
+            carriesSubtitleInStream: false,
             allowVideoStreamCopy: true
         ))
     }

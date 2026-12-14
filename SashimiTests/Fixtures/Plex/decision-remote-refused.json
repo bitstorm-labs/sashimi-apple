@@ -1,0 +1,14 @@
+{
+  "MediaContainer": {
+    "size": 0,
+    "allowSync": "0",
+    "identifier": "com.plexapp.plugins.library",
+    "generalDecisionCode": 2000,
+    "generalDecisionText": "Remote playback requires a Plex Pass or Remote Watch Pass.",
+    "directPlayDecisionCode": 3000,
+    "directPlayDecisionText": "App cannot direct play this item. Remote playback is not allowed.",
+    "transcodeDecisionCode": 2000,
+    "transcodeDecisionText": "Remote playback requires a Plex Pass or Remote Watch Pass.",
+    "sashimiSynthetic": true
+  }
+}

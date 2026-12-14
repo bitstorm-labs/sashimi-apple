@@ -65,17 +65,30 @@ final class HeroTrailerController: ObservableObject {
     var themeIsEnding: () -> Bool
     var isEligible: (_ screenServerId: String?) -> Bool
 
-    init(timings: HeroTrailerTimings = HeroTrailerTimings()) {
+    /// - Parameter currentClient: the active server's client, read on each
+    ///   call so it follows a server switch; `JellyfinClient.shared` whenever
+    ///   a Jellyfin server is active.
+    init(
+        timings: HeroTrailerTimings = HeroTrailerTimings(),
+        currentClient: @escaping @MainActor () -> any MediaServerClient = { SessionManager.shared.currentClient }
+    ) {
         self.timings = timings
+        // Hero trailers are Jellyfin-only for now (spec §5 allows hiding them
+        // on Plex): the stream is a light Jellyfin transcode, and a Plex
+        // trailer's item carries no part to direct-play. On Plex no trailer
+        // is looked up, so nothing plays.
         resolver = { sourceId in
-            HeroTrailerSource(trailers: try await JellyfinClient.shared.getLocalTrailers(itemId: sourceId))
+            guard let client = await currentClient() as? JellyfinClient else { return nil }
+            return HeroTrailerSource(trailers: try await client.getLocalTrailers(itemId: sourceId))
         }
         let screen = HeroTrailerStream.Screen.current
         streamBuilder = { trailerId in
-            await JellyfinClient.shared.heroTrailerStream(trailerId: trailerId, screen: screen)
+            guard let client = await currentClient() as? JellyfinClient else { return nil }
+            return await client.heroTrailerStream(trailerId: trailerId, screen: screen)
         }
         encodingStopper = { playSessionId in
-            try? await JellyfinClient.shared.stopActiveEncoding(playSessionId: playSessionId)
+            guard let client = await currentClient() as? JellyfinClient else { return }
+            try? await client.stopActiveEncoding(playSessionId: playSessionId)
         }
         themeIsPlaying = { ThemeSongPlayer.shared.isPlaying }
         themeIsEnding = { ThemeSongPlayer.shared.isEndingNaturally }

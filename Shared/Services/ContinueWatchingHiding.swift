@@ -101,6 +101,18 @@ final class ContinueWatchingHideStore {
         return "\(host)|\(userId)"
     }
 
+    /// The scope for whatever server `client` talks to. Jellyfin keeps the
+    /// URL-based scope above. A Plex server is scoped by its saved server id,
+    /// which a re-resolve to another connection URL does not change, and its
+    /// `ratingKey`s repeat across servers.
+    nonisolated static func scope(for client: any MediaLibraryClient) async -> String? {
+        if let plex = client as? PlexClient {
+            guard !plex.accountUUID.isEmpty else { return nil }
+            return "plex:\(plex.serverID)|\(plex.accountUUID)"
+        }
+        return scope(serverURL: await client.currentServerURL, userId: await client.currentUserId)
+    }
+
     func entries(scope: String) -> [HiddenContinueWatchingEntry] {
         guard let data = defaults.data(forKey: Self.keyPrefix + scope),
               let entries = try? JSONDecoder().decode([HiddenContinueWatchingEntry].self, from: data) else { return [] }
@@ -145,9 +157,9 @@ final class ContinueWatchingHideStore {
 extension ContinueWatchingHideStore {
     /// Playing any episode of a hidden series on this device brings it back,
     /// on the server too when the plugin holds the hide.
-    func playbackStarted(of item: BaseItemDto, client: JellyfinClient) async {
+    func playbackStarted(of item: BaseItemDto, client: any MediaLibraryClient) async {
         guard let seriesId = item.seriesId,
-              let scope = Self.scope(serverURL: await client.currentServerURL, userId: await client.currentUserId)
+              let scope = await Self.scope(for: client)
         else { return }
         for entry in removeSeries(seriesId, scope: scope) where entry.isOnServer {
             try? await client.unhideFromContinueWatching(episodeId: entry.episodeId)

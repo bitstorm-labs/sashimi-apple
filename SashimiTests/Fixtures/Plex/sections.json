@@ -1,0 +1,95 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "allowSync": false,
+    "title1": "Title 1",
+    "Directory": [
+      {
+        "allowSync": true,
+        "filters": true,
+        "refreshing": false,
+        "key": "1",
+        "type": "movie",
+        "title": "Movies",
+        "agent": "tv.plex.agents.movie",
+        "scanner": "Plex Movie",
+        "language": "en-US",
+        "metadataAgentProviderGroupId": 1,
+        "uuid": "a64c6177-6486-fbce-252c-79135874525c",
+        "updatedAt": 1700000000,
+        "createdAt": 1700000000,
+        "scannedAt": 1700000000,
+        "content": true,
+        "directory": true,
+        "contentChangedAt": 3796813,
+        "hidden": 0,
+        "Location": [
+          {
+            "id": 1,
+            "path": "/media/movies"
+          },
+          {
+            "id": 2,
+            "path": "/media/movies"
+          }
+        ]
+      },
+      {
+        "allowSync": true,
+        "filters": true,
+        "refreshing": false,
+        "key": "2",
+        "type": "show",
+        "title": "TV Shows",
+        "agent": "tv.plex.agents.series",
+        "scanner": "Plex TV Series",
+        "language": "en-US",
+        "metadataAgentProviderGroupId": 2,
+        "uuid": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+        "updatedAt": 1700000000,
+        "createdAt": 1700000000,
+        "scannedAt": 1700000000,
+        "content": true,
+        "directory": true,
+        "contentChangedAt": 3810555,
+        "hidden": 0,
+        "Location": [
+          {
+            "id": 3,
+            "path": "/media/tv"
+          },
+          {
+            "id": 4,
+            "path": "/media/TV Shows"
+          }
+        ]
+      },
+      {
+        "allowSync": true,
+        "filters": true,
+        "refreshing": false,
+        "key": "5",
+        "type": "show",
+        "title": "YouTube",
+        "agent": "tv.plex.agents.nfo.series",
+        "scanner": "Plex TV Series",
+        "language": "en-US",
+        "metadataAgentProviderGroupId": 6,
+        "uuid": "c9a95ff6-af53-8d10-d78b-7dc509cab0c0",
+        "updatedAt": 1700000000,
+        "createdAt": 1700000000,
+        "scannedAt": 1700000000,
+        "content": true,
+        "directory": true,
+        "contentChangedAt": 3778126,
+        "hidden": 0,
+        "Location": [
+          {
+            "id": 7,
+            "path": "/media/shows"
+          }
+        ]
+      }
+    ]
+  }
+}

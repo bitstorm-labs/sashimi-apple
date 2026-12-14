@@ -1,0 +1,867 @@
+{
+  "MediaContainer": {
+    "size": 3,
+    "totalSize": 37,
+    "offset": 0,
+    "allowSync": false,
+    "identifier": "com.plexapp.plugins.library",
+    "mixedParents": true,
+    "Metadata": [
+      {
+        "allowSync": true,
+        "librarySectionID": 1,
+        "librarySectionTitle": "Movies",
+        "librarySectionUUID": "a64c6177-6486-fbce-252c-79135874525c",
+        "ratingKey": "46326",
+        "key": "/library/metadata/46326",
+        "guid": "plex://movie/e66bb82bd7c21b69e1e2c8ff",
+        "slug": "title-6",
+        "type": "movie",
+        "title": "Title 20",
+        "summary": "A summary.",
+        "audienceRating": 7.0,
+        "viewOffset": 600000,
+        "lastViewedAt": 1700000000,
+        "year": 2007,
+        "thumb": "/library/metadata/46326/thumb/1700000000",
+        "art": "/library/metadata/46326/art/1700000000",
+        "duration": 7020000,
+        "originallyAvailableAt": "2007-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "imdb://image.rating",
+        "chapterSource": "media",
+        "loudnessAnalysisVersion": "0.02",
+        "primaryExtraKey": "/library/metadata/46327",
+        "Media": [
+          {
+            "id": 80560,
+            "duration": 7020000,
+            "bitrate": 29000,
+            "width": 3840,
+            "height": 2160,
+            "aspectRatio": 1.78,
+            "audioChannels": 8,
+            "audioCodec": "truehd",
+            "videoCodec": "hevc",
+            "videoResolution": "4k",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "audioProfile": "dolby truehd + dolby atmos",
+            "videoProfile": "main 10",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 80560,
+                "key": "/library/parts/80560/1700000000/file.mkv",
+                "duration": 7020000,
+                "file": "/media/file-13.mkv",
+                "size": 25000000000,
+                "audioProfile": "dolby truehd + dolby atmos",
+                "container": "mkv",
+                "videoProfile": "main 10"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 20",
+            "type": "coverPoster",
+            "url": "/library/metadata/46326/thumb/1700000000"
+          },
+          {
+            "alt": "Title 20",
+            "type": "background",
+            "url": "/library/metadata/46326/art/1700000000"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 99"
+          },
+          {
+            "tag": "Person 100"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 99"
+          },
+          {
+            "tag": "Person 100"
+          },
+          {
+            "tag": "Person 101"
+          }
+        ]
+      },
+      {
+        "allowSync": true,
+        "librarySectionID": 2,
+        "librarySectionTitle": "TV Shows",
+        "librarySectionUUID": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+        "ratingKey": "43650",
+        "key": "/library/metadata/43650",
+        "parentRatingKey": "43642",
+        "grandparentRatingKey": "17169",
+        "guid": "plex://episode/5522a841e76df829a73bcc23",
+        "parentGuid": "plex://season/422e1ef5b83c0f80ab69a48f",
+        "grandparentGuid": "plex://show/011b0c8aea51876d55168b89",
+        "grandparentSlug": "title-7",
+        "studio": "Studio",
+        "type": "episode",
+        "title": "Title 21",
+        "grandparentKey": "/library/metadata/17169",
+        "parentKey": "/library/metadata/43642",
+        "grandparentTitle": "Title 22",
+        "parentTitle": "Season 3",
+        "contentRating": "TV-14",
+        "summary": "A summary.",
+        "index": 8,
+        "parentIndex": 3,
+        "audienceRating": 7.0,
+        "viewOffset": 600000,
+        "viewCount": 1,
+        "lastViewedAt": 1700000000,
+        "year": 2016,
+        "thumb": "/library/metadata/43650/thumb/1700000000",
+        "art": "/library/metadata/17169/art/1700000000",
+        "parentThumb": "/library/metadata/43642/thumb/1700000000",
+        "grandparentThumb": "/library/metadata/17169/thumb/1700000000",
+        "grandparentArt": "/library/metadata/17169/art/1700000000",
+        "grandparentTheme": "/library/metadata/17169/theme/1700000000",
+        "duration": 2520000,
+        "originallyAvailableAt": "2016-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "audienceRatingImage": "themoviedb://image.rating",
+        "chapterSource": "media",
+        "Media": [
+          {
+            "id": 75732,
+            "duration": 2520000,
+            "bitrate": 10000,
+            "width": 1920,
+            "height": 1080,
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "eac3",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 75732,
+                "key": "/library/parts/75732/1700000000/file.mkv",
+                "duration": 2520000,
+                "file": "/media/file-14.mkv",
+                "size": 3000000000,
+                "container": "mkv",
+                "videoProfile": "high"
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 21",
+            "type": "coverPoster",
+            "url": "/library/metadata/17169/thumb/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "snapshot",
+            "url": "/library/metadata/43650/thumb/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "background",
+            "url": "/library/metadata/17169/art/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "clearLogo",
+            "url": "/library/metadata/17169/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 21",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/17169/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Director": [
+          {
+            "tag": "Person 102"
+          }
+        ],
+        "Writer": [
+          {
+            "tag": "Person 103"
+          }
+        ],
+        "Role": [
+          {
+            "tag": "Person 104"
+          },
+          {
+            "tag": "Person 105"
+          },
+          {
+            "tag": "Person 106"
+          }
+        ]
+      },
+      {
+        "allowSync": true,
+        "librarySectionID": 2,
+        "librarySectionTitle": "TV Shows",
+        "librarySectionUUID": "1375bd2e-8c33-f9bf-c50d-f25a78b7f5c0",
+        "ratingKey": "46064",
+        "key": "/library/metadata/46064",
+        "parentRatingKey": "46058",
+        "grandparentRatingKey": "7745",
+        "guid": "plex://episode/18a947e19013f0a5cc3a3998",
+        "parentGuid": "plex://season/3642e194cc379b70ff0579c1",
+        "grandparentGuid": "plex://show/d8d8c22a93bf0924cf368854",
+        "grandparentSlug": "title-8",
+        "type": "episode",
+        "title": "Title 23",
+        "grandparentKey": "/library/metadata/7745",
+        "parentKey": "/library/metadata/46058",
+        "librarySectionKey": "/library/sections/2",
+        "grandparentTitle": "Title 24",
+        "parentTitle": "Title 25",
+        "contentRating": "TV-MA",
+        "summary": "A summary.",
+        "index": 1,
+        "parentIndex": 11,
+        "lastViewedAt": 1700000000,
+        "year": 2026,
+        "thumb": "/library/metadata/46064/thumb/1700000000",
+        "art": "/library/metadata/7745/art/1700000000",
+        "parentThumb": "/library/metadata/46058/thumb/1700000000",
+        "grandparentThumb": "/library/metadata/7745/thumb/1700000000",
+        "grandparentArt": "/library/metadata/7745/art/1700000000",
+        "duration": 4020000,
+        "originallyAvailableAt": "2026-01-01",
+        "addedAt": 1700000000,
+        "updatedAt": 1700000000,
+        "chapterSource": "media",
+        "Media": [
+          {
+            "id": 79995,
+            "duration": 4020000,
+            "bitrate": 7523,
+            "width": 1920,
+            "height": 1080,
+            "aspectRatio": 1.78,
+            "audioChannels": 6,
+            "audioCodec": "eac3",
+            "videoCodec": "h264",
+            "videoResolution": "1080",
+            "container": "mkv",
+            "videoFrameRate": "24p",
+            "videoProfile": "high",
+            "hasVoiceActivity": true,
+            "Part": [
+              {
+                "id": 79995,
+                "key": "/library/parts/79995/1700000000/file.mkv",
+                "duration": 4020000,
+                "file": "/media/file-15.mkv",
+                "size": 4000000000,
+                "container": "mkv",
+                "videoProfile": "high",
+                "Stream": [
+                  {
+                    "id": 426720,
+                    "streamType": 1,
+                    "default": true,
+                    "codec": "h264",
+                    "index": 0,
+                    "bitrate": 6879,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "bitDepth": 8,
+                    "chromaLocation": "left",
+                    "chromaSubsampling": "4:2:0",
+                    "codedHeight": 1088,
+                    "codedWidth": 1920,
+                    "frameRate": 23.976,
+                    "hasScalingMatrix": false,
+                    "height": 1080,
+                    "level": 40,
+                    "profile": "high",
+                    "refFrames": 4,
+                    "scanType": "progressive",
+                    "width": 1920,
+                    "displayTitle": "1080p",
+                    "extendedDisplayTitle": "1080p"
+                  },
+                  {
+                    "id": 426721,
+                    "streamType": 2,
+                    "canNormalizeLoudness": false,
+                    "selected": true,
+                    "default": true,
+                    "codec": "eac3",
+                    "index": 1,
+                    "channels": 6,
+                    "bitrate": 640,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "audioChannelLayout": "5.1(side)",
+                    "samplingRate": 48000,
+                    "displayTitle": "English (EAC3 5.1)",
+                    "extendedDisplayTitle": "English (EAC3 5.1)"
+                  },
+                  {
+                    "id": 426722,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "default": true,
+                    "forced": true,
+                    "codec": "srt",
+                    "index": 2,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "title": "Forced",
+                    "displayTitle": "English Forced",
+                    "extendedDisplayTitle": "English Forced"
+                  },
+                  {
+                    "id": 426723,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 3,
+                    "bitrate": 0,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "displayTitle": "English",
+                    "extendedDisplayTitle": "English"
+                  },
+                  {
+                    "id": 426724,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 4,
+                    "bitrate": 0,
+                    "language": "English",
+                    "languageTag": "en",
+                    "languageCode": "eng",
+                    "title": "SDH",
+                    "displayTitle": "English",
+                    "extendedDisplayTitle": "English"
+                  },
+                  {
+                    "id": 426725,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 5,
+                    "bitrate": 0,
+                    "language": "العربية (العالم)",
+                    "languageTag": "ar-001",
+                    "languageCode": "ara",
+                    "displayTitle": "العربية (العالم)",
+                    "extendedDisplayTitle": "العربية (العالم)"
+                  },
+                  {
+                    "id": 426726,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 6,
+                    "bitrate": 0,
+                    "language": "Čeština",
+                    "languageTag": "cs-CZ",
+                    "languageCode": "ces",
+                    "displayTitle": "Čeština",
+                    "extendedDisplayTitle": "Čeština"
+                  },
+                  {
+                    "id": 426727,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 7,
+                    "bitrate": 0,
+                    "language": "Dansk",
+                    "languageTag": "da-DK",
+                    "languageCode": "dan",
+                    "displayTitle": "Dansk",
+                    "extendedDisplayTitle": "Dansk"
+                  },
+                  {
+                    "id": 426728,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 8,
+                    "bitrate": 0,
+                    "language": "Deutsch",
+                    "languageTag": "de-DE",
+                    "languageCode": "deu",
+                    "displayTitle": "Deutsch",
+                    "extendedDisplayTitle": "Deutsch"
+                  },
+                  {
+                    "id": 426729,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 9,
+                    "bitrate": 0,
+                    "language": "Ελληνικά",
+                    "languageTag": "el-GR",
+                    "languageCode": "ell",
+                    "displayTitle": "Ελληνικά",
+                    "extendedDisplayTitle": "Ελληνικά"
+                  },
+                  {
+                    "id": 426730,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 10,
+                    "bitrate": 0,
+                    "language": "Español (Latinoamérica)",
+                    "languageTag": "es-419",
+                    "languageCode": "spa",
+                    "title": "Track",
+                    "displayTitle": "Español (Latinoamérica)",
+                    "extendedDisplayTitle": "Español (Latinoamérica)"
+                  },
+                  {
+                    "id": 426731,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 11,
+                    "bitrate": 0,
+                    "language": "Español",
+                    "languageTag": "es-ES",
+                    "languageCode": "spa",
+                    "title": "Track",
+                    "displayTitle": "Español",
+                    "extendedDisplayTitle": "Español"
+                  },
+                  {
+                    "id": 426732,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 12,
+                    "bitrate": 0,
+                    "language": "Suomi",
+                    "languageTag": "fi-FI",
+                    "languageCode": "fin",
+                    "displayTitle": "Suomi",
+                    "extendedDisplayTitle": "Suomi"
+                  },
+                  {
+                    "id": 426733,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 13,
+                    "bitrate": 0,
+                    "language": "Filipino",
+                    "languageTag": "fil-PH",
+                    "languageCode": "fil",
+                    "displayTitle": "Filipino",
+                    "extendedDisplayTitle": "Filipino"
+                  },
+                  {
+                    "id": 426734,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 14,
+                    "bitrate": 0,
+                    "language": "Français",
+                    "languageTag": "fr-FR",
+                    "languageCode": "fra",
+                    "title": "Track",
+                    "displayTitle": "Français",
+                    "extendedDisplayTitle": "Français"
+                  },
+                  {
+                    "id": 426735,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 15,
+                    "bitrate": 0,
+                    "language": "Hrvatski",
+                    "languageTag": "hr-HR",
+                    "languageCode": "hrv",
+                    "displayTitle": "Hrvatski",
+                    "extendedDisplayTitle": "Hrvatski"
+                  },
+                  {
+                    "id": 426736,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 16,
+                    "bitrate": 0,
+                    "language": "magyar",
+                    "languageTag": "hu-HU",
+                    "languageCode": "hun",
+                    "displayTitle": "magyar",
+                    "extendedDisplayTitle": "magyar"
+                  },
+                  {
+                    "id": 426737,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 17,
+                    "bitrate": 0,
+                    "language": "Indonesia",
+                    "languageTag": "id-ID",
+                    "languageCode": "ind",
+                    "displayTitle": "Indonesia",
+                    "extendedDisplayTitle": "Indonesia"
+                  },
+                  {
+                    "id": 426738,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 18,
+                    "bitrate": 0,
+                    "language": "Italiano",
+                    "languageTag": "it-IT",
+                    "languageCode": "ita",
+                    "displayTitle": "Italiano",
+                    "extendedDisplayTitle": "Italiano"
+                  },
+                  {
+                    "id": 426739,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 19,
+                    "bitrate": 0,
+                    "language": "日本語",
+                    "languageTag": "ja-JP",
+                    "languageCode": "jpn",
+                    "displayTitle": "日本語",
+                    "extendedDisplayTitle": "日本語"
+                  },
+                  {
+                    "id": 426740,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 20,
+                    "bitrate": 0,
+                    "language": "한국어",
+                    "languageTag": "ko-KR",
+                    "languageCode": "kor",
+                    "displayTitle": "한국어",
+                    "extendedDisplayTitle": "한국어"
+                  },
+                  {
+                    "id": 426741,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 21,
+                    "bitrate": 0,
+                    "language": "Melayu",
+                    "languageTag": "ms-MY",
+                    "languageCode": "msa",
+                    "displayTitle": "Melayu",
+                    "extendedDisplayTitle": "Melayu"
+                  },
+                  {
+                    "id": 426742,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 22,
+                    "bitrate": 0,
+                    "language": "norsk bokmål",
+                    "languageTag": "nb-NO",
+                    "languageCode": "nob",
+                    "displayTitle": "norsk bokmål",
+                    "extendedDisplayTitle": "norsk bokmål"
+                  },
+                  {
+                    "id": 426743,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 23,
+                    "bitrate": 0,
+                    "language": "Nederlands",
+                    "languageTag": "nl-NL",
+                    "languageCode": "nld",
+                    "displayTitle": "Nederlands",
+                    "extendedDisplayTitle": "Nederlands"
+                  },
+                  {
+                    "id": 426744,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 24,
+                    "bitrate": 0,
+                    "language": "polski",
+                    "languageTag": "pl-PL",
+                    "languageCode": "pol",
+                    "displayTitle": "polski",
+                    "extendedDisplayTitle": "polski"
+                  },
+                  {
+                    "id": 426745,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 25,
+                    "bitrate": 0,
+                    "language": "Português",
+                    "languageTag": "pt-BR",
+                    "languageCode": "por",
+                    "title": "Track",
+                    "displayTitle": "Português",
+                    "extendedDisplayTitle": "Português"
+                  },
+                  {
+                    "id": 426746,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 26,
+                    "bitrate": 0,
+                    "language": "Português (Portugal)",
+                    "languageTag": "pt-PT",
+                    "languageCode": "por",
+                    "title": "Track",
+                    "displayTitle": "Português (Portugal)",
+                    "extendedDisplayTitle": "Português (Portugal)"
+                  },
+                  {
+                    "id": 426747,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 27,
+                    "bitrate": 0,
+                    "language": "română",
+                    "languageTag": "ro-RO",
+                    "languageCode": "ron",
+                    "displayTitle": "română",
+                    "extendedDisplayTitle": "română"
+                  },
+                  {
+                    "id": 426748,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 28,
+                    "bitrate": 0,
+                    "language": "Русский",
+                    "languageTag": "ru-RU",
+                    "languageCode": "rus",
+                    "displayTitle": "Русский",
+                    "extendedDisplayTitle": "Русский"
+                  },
+                  {
+                    "id": 426749,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 29,
+                    "bitrate": 0,
+                    "language": "Svenska",
+                    "languageTag": "sv-SE",
+                    "languageCode": "swe",
+                    "displayTitle": "Svenska",
+                    "extendedDisplayTitle": "Svenska"
+                  },
+                  {
+                    "id": 426750,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 30,
+                    "bitrate": 0,
+                    "language": "ไทย",
+                    "languageTag": "th-TH",
+                    "languageCode": "tha",
+                    "displayTitle": "ไทย",
+                    "extendedDisplayTitle": "ไทย"
+                  },
+                  {
+                    "id": 426751,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 31,
+                    "bitrate": 0,
+                    "language": "Türkçe",
+                    "languageTag": "tr-TR",
+                    "languageCode": "tur",
+                    "displayTitle": "Türkçe",
+                    "extendedDisplayTitle": "Türkçe"
+                  },
+                  {
+                    "id": 426752,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 32,
+                    "bitrate": 0,
+                    "language": "Українська",
+                    "languageTag": "uk-UA",
+                    "languageCode": "ukr",
+                    "displayTitle": "Українська",
+                    "extendedDisplayTitle": "Українська"
+                  },
+                  {
+                    "id": 426753,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 33,
+                    "bitrate": 0,
+                    "language": "Tiếng Việt",
+                    "languageTag": "vi-VN",
+                    "languageCode": "vie",
+                    "displayTitle": "Tiếng Việt",
+                    "extendedDisplayTitle": "Tiếng Việt"
+                  },
+                  {
+                    "id": 426754,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 34,
+                    "bitrate": 0,
+                    "language": "中文",
+                    "languageTag": "zh-Hans",
+                    "languageCode": "zho",
+                    "title": "Track",
+                    "displayTitle": "中文",
+                    "extendedDisplayTitle": "中文"
+                  },
+                  {
+                    "id": 426755,
+                    "streamType": 3,
+                    "canAutoSync": false,
+                    "codec": "srt",
+                    "index": 35,
+                    "bitrate": 0,
+                    "language": "中文（台灣）",
+                    "languageTag": "zh-Hant",
+                    "languageCode": "zho",
+                    "title": "Track",
+                    "displayTitle": "中文（台灣）",
+                    "extendedDisplayTitle": "中文（台灣）"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "Image": [
+          {
+            "alt": "Title 23",
+            "type": "coverPoster",
+            "url": "/library/metadata/7745/thumb/1700000000"
+          },
+          {
+            "alt": "Title 23",
+            "type": "snapshot",
+            "url": "/library/metadata/46064/thumb/1700000000"
+          },
+          {
+            "alt": "Title 23",
+            "type": "background",
+            "url": "/library/metadata/7745/art/1700000000"
+          },
+          {
+            "alt": "Title 23",
+            "type": "clearLogo",
+            "url": "/library/metadata/7745/clearLogo/1700000000"
+          },
+          {
+            "alt": "Title 23",
+            "type": "backgroundSquare",
+            "url": "/library/metadata/7745/squareArt/1700000000"
+          }
+        ],
+        "UltraBlurColors": {
+          "topLeft": "000000",
+          "topRight": "000000",
+          "bottomRight": "000000",
+          "bottomLeft": "000000"
+        },
+        "Guid": [
+          {
+            "id": "imdb://tt9000014"
+          },
+          {
+            "id": "tmdb://9000015"
+          },
+          {
+            "id": "tvdb://9000016"
+          }
+        ],
+        "Rating": [
+          {
+            "image": "imdb://image.rating",
+            "value": 7.0,
+            "type": "audience"
+          }
+        ],
+        "Director": [
+          {
+            "id": 48721,
+            "filter": "director=48721",
+            "tag": "Person 107",
+            "tagKey": "47dc6481b253ae5e43456809"
+          }
+        ],
+        "Role": [
+          {
+            "id": 48645,
+            "filter": "actor=48645",
+            "tag": "Person 108",
+            "tagKey": "9b89c7df08bb1ccc7977ec54",
+            "role": "Character 68",
+            "thumb": "https://metadata-static.plex.tv/fixture/863cb25a62ad4fedce77894d122be9bc.jpg"
+          },
+          {
+            "id": 48646,
+            "filter": "actor=48646",
+            "tag": "Person 109",
+            "tagKey": "7a3eee883be9f717f1dc7205",
+            "role": "Character 68",
+            "thumb": "https://metadata-static.plex.tv/fixture/b67913b0525ae861887376bdaee2989e.jpg"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -66,10 +66,25 @@ enum SeasonWatchAction: Equatable {
     static let failureMessage = "Failed to update season watched status"
 
     /// One request for the whole season; safe to repeat (the server call is idempotent).
-    func apply(seasonId: String, using client: PlayedStateMarking = JellyfinClient.shared) async throws {
+    /// - Parameters:
+    ///   - client: the client to write through; nil uses the active server's
+    ///     (`sessionManager.currentClient`, which is `JellyfinClient.shared` on
+    ///     Jellyfin).
+    ///   - sessionManager: nil means `SessionManager.shared`.
+    func apply(
+        seasonId: String,
+        using client: (any PlayedStateMarking)? = nil,
+        sessionManager: SessionManager? = nil
+    ) async throws {
+        let client = if let client { client } else { await Self.currentClient(sessionManager) }
         switch self {
         case .markWatched: try await client.markPlayed(itemId: seasonId)
         case .markUnwatched: try await client.markUnplayed(itemId: seasonId)
         }
+    }
+
+    @MainActor
+    private static func currentClient(_ sessionManager: SessionManager?) -> any PlayedStateMarking {
+        (sessionManager ?? .shared).currentClient
     }
 }

@@ -23,12 +23,24 @@ final class HomeViewModel: ObservableObject {
     /// view's confirmation toast (and its Undo).
     @Published var removalNotice: ContinueWatchingRemovalNotice?
 
-    private let client: JellyfinClient
+    /// Read on every load, not once at init: the view model outlives a
+    /// server switch (`@StateObject`), and Home must follow the active server.
+    private let clientProvider: @MainActor () -> any MediaLibraryClient
+    private var client: any MediaLibraryClient { clientProvider() }
     private let hideStore: ContinueWatchingHideStore
 
-    init(client: JellyfinClient = .shared, hideStore: ContinueWatchingHideStore = .shared) {
-        self.client = client
-        self.hideStore = hideStore
+    /// `hideStore` nil means `ContinueWatchingHideStore.shared`.
+    init(
+        clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
+        hideStore: ContinueWatchingHideStore? = nil
+    ) {
+        self.clientProvider = clientProvider
+        self.hideStore = hideStore ?? .shared
+    }
+
+    /// Always this one client (tests, and screens tied to one server).
+    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil) {
+        self.init(clientProvider: { client }, hideStore: hideStore)
     }
 
     /// When Home last loaded successfully, so a return to Home (or to the
@@ -41,7 +53,7 @@ final class HomeViewModel: ObservableObject {
     #if os(tvOS)
     /// Shared with the Top Shelf extension. iOS has no such extension and no
     /// app-group entitlement, so the write is tvOS-only (#311).
-    private let appGroupIdentifier = "group.com.mondominator.sashimi"
+    private static let appGroupIdentifier = "group.com.mondominator.sashimi"
     #endif
 
     private let dateFormatter: ISO8601DateFormatter = {
@@ -61,15 +73,18 @@ final class HomeViewModel: ObservableObject {
         error = nil
 
         do {
+            // One client for the whole load: a server switch mid-load must not
+            // mix two servers' rows.
+            let client = self.client
             async let libraryViews = client.getLibraryViews()
-            continueWatchingItems = try await loadContinueWatching()
+            continueWatchingItems = try await loadContinueWatching(using: client)
             libraries = try await libraryViews.filter { isMediaLibrary($0) }
 
             #if os(tvOS)
-            saveContinueWatchingForTopShelf()
+            saveContinueWatchingForTopShelf(using: client)
             #endif
-            await loadContinueWatchingLibraryNames()
-            await loadHeroItems()
+            await loadContinueWatchingLibraryNames(using: client)
+            await loadHeroItems(using: client)
             lastLoadedAt = now()
         } catch {
             self.error = error
@@ -81,21 +96,21 @@ final class HomeViewModel: ObservableObject {
     /// The server's ranked row when it has the Continue Watching plugin, so every
     /// client shows the same order; otherwise the row is merged here.
     func loadContinueWatching() async throws -> [BaseItemDto] {
-        let row = try await loadUnfilteredContinueWatching()
+        try await loadContinueWatching(using: client)
+    }
+
+    private func loadContinueWatching(using client: any MediaLibraryClient) async throws -> [BaseItemDto] {
+        let row = try await loadUnfilteredContinueWatching(using: client)
         // Series the user removed from the row (#742). The plugin already
         // leaves out the ones it holds; applying the local list to its row
         // too is harmless and covers hides made while it was missing.
-        guard let scope = await hideScope() else { return row }
+        guard let scope = await ContinueWatchingHideStore.scope(for: client) else { return row }
         let (visible, live) = ContinueWatchingRemoval.filter(row, hidden: hideStore.entries(scope: scope))
         hideStore.replace(live, scope: scope)
         return visible
     }
 
-    private func hideScope() async -> String? {
-        ContinueWatchingHideStore.scope(serverURL: await client.currentServerURL, userId: await client.currentUserId)
-    }
-
-    private func loadUnfilteredContinueWatching() async throws -> [BaseItemDto] {
+    private func loadUnfilteredContinueWatching(using client: any MediaLibraryClient) async throws -> [BaseItemDto] {
         if let row = try? await client.getContinueWatching() {
             return row.filter(\.isPlayable)
         }
@@ -112,7 +127,7 @@ final class HomeViewModel: ObservableObject {
         )
     }
 
-    private func loadContinueWatchingLibraryNames() async {
+    private func loadContinueWatchingLibraryNames(using client: any MediaLibraryClient) async {
         var libraryNames: [String: String] = [:]
 
         let seriesIds = Set(continueWatchingItems.compactMap { item -> String? in
@@ -155,8 +170,22 @@ final class HomeViewModel: ObservableObject {
     }
 
     #if os(tvOS)
-    private func saveContinueWatchingForTopShelf() {
-        guard let defaults = UserDefaults(suiteName: appGroupIdentifier),
+    /// Empties the Top Shelf's Continue Watching row. A server without Top
+    /// Shelf support (Plex) must not leave the last Jellyfin account's rows.
+    static func clearTopShelf() {
+        guard let defaults = UserDefaults(suiteName: appGroupIdentifier) else { return }
+        defaults.set([[String: Any]](), forKey: "continueWatchingItems")
+        TVTopShelfContentProvider.topShelfContentDidChange()
+    }
+
+    private func saveContinueWatchingForTopShelf(using client: any MediaLibraryClient) {
+        // Before the serverURL guard: Plex activation removes that key, and
+        // returning there would keep the stale Jellyfin rows.
+        guard client.capabilities.topShelf else {
+            Self.clearTopShelf()
+            return
+        }
+        guard let defaults = UserDefaults(suiteName: Self.appGroupIdentifier),
               let serverURL = UserDefaults.standard.string(forKey: "serverURL") else { return }
 
         let items: [[String: Any]] = continueWatchingItems.prefix(10).compactMap { item in
@@ -176,7 +205,7 @@ final class HomeViewModel: ObservableObject {
                 imageType = "Backdrop"
             }
 
-            guard let imageURL = JellyfinClient.shared.syncImageURL(
+            guard let imageURL = client.syncImageURL(
                 itemId: imageId,
                 imageType: imageType,
                 maxWidth: 1920,
@@ -216,7 +245,7 @@ final class HomeViewModel: ObservableObject {
         let items: [BaseItemDto]
     }
 
-    private func loadHeroItems() async {
+    private func loadHeroItems(using client: any MediaLibraryClient) async {
         var allHeroItems: [BaseItemDto] = []
         var libraryNames: [String: String] = [:]
         var libraryIds: [String: String] = [:]
@@ -443,6 +472,7 @@ extension HomeViewModel {
     /// server is told and the row reloads. See `ContinueWatchingRemoval`.
     @discardableResult
     func removeFromContinueWatching(_ item: BaseItemDto) async -> ContinueWatchingRemovalReceipt? {
+        let client = self.client
         continueWatchingItems.removeAll { $0.id == item.id }
         let plan = ContinueWatchingRemoval.plan(for: item)
         var receipt = ContinueWatchingRemovalReceipt(item: item, plan: plan, hiddenEntry: nil)
@@ -455,7 +485,7 @@ extension HomeViewModel {
                 // A movie has nothing else to do: report it and put it back.
                 guard plan.hide != nil else {
                     removalNotice = .failed(item)
-                    await reloadContinueWatching()
+                    await reloadContinueWatching(using: client)
                     return nil
                 }
                 // Nothing was cleared, so Undo has no position to restore.
@@ -467,7 +497,7 @@ extension HomeViewModel {
             }
         }
 
-        if let hide = plan.hide, let scope = await hideScope() {
+        if let hide = plan.hide, let scope = await ContinueWatchingHideStore.scope(for: client) {
             // Any failure other than "no such endpoint" still hides it here:
             // what the user asked for holds on this device either way.
             let onServer = (try? await client.hideFromContinueWatching(episodeId: hide.episodeId)) ?? false
@@ -482,14 +512,15 @@ extension HomeViewModel {
         }
 
         removalNotice = .removed(receipt)
-        await reloadContinueWatching()
+        await reloadContinueWatching(using: client)
         return receipt
     }
 
     /// Put a removed item back: its resume position and its series.
     func undoRemoval(_ receipt: ContinueWatchingRemovalReceipt) async {
+        let client = self.client
         if removalNotice?.receipt == receipt { removalNotice = nil }
-        if let entry = receipt.hiddenEntry, let scope = await hideScope() {
+        if let entry = receipt.hiddenEntry, let scope = await ContinueWatchingHideStore.scope(for: client) {
             hideStore.remove(episodeId: entry.episodeId, scope: scope)
             if entry.isOnServer {
                 try? await client.unhideFromContinueWatching(episodeId: entry.episodeId)
@@ -498,16 +529,16 @@ extension HomeViewModel {
         if let ticks = receipt.plan.resumeTicks {
             try? await client.setPlaybackPosition(itemId: receipt.item.id, ticks: ticks)
         }
-        await reloadContinueWatching()
+        await reloadContinueWatching(using: client)
     }
 
     /// Just the row, not the whole of Home.
-    private func reloadContinueWatching() async {
-        guard let row = try? await loadContinueWatching() else { return }
+    private func reloadContinueWatching(using client: any MediaLibraryClient) async {
+        guard let row = try? await loadContinueWatching(using: client) else { return }
         continueWatchingItems = row
         #if os(tvOS)
-        saveContinueWatchingForTopShelf()
+        saveContinueWatchingForTopShelf(using: client)
         #endif
-        await loadContinueWatchingLibraryNames()
+        await loadContinueWatchingLibraryNames(using: client)
     }
 }

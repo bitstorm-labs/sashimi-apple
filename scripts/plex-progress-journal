@@ -1,0 +1,640 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Shows and undoes what a Debug build of Sashimi changed on a Plex account
+# during a device session, from the progress journal the app writes
+# (Shared/Services/Plex/PlexProgressJournal.swift documents its schema).
+# Run `scripts/plex-progress-journal --help` for usage.
+#
+# Ruby stdlib only. The token comes from the environment, never argv, and is
+# sent only in the X-Plex-Token header. Server URLs, hosts and tokens are
+# never printed; errors name the request path and nothing else.
+
+require "json"
+
+Encoding.default_external = Encoding::UTF_8
+
+module PlexJournal
+  HELP = <<~HELP
+    Usage:
+      PLEX_URL=… PLEX_TOKEN=… scripts/plex-progress-journal show <journal.json>
+      PLEX_URL=… PLEX_TOKEN=… scripts/plex-progress-journal restore <journal.json> [--apply]
+
+    show     Prints the journal next to the server's current state (read-only).
+             Without PLEX_URL it prints the journal alone.
+    restore  Dry run by default: prints what it would change and writes nothing;
+             exits 2 if any planned row or part shows ERROR.
+             --apply makes the writes, then re-reads every item and prints a
+             before/after table. Exits 1 if any row isn't OK.
+
+    One journal per server: Caches/plex-progress-journal-<machineIdentifier>.json.
+    Restore each file against that server's PLEX_URL. Copy it off the Apple TV
+    right after the session (Caches can be purged):
+
+      xcrun devicectl device copy from --device <DEVICE_ID> \\
+        --domain-type appDataContainer --domain-identifier com.mondominator.sashimi \\
+        --source Library/Caches/plex-progress-journal-<machineIdentifier>.json \\
+        --destination /tmp/plex-progress-journal-<machineIdentifier>.json
+
+    Set PLEX_URL and PLEX_TOKEN in your own shell; never write them into a file.
+    PLEX_TOKEN must be the journal account's own plex.tv token: the script
+    asks plex.tv whose it is and refuses another account's. It also refuses
+    a server whose /identity isn't the journal's machineIdentifier.
+
+    Per journaled movie or episode (season/show entries are skipped; their
+    episodes have their own entries):
+      1. watched state: scrobble/unscrobble until viewCount matches
+      2. resume point: /:/progress back to viewOffsetMs (or cleared)
+      3. history: deletes this account's rows for the item viewed since
+         sessionStart (minus 10 min clock skew) from the journal's device,
+         plus the rows this script's own scrobbles added. Rows from any other
+         device are kept.
+    Then each recorded part's audio/subtitle picks are PUT back.
+
+    Plex can't set lastViewedAt back, so it is reported but doesn't fail a row.
+    An interrupted or MISMATCH run is safe to re-run: each step compares the
+    server's current state with the journal and only sends what still
+    differs, so a re-run resumes where the last one stopped.
+    After a clean restore, delete the journal on the device (or reinstall).
+
+    The script shows up on the server as its own device, "Sashimi progress
+    journal" (client identifier sashimi-progress-journal). That is how it tells
+    the history rows its own scrobbles add from everyone else's.
+
+    Not yet confirmed on a real server (Task 20 checks these before trusting
+    the paths that depend on them):
+      - whether /:/unscrobble removes pre-session history rows; the dry run
+        warns before unscrobbling a watched item (viewCount above the journal)
+      - whether /:/progress time=0 actually clears the resume point
+      - whether /:/scrobble's history row is attributed to this script's device
+      - whether deleting a history row changes viewCount
+    PLEX_TV_URL overrides https://plex.tv (tests only).
+  HELP
+
+  # A request failed. Names the method and path only (no host, no query).
+  class HTTPError < StandardError
+    attr_reader :status
+
+    def initialize(what, status = nil)
+      @status = status
+      super(status ? "#{what} -> HTTP #{status}" : what)
+    end
+  end
+
+  # The script won't act: wrong server, wrong account or a bad journal.
+  class Refused < StandardError; end
+
+  LIBRARY_IDENTIFIER = "com.plexapp.plugins.library"
+  CLIENT_IDENTIFIER = "sashimi-progress-journal"
+  CLOCK_SKEW = 600 # s: the Apple TV's clock against the server's
+  HISTORY_PAGE = 200
+  MAX_HISTORY_PAGES = 100
+  MAX_SCROBBLES = 25 # a larger viewCount gap is restored by hand
+  HISTORY_KEY = %r{\A/status/sessions/history/\d+\z}
+  DIGITS = /\A\d+\z/
+
+  # The journal file, validated: every key that becomes part of a path is digits.
+  class Journal
+    attr_reader :session_start, :machine, :account_uuid, :client_identifier, :entries, :parts
+
+    def self.parse(raw)
+      new(raw.is_a?(String) ? JSON.parse(raw) : raw)
+    rescue JSON::ParserError
+      raise Refused, "journal is not valid JSON"
+    end
+
+    def initialize(raw)
+      refuse("journal is not an object") unless raw.is_a?(Hash)
+      @session_start = int(raw["sessionStart"], "sessionStart")
+      @machine = str(raw["serverMachineIdentifier"], "serverMachineIdentifier")
+      @account_uuid = str(raw["accountUUID"], "accountUUID")
+      @client_identifier = str(raw["clientIdentifier"], "clientIdentifier")
+      @entries = hash(raw["entries"], "entries").map { |key, e| entry(key, e) }
+      @parts = hash(raw.fetch("parts", {}), "parts").map { |key, p| part(key, p) }
+    end
+
+    def leaves = @entries.reject { |e| %w[season show].include?(e["type"]) }
+
+    private
+
+    def entry(key, e)
+      refuse("entry #{key.inspect} is malformed") unless e.is_a?(Hash) && key.match?(DIGITS) && e["ratingKey"] == key
+      int(e["viewCount"], "viewCount of #{key}")
+      %w[viewOffsetMs lastViewedAt].each { |f| int(e[f], "#{f} of #{key}") unless e[f].nil? }
+      e
+    end
+
+    def part(key, p)
+      ok = p.is_a?(Hash) && key.match?(DIGITS) && p["partId"] == key && p["ratingKey"].to_s.match?(DIGITS)
+      refuse("part #{key.inspect} is malformed") unless ok
+      int(p["audioStreamID"], "audioStreamID of part #{key}")
+      int(p["subtitleStreamID"], "subtitleStreamID of part #{key}")
+      p
+    end
+
+    def int(value, name)
+      refuse("journal #{name} is missing or not a non-negative integer") unless value.is_a?(Integer) && value >= 0
+      value
+    end
+
+    def str(value, name)
+      refuse("journal #{name} is missing") unless value.is_a?(String) && !value.empty?
+      value
+    end
+
+    def hash(value, name)
+      refuse("journal #{name} is not an object") unless value.is_a?(Hash)
+      value
+    end
+
+    def refuse(message) = raise(Refused, message)
+  end
+
+  # Net::HTTP adapter: get/put/delete against one base URL with the token in
+  # a header. Errors name the method and path only.
+  class HTTP
+    HEADERS = {
+      "Accept" => "application/json",
+      "X-Plex-Product" => "Sashimi",
+      "X-Plex-Platform" => "macOS",
+      "X-Plex-Device-Name" => "Sashimi progress journal",
+      "X-Plex-Client-Identifier" => CLIENT_IDENTIFIER
+    }.freeze
+
+    def initialize(base, token)
+      require "net/http"
+      require "uri"
+      @base = base.chomp("/")
+      @token = token
+    end
+
+    def get(path, query = [], headers: {}) = request(Net::HTTP::Get, path, query, headers)
+    def put(path, query = []) = request(Net::HTTP::Put, path, query, {})
+    def delete(path) = request(Net::HTTP::Delete, path, [], {})
+
+    private
+
+    def request(klass, path, query, extra)
+      what = "#{klass::METHOD} #{path}"
+      uri = URI("#{@base}#{path}")
+      uri.query = URI.encode_www_form(query) unless query.empty?
+      req = klass.new(uri)
+      HEADERS.merge(extra).each { |k, v| req[k] = v }
+      req["X-Plex-Token"] = @token
+      res = begin
+        Net::HTTP.start(uri.host, uri.port, use_ssl: uri.scheme == "https", open_timeout: 10, read_timeout: 60) do |h|
+          h.request(req)
+        end
+      rescue StandardError => e
+        # Socket, TLS and timeout messages name the host: report the class only.
+        raise HTTPError, "#{what} -> #{e.class}"
+      end
+      raise HTTPError.new(what, res.code.to_i) unless res.code.start_with?("2")
+
+      body = res.body.to_s
+      body.strip.empty? ? nil : JSON.parse(body)
+    rescue JSON::ParserError
+      raise HTTPError, "#{what} -> response is not JSON"
+    end
+  end
+
+  # Plans and (with apply) performs the restore of one journal against one
+  # server. `http` answers get(path, query, headers:), put(path, query) and
+  # delete(path) with parsed JSON. `token_user` is plex.tv's /api/v2/user
+  # for PLEX_TOKEN.
+  class JournalRestore
+    Row = Struct.new(:entry, :before, :now, :actions, :deleted, :kept, :errors, keyword_init: true)
+    PartRow = Struct.new(:part, :now, :put, :errors, keyword_init: true)
+
+    def initialize(journal, http:, token_user:, out: $stdout, max_history_pages: MAX_HISTORY_PAGES)
+      @max_history_pages = max_history_pages
+      @journal = journal
+      @http = http
+      @token_user = token_user
+      @out = out
+      @device_ids = {}
+    end
+
+    # Read-only: the journal next to the server's current state.
+    def show
+      guard!
+      @out.puts "Journal: #{@journal.entries.size} entries, #{@journal.parts.size} parts, " \
+                "session started #{time(@journal.session_start)}"
+      rows = @journal.leaves.map { |e| Row.new(entry: e, before: e, now: current(e["ratingKey"]), errors: []) }
+      table(%w[ratingKey title viewCount\ journal/now viewOffset\ journal/now lastViewedAt\ journal/now],
+            rows.map { |r| row_cells(r, "/").first(5) })
+      skipped = @journal.entries.size - @journal.leaves.size
+      @out.puts "#{skipped} season/show entries skipped (their episodes have entries)." if skipped.positive?
+      true
+    end
+
+    # Dry run unless apply. Returns true when every row is OK (for a dry
+    # run: when no planned row or part shows ERROR).
+    def restore(apply:)
+      guard!
+      @account_id = account_id
+      @cutoff = @journal.session_start - CLOCK_SKEW
+      @truncated = []
+      @out.puts(apply ? "Restoring (writes)… Safe to re-run if interrupted: it resumes." :
+                        "DRY RUN: nothing is written. Re-run with --apply to restore.")
+      rows = @journal.leaves.map { |e| apply ? restore_item(e) : plan_item(e) }
+      part_rows = @journal.parts.map { |p| apply ? restore_part(p) : plan_part(p) }
+      apply ? report(rows, part_rows) : report_plan(rows, part_rows)
+    end
+
+    private
+
+    # --- Guards --------------------------------------------------------------
+
+    def guard!
+      identity = @http.get("/identity")&.dig("MediaContainer", "machineIdentifier")
+      unless identity == @journal.machine
+        raise Refused, "this server isn't the journal's (another server's machineIdentifier); " \
+                       "point PLEX_URL at the server the journal file is named after"
+      end
+      return if @token_user.is_a?(Hash) && @token_user["uuid"] == @journal.account_uuid
+
+      raise Refused, "PLEX_TOKEN belongs to another account than the journal's; use that account's token"
+    end
+
+    # The server-local account id (history rows' accountID) for the journal's
+    # account: by the plex.tv uuid in its avatar URL, then by plex.tv id
+    # (shared users), then id 1 when the server's owner is this account.
+    def account_id
+      accounts = @http.get("/accounts")&.dig("MediaContainer", "Account") || []
+      found = accounts.select { |a| a["thumb"].to_s.include?("/users/#{@journal.account_uuid}/") }
+      found = accounts.select { |a| a["id"].to_i == @token_user["id"].to_i } if found.empty? && @token_user["id"]
+      if found.empty?
+        owner = @http.get("/")&.dig("MediaContainer", "myPlexUsername")
+        names = [@token_user["username"], @token_user["email"]].compact
+        found = accounts.select { |a| a["id"].to_i == 1 } if owner && names.include?(owner)
+      end
+      return found.first["id"].to_i if found.size == 1
+
+      raise Refused, "the journal's account isn't (uniquely) on this server; nothing restored"
+    end
+
+    # --- Items ---------------------------------------------------------------
+
+    def plan_item(entry)
+      rk = entry["ratingKey"]
+      now = current(rk)
+      state = state_of(now)
+      actions = watched_actions(entry, state)
+      actions.each { |a| simulate(a, state) }
+      actions += offset_actions(entry, state)
+      rows = history_rows(rk, script_rows: false)
+      Row.new(entry: entry, before: entry, now: now, actions: actions, deleted: rows.size, errors: truncation(rk))
+    rescue HTTPError => e
+      Row.new(entry: entry, before: entry, now: nil, actions: [], deleted: 0, errors: [e.message])
+    end
+
+    def restore_item(entry)
+      rk = entry["ratingKey"]
+      row = Row.new(entry: entry, before: entry, actions: [], deleted: 0, kept: 0, errors: [])
+      begin
+        state = state_of(current(rk))
+        watched_actions(entry, state).each { |a| send_action(rk, a, row) }
+        offset_actions(entry, state_of(current(rk))).each { |a| send_action(rk, a, row) }
+        delete_history(rk, row)
+        row.errors.concat(truncation(rk))
+      rescue HTTPError => e
+        row.errors << e.message
+      end
+      begin
+        row.now = current(rk)
+      rescue HTTPError => e
+        row.errors << e.message
+      end
+      row
+    end
+
+    def state_of(meta)
+      { count: meta["viewCount"].to_i, offset: meta["viewOffset"].to_i }
+    end
+
+    # Scrobble adds one view; unscrobble clears views and the resume point.
+    def watched_actions(entry, state)
+      want = entry["viewCount"]
+      have = state[:count]
+      return [] if want == have
+
+      actions = []
+      if have > want
+        actions << [:unscrobble]
+        have = 0
+      end
+      gap = want - have
+      raise HTTPError, "viewCount gap of #{gap} on #{entry['ratingKey']} is too large; restore it by hand" if gap > MAX_SCROBBLES
+
+      actions + Array.new(gap) { [:scrobble] }
+    end
+
+    def offset_actions(entry, state)
+      want = entry["viewOffsetMs"].to_i
+      return [] if want == state[:offset]
+      return [[:progress, want]] if want.positive?
+
+      entry["viewCount"].zero? ? [[:unscrobble]] : [[:progress, 0]]
+    end
+
+    def simulate(action, state)
+      case action[0]
+      when :unscrobble then state.merge!(count: 0, offset: 0)
+      when :scrobble then state.merge!(count: state[:count] + 1, offset: 0)
+      when :progress then state[:offset] = action[1]
+      end
+    end
+
+    def send_action(rk, action, row)
+      query = [["key", rk], ["identifier", LIBRARY_IDENTIFIER]]
+      case action[0]
+      when :scrobble then @http.get("/:/scrobble", query)
+      when :unscrobble then @http.get("/:/unscrobble", query)
+      when :progress then @http.get("/:/progress", query + [["time", action[1].to_s], ["state", "stopped"]])
+      end
+      row.actions << action
+    end
+
+    def current(rk)
+      meta = @http.get("/library/metadata/#{rk}")&.dig("MediaContainer", "Metadata")&.first
+      raise HTTPError, "GET /library/metadata/#{rk} -> no item" unless meta
+
+      meta
+    end
+
+    # --- History -------------------------------------------------------------
+
+    def delete_history(rk, row)
+      rows = history_rows(rk, script_rows: true)
+      rows.each do |h|
+        @http.delete(h["historyKey"])
+        row.deleted += 1
+      rescue HTTPError => e
+        row.errors << e.message
+      end
+      row.kept = newer_rows(rk).size - (rows.size - row.deleted)
+    end
+
+    # This account's rows for the item since the cutoff, from the journal's
+    # device (and, after writes, from this script's own device). Filtered
+    # here, whatever the server's own filters did.
+    def history_rows(rk, script_rows:)
+      devices = [device_id(@journal.client_identifier)]
+      devices << device_id(CLIENT_IDENTIFIER, refresh: true) if script_rows
+      devices.compact!
+      return [] if devices.empty?
+
+      newer_rows(rk).select { |h| devices.include?(h["deviceID"].to_i) && h["historyKey"].to_s.match?(HISTORY_KEY) }
+    end
+
+    def truncation(rk)
+      return [] unless @truncated.include?(rk)
+
+      ["history ran past #{@max_history_pages} pages; not every row was checked"]
+    end
+
+    # Pages to totalSize (or the last short page) whatever order the rows come
+    # in: the server's sort and filters are never trusted to end the walk
+    # early. Hitting the page cap marks the item (warned and not OK).
+    def newer_rows(rk)
+      query = [["accountID", @account_id.to_s], ["viewedAt>", @cutoff.to_s], ["metadataItemID", rk], ["sort", "viewedAt:desc"]]
+      rows = []
+      complete = false
+      @max_history_pages.times do
+        headers = { "X-Plex-Container-Start" => rows.size.to_s, "X-Plex-Container-Size" => HISTORY_PAGE.to_s }
+        container = @http.get("/status/sessions/history/all", query, headers: headers)&.dig("MediaContainer") || {}
+        batch = container["Metadata"] || []
+        rows.concat(batch)
+        total = container["totalSize"]&.to_i
+        # totalSize when given (a server may cap the page below what was
+        # asked for); otherwise a short page is the last.
+        complete = batch.empty? || (total ? rows.size >= total : batch.size < HISTORY_PAGE)
+        break if complete
+      end
+      unless complete || @truncated.include?(rk)
+        @truncated << rk
+        @out.puts "WARNING #{rk}: history ran past #{@max_history_pages} pages; not every row was checked."
+      end
+      rows.select do |h|
+        h["accountID"].to_i == @account_id && h["ratingKey"].to_s == rk && h["viewedAt"].to_i >= @cutoff
+      end
+    end
+
+    def device_id(client_identifier, refresh: false)
+      return @device_ids[client_identifier] if @device_ids.key?(client_identifier) && !(refresh && @device_ids[client_identifier].nil?)
+
+      devices = @http.get("/devices")&.dig("MediaContainer", "Device") || []
+      @device_ids[client_identifier] = devices.find { |d| d["clientIdentifier"] == client_identifier }&.dig("id")&.to_i
+    end
+
+    # --- Parts ---------------------------------------------------------------
+
+    def selected_streams(part)
+      meta = current(part["ratingKey"])
+      found = (meta["Media"] || []).flat_map { |m| m["Part"] || [] }.find { |p| p["id"].to_s == part["partId"] }
+      raise HTTPError, "part #{part['partId']} isn't on item #{part['ratingKey']} any more" unless found
+
+      pick = ->(type) { (found["Stream"] || []).find { |s| s["streamType"] == type && s["selected"] }&.dig("id").to_i }
+      { audio: pick.call(2), subtitle: pick.call(3) }
+    end
+
+    def part_query(part, now)
+      query = []
+      query << ["audioStreamID", part["audioStreamID"].to_s] if part["audioStreamID"].positive?
+      query << ["subtitleStreamID", part["subtitleStreamID"].to_s]
+      matches = (part["audioStreamID"].zero? || now[:audio] == part["audioStreamID"]) &&
+                now[:subtitle] == part["subtitleStreamID"]
+      matches ? nil : query
+    end
+
+    def plan_part(part)
+      now = selected_streams(part)
+      PartRow.new(part: part, now: now, put: part_query(part, now), errors: [])
+    rescue HTTPError => e
+      PartRow.new(part: part, errors: [e.message])
+    end
+
+    def restore_part(part)
+      row = plan_part(part)
+      return row unless row.errors.empty? && row.put
+
+      begin
+        @http.put("/library/parts/#{part['partId']}", row.put)
+        row.now = selected_streams(part)
+      rescue HTTPError => e
+        row.errors << e.message
+      end
+      row
+    end
+
+    def part_ok?(row)
+      row.errors.empty? && part_query(row.part, row.now).nil?
+    end
+
+    # --- Output --------------------------------------------------------------
+
+    def report_plan(rows, part_rows)
+      table(%w[ratingKey title viewCount\ journal←now viewOffset\ journal←now lastViewedAt\ journal←now
+               history\ rows\ to\ delete plan],
+            rows.map do |r|
+              plan = r.errors.empty? ? describe(r.actions) : "ERROR #{r.errors.join('; ')}"
+              row_cells(r, "←").first(5) + [r.deleted.to_s, plan]
+            end)
+      @out.puts "History: plus any rows the scrobbles above add, from this script's device." if rows.any? { |r| r.actions&.any? { |a| a[0] == :scrobble } }
+      rows.each do |r|
+        next unless r.entry["viewCount"].positive? && r.actions&.include?([:unscrobble])
+
+        @out.puts "WARNING #{r.entry['ratingKey']}: unscrobbles a watched item (viewCount #{r.now['viewCount']} is above " \
+                  "the journal's #{r.entry['viewCount']}) and scrobbles it back. Until Task 20 confirms /:/unscrobble " \
+                  "keeps pre-session history rows, check this item's history in Plex afterwards."
+      end
+      part_table(part_rows, plan: true)
+      footer
+      ok = rows.all? { |r| r.errors.empty? } && part_rows.all? { |p| p.errors.empty? }
+      @out.puts "Some planned rows show ERROR (exit 2)." unless ok
+      ok
+    end
+
+    def report(rows, part_rows)
+      ok_rows = rows.map { |r| item_ok?(r) }
+      table(%w[ratingKey title viewCount\ before→now viewOffset\ before→now lastViewedAt\ before→now
+               history\ rows\ deleted OK?],
+            rows.zip(ok_rows).map do |r, ok|
+              row_cells(r, "→").first(5) + [r.deleted.to_s, ok ? "OK" : "MISMATCH #{r.errors.join('; ')}".strip]
+            end)
+      rows.each do |r|
+        next unless r.kept.to_i.positive?
+
+        @out.puts "#{r.entry['ratingKey']}: kept #{r.kept} newer history row(s) from other devices; check them in Plex."
+      end
+      part_table(part_rows, plan: false)
+      footer
+      all_ok = ok_rows.all? && part_rows.all? { |p| part_ok?(p) }
+      @out.puts(all_ok ? "All rows OK." : "Some rows are not OK (exit 1). Safe to re-run: it resumes and only sends what still differs.")
+      all_ok
+    end
+
+    def item_ok?(row)
+      row.errors.empty? && row.now && row.now["viewCount"].to_i == row.entry["viewCount"] &&
+        row.now["viewOffset"].to_i == row.entry["viewOffsetMs"].to_i
+    end
+
+    def part_table(part_rows, plan:)
+      return if part_rows.empty?
+
+      @out.puts
+      head = plan ? %w[partId ratingKey audio\ journal←now subtitle\ journal←now plan] : %w[partId ratingKey audio\ before→now subtitle\ before→now OK?]
+      arrow = plan ? "←" : "→"
+      table(head, part_rows.map do |p|
+        now = p.now || {}
+        status = if !p.errors.empty? then "#{plan ? 'ERROR' : 'MISMATCH'} #{p.errors.join('; ')}"
+                 elsif plan then p.put ? "PUT #{describe_put(p.put)}" : "no change"
+                 else part_ok?(p) ? "OK" : "MISMATCH"
+                 end
+        audio = p.part["audioStreamID"].zero? ? "(default)" : p.part["audioStreamID"].to_s
+        [p.part["partId"], p.part["ratingKey"], "#{audio}#{arrow}#{now[:audio] || '-'}",
+         "#{p.part['subtitleStreamID']}#{arrow}#{now[:subtitle] || '-'}", status]
+      end)
+    end
+
+    def footer
+      @out.puts
+      @out.puts "lastViewedAt: Plex can't set lastViewedAt back, so it is reported but doesn't fail a row."
+      @out.puts "Stream id 0 = none (subtitles off); a journal audio of 0 means Plex's default, left alone."
+    end
+
+    def row_cells(row, arrow)
+      e = row.entry
+      now = row.now || {}
+      [e["ratingKey"], title(e["title"]),
+       "#{e['viewCount']}#{arrow}#{row.now ? now['viewCount'].to_i : '-'}",
+       "#{e['viewOffsetMs'] || '-'}#{arrow}#{now['viewOffset'] || '-'}",
+       "#{time(e['lastViewedAt'])}#{arrow}#{time(now['lastViewedAt'])}"]
+    end
+
+    def describe(actions)
+      return "no change" if actions.empty?
+
+      actions.chunk_while { |a, b| a == b }.map do |run|
+        name = run.first[0] == :progress ? "progress #{run.first[1]}" : run.first[0].to_s
+        run.size > 1 ? "#{name} x#{run.size}" : name
+      end.join(", ")
+    end
+
+    def describe_put(query)
+      q = query.to_h
+      [q["audioStreamID"] && "audio #{q['audioStreamID']}", "subtitle #{q['subtitleStreamID']}"].compact.join(", ")
+    end
+
+    def title(value) = value.to_s.length > 30 ? "#{value[0, 29]}…" : value.to_s
+    def time(value) = value ? Time.at(value.to_i).strftime("%Y-%m-%d %H:%M") : "-"
+
+    def table(head, rows)
+      widths = head.each_index.map { |i| ([head[i]] + rows.map { |r| r[i].to_s }).map(&:length).max }
+      line = ->(cells) { cells.each_with_index.map { |c, i| c.to_s.ljust(widths[i]) }.join(" | ").rstrip }
+      @out.puts line.call(head)
+      @out.puts widths.map { |w| "-" * w }.join("-|-")
+      rows.each { |r| @out.puts line.call(r) }
+    end
+  end
+
+  # Prints the journal alone (no server).
+  def self.print_offline(journal, out = $stdout)
+    out.puts "Journal (offline; set PLEX_URL and PLEX_TOKEN to compare with the server):"
+    journal.entries.each do |e|
+      out.puts "  #{e['ratingKey']} #{e['type'] || '?'} viewCount=#{e['viewCount']} " \
+               "viewOffsetMs=#{e['viewOffsetMs'] || '-'} lastViewedAt=#{e['lastViewedAt'] || '-'}"
+    end
+    journal.parts.each do |p|
+      out.puts "  part #{p['partId']} (item #{p['ratingKey']}) audio=#{p['audioStreamID']} subtitle=#{p['subtitleStreamID']}"
+    end
+  end
+
+  def self.main(argv, env)
+    if argv.empty? || argv.include?("--help") || argv.include?("-h")
+      $stdout.puts HELP
+      return argv.empty? ? 1 : 0
+    end
+    command, path, *flags = argv
+    unknown = flags - %w[--apply --dry-run]
+    return usage("unknown option #{unknown.first}") unless unknown.empty?
+    return usage("unknown command") unless %w[show restore].include?(command) && path
+    return usage("--apply and --dry-run together") if flags.include?("--apply") && flags.include?("--dry-run")
+
+    offline = command == "show" && env["PLEX_URL"].to_s.empty?
+    unless offline
+      %w[PLEX_URL PLEX_TOKEN].each { |k| return usage("#{k} is not set") if env[k].to_s.empty? }
+    end
+    journal = Journal.parse(File.read(path))
+    if offline
+      print_offline(journal)
+      return 0
+    end
+
+    token_user = HTTP.new(env.fetch("PLEX_TV_URL", "https://plex.tv"), env["PLEX_TOKEN"]).get("/api/v2/user")
+    restore = JournalRestore.new(journal, http: HTTP.new(env["PLEX_URL"], env["PLEX_TOKEN"]), token_user: token_user)
+    return(restore.show ? 0 : 1) if command == "show"
+
+    apply = flags.include?("--apply")
+    return 0 if restore.restore(apply: apply)
+
+    apply ? 1 : 2
+  rescue Refused => e
+    warn "refused: #{e.message}"
+    2
+  rescue HTTPError => e
+    warn e.message
+    2
+  rescue Errno::ENOENT
+    warn "no journal file at the given path"
+    2
+  end
+
+  def self.usage(message)
+    warn "#{message}\nRun with --help for usage."
+    2
+  end
+end
+
+exit(PlexJournal.main(ARGV, ENV.to_h)) if $PROGRAM_NAME == __FILE__
