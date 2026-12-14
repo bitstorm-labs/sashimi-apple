@@ -42,6 +42,18 @@ final class AccentColorTests: XCTestCase {
         assertRGB(SashimiTheme.accentForeground, 255, 255, 255)
     }
 
+    /// Jellyfin's focused pill (white foreground) and every unfocused pill
+    /// keep the single white label they always drew; only Plex's focused
+    /// pill is split.
+    func testSkipPillSplitsLabelOnlyForADarkForegroundWhileFocused() {
+        let jellyfin = ServerAccent.foreground(for: .jellyfin)
+        let plex = ServerAccent.foreground(for: .plex)
+        XCTAssertFalse(SkipSegmentPill.splitsLabel(foreground: jellyfin, isHighlighted: true))
+        XCTAssertFalse(SkipSegmentPill.splitsLabel(foreground: jellyfin, isHighlighted: false))
+        XCTAssertFalse(SkipSegmentPill.splitsLabel(foreground: plex, isHighlighted: false))
+        XCTAssertTrue(SkipSegmentPill.splitsLabel(foreground: plex, isHighlighted: true))
+    }
+
     // MARK: - Helpers
 
     private func luminance(_ rgb: RGB) -> Double {
@@ -84,13 +96,18 @@ extension SessionManagerPlexTests {
         assertRGB(SashimiTheme.accent, 140, 92, 199)
         assertRGB(SashimiTheme.focus, 140, 92, 199)
 
+        let jellyfinIdentity = manager.activeSessionIdentity
         _ = try await addPlex(manager)
         XCTAssertEqual(manager.activeServer?.kind, .plex)
+        // The root view is keyed on this, so the switch redraws every accent.
+        XCTAssertNotEqual(manager.activeSessionIdentity, jellyfinIdentity)
         assertRGB(SashimiTheme.accent, 0xE5, 0xA0, 0x0D)
         assertRGB(SashimiTheme.focus, 0xE5, 0xA0, 0x0D)
         XCTAssertLessThan(rgb(SashimiTheme.accentForeground).red, 0.2)
 
+        let plexIdentity = manager.activeSessionIdentity
         await manager.switchServer(to: jellyfin.id)
+        XCTAssertNotEqual(manager.activeSessionIdentity, plexIdentity)
         assertRGB(SashimiTheme.accent, 140, 92, 199)
         assertRGB(SashimiTheme.accentForeground, 255, 255, 255)
     }

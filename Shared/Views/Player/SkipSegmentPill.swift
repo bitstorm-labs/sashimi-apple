@@ -44,21 +44,7 @@ struct SkipSegmentPill: View {
     static let tick: TimeInterval = 0.25
 
     var body: some View {
-        label(.white)
-            .overlay {
-                // Focused, the fill is solid: the part of the label over it
-                // takes the accent's foreground (dark on Plex gold), the rest
-                // stays white on the dark pill.
-                label(foreground)
-                    .mask(alignment: .leading) {
-                        GeometryReader { proxy in
-                            Rectangle()
-                                .frame(width: proxy.size.width * countdown.fractionElapsed)
-                                .animation(.linear(duration: Self.tick), value: countdown.fractionElapsed)
-                        }
-                    }
-                    .opacity(isHighlighted ? 1 : 0)
-            }
+        labelLayers
             .background { background }
         .overlay {
             Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1 / max(displayScale, 1))
@@ -74,6 +60,37 @@ struct SkipSegmentPill: View {
         .animation(.easeOut(duration: 0.18), value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(countdown.accessibilityLabel)
+    }
+
+    /// Whether the label is drawn in two parts: only while focused with a
+    /// foreground other than white (Plex gold). Otherwise (Jellyfin, or
+    /// unfocused) it is the single white label it always was.
+    static func splitsLabel(foreground: Color, isHighlighted: Bool) -> Bool {
+        isHighlighted && foreground != .white
+    }
+
+    @ViewBuilder private var labelLayers: some View {
+        if Self.splitsLabel(foreground: foreground, isHighlighted: isHighlighted) {
+            // Focused, the fill is solid: the label over it takes the
+            // accent's foreground and the rest stays white on the dark pill.
+            // The two masks don't overlap, so no glyph is drawn twice.
+            label(.white)
+                .mask(alignment: .leading) { fractionMask(filled: false) }
+                .overlay { label(foreground).mask(alignment: .leading) { fractionMask(filled: true) } }
+        } else {
+            label(.white)
+        }
+    }
+
+    /// The filled part of the pill (`filled`) or the rest of it.
+    private func fractionMask(filled: Bool) -> some View {
+        GeometryReader { proxy in
+            let edge = proxy.size.width * countdown.fractionElapsed
+            Rectangle()
+                .frame(width: filled ? edge : max(proxy.size.width - edge, 0))
+                .offset(x: filled ? 0 : edge)
+                .animation(.linear(duration: Self.tick), value: countdown.fractionElapsed)
+        }
     }
 
     private func label(_ color: Color) -> some View {

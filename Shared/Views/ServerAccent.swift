@@ -62,9 +62,8 @@ enum ServerAccent {
 
     /// Debug builds: `SASHIMI_ACCENT_DEMO=plex|jellyfin` forces the accent,
     /// for simulator screenshots without signing in to a server.
-    static var demoKind: ServerKind? {
+    static let demoKind: ServerKind? =
         ProcessInfo.processInfo.environment["SASHIMI_ACCENT_DEMO"].flatMap(ServerKind.init(rawValue:))
-    }
     #endif
 
     /// The active server's kind; Jellyfin when signed out.
