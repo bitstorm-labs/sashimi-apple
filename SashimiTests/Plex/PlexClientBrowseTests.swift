@@ -269,25 +269,6 @@ final class PlexClientBrowseTests: XCTestCase {
         XCTAssertNil(try only("/library/recentlyAdded").query["unwatched"])
     }
 
-    // MARK: Search
-
-    func testSearchFlattensMovieShowEpisodeHubs() async throws {
-        try route("GET /hubs/search", fixture: "hubs-search")
-        let results = try await makeClient().search(query: "title", limit: 10)
-        // Hub order in the fixture: show (2), movie (2), episode (3); other hubs dropped.
-        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie, .episode, .episode, .episode])
-        let query = try only("/hubs/search").query
-        XCTAssertEqual(query["query"], "title")
-        XCTAssertEqual(query["limit"], "10")
-    }
-
-    func testSearchCapsFlattenedResultsAtLimit() async throws {
-        try route("GET /hubs/search", fixture: "hubs-search")
-        // Plex's limit is per hub; the whole list must still stop at 4.
-        let results = try await makeClient().search(query: "title", limit: 4)
-        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie])
-    }
-
     // MARK: Random, first episode, ancestors
 
     func testRandomEpisodeUsesInjectedIndex() async throws {
@@ -439,6 +420,45 @@ extension PlexClientBrowseTests {
         }
         let failures = await received.items
         XCTAssertEqual(failures, [])
+    }
+}
+
+// MARK: - Search
+
+extension PlexClientBrowseTests {
+    func testSearchKeepsMovieAndShowHubsLikeJellyfin() async throws {
+        try route("GET /hubs/search", fixture: "hubs-search")
+        let results = try await makeClient().search(query: "title", limit: 10)
+        // Hub order in the fixture: show (2), movie (2), episode (3). Jellyfin's
+        // search asks for Movie,Series only, so episodes and other hubs drop.
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie])
+        let query = try only("/hubs/search").query
+        XCTAssertEqual(query["query"], "title")
+        XCTAssertEqual(query["limit"], "10")
+    }
+
+    func testSearchCapsResultsAtLimit() async throws {
+        try route("GET /hubs/search", fixture: "hubs-search")
+        // Plex's limit is per hub; the whole list must still stop at 3.
+        let results = try await makeClient().search(query: "title", limit: 3)
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie])
+    }
+
+    /// A common word ranks the episode hub first and fills it to the limit;
+    /// the movie and show hits must still come back.
+    func testSearchEpisodeHubFirstStillReturnsMoviesAndShows() async throws {
+        var search = try XCTUnwrap(JSONSerialization.jsonObject(with: PlexFixture.load("hubs-search")) as? [String: Any])
+        var container = try XCTUnwrap(search["MediaContainer"] as? [String: Any])
+        var hubs = try XCTUnwrap(container["Hub"] as? [[String: Any]])
+        let episodeHub = try XCTUnwrap(hubs.firstIndex { $0["type"] as? String == "episode" })
+        hubs.insert(hubs.remove(at: episodeHub), at: 0)
+        container["Hub"] = hubs
+        search["MediaContainer"] = container
+        JellyfinRouteStub.routes["GET /hubs/search"] = (
+            200, try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: search), encoding: .utf8))
+        )
+        let results = try await makeClient().search(query: "title", limit: 3)
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie])
     }
 }
 

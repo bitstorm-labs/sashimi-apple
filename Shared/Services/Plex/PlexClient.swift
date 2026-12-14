@@ -347,13 +347,15 @@ actor PlexClient: MediaServerClient {
         return items(try await fetch(path, query: query, size: limit))
     }
 
-    /// Movie, show and episode hubs, flattened in the order Plex ranks them.
+    /// Movie and show hubs, flattened in the order Plex ranks them. Jellyfin's
+    /// search asks for Movie,Series only; keeping episodes let a common word's
+    /// full episode hub, ranked first, crowd every movie and show past the cap.
     func search(query: String, limit: Int) async throws -> [BaseItemDto] {
         let container = try await fetch("/hubs/search", query: [
             URLQueryItem(name: "query", value: query),
             URLQueryItem(name: "limit", value: String(limit))
         ])
-        let kept: Set<String> = ["movie", "show", "episode"]
+        let kept: Set<String> = ["movie", "show"]
         let results = (container.hubs ?? [])
             .filter { kept.contains($0.type ?? "") }
             .flatMap { ($0.metadata ?? []).map { PlexTranslator.item($0, libraryName: nil) } }
