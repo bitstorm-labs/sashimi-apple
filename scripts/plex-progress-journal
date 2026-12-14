@@ -319,7 +319,14 @@ module PlexJournal
     def planned_actions(entry, state)
       actions = watched_actions(entry, state)
       actions.each { |a| simulate(a, state) }
-      actions + offset_actions(entry, state)
+      offset = offset_actions(entry, state)
+      # A server may clear the resume point on unscrobble (unconfirmed), so a
+      # positive journal point is always written back after one.
+      want = entry["viewOffsetMs"].to_i
+      if want.positive? && actions.include?([:unscrobble]) && !offset.include?([:progress, want])
+        offset += [[:progress, want]]
+      end
+      actions + offset
     end
 
     # Scrobble adds one view; unscrobble clears views.

@@ -281,6 +281,20 @@ class PlexProgressJournalTest < Minitest::Test
     end
   end
 
+  # Re-review 2026-12-14: an unscrobble whose server also clears the resume point
+  # must not leave the journal's point lost when it already matched before.
+  def test_unscrobble_that_clears_the_offset_still_restores_the_journal_point
+    plex = FakePlex.new
+    plex.unscrobble_keeps_offset = false
+    plex.add_item("10", view_count: 2, view_offset: 209_000)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 0, view_offset: 209_000) }))
+
+    assert ok, out
+    assert_equal 0, plex.items["10"]["viewCount"]
+    assert_equal 209_000, plex.items["10"]["viewOffset"]
+  end
+
   def test_watched_count_above_journal_unscrobbles_then_scrobbles_back
     plex = FakePlex.new
     plex.add_item("10", view_count: 3)
