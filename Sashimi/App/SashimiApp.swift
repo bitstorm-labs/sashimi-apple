@@ -535,7 +535,7 @@ struct MainTabView: View {
 
     private func navTint(_ id: NavID) -> Color {
         if focusedNav == id { return .white }
-        if selection == id { return Self.jellyfinPurple }
+        if selection == id { return Self.selectedTint }
         return .white.opacity(0.55)
     }
 
@@ -558,14 +558,14 @@ struct MainTabView: View {
                             if let image = state.image {
                                 image.resizable().scaledToFill()
                             } else {
-                                Image(systemName: "person.fill").foregroundStyle(.white)
+                                Image(systemName: "person.fill").foregroundStyle(SashimiTheme.accentForeground)
                             }
                         }
                         .pipeline(SashimiImagePipeline.shared)
                         .frame(width: 52, height: 52)
                         .clipShape(Circle())
                     } else {
-                        Image(systemName: "person.fill").foregroundStyle(.white)
+                        Image(systemName: "person.fill").foregroundStyle(SashimiTheme.accentForeground)
                     }
                 }
                 .frame(width: 44)

@@ -26,13 +26,15 @@ struct EpisodeUpNextScreen: View {
     @FocusState private var focus: EpisodeUpNextAction?
     #endif
 
-    /// The apps' shared purple (SashimiTheme.accent / MobileColors.accent).
-    static let accent = Color(red: 140 / 255, green: 92 / 255, blue: 199 / 255)
-    /// The accent lifted toward white so the small eyebrow reads on the dark,
-    /// purple-tinted background.
+    /// The server's accent (purple on Jellyfin, gold on Plex).
+    static var accent: Color { ServerAccent.active }
+    /// Text and glyphs on an accent fill: white on purple, dark on gold.
+    static var accentForeground: Color { ServerAccent.activeForeground }
     /// The Play button's unfilled part while the countdown runs.
-    static let accentDeep = Color(red: 74 / 255, green: 50 / 255, blue: 108 / 255)
-    static let eyebrowTint = Color(red: 178 / 255, green: 142 / 255, blue: 222 / 255)
+    static var accentDeep: Color { ServerAccent.deep(for: ServerAccent.activeKind) }
+    /// The accent lifted toward white so the small eyebrow reads on the dark,
+    /// accent-tinted background.
+    static var eyebrowTint: Color { ServerAccent.lifted(for: ServerAccent.activeKind) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -289,7 +291,7 @@ struct EpisodeUpNextScreen: View {
                 }
             }
             .font(.system(size: metrics.buttonFontSize, weight: .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Self.accentForeground)
             .padding(.horizontal, metrics.buttonHorizontalPadding * 1.15)
             .frame(height: metrics.buttonHeight)
             .background {
@@ -320,7 +322,7 @@ struct EpisodeUpNextScreen: View {
         .lineLimit(1)
         .fixedSize()
         .font(.system(size: metrics.buttonFontSize, weight: .semibold))
-        .foregroundStyle(.white)
+        .foregroundStyle(isPrimary ? Self.accentForeground : .white)
         .padding(.horizontal, metrics.buttonHorizontalPadding)
         .frame(height: metrics.buttonHeight)
         .background {

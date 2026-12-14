@@ -25,11 +25,15 @@ extension EnvironmentValues {
 }
 
 /// The Skip Intro / Skip Credits pill: glyph, label and time left, over a
-/// purple fill that sweeps left to right as the segment plays.
+/// fill in the server's accent that sweeps left to right as the segment plays.
 struct SkipSegmentPill: View {
     let countdown: SkipSegmentCountdown
-    /// The app's purple (SashimiTheme.accent / MobileColors.accent).
+    /// The server's accent (SashimiTheme.accent / MobileColors.accent).
     let accent: Color
+    /// Text and glyph colour over the solid fill once the pill is focused
+    /// (white on purple, dark on Plex gold). Unfocused, and over the unfilled
+    /// part, the text sits on the dark pill and stays white.
+    var foreground: Color = .white
     let metrics: SkipSegmentPillMetrics
 
     @Environment(\.skipPillHighlighted) private var isHighlighted
@@ -40,20 +44,22 @@ struct SkipSegmentPill: View {
     static let tick: TimeInterval = 0.25
 
     var body: some View {
-        HStack(spacing: metrics.spacing) {
-            Image(systemName: "forward.end.fill")
-            Text(countdown.label)
-            Text(countdown.remainingText)
-                .monospacedDigit()
-                .opacity(0.8)
-        }
-        .font(.system(size: metrics.fontSize, weight: .semibold))
-        .foregroundStyle(.white)
-        .lineLimit(1)
-        .fixedSize()
-        .padding(.horizontal, metrics.horizontalPadding)
-        .padding(.vertical, metrics.verticalPadding)
-        .background { background }
+        label(.white)
+            .overlay {
+                // Focused, the fill is solid: the part of the label over it
+                // takes the accent's foreground (dark on Plex gold), the rest
+                // stays white on the dark pill.
+                label(foreground)
+                    .mask(alignment: .leading) {
+                        GeometryReader { proxy in
+                            Rectangle()
+                                .frame(width: proxy.size.width * countdown.fractionElapsed)
+                                .animation(.linear(duration: Self.tick), value: countdown.fractionElapsed)
+                        }
+                    }
+                    .opacity(isHighlighted ? 1 : 0)
+            }
+            .background { background }
         .overlay {
             Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 1 / max(displayScale, 1))
         }
@@ -68,6 +74,22 @@ struct SkipSegmentPill: View {
         .animation(.easeOut(duration: 0.18), value: isHighlighted)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(countdown.accessibilityLabel)
+    }
+
+    private func label(_ color: Color) -> some View {
+        HStack(spacing: metrics.spacing) {
+            Image(systemName: "forward.end.fill")
+            Text(countdown.label)
+            Text(countdown.remainingText)
+                .monospacedDigit()
+                .opacity(0.8)
+        }
+        .font(.system(size: metrics.fontSize, weight: .semibold))
+        .foregroundStyle(color)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.horizontal, metrics.horizontalPadding)
+        .padding(.vertical, metrics.verticalPadding)
     }
 
     private var background: some View {
@@ -94,6 +116,7 @@ struct SkipSegmentPill: View {
 struct LiveSkipSegmentPill: View {
     let segment: MediaSegmentDto
     let accent: Color
+    var foreground: Color = .white
     let metrics: SkipSegmentPillMetrics
     /// The player's current position in seconds (NaN when unknown).
     let currentTime: @MainActor () -> Double
@@ -103,6 +126,7 @@ struct LiveSkipSegmentPill: View {
             SkipSegmentPill(
                 countdown: SkipSegmentCountdown(segment: segment, current: currentTime()),
                 accent: accent,
+                foreground: foreground,
                 metrics: metrics
             )
         }

@@ -27,8 +27,9 @@ extension MainTabView {
             )
     }
 
-    /// Jellyfin purple, sampled from the logo — the selected-item highlight.
-    static let jellyfinPurple = Color(red: 189 / 255, green: 62 / 255, blue: 237 / 255)
+    /// The selected-item highlight: Jellyfin purple sampled from the logo
+    /// (#BD3EED), or Plex gold while a Plex server is active.
+    static var selectedTint: Color { ServerAccent.logoColor(for: ServerAccent.activeKind) }
 
     static var appVersion: String {
         "v" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "")

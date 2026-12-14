@@ -452,7 +452,7 @@ extension HeroLayout {
     /// content width, every size at its original value. The picture runs
     /// flush to the top edge with no feathered top, like the Roku hero: the
     /// 30pt inset (#636) plus the top feather read as a gap above the art.
-    static let tv = HeroLayout(fadesImageTop: false, accent: SashimiTheme.accent)
+    @MainActor static var tv: HeroLayout { HeroLayout(fadesImageTop: false, accent: SashimiTheme.accent) }
 }
 
 #Preview {

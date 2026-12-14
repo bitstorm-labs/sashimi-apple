@@ -1,7 +1,10 @@
 import SwiftUI
 
 private enum ServerMediaStyle {
-    static let accent = Color(red: 140 / 255, green: 92 / 255, blue: 199 / 255)
+    /// The server's accent (purple on Jellyfin, gold on Plex) and the text
+    /// colour on it.
+    @MainActor static var accent: Color { ServerAccent.active }
+    @MainActor static var onAccent: Color { ServerAccent.activeForeground }
     static let modalBackground = Color(red: 0.05, green: 0.05, blue: 0.07)
     static let rowBackground = Color.white.opacity(0.08)
     static let focusedRowBackground = Color.white.opacity(0.18)
@@ -82,7 +85,7 @@ struct ServerSourcePill: View {
                 .lineLimit(1)
         }
         .font(.caption.weight(.semibold))
-        .foregroundStyle(Color.white)
+        .foregroundStyle(ServerMediaStyle.onAccent)
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .background(ServerMediaStyle.accent)
@@ -111,7 +114,7 @@ struct ServerAvailabilityBadgeView: View {
         if let title = ServerAvailabilityBadge.title(for: sources.count) {
             Label(title, systemImage: "server.rack")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.white)
+                .foregroundStyle(ServerMediaStyle.onAccent)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .allowsTightening(true)
@@ -158,7 +161,7 @@ struct ServerMediaSourcePickerView: View {
                         } label: {
                             Label("Cancel", systemImage: "xmark")
                                 .font(.headline)
-                                .foregroundStyle(isCancelFocused ? .black : .white)
+                                .foregroundStyle(isCancelFocused ? .black : ServerMediaStyle.onAccent)
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 10)
                                 .background(isCancelFocused ? Color.white : ServerMediaStyle.accent)

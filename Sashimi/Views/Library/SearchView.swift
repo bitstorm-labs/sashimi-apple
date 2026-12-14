@@ -478,7 +478,7 @@ private struct TVKeyButton: View {
                         .font(.title3.weight(.semibold))
                 }
             }
-            .foregroundStyle(isFocused ? Color.white : SashimiTheme.textSecondary)
+            .foregroundStyle(isFocused ? SashimiTheme.accentForeground : SashimiTheme.textSecondary)
             .frame(maxWidth: .infinity)
             .frame(height: 62)
             .background(isFocused ? SashimiTheme.accent : SashimiTheme.cardBackground)
