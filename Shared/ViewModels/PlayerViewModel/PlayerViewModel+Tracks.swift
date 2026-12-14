@@ -418,7 +418,7 @@ extension PlayerViewModel {
         }
 
         if needsRebuild {
-            let change: StreamChange = needsBurnIn ? inStreamChange(for: track) : .removeBurnedInSubtitle
+            let change: StreamChange = needsBurnIn ? inStreamChange(for: track) : subtitleRemovalChange()
             Task { await rebuildStream(for: change) }
             return
         }
@@ -479,7 +479,8 @@ extension PlayerViewModel {
         sessionSubtitlePreference = nil
         playbackSettings.subtitlesEnabled = false
         if removesBurnIn {
-            Task { await rebuildStream(for: .removeBurnedInSubtitle) }
+            let change = subtitleRemovalChange()
+            Task { await rebuildStream(for: change) }
         }
     }
 
@@ -494,6 +495,13 @@ extension PlayerViewModel {
     /// or (Plex text) carried as its own WebVTT rendition.
     func inStreamChange(for track: SubtitleTrackOption) -> StreamChange {
         isBurnedInSubtitleTrack(track) ? .burnInSubtitle(name: track.displayName) : .streamSubtitle(name: track.displayName)
+    }
+
+    /// The rebuild that takes the stream's subtitle out: a burn-in, or
+    /// (Plex text) a WebVTT rendition.
+    func subtitleRemovalChange() -> StreamChange {
+        let carried = currentMediaSource?.subtitleStreams.first { $0.index == burnedInSubtitleIndex }
+        return carried.map(subtitleBurnsIn) == false ? .removeStreamSubtitle : .removeBurnedInSubtitle
     }
 
     private func isBurnedInSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {

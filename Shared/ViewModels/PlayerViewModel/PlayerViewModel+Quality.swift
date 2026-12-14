@@ -16,6 +16,8 @@ enum StreamChange: Equatable {
     case streamSubtitle(name: String)
     /// Back to a stream with no burned-in subtitle.
     case removeBurnedInSubtitle
+    /// Back to a stream with no subtitle rendition (Plex text).
+    case removeStreamSubtitle
     /// Auto started on an unmeasured default and a measurement has since
     /// landed that carries a better stream (#631).
     case bandwidthMeasured
@@ -26,9 +28,15 @@ enum StreamChange: Equatable {
         case .quality: return "Switching to \(quality.menuTitle)…"
         case .audio(let name): return "Switching audio to \(name)…"
         case .burnInSubtitle(let name), .streamSubtitle(let name): return "Loading subtitles: \(name)…"
-        case .removeBurnedInSubtitle: return "Switching subtitles…"
+        case .removeBurnedInSubtitle, .removeStreamSubtitle: return "Switching subtitles…"
         case .bandwidthMeasured: return "Improving quality for your connection…"
         }
+    }
+
+    /// Takes the in-stream subtitle out (so a server that stores track
+    /// picks, Plex, is told "none").
+    var removesSubtitle: Bool {
+        self == .removeBurnedInSubtitle || self == .removeStreamSubtitle
     }
 
     var diagnosticName: String {
@@ -38,6 +46,7 @@ enum StreamChange: Equatable {
         case .burnInSubtitle: return "subtitle-burn-in"
         case .streamSubtitle: return "subtitle-in-stream"
         case .removeBurnedInSubtitle: return "subtitle-burn-in-removed"
+        case .removeStreamSubtitle: return "subtitle-in-stream-removed"
         case .bandwidthMeasured: return "bandwidth-upgrade"
         }
     }
@@ -141,7 +150,7 @@ extension PlayerViewModel {
             // source under the cap would otherwise make the pick a no-op.
             // The audio and subtitle streams to ask for are resolved inside
             // setupPlayer, from the session's picks.
-            clearsStoredSubtitle = change == .removeBurnedInSubtitle
+            clearsStoredSubtitle = change.removesSubtitle
             defer { clearsStoredSubtitle = false }
             try await withLoadDeadline {
                 try await self.setupPlayer(
@@ -216,7 +225,7 @@ extension PlayerViewModel {
         case .quality, .bandwidthMeasured: return "Quality: \(qualityStatusLabel)"
         case .audio(let name): return "Audio: \(name)"
         case .burnInSubtitle(let name), .streamSubtitle(let name): return "Subtitles: \(name)"
-        case .removeBurnedInSubtitle: return nil
+        case .removeBurnedInSubtitle, .removeStreamSubtitle: return nil
         }
     }
 }

@@ -90,3 +90,27 @@ extension PlexInStreamSubtitleTests {
         XCTAssertEqual(viewModel.inStreamChange(for: image).diagnosticName, "subtitle-burn-in")
     }
 }
+
+// MARK: - What turning an in-stream subtitle off is called (review M6)
+
+extension PlexInStreamSubtitleTests {
+    /// Turning off a Plex text rendition is not removing a burn-in; turning
+    /// off a burned track still is. Both clear the stored subtitle on Plex.
+    func testTurningOffAnInStreamTextSubtitleIsNotCalledABurnInRemoval() throws {
+        let viewModel = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        viewModel.currentMediaSource = try decode(MediaSourceInfo.self, """
+        {"Id":"83566","TranscodingUrl":"/video/x.m3u8","MediaStreams":[
+         {"Type":"Subtitle","Index":1,"Codec":"srt","Language":"eng","DisplayTitle":"English","IsExternal":false},
+         {"Type":"Subtitle","Index":2,"Codec":"pgs","Language":"eng","DisplayTitle":"English PGS","IsExternal":false}]}
+        """)
+        viewModel.activeTrackRequest = StreamTrackRequest(mediaSourceId: "83566", subtitleStreamIndex: 1)
+        XCTAssertEqual(viewModel.subtitleRemovalChange(), .removeStreamSubtitle)
+        XCTAssertEqual(viewModel.subtitleRemovalChange().diagnosticName, "subtitle-in-stream-removed")
+        XCTAssertTrue(viewModel.subtitleRemovalChange().removesSubtitle)
+
+        viewModel.activeTrackRequest = StreamTrackRequest(mediaSourceId: "83566", subtitleStreamIndex: 2)
+        XCTAssertEqual(viewModel.subtitleRemovalChange(), .removeBurnedInSubtitle)
+        XCTAssertEqual(viewModel.subtitleRemovalChange().diagnosticName, "subtitle-burn-in-removed")
+        XCTAssertTrue(viewModel.subtitleRemovalChange().removesSubtitle)
+    }
+}
