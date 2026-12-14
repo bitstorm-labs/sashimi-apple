@@ -1334,8 +1334,13 @@ extension SessionManager {
             saveServers()
         }
         guard activeServerId == server.id else { return }
-        // The token is fixed for a client's life: replace the client.
-        await installPlexClient(for: servers[index], token: match.accessToken)
+        // Refresh the live client in place: screens holding it (the player)
+        // keep working with the new token, and its failure handler stays.
+        if let client = activePlexClient, client.serverID == server.id {
+            await client.refresh(token: match.accessToken)
+        } else {
+            await installPlexClient(for: servers[index], token: match.accessToken)
+        }
     }
 
     /// Plex activation: the shared Jellyfin client loses its credentials (so a

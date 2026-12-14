@@ -452,12 +452,31 @@ extension SessionManagerPlexTests {
 
         XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(plex.id)"), "fresh-token")
         let client = try XCTUnwrap(manager.currentClient as? PlexClient)
-        let token = await client.token
-        XCTAssertEqual(token, "fresh-token")
+        XCTAssertEqual(client.token, "fresh-token")
         XCTAssertNil(manager.plexServerUnavailable)
         XCTAssertNil(manager.reauthServer)
         let resources = JellyfinRouteStub.requests("GET", "/api/v2/resources")
         XCTAssertEqual(resources.last?.headers["X-Plex-Token"], "account-token")
+    }
+
+    /// A screen holding the client (the player captures it at init) sees the
+    /// refreshed token, and failures still reach SessionManager.
+    func testHolderOfClientSeesRefreshedTokenAndKeepsFailureHandler() async throws {
+        let manager = makeManager()
+        let plex = try await addPlex(manager, token: "old-token")
+        let held = try XCTUnwrap(manager.currentClient as? PlexClient)
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "fresh-token"))
+
+        await manager.handlePlexFailure(.unauthorized, serverID: plex.id)
+
+        XCTAssertTrue((manager.currentClient as AnyObject) === held, "refreshed in place, not replaced")
+        XCTAssertEqual(held.token, "fresh-token")
+        let handler = await held.onFailure
+        XCTAssertNotNil(handler, "the held client still reports failures")
+        JellyfinRouteStub.routes["GET /library/metadata/5"] = (200, #"{"MediaContainer":{"size":0}}"#)
+        _ = try? await held.getItem(itemId: "5")
+        let sent = JellyfinRouteStub.requests("GET", "/library/metadata/5")
+        XCTAssertEqual(sent.last?.headers["X-Plex-Token"], "fresh-token")
     }
 
     func testUnauthorizedWithServerGoneMarksUnavailable() async throws {

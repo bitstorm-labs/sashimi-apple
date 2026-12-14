@@ -33,7 +33,11 @@ actor PlexClient: MediaServerClient {
     nonisolated private let base: OSAllocatedUnfairLock<URL>
     nonisolated var baseURL: URL { base.withLock { $0 } }
 
-    let token: String
+    /// The server token. Lock-protected like the base URL so a refresh
+    /// (`refresh(token:)`) reaches every holder of this client, the player
+    /// included, instead of leaving them on a replaced client's old token.
+    nonisolated private let tokenBox: OSAllocatedUnfairLock<String>
+    nonisolated var token: String { tokenBox.withLock { $0 } }
     let defaults: UserDefaults
     /// `PlexHTTP.session`, read per request so a test's stub classes apply.
     nonisolated var session: URLSession { PlexHTTP.session }
@@ -75,7 +79,7 @@ actor PlexClient: MediaServerClient {
     ) {
         self.serverID = serverID
         self.base = OSAllocatedUnfairLock(initialState: baseURL)
-        self.token = token
+        self.tokenBox = OSAllocatedUnfairLock(initialState: token)
         self.accountUUID = accountUUID
         self.machineIdentifier = machineIdentifier
         self.defaults = defaults
@@ -87,6 +91,12 @@ actor PlexClient: MediaServerClient {
     func repoint(baseURL: URL) {
         base.withLock { $0 = baseURL }
         PlexLiveAddresses.set(baseURL, for: serverID)
+    }
+
+    /// plex.tv issued this server a new token: every later request (and
+    /// every AVPlayer URL built after this) carries it.
+    func refresh(token: String) {
+        tokenBox.withLock { $0 = token }
     }
 
     func setOnFailure(_ handler: (@Sendable (PlexClientFailure) async -> Void)?) {
