@@ -59,68 +59,8 @@ final class PlexServerPickerModelTests: XCTestCase {
         try await super.tearDown()
     }
 
-    // MARK: - Helpers
-
-    private func url(_ string: String) -> URL { URL(string: string) ?? URL(fileURLWithPath: "/") }
-
-    private func choice(_ id: String, name: String, owned: Bool = true, owner: String? = nil) -> PlexServerChoice {
-        PlexServerChoice(
-            id: id, name: name, isOwned: owned, sourceTitle: owner, accessToken: "REDACTED-\(id)",
-            connections: [PlexConnectionInfo(uri: url("https://192-0-2-\(id.count).abc.plex.example:32400"),
-                                             isLocal: true, isRelay: false)]
-        )
-    }
-
     /// Keychain keys the manager under test saved a credential under.
     private var savedCredentialKeys: [String] = []
-
-    private func manager(alive: Bool = true, probeDelay: Duration = .zero, servers: [ServerConfig] = [],
-                         keychainWorks: Bool = true) -> SessionManager {
-        let manager = SessionManager(restoreOnLaunch: false, initialServers: servers,
-                                     initialActiveServerId: servers.first?.id, initialDefaultServerId: servers.first?.id)
-        manager.plexConnectionPicker = PlexConnectionPicker(budget: .seconds(2)) { _ in
-            if probeDelay > .zero { try? await Task.sleep(for: probeDelay) }
-            return alive
-        }
-        manager.saveCredential = { [weak self] value, key in
-            guard keychainWorks else { return false }
-            self?.savedCredentialKeys.append(key)
-            return KeychainHelper.save(value, forKey: key)
-        }
-        manager.plexAccountStore = PlexAccountStore.testStore(token: "REDACTED")
-        managers.append(manager)
-        return manager
-    }
-
-    private func model(account: FakePlexAccount, session: SessionManager? = nil,
-                       reauth: ServerConfig? = nil) -> PlexServerPickerModel {
-        let model = PlexServerPickerModel(
-            account: account, session: session ?? manager(),
-            pinClient: PlexPinClient(clientIdentifier: "test-client"),
-            pollInterval: .milliseconds(10), pinLifetime: .seconds(30), reauthServer: reauth
-        )
-        models.append(model)
-        return model
-    }
-
-    private func stubPin(token: String?) {
-        SeerrStubServer.on("POST", "/api/v2/pins", status: 201, body: "{\"id\":42,\"code\":\"K7QF\"}")
-        let value = token.map { "\"\($0)\"" } ?? "null"
-        SeerrStubServer.on("GET", "/api/v2/pins/42", body: "{\"id\":42,\"code\":\"K7QF\",\"authToken\":\(value)}")
-    }
-
-    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        for _ in 0..<500 {
-            if condition() { return }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        XCTFail("condition never held", file: file, line: line)
-    }
-
-    private func choices(of model: PlexServerPickerModel) -> [PlexServerChoice] {
-        if case .choosing(let choices) = model.state { return choices }
-        return []
-    }
 
     // MARK: - Sign-in
 
@@ -379,17 +319,21 @@ final class PlexServerPickerModelTests: XCTestCase {
     // MARK: - Cancelling mid-flight
 
     func testCancelWhileAddingAddsNothing() async {
-        let session = manager(probeDelay: .milliseconds(400))
+        // The probe answers only once the test opens the gate, after the
+        // cancel: no timing decides which comes first.
+        let gate = ProbeGate()
+        let session = manager(probeGate: gate)
         let account = FakePlexAccount(token: "REDACTED")
         account.serversResult = .success([choice("m1", name: "Home"), choice("m22", name: "Office")])
         let model = model(account: account, session: session)
         await model.start()
         let adding = Task { await model.add() }
         await waitUntil { model.state == .adding }
+        await waitUntilAsync { await gate.waiting > 0 }
 
         model.cancel()
+        await gate.open()
         await adding.value
-        try? await Task.sleep(for: .milliseconds(600))
 
         XCTAssertEqual(model.state, .idle)
         XCTAssertTrue(session.servers.isEmpty)
@@ -410,5 +354,97 @@ final class PlexServerPickerModelTests: XCTestCase {
         XCTAssertNil(account.token(), "the shared account isn't kept")
         XCTAssertEqual(account.serverLookups, 0)
         XCTAssertEqual(model.state, .idle)
+    }
+}
+
+// MARK: - Helpers
+
+extension PlexServerPickerModelTests {
+    private func url(_ string: String) -> URL { URL(string: string) ?? URL(fileURLWithPath: "/") }
+
+    private func choice(_ id: String, name: String, owned: Bool = true, owner: String? = nil) -> PlexServerChoice {
+        PlexServerChoice(
+            id: id, name: name, isOwned: owned, sourceTitle: owner, accessToken: "REDACTED-\(id)",
+            connections: [PlexConnectionInfo(uri: url("https://192-0-2-\(id.count).abc.plex.example:32400"),
+                                             isLocal: true, isRelay: false)]
+        )
+    }
+
+    private func manager(alive: Bool = true, probeGate: ProbeGate? = nil, servers: [ServerConfig] = [],
+                         keychainWorks: Bool = true) -> SessionManager {
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: servers,
+                                     initialActiveServerId: servers.first?.id, initialDefaultServerId: servers.first?.id)
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .seconds(30)) { _ in
+            await probeGate?.pass()
+            return alive
+        }
+        manager.saveCredential = { [weak self] value, key in
+            guard keychainWorks else { return false }
+            self?.savedCredentialKeys.append(key)
+            return KeychainHelper.save(value, forKey: key)
+        }
+        manager.plexAccountStore = PlexAccountStore.testStore(token: "REDACTED")
+        managers.append(manager)
+        return manager
+    }
+
+    private func model(account: FakePlexAccount, session: SessionManager? = nil,
+                       reauth: ServerConfig? = nil) -> PlexServerPickerModel {
+        let model = PlexServerPickerModel(
+            account: account, session: session ?? manager(),
+            pinClient: PlexPinClient(clientIdentifier: "test-client"),
+            pollInterval: .milliseconds(10), pinLifetime: .seconds(30), reauthServer: reauth
+        )
+        models.append(model)
+        return model
+    }
+
+    private func stubPin(token: String?) {
+        SeerrStubServer.on("POST", "/api/v2/pins", status: 201, body: "{\"id\":42,\"code\":\"K7QF\"}")
+        let value = token.map { "\"\($0)\"" } ?? "null"
+        SeerrStubServer.on("GET", "/api/v2/pins/42", body: "{\"id\":42,\"code\":\"K7QF\",\"authToken\":\(value)}")
+    }
+
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<500 {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("condition never held", file: file, line: line)
+    }
+
+    private func waitUntilAsync(_ condition: () async -> Bool, file: StaticString = #filePath,
+                                line: UInt = #line) async {
+        for _ in 0..<500 {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("condition never held", file: file, line: line)
+    }
+
+    private func choices(of model: PlexServerPickerModel) -> [PlexServerChoice] {
+        if case .choosing(let choices) = model.state { return choices }
+        return []
+    }
+}
+
+/// Holds connection probes until the test opens it. Deliberately ignores
+/// cancellation, so a cancelled add can't slip past it early.
+actor ProbeGate {
+    private var isOpen = false
+    private var continuations: [CheckedContinuation<Void, Never>] = []
+    private(set) var waiting = 0
+
+    func pass() async {
+        guard !isOpen else { return }
+        waiting += 1
+        await withCheckedContinuation { continuations.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        let pending = continuations
+        continuations = []
+        pending.forEach { $0.resume() }
     }
 }
