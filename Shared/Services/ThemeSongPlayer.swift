@@ -121,6 +121,14 @@ final class ThemeSongPlayer: ObservableObject {
     /// an id can.
     var urlBuilder: (String) async -> URL?
 
+    /// Turns the theme's server URL into the URL the player opens: by default
+    /// the theme is downloaded once, in one request, and played from a local
+    /// file. Handed the server URL, AVPlayer fetched every theme three times
+    /// (a two-byte probe, the whole file, then its tail again, measured
+    /// against a local server), so each visit cost three requests on the
+    /// server. Nil (the download failed) is silence. Overridden in tests.
+    var localCopy: (URL) async -> URL? = { url in await ThemeSongDownload.localCopy(of: url) }
+
     /// Reports whether audio belonging to *another* app is already playing.
     /// A theme must never interrupt it (see the type's `AVAudioSession`
     /// note above).
@@ -226,7 +234,9 @@ final class ThemeSongPlayer: ObservableObject {
             }
             guard let url = await resolve(seriesId: seriesId) else { return }
             guard !Task.isCancelled, visit.currentSeriesId == seriesId else { return }
-            play(url: url)
+            guard let file = await localCopy(url) else { return }
+            guard !Task.isCancelled, visit.currentSeriesId == seriesId else { return }
+            play(url: file)
         }
     }
 
@@ -488,6 +498,42 @@ final class ThemeSongPlayer: ObservableObject {
     var fadeTimerForTest: Timer? { fadeTimer }
     var playerForTest: AVPlayer? { player }
     #endif
+}
+
+/// A theme downloaded in one request to a temporary file, for
+/// `ThemeSongPlayer.localCopy`. The file is replaced by the next theme, so at
+/// most one is kept. The request uses the system's trust, as AVPlayer did.
+enum ThemeSongDownload {
+    private static let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ThemeSongs", isDirectory: true)
+
+    static func localCopy(of url: URL, session: URLSession = .shared) async -> URL? {
+        do {
+            let (data, response) = try await session.data(from: url)
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
+            let fileManager = FileManager.default
+            try? fileManager.removeItem(at: directory)
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let file = directory.appendingPathComponent("theme").appendingPathExtension(fileExtension(response, url))
+            try data.write(to: file)
+            return file
+        } catch {
+            logger.debug("theme download failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// AVPlayer picks the decoder by extension for a local file. Plex theme
+    /// paths have none, so the response's type decides.
+    static func fileExtension(_ response: URLResponse, _ url: URL) -> String {
+        switch response.mimeType?.lowercased() {
+        case "audio/mpeg", "audio/mp3": return "mp3"
+        case "audio/mp4", "audio/x-m4a", "audio/aac": return "m4a"
+        case "audio/flac", "audio/x-flac": return "flac"
+        case "audio/wav", "audio/x-wav": return "wav"
+        default: return url.pathExtension.isEmpty ? "mp3" : url.pathExtension
+        }
+    }
 }
 
 extension View {

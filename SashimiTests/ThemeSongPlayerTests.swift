@@ -293,6 +293,7 @@ final class ThemeSongOtherAudioGateTests: XCTestCase {
         player.resolver = { _ in "theme-item-id" }
         let url = try themeURL()
         player.urlBuilder = { _ in urlBuilderCalls += 1; return url }
+        player.localCopy = { $0 }
         player.isOtherAudioPlaying = { false }
 
         player.showAppeared(seriesId: "A")
