@@ -231,7 +231,7 @@ final class ServerDashboardLogicTests: XCTestCase {
     }
 
     func testTextWithoutAddressesIsUnchanged() {
-        XCTAssertEqual(ServerDashboardLogic.redactIPs("mondo is playing 300 at 10:30"), "mondo is playing 300 at 10:30")
+        XCTAssertEqual(ServerDashboardLogic.redactIPs("viewer is playing 300 at 10:30"), "viewer is playing 300 at 10:30")
         XCTAssertEqual(ServerDashboardLogic.redactIPs("started 10:30:15 ok"), "started 10:30:15 ok", "a clock time is not an address")
     }
 
@@ -413,7 +413,7 @@ final class ServerDashboardHealthTests: XCTestCase {
 
     func testDecodesALiveSessionShape() throws {
         let json = #"""
-        [{"Id":"abc","UserName":"mondo","Client":"Sashimi","DeviceName":"Sashimi tvOS","SupportsRemoteControl":false,
+        [{"Id":"abc","UserName":"viewer","Client":"Sashimi","DeviceName":"Sashimi tvOS","SupportsRemoteControl":false,
           "RemoteEndPoint":"10.0.0.1",
           "PlayState":{"PositionTicks":93598004,"IsPaused":true,"PlayMethod":"Transcode"},
           "NowPlayingItem":{"Id":"i","Name":"Matryoshka","Type":"Episode","SeriesName":"The 100","SeriesId":"s",

@@ -242,12 +242,12 @@ final class SeerrRequestManagementTests: XCTestCase {
     func testRowsDescribeTheRequest() throws {
         let json = """
         {"id":8,"status":2,"type":"tv","createdAt":"2026-11-02T10:00:00.000Z","seasons":[{"seasonNumber":1},{"seasonNumber":2},{"seasonNumber":3}],
-         "media":{"tmdbId":5,"mediaType":"tv","status":3,"downloadStatus":[{"size":100,"sizeLeft":25}]},"requestedBy":{"id":3,"displayName":"chad"}}
+         "media":{"tmdbId":5,"mediaType":"tv","status":3,"downloadStatus":[{"size":100,"sizeLeft":25}]},"requestedBy":{"id":3,"displayName":"plexuser"}}
         """
         let request = try JSONDecoder().decode(SeerrRequest.self, from: Data(json.utf8))
         let row = try XCTUnwrap(SeerrRequestRow(request, titles: SeerrTitleCache()))
         XCTAssertEqual(row.kindLabel, "Series \u{00B7} S1\u{2013}3")
-        XCTAssertEqual(row.requesterName, "chad")
+        XCTAssertEqual(row.requesterName, "plexuser")
         XCTAssertEqual(row.requestStatus, SeerrStatusLabel(label: "Approved", tone: .coming))
         XCTAssertEqual(row.mediaStatus, SeerrStatusLabel(label: "Processing", tone: .coming))
         XCTAssertEqual(row.progress ?? 0, 0.75, accuracy: 0.001)

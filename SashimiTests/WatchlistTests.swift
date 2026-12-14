@@ -3,7 +3,7 @@ import XCTest
 
 final class WatchlistTests: XCTestCase {
     private let camelJSON = """
-    {"plex":{"username":"chad","needsReconnect":false},"cardDismissed":true,"entries":[
+    {"plex":{"username":"plexuser","needsReconnect":false},"cardDismissed":true,"entries":[
      {"id":"a1","type":"Movie","title":"Heat","year":1995,"posterUrl":"https://image.tmdb.org/t/p/w500/h.jpg",
       "tmdbId":"949","tvdbId":null,"imdbId":"tt0113277","addedAt":"2026-11-09T10:00:00.123Z","itemId":"abc123"},
      {"id":"b2","type":"Series","title":"Severance","year":2022,"posterUrl":null,
@@ -55,7 +55,7 @@ final class WatchlistTests: XCTestCase {
 
     func testDecodesTheContractShapeInCamelCase() throws {
         let response = try decode(camelJSON)
-        XCTAssertEqual(response.plex, PlexLink(username: "chad", needsReconnect: false))
+        XCTAssertEqual(response.plex, PlexLink(username: "plexuser", needsReconnect: false))
         XCTAssertTrue(response.cardDismissed)
         XCTAssertEqual(response.entries.count, 2)
         let heat = response.entries[0]

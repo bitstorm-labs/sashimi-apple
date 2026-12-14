@@ -74,7 +74,7 @@ final class ChannelManagementDecodingTests: XCTestCase {
     }
 
     func testUserPolicyAdministratorFlag() throws {
-        let admin = #"{"Id":"u","Name":"Mondo","Policy":{"IsAdministrator":true,"IsDisabled":false}}"#
+        let admin = #"{"Id":"u","Name":"Viewer","Policy":{"IsAdministrator":true,"IsDisabled":false}}"#
         let viewer = #"{"Id":"u","Name":"Kid","Policy":{"IsAdministrator":false}}"#
         let trimmed = #"{"Id":"u","Name":"Someone"}"#
         XCTAssertEqual(try JSONDecoder().decode(UserDto.self, from: Data(admin.utf8)).policy?.isAdministrator, true)

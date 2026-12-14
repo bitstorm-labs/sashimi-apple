@@ -52,20 +52,20 @@ final class PlexSettingsModelTests: XCTestCase {
     }
 
     func testConnectedShowsTheUsernameAndOffersDisconnect() async throws {
-        serve(plex: "chad")
+        serve(plex: "plexuser")
         let model = PlexSettingsModel(store: try makeStore(), account: nil)
         await model.load()
-        XCTAssertEqual(model.row, .connected(username: "chad"))
-        XCTAssertEqual(model.status, "Connected as chad")
+        XCTAssertEqual(model.row, .connected(username: "plexuser"))
+        XCTAssertEqual(model.status, "Connected as plexuser")
         XCTAssertEqual(model.actions, [.disconnect])
     }
 
     func testNeedsReconnectOffersReconnectAndDisconnect() async throws {
-        serve(plex: "chad", needsReconnect: true)
+        serve(plex: "plexuser", needsReconnect: true)
         let model = PlexSettingsModel(store: try makeStore(), account: nil)
         await model.load()
-        XCTAssertEqual(model.row, .needsReconnect(username: "chad"))
-        XCTAssertEqual(model.status, "Connected as chad")
+        XCTAssertEqual(model.row, .needsReconnect(username: "plexuser"))
+        XCTAssertEqual(model.status, "Connected as plexuser")
         XCTAssertEqual(model.actions, [.reconnect, .disconnect])
     }
 
@@ -81,15 +81,15 @@ final class PlexSettingsModelTests: XCTestCase {
         await notConnected.load()
         XCTAssertEqual(notConnected.summary, "Not connected · Connect Plex")
 
-        serve(plex: "chad")
+        serve(plex: "plexuser")
         let connected = PlexSettingsModel(store: try makeStore(), account: nil)
         await connected.load()
-        XCTAssertEqual(connected.summary, "Connected as chad · Disconnect Plex")
+        XCTAssertEqual(connected.summary, "Connected as plexuser · Disconnect Plex")
 
-        serve(plex: "chad", needsReconnect: true)
+        serve(plex: "plexuser", needsReconnect: true)
         let stale = PlexSettingsModel(store: try makeStore(), account: nil)
         await stale.load()
-        XCTAssertEqual(stale.summary, "Connected as chad · Reconnect Plex")
+        XCTAssertEqual(stale.summary, "Connected as plexuser · Reconnect Plex")
     }
 
     func testSummaryIsEmptyWhenHidden() async throws {
@@ -99,11 +99,11 @@ final class PlexSettingsModelTests: XCTestCase {
     }
 
     func testDisconnectUnlinksAndShowsNotConnected() async throws {
-        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON(plex: "chad")), (200, listJSON())]
+        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON(plex: "plexuser")), (200, listJSON())]
         JellyfinRouteStub.routes["DELETE \(plexPath)"] = (204, "")
         let model = PlexSettingsModel(store: try makeStore(), account: nil)
         await model.load()
-        XCTAssertEqual(model.row, .connected(username: "chad"))
+        XCTAssertEqual(model.row, .connected(username: "plexuser"))
 
         let done = await model.disconnect()
 
@@ -113,8 +113,8 @@ final class PlexSettingsModelTests: XCTestCase {
     }
 
     func testLinkingFromTheWatchlistUpdatesSettings() async throws {
-        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON()), (200, listJSON(plex: "chad"))]
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"chad\",\"needsReconnect\":false}")
+        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON()), (200, listJSON(plex: "plexuser"))]
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"plexuser\",\"needsReconnect\":false}")
         let store = try makeStore()
         let model = PlexSettingsModel(store: store, account: nil)
         await model.load()
@@ -122,12 +122,12 @@ final class PlexSettingsModelTests: XCTestCase {
 
         let result = await store.link(token: "T", replace: false)
 
-        XCTAssertEqual(result, .linked(PlexLink(username: "chad", needsReconnect: false)))
-        XCTAssertEqual(model.row, .connected(username: "chad"), "no load() on the settings model")
+        XCTAssertEqual(result, .linked(PlexLink(username: "plexuser", needsReconnect: false)))
+        XCTAssertEqual(model.row, .connected(username: "plexuser"), "no load() on the settings model")
     }
 
     func testDisconnectingFromSettingsUpdatesTheWatchlistPage() async throws {
-        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON(plex: "chad")), (200, listJSON())]
+        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON(plex: "plexuser")), (200, listJSON())]
         JellyfinRouteStub.routes["DELETE \(plexPath)"] = (204, "")
         let store = try makeStore()
         let service = WatchlistService(client: JellyfinClient(
@@ -158,7 +158,7 @@ final class PlexSettingsModelTests: XCTestCase {
     func testSettingsRowFollowsConnectSwitchDisconnectAndQuietRelink() async throws {
         JellyfinRouteStub.sequences["GET \(base)"] = [
             (200, listJSON()),
-            (200, listJSON(plex: "chad")),                       // after Connect
+            (200, listJSON(plex: "plexuser")),                       // after Connect
             (200, listJSON(plex: "homer")),                      // after Switch
             (200, listJSON()),                                   // after Disconnect
             (200, listJSON(plex: "homer", needsReconnect: true)), // Plex stopped syncing
@@ -169,11 +169,11 @@ final class PlexSettingsModelTests: XCTestCase {
         await model.load()
         XCTAssertEqual(model.row, .notConnected)
 
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"chad\",\"needsReconnect\":false}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"plexuser\",\"needsReconnect\":false}")
         _ = await store.link(token: "T1", replace: false)
-        XCTAssertEqual(model.row, .connected(username: "chad"), "Connect")
+        XCTAssertEqual(model.row, .connected(username: "plexuser"), "Connect")
 
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"chad\",\"newUsername\":\"homer\"}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"plexuser\",\"newUsername\":\"homer\"}")
         await store.autoLink(token: "T2")
         XCTAssertNotNil(store.pendingSwitch)
         JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"homer\",\"needsReconnect\":false}")
@@ -196,12 +196,12 @@ final class PlexSettingsModelTests: XCTestCase {
     // MARK: - The shared Plex account (Apple TV)
 
     func testSignedInAccountRowShowsTheNameAndTheWatchlistLink() async throws {
-        serve(plex: "chad")
+        serve(plex: "plexuser")
         let model = PlexSettingsModel(store: try makeStore(), account: .testStore(token: "t", username: "owner"))
         await model.load()
-        XCTAssertEqual(model.row, .account(username: "owner", watchlist: .connected(username: "chad")))
+        XCTAssertEqual(model.row, .account(username: "owner", watchlist: .connected(username: "plexuser")))
         XCTAssertEqual(model.status, "Signed in as owner")
-        XCTAssertEqual(model.watchlistStatus, "Watchlist: Connected as chad")
+        XCTAssertEqual(model.watchlistStatus, "Watchlist: Connected as plexuser")
         XCTAssertEqual(model.actions, [.disconnect, .signOut])
         XCTAssertEqual(PlexSettingsModel.Action.signOut.title, "Sign Out of Plex")
     }
@@ -220,7 +220,7 @@ final class PlexSettingsModelTests: XCTestCase {
     /// without a request), so the note never promises to sync one, even when
     /// the Jellyfin server behind the store has the plugin.
     func testSignedInAccountRowOnAPlexServerDoesNotMentionTheWatchlist() async throws {
-        serve(plex: "chad")
+        serve(plex: "plexuser")
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
         let store = WatchlistStore(service: WatchlistService(client: client), capabilities: { .plex })
         let model = PlexSettingsModel(store: store, account: .testStore(token: "t"))
@@ -251,10 +251,10 @@ final class PlexSettingsModelTests: XCTestCase {
     }
 
     func testWithoutAnAccountStoreTheRowIsTodays() async throws {
-        serve(plex: "chad", needsReconnect: true)
+        serve(plex: "plexuser", needsReconnect: true)
         let model = PlexSettingsModel(store: try makeStore(), account: nil)
         await model.load()
-        XCTAssertEqual(model.row, .needsReconnect(username: "chad"))
+        XCTAssertEqual(model.row, .needsReconnect(username: "plexuser"))
         XCTAssertNil(model.signOutImpact(servers: [], seerr: SeerrSession(
             defaults: SeerrFixtures.defaults(), credentials: InMemorySeerrCredentials(), pollInterval: .zero,
             plexAccount: FakePlexAccount())))

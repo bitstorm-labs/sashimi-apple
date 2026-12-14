@@ -79,7 +79,7 @@ final class WatchlistStoreTests: XCTestCase {
     func testAnotherUserSeesNothingOfTheLastOnesWatchlist() async throws {
         let client = try client(user: "a")
         JellyfinRouteStub.routes["GET \(base)"] = (200, listJSON(plex: "marge", entries: [entryJSON()]))
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"chad\"}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"plexuser\"}")
         let store = store(client)
         await store.autoLink(token: "T")
         XCTAssertNotNil(store.pendingSwitch)
@@ -141,15 +141,15 @@ final class WatchlistStoreTests: XCTestCase {
 
     func testAutoLinkToAnotherAccountAsksAndOnlyReplacesOnYes() async throws {
         JellyfinRouteStub.routes["GET \(base)"] = (200, listJSON(plex: "marge"))
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"chad\"}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"plexuser\"}")
         let store = store(try client())
         await store.autoLink(token: "T")
         XCTAssertEqual(store.pendingSwitch?.currentUsername, "marge")
-        XCTAssertEqual(store.pendingSwitch?.newUsername, "chad")
+        XCTAssertEqual(store.pendingSwitch?.newUsername, "plexuser")
         XCTAssertEqual(JellyfinRouteStub.requests("POST", plexPath).count, 1)
         XCTAssertEqual(try posted(0)["replace"] as? Bool, false)
 
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"chad\",\"needsReconnect\":false}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"plexuser\",\"needsReconnect\":false}")
         let switched = await store.confirmSwitch()
         XCTAssertTrue(switched)
         XCTAssertEqual(JellyfinRouteStub.requests("POST", plexPath).count, 2)
@@ -160,7 +160,7 @@ final class WatchlistStoreTests: XCTestCase {
 
     func testDecliningTheSwitchSendsNothingMore() async throws {
         JellyfinRouteStub.routes["GET \(base)"] = (200, listJSON(plex: "marge"))
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"chad\"}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"plexuser\"}")
         let store = store(try client())
         await store.autoLink(token: "T")
         store.declineSwitch()
@@ -217,7 +217,7 @@ final class WatchlistStoreTests: XCTestCase {
     private func storeWithAPendingSwitch() async throws -> (WatchlistStore, JellyfinClient) {
         let client = try client(user: "a")
         JellyfinRouteStub.routes["GET \(base)"] = (200, listJSON(plex: "marge", entries: [entryJSON()]))
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"chad\"}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"plexuser\"}")
         let store = store(client)
         await store.autoLink(token: "T")
         XCTAssertNotNil(store.pendingSwitch)
@@ -248,7 +248,7 @@ final class WatchlistStoreTests: XCTestCase {
     func testAResultForThePreviousUserIsDiscarded() async throws {
         let client = try client(user: "a")
         JellyfinRouteStub.routes["GET \(base)"] = (200, listJSON(plex: "marge"))
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"chad\"}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (409, "{\"username\":\"marge\",\"newUsername\":\"plexuser\"}")
         JellyfinRouteStub.delays["POST \(plexPath)"] = 0.5
         let store = store(client)
         let pending = Task { await store.autoLink(token: "T") }
@@ -278,7 +278,7 @@ final class WatchlistStoreTests: XCTestCase {
             XCTAssertEqual(store.pendingSwitch, question, "status \(status)")
         }
         // Still answerable: the held token is still there.
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"chad\",\"needsReconnect\":false}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"plexuser\",\"needsReconnect\":false}")
         let switched = await store.confirmSwitch()
         XCTAssertTrue(switched)
         XCTAssertNil(store.pendingSwitch)
@@ -336,7 +336,7 @@ final class WatchlistStoreTests: XCTestCase {
         XCTAssertNotNil(store.pendingSwitch)
         XCTAssertEqual(store.switchFailure, WatchlistText.couldntReachPlex)
 
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"chad\",\"needsReconnect\":false}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"plexuser\",\"needsReconnect\":false}")
         let switched = await store.confirmSwitch()
         XCTAssertTrue(switched)
         XCTAssertNil(store.switchFailure)
@@ -434,7 +434,7 @@ final class WatchlistStoreTests: XCTestCase {
     func testASwitchQuestionForOneUserSendsNothingForAnother() async throws {
         let (store, client) = try await storeWithAPendingSwitch()
         let posts = JellyfinRouteStub.requests("POST", plexPath).count
-        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"chad\",\"needsReconnect\":false}")
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"plexuser\",\"needsReconnect\":false}")
         await client.configure(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "other")
 
         let switched = await store.confirmSwitch()

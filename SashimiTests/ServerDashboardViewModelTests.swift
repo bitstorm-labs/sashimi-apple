@@ -243,7 +243,7 @@ final class ServerDashboardViewModelTests: XCTestCase {
     func testSessionsThatCannotBeControlledAreNeverStoppedOrMessaged() async throws {
         let server = FakeDashboardServer()
         let model = ServerDashboardViewModel(client: server, onDenied: {})
-        let locked = playing("a", user: "mondo", remote: false)
+        let locked = playing("a", user: "viewer", remote: false)
 
         await model.stop(locked)
         let sent = await model.message(locked, text: "hi")

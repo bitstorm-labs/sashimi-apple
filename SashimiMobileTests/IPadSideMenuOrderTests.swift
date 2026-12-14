@@ -27,7 +27,7 @@ final class IPadSideMenuOrderTests: XCTestCase {
             HomeRowConfig(type: .builtIn(.continueWatching), isEnabled: true),
             HomeRowConfig(type: .builtIn(.channels), isEnabled: true),
             HomeRowConfig(type: .library(id: "movies", name: "Movies"), isEnabled: true),
-            HomeRowConfig(type: .list(id: "abc", title: "From Chad: Halloween"), isEnabled: true)
+            HomeRowConfig(type: .list(id: "abc", title: "From Friend: Halloween"), isEnabled: true)
         ]
     }
 

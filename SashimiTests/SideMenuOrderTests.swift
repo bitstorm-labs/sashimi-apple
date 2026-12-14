@@ -36,7 +36,7 @@ final class SideMenuOrderTests: XCTestCase {
         .builtIn(.channels),
         .library(id: "movies", name: "Movies"),
         .library(id: "tv", name: "TV Shows"),
-        .list(id: "abc", title: "From Chad: Halloween")
+        .list(id: "abc", title: "From Friend: Halloween")
     ]
 
     private func settings() -> HomeScreenSettings {

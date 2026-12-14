@@ -141,7 +141,7 @@ final class SharedListsTests: XCTestCase {
 
     /// Your own subscribed list never reads "From <you>" (#788).
     func testYourOwnListsRowSaysYourList() {
-        XCTAssertEqual(SharedLists.rowTitle(listName: "Picks", ownerName: "Mondo", isOwn: true), "Your list: Picks")
+        XCTAssertEqual(SharedLists.rowTitle(listName: "Picks", ownerName: "Viewer", isOwn: true), "Your list: Picks")
         XCTAssertEqual(SharedLists.rowTitle(listName: "Picks", ownerName: nil, isOwn: true), "Your list: Picks")
     }
 

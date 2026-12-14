@@ -60,7 +60,7 @@ final class RequestsHomeRowTests: XCTestCase {
             row(.builtIn(.channels)),
             row(.builtIn(.continueWatching)),
             row(.library(id: "movies", name: "Movies")),
-            row(.list(id: "abc", title: "From Chad: Halloween"))
+            row(.list(id: "abc", title: "From Friend: Halloween"))
         ]
         withSettings(saved: saved) { settings in
             XCTAssertEqual(settings.rows.map(\.id), ["tv", "channels", "continue_watching", "requests", "movies", "list_abc"])
@@ -118,7 +118,7 @@ final class RequestsHomeRowTests: XCTestCase {
         let rows = [
             row(.builtIn(.continueWatching)), row(.builtIn(.requests)), row(.builtIn(.channels)),
             row(.library(id: "movies", name: "Movies")), row(.library(id: "tv", name: "TV Shows"), false),
-            row(.list(id: "abc", title: "From Chad: Halloween"))
+            row(.list(id: "abc", title: "From Friend: Halloween"))
         ]
         let selection: [RailOrder.Destination: SidebarSelection] = [.requests: .requests, .finTV: .finTV, .library("movies"): movies, .library("tv"): tv]
         for order in permutations(of: rows) {
