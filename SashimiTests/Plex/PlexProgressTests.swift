@@ -10,10 +10,10 @@ import XCTest
 /// unwatched (duration 2460000 ms).
 final class PlexProgressTests: XCTestCase {
     private let suite = "PlexProgressTests-\(UUID().uuidString)"
-    private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
+    lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
     private let token = "server-token"
-    private let movie = "47673"
-    private let episode = "47783"
+    let movie = "47673"
+    let episode = "47783"
     private let timeline = "/:/timeline"
     private let clock = TestClock(Date(timeIntervalSince1970: 1_800_000_000))
     private let journalDirectory = FileManager.default.temporaryDirectory
@@ -37,7 +37,7 @@ final class PlexProgressTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeClient(machine: String = "machine-1", account: String = "account-uuid") async throws -> PlexClient {
+    func makeClient(machine: String = "machine-1", account: String = "account-uuid") async throws -> PlexClient {
         let clock = self.clock
         let client = PlexClient(
             serverID: "server-\(machine)", baseURL: try XCTUnwrap(URL(string: "https://plex.example:32400")),
@@ -54,14 +54,14 @@ final class PlexProgressTests: XCTestCase {
     private lazy var sharedTestJournal = PlexProgressJournal(directory: journalDirectory, now: { [clock] in clock.now })
     #endif
 
-    private func routeMetadata() throws {
+    func routeMetadata() throws {
         for (id, fixture) in [(movie, "metadata-movie"), (episode, "metadata-episode-dv")] {
             JellyfinRouteStub.routes["GET /library/metadata/\(id)"] =
                 (200, try XCTUnwrap(String(bytes: PlexFixture.load(fixture), encoding: .utf8)))
         }
     }
 
-    private func timelines() -> [JellyfinRouteStub.Recorded] {
+    func timelines() -> [JellyfinRouteStub.Recorded] {
         JellyfinRouteStub.requests("GET", timeline)
     }
 
@@ -214,7 +214,7 @@ final class PlexProgressTests: XCTestCase {
     }
 
     /// The library writes sent, in order, as "path key".
-    private func libraryWrites() -> [String] {
+    func libraryWrites() -> [String] {
         JellyfinRouteStub.recorded
             .filter { ["/:/scrobble", "/:/unscrobble", "/:/progress"].contains($0.path) }
             .map { "\($0.path) \($0.query["key"] ?? "")" }
@@ -503,48 +503,3 @@ extension PlexProgressTests {
     }
 }
 #endif
-
-// MARK: - End of playback
-
-extension PlexProgressTests {
-    /// Plex scrobbles on its own when the stopped timeline is past its
-    /// watched threshold (90%), so the completion must not scrobble again:
-    /// one natural end is one play.
-    @MainActor
-    func testNaturalEndCountsOnePlay() async throws {
-        try routeMetadata()
-        let client = try await makeClient()
-        let store = PlaybackReportStore(defaults: defaults)
-        // 8_577_000 of 8_580_000 ms: the very end of the movie.
-        await PlaybackReportDelivery(store: store).sendCompletion(
-            PendingPlaybackReport(
-                serverID: "server-machine-1", itemID: movie, playSessionID: "session-1",
-                kind: .completion, positionTicks: 85_770_000_000
-            ),
-            client: client
-        )
-        XCTAssertEqual(timelines().map { $0.query["state"] }, ["stopped"])
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/scrobble").isEmpty, "the stopped timeline already scrobbled")
-        XCTAssertTrue(store.reports.isEmpty)
-    }
-
-    /// A completion short of Plex's threshold (credits skipped early) still
-    /// marks the item watched with one explicit scrobble.
-    @MainActor
-    func testCompletionShortOfThresholdScrobblesOnce() async throws {
-        try routeMetadata()
-        let client = try await makeClient()
-        let store = PlaybackReportStore(defaults: defaults)
-        // 6_000_000 of 8_580_000 ms: 70%.
-        await PlaybackReportDelivery(store: store).sendCompletion(
-            PendingPlaybackReport(
-                serverID: "server-machine-1", itemID: movie, playSessionID: "session-1",
-                kind: .completion, positionTicks: 60_000_000_000
-            ),
-            client: client
-        )
-        XCTAssertEqual(timelines().map { $0.query["state"] }, ["stopped"])
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1)
-        XCTAssertTrue(store.reports.isEmpty)
-    }
-}

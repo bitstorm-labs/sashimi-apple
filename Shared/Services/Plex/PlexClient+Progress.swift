@@ -89,15 +89,54 @@ extension PlexClient {
         try await journalBeforeWrite(itemId)
         let query = libraryQuery(itemId)
         guard ticks > 0 else {
-            let (current, _) = try await metadata(itemId)
-            let watched = (current.viewCount ?? 0) > 0
-            let writes = watched ? ["/:/unscrobble", "/:/scrobble"] : ["/:/scrobble", "/:/unscrobble"]
-            for path in writes { try await sendExpectingSuccess(path, query: query) }
+            try await clearResumePoint(itemId, query: query)
             return
         }
-        try await sendExpectingSuccess(
-            "/:/progress", query: query + [("time", String(Self.milliseconds(ticks))), ("state", "stopped")]
-        )
+        try await sendExpectingSuccess("/:/progress", query: query + progressQuery(ms: Self.milliseconds(ticks)))
+    }
+
+    /// The scrobble pair `setPlaybackPosition` documents, never left half
+    /// done: the first write alone flips the watched state. A failed second
+    /// write is retried once; if it fails again the item is put back as it
+    /// was (best effort: its play count, then its resume point) and the error
+    /// is rethrown, so a caller that treats a throw as "nothing was cleared"
+    /// is right.
+    private func clearResumePoint(_ itemId: String, query: [(String, String)]) async throws {
+        let (current, _) = try await metadata(itemId)
+        let count = current.viewCount ?? 0
+        let offset = Int64(current.viewOffset ?? 0)
+        let (first, second) = count > 0 ? ("/:/unscrobble", "/:/scrobble") : ("/:/scrobble", "/:/unscrobble")
+        try await sendExpectingSuccess(first, query: query)
+        do {
+            try await sendExpectingSuccess(second, query: query)
+        } catch {
+            do {
+                try await sendExpectingSuccess(second, query: query)
+            } catch {
+                await restoreWatchState(count: count, offsetMs: offset, query: query)
+                throw error
+            }
+        }
+    }
+
+    /// Puts back `count` plays and the resume point after half a clear. Stops
+    /// at the first failure: the server is unreachable and nothing more can
+    /// be done from here.
+    private func restoreWatchState(count: Int, offsetMs: Int64, query: [(String, String)]) async {
+        let writes = (count > 0 ? Array(repeating: "/:/scrobble", count: min(count, Self.maxRestoredPlays)) : ["/:/unscrobble"])
+        do {
+            for path in writes { try await sendExpectingSuccess(path, query: query) }
+            if offsetMs > 0 { try await sendExpectingSuccess("/:/progress", query: query + progressQuery(ms: offsetMs)) }
+        } catch {
+            logger.error("Plex: could not put an item's watch state back after a failed clear")
+        }
+    }
+
+    /// More plays than this are put back as this many (a scrobble each).
+    static let maxRestoredPlays = 25
+
+    private func progressQuery(ms: Int64) -> [(String, String)] {
+        [("time", String(ms)), ("state", "stopped")]
     }
 
     // MARK: - Private
