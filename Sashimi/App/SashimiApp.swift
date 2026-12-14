@@ -686,7 +686,7 @@ private extension MainTabView {
             libraries: libraries,
             hidden: sideMenu.hidden,
             savedOrder: homeSettings.sideMenuOrder,
-            available: RailOrder.conditionalDestinations(seerr: seerr.state, canViewDashboard: sessionManager.canViewServerDashboard, hasWatchlist: RailOrder.hasWatchlist(watchlist.availability))
-        )
+            available: RailOrder.conditionalDestinations(seerr: seerr.state, canViewDashboard: sessionManager.canViewServerDashboard, hasWatchlist: RailOrder.hasWatchlist(watchlist.availability), capabilities: sessionManager.activeCapabilities),
+            capabilities: sessionManager.activeCapabilities)
     }
 }

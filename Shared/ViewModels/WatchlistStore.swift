@@ -41,8 +41,13 @@ final class WatchlistStore: ObservableObject {
     private var refreshGeneration = 0
     private var landedGeneration = 0
 
-    init(service: WatchlistService = WatchlistService()) {
+    /// The active server's capabilities, read at each refresh.
+    private let capabilities: @MainActor () -> ServerCapabilities
+
+    init(service: WatchlistService = WatchlistService(),
+         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
         self.service = service
+        self.capabilities = capabilities
     }
 
     var isAvailable: Bool { availability == .available }
@@ -83,9 +88,23 @@ final class WatchlistStore: ObservableObject {
     /// the last one. A failed load keeps what was there: a blip is not "no plugin".
     /// A slower, older load can't put back what a newer one (after a link,
     /// unlink or remove) already replaced.
+    /// A server with no Watchlist (Plex) has none: unavailable at once, with
+    /// no request and nothing of the last server's left.
     func refresh() async {
         refreshGeneration += 1
         let generation = refreshGeneration
+        guard capabilities().watchlist else {
+            landedGeneration = generation
+            watchlist = nil
+            availability = .unavailable
+            pendingSwitch = nil
+            heldToken = nil
+            notice = nil
+            switchFailure = nil
+            loadedUserId = nil
+            loadedServer = nil
+            return
+        }
         let scope = await currentScope()
         if scope.userId != loadedUserId || scope.server != loadedServer {
             watchlist = nil

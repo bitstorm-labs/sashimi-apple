@@ -202,11 +202,16 @@ enum MultiServerTitleDiscoveryService {
         let token: String
     }
 
+    /// Jellyfin servers only: discovery is Jellyfin-only in v1, so a Plex
+    /// server is neither searched nor found by id.
     private static func savedServers(_ suppliedServers: [ServerConfig]?) async -> [ServerConfig] {
+        let servers: [ServerConfig]
         if let suppliedServers {
-            return suppliedServers
+            servers = suppliedServers
+        } else {
+            servers = await MainActor.run { SessionManager.shared.servers }
         }
-        return await MainActor.run { SessionManager.shared.servers }
+        return servers.filter { $0.kind == .jellyfin }
     }
 
     private static func defaultServerID(_ suppliedServerID: String?) async -> String? {

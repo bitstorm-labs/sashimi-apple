@@ -200,7 +200,8 @@ struct HomeView: View {
         }
         .task {
             // Lists load on their own; each row appears when its list has.
-            Task { await sharedLists.refresh() }
+            // A server without Lists (Plex) has none to load.
+            if listsAllowed { Task { await sharedLists.refresh() } }
             await viewModel.loadContent()
             homeSettings.updateWithLibraries(viewModel.libraries)
             syncListRows()
@@ -365,7 +366,7 @@ struct HomeView: View {
                 }
             }
         } else if let listId = config.listId {
-            if let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
+            if listsAllowed, let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
                 SharedListHomeRow(
                     row: row,
                     onSelect: { item in
@@ -419,6 +420,10 @@ extension HomeView {
                                isOnScreen: rowIsOnScreen)
     }
 
+    /// Shared-list rows are the Sashimi Lists plugin's: not on Plex, and
+    /// never the last Jellyfin server's rows.
+    private var listsAllowed: Bool { sessionManager.activeCapabilities.lists }
+
     private func scrollToTop() {
         withAnimation(.easeOut(duration: 0.3)) { homeTopID = 0 }
     }
@@ -434,7 +439,7 @@ extension HomeView {
             }
         }
         if let listId = config.listId {
-            return sharedLists.rows[listId].map { !$0.contents.items.isEmpty } ?? false
+            return listsAllowed && (sharedLists.rows[listId].map { !$0.contents.items.isEmpty } ?? false)
         }
         return config.libraryId.map { id in viewModel.libraries.contains { $0.id == id } } ?? false
     }

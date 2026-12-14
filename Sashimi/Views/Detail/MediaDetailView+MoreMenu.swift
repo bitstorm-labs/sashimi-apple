@@ -23,13 +23,15 @@ extension MediaDetailView {
                 }
             }
 
-            Button {
-                Task { await toggleFavorite() }
-            } label: {
-                Label(
-                    isFavorite ? "Remove from Favorites" : "Add to Favorites",
-                    systemImage: isFavorite ? "heart.fill" : "heart"
-                )
+            if capabilities.favorites {
+                Button {
+                    Task { await toggleFavorite() }
+                } label: {
+                    Label(
+                        isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                        systemImage: isFavorite ? "heart.fill" : "heart"
+                    )
+                }
             }
 
             if item.overview?.isEmpty == false {
@@ -46,17 +48,21 @@ extension MediaDetailView {
                 Label("File Info", systemImage: "info.circle")
             }
 
-            Button {
-                Task { await refreshMetadata() }
-            } label: {
-                Label(isRefreshing ? "Refreshing..." : "Refresh Metadata", systemImage: "arrow.clockwise")
+            if capabilities.refreshMetadata {
+                Button {
+                    Task { await refreshMetadata() }
+                } label: {
+                    Label(isRefreshing ? "Refreshing..." : "Refresh Metadata", systemImage: "arrow.clockwise")
+                }
+                .disabled(isRefreshing)
             }
-            .disabled(isRefreshing)
 
-            Button(role: .destructive) {
-                showingDeleteConfirm = true
-            } label: {
-                Label("Delete", systemImage: "trash")
+            if capabilities.deleteItem {
+                Button(role: .destructive) {
+                    showingDeleteConfirm = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
             }
         } label: {
             HStack(spacing: 8) {

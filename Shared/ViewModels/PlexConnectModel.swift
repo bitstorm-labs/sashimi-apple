@@ -44,6 +44,8 @@ final class PlexConnectModel: ObservableObject {
     private let now: () -> Date
     /// Nil (iOS in v1): no shared-token shortcut and no adopt.
     private let plexAccount: PlexAccountProviding?
+    /// The active server's capabilities: no Watchlist, no Connect Plex.
+    private let capabilities: @MainActor () -> ServerCapabilities
     /// The token a switch question waits on, and whose Watchlist it was for.
     private var heldToken: HeldToken?
 
@@ -60,7 +62,9 @@ final class PlexConnectModel: ObservableObject {
     init(store: WatchlistStore = .shared, defaults: UserDefaults = .standard,
          pollInterval: Duration = .seconds(2), pinLifetime: Duration = .seconds(15 * 60),
          now: @escaping () -> Date = Date.init,
-         plexAccount: PlexAccountProviding? = PlexAccountStore.sharedSignIn) {
+         plexAccount: PlexAccountProviding? = PlexAccountStore.sharedSignIn,
+         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
+        self.capabilities = capabilities
         self.store = store
         self.plexAccount = plexAccount
         self.defaults = defaults
@@ -165,7 +169,10 @@ final class PlexConnectModel: ObservableObject {
     /// linked; another account → the switch question; not linked yet → left
     /// for later, until it expires. A PIN started by another Jellyfin user or
     /// on another server, or an expired one, is dropped without a network call.
+    /// On a server with no Watchlist (Plex) it waits, keeping the PIN for the
+    /// Jellyfin server it was started on.
     func resumePendingIfAny() async {
+        guard capabilities().watchlist else { return }
         guard state == .idle, let pending = loadPending() else { return }
         let owner = await store.currentOwner()
         guard pending.expiresAt > now(), let userId = owner.userId, pending.userId == userId,

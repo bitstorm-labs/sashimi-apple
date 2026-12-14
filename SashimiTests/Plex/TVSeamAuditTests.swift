@@ -11,13 +11,13 @@ final class TVSeamAuditTests: XCTestCase {
     /// when the client itself is passed on) → why it never runs on Plex.
     static let allowlist: [String: String] = [
         // Jellyfin-only features, hidden on Plex (Task 17 capability gates).
-        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:deleteItem": "capabilities.delete",
+        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:deleteItem": "capabilities.deleteItem",
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:markFavorite": "capabilities.favorites",
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:removeFavorite": "capabilities.favorites",
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Sashimi/Views/Components/MediaRow.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Sashimi/Views/Detail/PersonDetailView.swift:personImageURL": "capabilities.personPages",
-        "Sashimi/Views/Home/HomeView.swift:getItem": "capabilities.channels (tuned channel item)",
+        "Sashimi/Views/Detail/PersonDetailView.swift:personImageURL": "capabilities.personFilmography",
+        "Sashimi/Views/Home/HomeView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/GuideView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/ChannelCardView.swift:syncImageURL": "capabilities.channels",
         "Sashimi/Views/Home/ReminderBanner.swift:getItem": "capabilities.channels",
@@ -28,18 +28,17 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Views/ChannelLogoKeyView.swift:channelLogoURL": "capabilities.channels",
         "Sashimi/Views/Lists/ListDetailView.swift:getRandomItem": "capabilities.lists",
         "Sashimi/Views/Lists/WatchlistTitleView.swift:getItem": "capabilities.lists",
-        "Shared/ViewModels/ServerDashboardViewModel.swift:shared": "capabilities.serverDashboard",
-        "Shared/ViewModels/ServerPluginsViewModel.swift:shared": "capabilities.serverDashboard",
+        "Shared/ViewModels/ServerDashboardViewModel.swift:shared": "capabilities.dashboard",
+        "Shared/ViewModels/ServerPluginsViewModel.swift:shared": "capabilities.dashboard",
         "Shared/ViewModels/QuickConnectApprovalViewModel.swift:shared": "capabilities.quickConnect",
-        "Sashimi/Views/Library/SettingsView.swift:bandwidthStatus": "capabilities.adaptiveQuality (bandwidth readout)",
+        "Sashimi/Views/Library/SettingsView.swift:bandwidthStatus": "capabilities.adaptiveQuality",
         // Launch services: no Jellyfin call on a Plex-only install (Task 17,
         // testPlexOnlyLaunchMakesNoJellyfinRequests).
-        "Shared/Services/SettingsSyncService.swift:shared": "Task 17 launch gate (settings sync)",
-        "Shared/Services/RemoteControlCoordinator.swift:shared": "Task 17 launch gate (remote control)",
+        "Shared/Services/SettingsSyncService.swift:shared": "Task 17 launch gate: capabilities.settingsSync",
+        "Shared/Services/RemoteControlCoordinator.swift:shared": "Task 17 launch gate: capabilities.remoteControl",
         "Shared/Services/RemoteControlCoordinator.swift:registerRemoteControlCapabilities":
-            "Task 17 launch gate (remote control)",
-        "Shared/Services/NetworkConnectionMonitor.swift:startBandwidthMeasurement":
-            "Task 17 launch gate (bandwidth probe)",
+            "Task 17 launch gate: capabilities.remoteControl",
+        "Shared/Services/NetworkConnectionMonitor.swift:shared": "Task 17 launch gate: capabilities.adaptiveQuality",
         // Plex branch beside it: the Plex account's avatar on a Plex server.
         "Sashimi/App/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
         // Not Plex-reachable: Jellyfin sign-in and the shared client's own
@@ -55,6 +54,66 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Services/SubtitleManager.swift:urlSession": "not Plex-reachable (session plumbing, no token)",
         "Shared/Services/SashimiImagePipeline.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)"
     ]
+
+    /// Where each capability tag's gate is checked: every file listed must
+    /// test that flag (`capabilities.<flag>` or `capabilities().<flag>`), so a tag is a real check, not
+    /// a promise. Files are the screens or services that keep the allowlisted
+    /// use from running on Plex.
+    static let gates: [String: [String]] = [
+        "deleteItem": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift", "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift"],
+        "favorites": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift", "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift"],
+        "refreshMetadata": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift",
+                            "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift", "Sashimi/Views/Components/MediaRow.swift"],
+        // PersonDetailView opens only from the cast row.
+        "personFilmography": ["Sashimi/Views/Detail/MediaDetailView+Cast.swift"],
+        // SashimiTV: the rail entry (guide), the Home row's model, reminders,
+        // and channel management.
+        "channels": ["Shared/Models/RailOrder.swift", "Shared/ViewModels/ChannelsViewModel.swift",
+                     "Sashimi/Views/Home/ReminderBanner.swift", "Shared/ViewModels/ChannelManagementViewModel.swift"],
+        // Lists: the rail entry, Home's list rows, the plugin's features.
+        "lists": ["Shared/Models/RailOrder.swift", "Sashimi/Views/Home/HomeView.swift",
+                  "Shared/ViewModels/WatchlistV2ViewModels.swift"],
+        // The Dashboard rail entry, and Settings' Server Plugins row and load.
+        "dashboard": ["Shared/Models/RailOrder.swift", "Sashimi/Views/Library/SettingsView.swift",
+                      "Shared/ViewModels/ServerPluginsViewModel.swift"],
+        // Approval is an iOS screen (Plex is tvOS-only in v1), gated anyway.
+        "quickConnect": ["SashimiMobile/Views/Settings/MobileSettingsView.swift"],
+        "adaptiveQuality": ["Sashimi/Views/Library/SettingsView.swift", "Shared/Services/NetworkConnectionMonitor.swift"],
+        "settingsSync": ["Shared/Services/SettingsSyncService.swift"],
+        // The coordinator's socket follows SessionManager.remoteControlIdentity.
+        "remoteControl": ["Shared/Services/SessionManager.swift"]
+    ]
+
+    /// The capability flag an allowlist tag names, or nil for a tag that is
+    /// not a capability gate.
+    static func capabilityFlag(in tag: String) -> String? {
+        guard let range = tag.range(of: "capabilities.") else { return nil }
+        return String(tag[range.upperBound...].prefix { $0.isLetter || $0.isNumber })
+    }
+
+    /// Carried from Task 15: every "capabilities.*" or "Task 17 launch gate"
+    /// tag names a real ServerCapabilities flag that Plex turns off, and the
+    /// gate files for it check that flag.
+    func testEveryCapabilityTagHasARealGate() throws {
+        let flags: [String: Bool] = Dictionary(uniqueKeysWithValues: Mirror(reflecting: ServerCapabilities.plex).children.compactMap { child in
+            guard let label = child.label, let value = child.value as? Bool else { return nil }
+            return (label, value)
+        })
+        let jellyfinFlags = Mirror(reflecting: ServerCapabilities.jellyfin).children
+        for (entry, tag) in Self.allowlist where tag.hasPrefix("capabilities.") || tag.hasPrefix("Task 17 launch gate") {
+            let flag = try XCTUnwrap(Self.capabilityFlag(in: tag), "\(entry): tag names no capability")
+            XCTAssertEqual(flags[flag], false, "\(entry): \(flag) is not a ServerCapabilities flag Plex turns off")
+            XCTAssertTrue(jellyfinFlags.contains { $0.label == flag && ($0.value as? Bool) == true }, "\(entry): Jellyfin keeps \(flag)")
+            let files = try XCTUnwrap(Self.gates[flag], "\(entry): no gate listed for \(flag)")
+            for file in files {
+                let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(file), encoding: .utf8)
+                    .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                    .joined(separator: "\n")
+                let check = try NSRegularExpression(pattern: "apabilities(\\(\\))?\\.\(flag)\\b")
+                XCTAssertNotNil(check.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), "\(file) does not check capabilities.\(flag) (for \(entry))")
+            }
+        }
+    }
 
     func testDirectJellyfinCallsAreOnlyGatedJellyfinFeatures() throws {
         let found = try Self.directSharedClientUses(in: ["Sashimi", "Shared"])
@@ -77,7 +136,7 @@ final class TVSeamAuditTests: XCTestCase {
 
     /// The repo root, from this file's own path (the simulator reads the
     /// host's file system).
-    private static var repoRoot: URL {
+    static var repoRoot: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()  // Plex
             .deletingLastPathComponent()  // SashimiTests

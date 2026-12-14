@@ -13,8 +13,12 @@ extension MediaDetailView {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 24) {
+                    // Person pages (filmography) are Jellyfin's: on Plex
+                    // the cards stay focusable but open nothing.
+                    let opensPerson = capabilities.personFilmography
                     ForEach(cast) { person in
-                        CastCard(person: person, serverID: serverID) {
+                        CastCard(person: person, serverID: serverID, opensPerson: opensPerson) {
+                            guard opensPerson else { return }
                             showingPersonDetail = person
                         }
                     }

@@ -50,13 +50,16 @@ struct SettingsView: View {
                             TVWrappedSettingsRow()
 
                             // Which of the plugins Sashimi uses this server
-                            // has; admins also see versions and status.
-                            SettingsOptionRow(
-                                icon: "puzzlepiece.extension",
-                                title: "Server Plugins",
-                                subtitle: serverPlugins.subtitle(for: sessionManager)
-                            ) {
-                                navigationPath.append(SettingsDestination.serverPlugins)
+                            // has; admins also see versions and status. Not
+                            // on Plex, which has none of them.
+                            if sessionManager.activeCapabilities.dashboard {
+                                SettingsOptionRow(
+                                    icon: "puzzlepiece.extension",
+                                    title: "Server Plugins",
+                                    subtitle: serverPlugins.subtitle(for: sessionManager)
+                                ) {
+                                    navigationPath.append(SettingsDestination.serverPlugins)
+                                }
                             }
 
                             // Seerr: connect an account; the requests themselves
@@ -76,12 +79,15 @@ struct SettingsView: View {
                             // nothing from Requests.
                             PlexSettingsRow(model: plexSettings)
 
-                            SettingsSection(title: "General") {
-                                SettingsToggleRow(title: "Sync Settings Across Devices", isOn: $settingsSyncEnabled)
-                                Text(SettingsSyncService.toggleFooter)
-                                    .font(Typography.captionSmall)
-                                    .foregroundStyle(SashimiTheme.textTertiary)
-                                    .padding(.horizontal, 8)
+                            // Settings sync is stored on a Jellyfin server.
+                            if sessionManager.activeCapabilities.settingsSync {
+                                SettingsSection(title: "General") {
+                                    SettingsToggleRow(title: "Sync Settings Across Devices", isOn: $settingsSyncEnabled)
+                                    Text(SettingsSyncService.toggleFooter)
+                                        .font(Typography.captionSmall)
+                                        .foregroundStyle(SashimiTheme.textTertiary)
+                                        .padding(.horizontal, 8)
+                                }
                             }
 
                             SettingsOptionRow(
@@ -547,7 +553,8 @@ struct HomeScreenSettingsView: View {
             available: RailOrder.conditionalDestinations(
                 seerr: seerr.state,
                 canViewDashboard: sessionManager.canViewServerDashboard,
-                hasWatchlist: RailOrder.hasWatchlist(watchlist.availability)
+                hasWatchlist: RailOrder.hasWatchlist(watchlist.availability),
+                capabilities: sessionManager.activeCapabilities
             )
         )
     }
@@ -933,7 +940,8 @@ struct PlaybackSettingsView: View {
                     SettingsToggleRow(title: "Always Play Original", isOn: $settings.forceDirectPlay)
                     // Auto's real ceiling was invisible: a stream capped by a
                     // failed bandwidth probe looked like a struggling server.
-                    if settings.maxBitrate == 0 {
+                    // Adaptive Auto, and so its measurement, is Jellyfin's.
+                    if settings.maxBitrate == 0 && Self.showsAutoLimit {
                         SettingsInfoRow(label: "Auto Limit", value: autoLimitLabel)
                     }
                 }
@@ -1003,7 +1011,16 @@ struct PlaybackSettingsView: View {
             .padding(.horizontal, 60)
             .padding(.bottom, 60)
         }
-        .task { bandwidthStatus = await JellyfinClient.shared.bandwidthStatus }
+        .task {
+            guard Self.showsAutoLimit else { return }
+            bandwidthStatus = await JellyfinClient.shared.bandwidthStatus
+        }
+    }
+
+    /// The Auto Limit readout measures the Jellyfin server; a Plex server has
+    /// a fixed cap and no measurement.
+    @MainActor private static var showsAutoLimit: Bool {
+        SessionManager.shared.activeCapabilities.adaptiveQuality
     }
 
     /// The cap Auto is actually sending, and whether it came from a real

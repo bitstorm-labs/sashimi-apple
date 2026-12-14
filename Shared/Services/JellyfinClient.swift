@@ -3139,13 +3139,32 @@ enum MultiServerSearchService {
         await searchWithStatus(query: query, limit: limit).results
     }
 
-    static func searchWithStatus(query: String, limit: Int = 50) async -> SearchResult {
-        let servers = await MainActor.run { SessionManager.shared.servers }
+    /// Jellyfin servers only: cross-server search is Jellyfin-only in v1, so
+    /// a saved Plex server is never asked. `servers` and `tokenProvider` are
+    /// for tests; the app reads the saved servers and their tokens.
+    static func searchWithStatus(
+        query: String,
+        limit: Int = 50,
+        servers suppliedServers: [ServerConfig]? = nil,
+        tokenProvider: (@Sendable (ServerConfig) async -> String?)? = nil
+    ) async -> SearchResult {
+        let saved: [ServerConfig]
+        if let suppliedServers {
+            saved = suppliedServers
+        } else {
+            saved = await MainActor.run { SessionManager.shared.servers }
+        }
+        let servers = saved.filter { $0.kind == .jellyfin }
 
         let responses = await withTaskGroup(of: ServerSearchResponse.self, returning: [ServerSearchResponse].self) { group in
             for server in servers {
-                let token = await MainActor.run {
-                    SessionManager.shared.token(for: server, allowLegacyFallback: true)
+                let token: String?
+                if let tokenProvider {
+                    token = await tokenProvider(server)
+                } else {
+                    token = await MainActor.run {
+                        SessionManager.shared.token(for: server, allowLegacyFallback: true)
+                    }
                 }
                 guard let token else {
                     multiServerMediaLogger.debug(
@@ -3253,12 +3272,14 @@ enum MultiServerPeopleService {
         clientFactory suppliedClientFactory: ClientFactory? = nil
     ) async throws -> [ServerMediaResult] {
         try Task.checkCancellation()
-        let servers: [ServerConfig]
+        let saved: [ServerConfig]
         if let suppliedServers {
-            servers = suppliedServers
+            saved = suppliedServers
         } else {
-            servers = await MainActor.run { SessionManager.shared.servers }
+            saved = await MainActor.run { SessionManager.shared.servers }
         }
+        // Person pages are Jellyfin-only in v1: a Plex server is never asked.
+        let servers = saved.filter { $0.kind == .jellyfin }
         let tokenProvider = suppliedTokenProvider ?? { server in
             await MainActor.run {
                 SessionManager.shared.token(for: server, allowLegacyFallback: true)

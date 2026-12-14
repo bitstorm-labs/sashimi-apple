@@ -352,8 +352,15 @@ final class SessionManager: ObservableObject {
 
     /// The session a remote-control socket belongs to, nil while signed out
     /// (#723). A new value means the old socket speaks for the wrong session.
+    /// Nil too on a server without remote control (Plex): no socket.
     var remoteControlIdentity: String? {
-        isAuthenticated ? activeSessionIdentity : nil
+        Self.remoteControlIdentity(isAuthenticated: isAuthenticated, session: activeSessionIdentity,
+                                   capabilities: activeCapabilities)
+    }
+
+    static func remoteControlIdentity(isAuthenticated: Bool, session: String,
+                                      capabilities: ServerCapabilities) -> String? {
+        isAuthenticated && capabilities.remoteControl ? session : nil
     }
 
 #if DEBUG
@@ -1124,6 +1131,15 @@ extension SessionManager {
     /// `currentClient.capabilities`; `.jellyfin` when signed out.
     var activeCapabilities: ServerCapabilities {
         currentClient.capabilities
+    }
+
+    /// What a screen showing `serverID`'s items may offer: the active
+    /// server's capabilities for nil or the active server, otherwise those of
+    /// that saved server's kind.
+    func capabilities(forServerID serverID: String?) -> ServerCapabilities {
+        guard let serverID, serverID != activeServerId,
+              let server = servers.first(where: { $0.id == serverID }) else { return activeCapabilities }
+        return server.kind == .plex ? .plex : .jellyfin
     }
 
     /// A client permanently tied to one saved server: `makeClient(for:)` for

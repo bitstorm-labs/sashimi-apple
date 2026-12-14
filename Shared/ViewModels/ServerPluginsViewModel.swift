@@ -106,7 +106,9 @@ final class ServerPluginsViewModel: ObservableObject {
 extension ServerPluginsViewModel {
     /// Settings' entry points: the session decides which server and whether
     /// the admin `/Plugins` path applies.
+    /// Nothing to load on a server without Jellyfin's plugins (Plex).
     func loadIfNeeded(for session: SessionManager) async {
+        guard session.activeCapabilities.dashboard else { return }
         await loadIfNeeded(
             key: Self.key(for: session),
             isAdministrator: session.isAdministrator,

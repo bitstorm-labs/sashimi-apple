@@ -12,7 +12,14 @@ extension MediaDetailView {
         selectedServerMedia = source
     }
 
+    /// What this page's server supports: Plex has no delete, favorites,
+    /// metadata refresh, lists or person pages.
+    var capabilities: ServerCapabilities {
+        session.capabilities(forServerID: serverID)
+    }
+
     func deleteItem() async {
+        guard capabilities.deleteItem else { return }
         do {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             ToastManager.shared.show("Item deleted", type: .success)
@@ -49,6 +56,7 @@ extension MediaDetailView {
 
     /// Optimistic favorite toggle (reverts on failure), matching toggleWatched.
     func toggleFavorite() async {
+        guard capabilities.favorites else { return }
         let newState = !isFavorite
         isFavorite = newState
         do {
@@ -67,6 +75,7 @@ extension MediaDetailView {
     }
 
     func refreshMetadata() async {
+        guard capabilities.refreshMetadata else { return }
         isRefreshing = true
         do {
             // Refresh metadata on server
@@ -129,7 +138,7 @@ extension MediaDetailView {
             hasTrailer: (item.localTrailerCount ?? 0) > 0,
             supportsDownloads: false,
             // Lists live on the active server only.
-            supportsLists: serverID == nil || serverID == session.activeServerId
+            supportsLists: (serverID == nil || serverID == session.activeServerId) && capabilities.lists
         )
     }
 

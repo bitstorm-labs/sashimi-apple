@@ -78,6 +78,14 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
 
     private init() {}
 
+    /// The path-change re-probe, only where adaptive quality uses it: a Plex
+    /// server has a fixed cap, so nothing is measured (and the shared Jellyfin
+    /// client isn't pointed at it).
+    static func reprobeBandwidth(capabilities: ServerCapabilities, client: JellyfinClient) async {
+        guard capabilities.adaptiveQuality else { return }
+        await client.startBandwidthMeasurement()
+    }
+
     /// Begins monitoring. Idempotent — safe to call on every login.
     func start() {
         lock.lock()
@@ -106,7 +114,10 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
             // the bandwidth measurement (it was taken on the other link), so
             // re-probe — or, onto a metered link, drop it for the default.
             if changed {
-                Task { await JellyfinClient.shared.startBandwidthMeasurement() }
+                Task { @MainActor in
+                    await Self.reprobeBandwidth(capabilities: SessionManager.shared.activeCapabilities,
+                                                client: JellyfinClient.shared)
+                }
             }
         }
         monitor.start(queue: queue)

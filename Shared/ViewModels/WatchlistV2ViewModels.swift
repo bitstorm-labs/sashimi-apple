@@ -15,17 +15,28 @@ final class SashimiListsFeatures: ObservableObject {
 
     private let service: WatchlistService
     private let seerr: SeerrSession
+    /// The active server's capabilities, read at each refresh.
+    private let capabilities: @MainActor () -> ServerCapabilities
 
-    init(service: WatchlistService = WatchlistService(), seerr: SeerrSession = .shared) {
+    init(service: WatchlistService = WatchlistService(), seerr: SeerrSession = .shared,
+         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
         self.service = service
         self.seerr = seerr
+        self.capabilities = capabilities
     }
 
     var hasWatchlistV2: Bool { availability == .available }
 
     /// A 404 (older plugin, or none) is "no v2, no server address". Any other
     /// failure (offline, not signed in) changes nothing: the last answer stands.
+    /// A server with no Lists (Plex) is "no v2, no server address" without a
+    /// request, so nothing of the last Jellyfin server's answer stays.
     func refresh() async {
+        guard capabilities().lists else {
+            availability = .unavailable
+            await seerr.setServerManagedAddress(nil)
+            return
+        }
         let config: SashimiListsConfig?
         do {
             config = try await service.config()

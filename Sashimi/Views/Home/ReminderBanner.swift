@@ -7,13 +7,17 @@ private struct StationReminderHost: ViewModifier {
     @State private var tuned: TunedChannel?
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
+    /// SashimiTV reminders are for a Jellyfin server's channels: on Plex a
+    /// reminder set earlier neither shows nor tunes.
+    private var channelsAllowed: Bool { SessionManager.shared.activeCapabilities.channels }
+
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
                 // Deliberately not focusable — a banner that took focus would
                 // pull it out of wherever the viewer is, the exact class of bug
                 // the rail had. Play/Pause answers it instead.
-                if let due = reminders.due {
+                if channelsAllowed, let due = reminders.due {
                     ReminderBanner(reminder: due)
                         .padding(.top, 40)
                         .allowsHitTesting(false)
@@ -32,7 +36,7 @@ private struct StationReminderHost: ViewModifier {
             .onReceive(clock) { _ in reminders.tick() }
             .onAppear { reminders.tick() }
             .onPlayPauseCommand {
-                guard let due = reminders.due else { return }
+                guard channelsAllowed, let due = reminders.due else { return }
                 reminders.dismiss()
                 Task {
                     guard let result = await GuideViewModel().tuneIn(to: due.channelID),

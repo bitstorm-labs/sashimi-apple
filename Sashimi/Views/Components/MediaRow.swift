@@ -323,13 +323,15 @@ struct MediaPosterButton: View {
                 )
             }
 
-            // Refresh metadata
-            Button {
-                Task {
-                    await refreshMetadata()
+            // Refresh metadata (Jellyfin only; Plex has none)
+            if SessionManager.shared.activeCapabilities.refreshMetadata {
+                Button {
+                    Task {
+                        await refreshMetadata()
+                    }
+                } label: {
+                    Label("Refresh Metadata", systemImage: "arrow.triangle.2.circlepath")
                 }
-            } label: {
-                Label("Refresh Metadata", systemImage: "arrow.triangle.2.circlepath")
             }
         }
     }

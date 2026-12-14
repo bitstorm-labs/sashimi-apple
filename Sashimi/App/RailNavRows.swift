@@ -45,23 +45,27 @@ extension MainTabView {
     /// and Settings trails, on every platform; everything between is that
     /// one list (A1 parity): Search, Home's rows with Lists and the
     /// menu-only libraries among them (#841), the Watchlist, Requests and
-    /// Dashboard when `available` (#845, #894), less what the user hid (#753).
+    /// Dashboard when `available` (#845, #894), less what the user hid (#753)
+    /// and what the active server can't open (`capabilities`).
     static func navRows(
         rowConfigs: [HomeRowConfig],
         libraries: [JellyfinLibrary],
         hidden: Set<RailOrder.Destination>,
         savedOrder: [String]? = nil,
-        available: [RailOrder.Destination] = []
+        available: [RailOrder.Destination] = [],
+        capabilities: ServerCapabilities = .jellyfin
     ) -> [NavRow] {
         var rows: [NavRow] = [NavRow(id: .home, title: "Home", icon: "house")]
 
-        for destination in RailOrder.destinations(
+        let destinations = RailOrder.destinations(
             rowConfigs: rowConfigs,
             libraryIds: libraries.map(\.id),
             hidden: hidden,
             savedOrder: savedOrder,
             available: available
-        ) {
+        )
+        // No SashimiTV or Lists where the server has neither (Plex).
+        for destination in RailOrder.gatedNavDestinations(destinations, capabilities: capabilities) {
             switch destination {
             case .finTV:
                 rows.append(NavRow(id: .finTV, title: "SashimiTV", icon: "antenna.radiowaves.left.and.right"))
