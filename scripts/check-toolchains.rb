@@ -21,6 +21,17 @@ PAIRS = {
 # The only jobs allowed to select an Xcode beta. They must not block merges.
 BETA_ALLOWED = [["ci.yml", "forward-compat"]].freeze
 
+# A runs-on that picks the owner's Mac VM runner (label mac-vm) or falls back to a
+# hosted image counts as that fallback: the VM runs the same macOS and Xcode
+# (plans/mac-runner: macos-sequoia-xcode:26.3 = GitHub's macos-15 tvOS Xcode).
+def runner_of(runs_on)
+  text = runs_on.to_s
+  return runs_on unless text.include?("mac-vm")
+
+  fallback = text[/\|\|\s*'([\w.-]+)'\s*\}\}\s*\z/, 1]
+  fallback || runs_on
+end
+
 def xcode_version(workflow, job)
   step = (job["steps"] || []).find { |s| s["uses"].to_s.start_with?("maxim-lobanov/setup-xcode@") }
   return nil unless step
@@ -42,7 +53,7 @@ Dir[File.join(WORKFLOWS, "*.yml")].sort.each do |path|
     version = xcode_version(workflow, job)
     next unless version
 
-    toolchains[[file, id]] = [job["runs-on"], version]
+    toolchains[[file, id]] = [runner_of(job["runs-on"]), version]
     allowed_beta = BETA_ALLOWED.include?([file, id])
     if version != "latest-stable" && !allowed_beta
       errors << "#{file} job '#{id}' selects Xcode '#{version}'; shipping/required jobs must use 'latest-stable'"

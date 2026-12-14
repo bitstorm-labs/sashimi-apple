@@ -6,7 +6,8 @@ name: CI
 # toolchain builds it:
 #
 #   platform     runner     Xcode selector   deploy workflow
-#   tvOS         macos-15   latest-stable    deploy.yml       (Xcode 26.x)
+#   tvOS         macos-15   latest-stable    deploy.yml       (Xcode 26.x; or the
+#                (mac-vm)                                      Mac VM, same OS + Xcode)
 #   iOS          xcode-27   latest-stable    deploy-ios.yml   (newest GA Xcode 27)
 #   Mac          xcode-27   latest-stable    deploy-mac.yml   (newest GA Xcode 27)
 #
@@ -41,7 +42,11 @@ jobs:
   build:
     name: Build tvOS App
     # TOOLCHAIN (tvOS) = deploy.yml: macos-15 + latest-stable (Xcode 26.x).
-    runs-on: macos-15
+    # With the repo variable USE_MAC_VM=true, trusted runs (not fork PRs) go to the
+    # owner's Mac: a throwaway macOS 15 + Xcode 26.3 VM per job (runner group
+    # mac-vm, sashimi-apple only; plans/mac-runner). GitHub's macos-15 pool kept
+    # cancelling this job unassigned (2026-12-14). Set USE_MAC_VM=false to go back.
+    runs-on: ${{ (vars.USE_MAC_VM == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && fromJSON('["self-hosted","mac-vm"]') || 'macos-15' }}
     timeout-minutes: 60
 
     steps:
