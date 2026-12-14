@@ -337,6 +337,11 @@ struct MediaSourceInfo: Codable {
     /// The audio stream the server will play for this source: the requested
     /// `AudioStreamIndex` when one was sent, otherwise the user's default.
     let defaultAudioStreamIndex: Int?
+    /// The subtitle stream the server actually put into this stream
+    /// (`StreamTrackRequest.noSubtitle` for none), when the server reports it:
+    /// Plex, where a refused track pick leaves the stored tracks in force. Nil
+    /// from Jellyfin, which always honours the request. Not decoded.
+    var appliedSubtitleStreamIndex: Int?
 
     /// Why the server decided this source cannot be played as-is
     /// (e.g. "ContainerNotSupported", "VideoCodecNotSupported"). Jellyfin

@@ -3430,10 +3430,10 @@ enum JellyfinError: LocalizedError {
 // MARK: - Subtitles (MediaServerClient)
 
 extension JellyfinClient {
-    /// The request for one sideloaded subtitle track, exactly as
-    /// `SubtitleManager.subtitleRequest` builds it: the VTT stream under the
-    /// item itself (Jellyfin ignores the media source here) with the token in
-    /// `X-Emby-Token`, never in the URL. Nil without a server or token.
+    /// The request for one sideloaded subtitle track: the VTT stream under
+    /// the item itself (Jellyfin ignores the media source here) with the
+    /// token in `X-Emby-Token`, never in the URL. Nil without a server or
+    /// token.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) -> URLRequest? {
         guard let serverURL, let accessToken else { return nil }
         return Self.subtitleRequest(serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex)

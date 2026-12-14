@@ -340,8 +340,62 @@ extension PlexPlaybackTests {
         JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (403, "")
         let response = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(1_442_534))
         XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 1)
-        XCTAssertEqual(try decisionRequest().query["subtitles"], "burn")
+        // The server didn't store the pick, so nothing is burned in for it.
+        XCTAssertEqual(try decisionRequest().query["subtitles"], "none")
         XCTAssertNotNil(response.mediaSources?.first?.transcodingUrl)
+    }
+
+    /// Carried from Task 10: after a refused pick the response names the
+    /// tracks really in force (the stored audio, no in-stream subtitle), so
+    /// the player's menus don't tick what isn't playing.
+    func testRefusedTrackSelectionReportsTheStoredTracks() async throws {
+        try routeMovie(decision: "decision-transcode")
+        JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (403, "")
+        let tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530, subtitleStreamIndex: 442_532)
+        let response = try await play(try await makeClient(), tracks: tracks)
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        XCTAssertEqual(source.defaultAudioStreamIndex, 442_529, "the stored (selected) audio plays")
+        XCTAssertEqual(source.appliedSubtitleStreamIndex, StreamTrackRequest.noSubtitle)
+        XCTAssertEqual(try decisionRequest().query["subtitles"], "none")
+    }
+
+    func testAcceptedTrackSelectionReportsThePick() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530, subtitleStreamIndex: 442_532)
+        let response = try await play(try await makeClient(), tracks: tracks)
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        XCTAssertEqual(source.defaultAudioStreamIndex, 442_530)
+        XCTAssertEqual(source.appliedSubtitleStreamIndex, 442_532, "the embedded track travels in the stream")
+        // An external track is sideloaded: nothing in the stream.
+        JellyfinRouteStub.reset()
+        try routeMovie(decision: "decision-transcode")
+        let externalResponse = try await play(try await makeClient(), tracks: subtitleTracks(1_442_535))
+        let external = try XCTUnwrap(externalResponse.mediaSources?.first)
+        XCTAssertEqual(external.appliedSubtitleStreamIndex, StreamTrackRequest.noSubtitle)
+    }
+
+    /// The VLC decision (Task 14): VLC is observation-only in phase 1 (the
+    /// player is AVPlayer either way), so a subtitle only the stream can
+    /// carry still goes through Plex's transcoder; with no such subtitle the
+    /// VLC profile may direct play.
+    func testVLCEngineStillTranscodesInStreamSubtitles() async throws {
+        try routeMovie(decision: "decision-transcode")
+        _ = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(442_532))
+        var query = try decisionRequest().query
+        XCTAssertEqual(query["directPlay"], "0")
+        XCTAssertEqual(query["subtitles"], "segmented")
+
+        JellyfinRouteStub.reset()
+        try routeMovie(decision: "decision-transcode")
+        _ = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(1_442_534))
+        query = try decisionRequest().query
+        XCTAssertEqual(query["directPlay"], "0")
+        XCTAssertEqual(query["subtitles"], "burn")
+
+        JellyfinRouteStub.reset()
+        try routeMovie(decision: "decision-transcode")
+        _ = try await play(try await makeClient(), engine: .vlc)
+        XCTAssertEqual(try decisionRequest().query["directPlay"], "1", "nothing in the stream: VLC can play the file")
     }
 
     func testTrackSelectionAuthFailureStillThrows() async throws {

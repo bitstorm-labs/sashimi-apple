@@ -50,8 +50,11 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("item", item.id),
             PlayerDiagnostics.field("itemType", item.type?.rawValue),
             PlayerDiagnostics.field("requestedBitrate", effectiveBitrate),
-            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? bandwidth.cap),
-            PlayerDiagnostics.field("capSource", effectiveBitrate != nil ? "explicit" : bandwidth.capSource),
+            // Plex has no Auto cap: its (0) bandwidth cap is never in force.
+            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)),
+            PlayerDiagnostics.field(
+                "capSource", effectiveBitrate != nil ? "explicit" : (adaptiveQuality ? bandwidth.capSource : "none")
+            ),
             PlayerDiagnostics.field("measuredBitrate", bandwidth.measuredBitrate),
             PlayerDiagnostics.field("localServer", bandwidth.isLocalServer),
             PlayerDiagnostics.field("sustainedBitrate", bandwidth.sustainedBitrate),
@@ -235,7 +238,14 @@ extension PlayerViewModel {
         try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
         playSessionId = playbackInfo.playSessionId
         currentMediaSource = mediaSource
-        activeTrackRequest = tracks
+        activeTrackRequest = Self.appliedTracks(requested: tracks, source: mediaSource)
+        let requestedSubtitle = tracks.subtitleStreamIndex
+        if requestedSubtitle >= 0, activeTrackRequest?.subtitleStreamIndex != requestedSubtitle,
+           selectedSubtitleTrackId == "\(requestedSubtitle)" {
+            // The server kept its stored tracks: the menu must not tick a
+            // subtitle the stream doesn't carry.
+            selectedSubtitleTrackId = "off"
+        }
         readingsMeasureLink = PlaybackSelection.readingsMeasureLink(
             isTranscode: mediaSource.transcodingUrl?.isEmpty == false,
             transcodeReasons: mediaSource.transcodeReasons,
@@ -313,6 +323,17 @@ extension PlayerViewModel {
 
     /// The audio and subtitle streams this session wants from the server,
     /// resolved against `streams` (#590, #595).
+    /// The tracks the stream really carries. A server that reports what it
+    /// applied (Plex, whose track pick can be refused) wins over the
+    /// request; Jellyfin always honours the request, so it stands.
+    static func appliedTracks(requested: StreamTrackRequest, source: MediaSourceInfo) -> StreamTrackRequest {
+        guard let subtitle = source.appliedSubtitleStreamIndex else { return requested }
+        var applied = requested
+        applied.audioStreamIndex = source.defaultAudioStreamIndex
+        applied.subtitleStreamIndex = subtitle
+        return applied
+    }
+
     func trackRequest(mediaSourceId: String, streams: [MediaStream]) -> StreamTrackRequest {
         PlaybackSelection.streamTrackRequest(
             mediaSourceId: mediaSourceId,
@@ -328,7 +349,7 @@ extension PlayerViewModel {
                     isExternal: $0.isExternal
                 )
             },
-            burnsIn: subtitleBurnsIn
+            burnsIn: subtitleTravelsInStream
         )
     }
 }

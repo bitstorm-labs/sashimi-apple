@@ -270,7 +270,11 @@ extension PlayerViewModel {
                 preferredLanguage: playbackSettings.preferredSubtitleLanguage,
                 subtitlesEnabled: playbackSettings.subtitlesEnabled,
                 audioLanguage: audioLanguage ?? playingAudioLanguageHint,
-                burnsIn: subtitleBurnsIn
+                // A preference never starts a burn-in or a stream rebuild, so
+                // it never lands on a track that only the stream can carry
+                // (on Plex, embedded text too: picked automatically it would
+                // just fail to load).
+                burnsIn: subtitleTravelsInStream
               ) else { return }
 
         selectSubtitleTrack(Self.subtitleTrackOption(for: stream), isUserSelection: false)
@@ -380,7 +384,7 @@ extension PlayerViewModel {
         // show it is for the server to burn it into the video, which means a
         // new stream (#595). Selecting one used to move the checkmark and
         // render nothing.
-        let needsBurnIn = isImageSubtitleTrack(track)
+        let needsBurnIn = isInStreamSubtitleTrack(track)
         let needsRebuild = needsBurnIn ? burnedInSubtitleIndex != track.index : burnedInSubtitleIndex != nil
         if needsRebuild {
             // A rebuild cannot start while another transition holds the
@@ -418,8 +422,7 @@ extension PlayerViewModel {
             return
         }
         if needsBurnIn {
-            // Already in the picture; there is no overlay to load.
-            subtitleManager.clear()
+            showInStreamSubtitle(track)
             return
         }
 
@@ -479,13 +482,60 @@ extension PlayerViewModel {
         }
     }
 
-    /// Whether a menu entry is an image subtitle of the current online source.
-    /// Downloads only ever carry text subtitles (as .vtt files).
-    private func isImageSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {
-        guard !isOfflinePlayback,
-              let stream = currentMediaSource?.subtitleStreams.first(where: { $0.index == track.index })
-        else { return false }
-        return subtitleBurnsIn(stream)
+    /// Whether a menu entry is shown by putting it in the stream (asked for
+    /// in the request, so picking it rebuilds the stream). Downloads only
+    /// ever carry text subtitles (as .vtt files).
+    private func isInStreamSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {
+        stream(for: track).map(subtitleTravelsInStream) ?? false
+    }
+
+    private func isBurnedInSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {
+        stream(for: track).map(subtitleBurnsIn) ?? false
+    }
+
+    private func stream(for track: SubtitleTrackOption) -> MediaStream? {
+        guard !isOfflinePlayback else { return nil }
+        return currentMediaSource?.subtitleStreams.first { $0.index == track.index }
+    }
+
+    /// Whether this server shows `stream` inside the stream rather than as a
+    /// sideloaded file: what it burns in, and on Plex every embedded text
+    /// track too (Plex can't hand one out as a file; its transcoder sends it
+    /// as a WebVTT rendition in the HLS playlist).
+    func subtitleTravelsInStream(_ stream: MediaStream) -> Bool {
+        subtitleBurnsIn(stream) || (client.kind == .plex && stream.isExternal != true)
+    }
+
+    /// A track the stream already carries: burned into the picture, or
+    /// (Plex) a WebVTT rendition in the HLS playlist, which AVPlayer shows
+    /// once selected. There is no overlay to load either way.
+    private func showInStreamSubtitle(_ track: SubtitleTrackOption) {
+        subtitleManager.clear()
+        if !isBurnedInSubtitleTrack(track) {
+            Task { await selectInStreamTextSubtitle(track) }
+        }
+    }
+
+    /// Selects the stream's own text rendition (Plex's segmented WebVTT).
+    /// Automatic media selection is off for this player, so nothing shows
+    /// until it is chosen explicitly.
+    func selectInStreamTextSubtitle(_ track: SubtitleTrackOption) async {
+        guard let playerItem = player?.currentItem, let itemID = currentItem?.id else { return }
+        let generation = PlaybackGeneration(itemID: itemID, attempt: playbackAttempt)
+        guard let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible),
+              isCurrentPlaybackGeneration(generation), selectedSubtitleTrackId == track.id
+        else { return }
+        let candidates = group.options.map { option in
+            PlaybackSelection.LegibleCandidate(
+                language: option.locale?.language.languageCode?.identifier ?? option.extendedLanguageTag,
+                isForcedOnly: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles)
+            )
+        }
+        guard let index = PlaybackSelection.inStreamLegibleOptionIndex(candidates, language: track.languageCode) else {
+            showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
+            return
+        }
+        playerItem.select(group.options[index], in: group)
     }
 
     /// Whether this server can show `stream` only burned into the picture.

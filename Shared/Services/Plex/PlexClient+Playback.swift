@@ -151,16 +151,12 @@ extension PlexClient {
         }
         let source = chosen.source
 
-        let subtitle = tracks.flatMap { tracks -> MediaStream? in
-            guard tracks.subtitleStreamIndex >= 0 else { return nil }
-            return source.mediaStreams?.first { $0.type == "Subtitle" && $0.index == tracks.subtitleStreamIndex }
-        }
+        let (audioIndex, subtitleIndex) = try await appliedTracks(tracks, itemId: itemId, chosen: chosen)
+        let subtitle = subtitleIndex >= 0
+            ? source.mediaStreams?.first { $0.type == "Subtitle" && $0.index == subtitleIndex }
+            : nil
         let burn = subtitle.map(Self.burnsIn) ?? false
         let embeddedText = subtitle.map { !burn && $0.isExternal != true } ?? false
-
-        if let tracks {
-            try await selectTracks(tracks, itemId: itemId, partId: source.id, currentStreams: chosen.streams)
-        }
 
         // Force Direct Play is overridden by an explicit quality pick and by a
         // subtitle that needs the transcoder.
@@ -196,7 +192,7 @@ extension PlexClient {
         let partDecision = decision.metadata?.first?.media?.first?.parts?.first?.decision
         let directPlay = askDirectPlay && partDecision == "directplay"
 
-        let result = MediaSourceInfo(
+        var result = MediaSourceInfo(
             id: source.id,
             path: nil,
             container: source.container,
@@ -206,9 +202,28 @@ extension PlexClient {
             transcodingUrl: directPlay ? nil : "\(Self.transcodePath)/start.m3u8?\(Self.encodedQuery(query))",
             mediaStreams: source.mediaStreams,
             bitrate: source.bitrate,
-            defaultAudioStreamIndex: tracks?.audioStreamIndex ?? source.defaultAudioStreamIndex
+            defaultAudioStreamIndex: audioIndex
         )
+        // Only a subtitle that travels in the stream (burned or segmented);
+        // an external one is sideloaded and needs nothing here.
+        result.appliedSubtitleStreamIndex = (burn || embeddedText) ? subtitleIndex : StreamTrackRequest.noSubtitle
         return PlaybackInfoResponse(mediaSources: [result], playSessionId: playSessionId)
+    }
+
+    /// What the stream will carry: the request, unless the server refused to
+    /// store it. Then its stored audio plays and no subtitle is put in the
+    /// stream (the viewer didn't ask for the stored one), and the response
+    /// says so, so the player's menus show what really plays.
+    private func appliedTracks(
+        _ tracks: StreamTrackRequest?, itemId: String, chosen: ChosenSource
+    ) async throws -> (audio: Int?, subtitle: Int) {
+        let stored = (audio: chosen.source.defaultAudioStreamIndex, subtitle: StreamTrackRequest.noSubtitle)
+        guard let tracks else { return stored }
+        let accepted = try await selectTracks(
+            tracks, itemId: itemId, partId: chosen.source.id, currentStreams: chosen.streams
+        )
+        guard accepted else { return stored }
+        return (tracks.audioStreamIndex ?? stored.audio, tracks.subtitleStreamIndex)
     }
 
     /// `PUT /library/parts/{id}` when the request names an audio or subtitle
@@ -217,19 +232,22 @@ extension PlexClient {
     /// it goes on with the server's stored tracks. A 401 or transport failure
     /// still throws. In debug builds the part's current picks are journaled
     /// first, and the PUT is not sent if they can't be.
+    /// - Returns: false when the server refused the pick.
     private func selectTracks(
         _ tracks: StreamTrackRequest, itemId: String, partId: String, currentStreams: [PlexStream]
-    ) async throws {
-        guard tracks.audioStreamIndex != nil || tracks.subtitleStreamIndex >= 0 else { return }
+    ) async throws -> Bool {
+        guard tracks.audioStreamIndex != nil || tracks.subtitleStreamIndex >= 0 else { return true }
         try await journalBeforeTrackPick(itemId: itemId, partId: partId, streams: currentStreams)
         var query: [(String, String)] = []
         if let audio = tracks.audioStreamIndex { query.append(("audioStreamID", String(audio))) }
         query.append(("subtitleStreamID", String(max(tracks.subtitleStreamIndex, 0))))
         let path = "/library/parts/\(partId)"
         let (_, status) = try await send(path, query: query, method: "PUT")
-        if !(200..<300).contains(status) {
+        guard (200..<300).contains(status) else {
             logger.error("Plex \(path, privacy: .public) answered \(status); playing the stored tracks")
+            return false
         }
+        return true
     }
 
     /// AVPlayer can't send headers, so the start URL names the device and the

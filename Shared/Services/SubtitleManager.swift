@@ -111,8 +111,8 @@ class SubtitleManager: ObservableObject {
     /// carries its certificate-trust policy. Tests substitute a stubbed one.
     var urlSession: () async -> URLSession = { await JellyfinClient.shared.urlSession }
 
-    /// - Parameter client: the client to ask; nil resolves it from `serverID`
-    ///   (see `subtitleClient`).
+    /// - Parameter sessionManager: where the server is looked up; nil means
+    ///   `SessionManager.shared` (tests pass their own).
     /// - Returns: whether the server returned subtitles for the track.
     @discardableResult
     func loadSubtitles(
@@ -120,24 +120,19 @@ class SubtitleManager: ObservableObject {
         subtitleIndex: Int,
         mediaSourceId: String? = nil,
         serverID: String? = nil,
-        client: (any PlayerServerClient)? = nil
+        sessionManager: SessionManager? = nil
     ) async -> Bool {
         isLoading = true
         currentCue = nil
         cues = []
 
-        let request: URLRequest?
-        if let client {
-            request = await client.subtitleRequest(itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex)
-        } else {
-            request = await Self.subtitleRequest(
-                itemId: itemId,
-                subtitleIndex: subtitleIndex,
-                mediaSourceId: mediaSourceId,
-                serverID: serverID,
-                sessionManager: SessionManager.shared
-            )
-        }
+        let request = await Self.subtitleRequest(
+            itemId: itemId,
+            subtitleIndex: subtitleIndex,
+            mediaSourceId: mediaSourceId,
+            serverID: serverID,
+            sessionManager: sessionManager ?? .shared
+        )
         guard let request else {
             isLoading = false
             return false

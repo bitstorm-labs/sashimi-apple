@@ -20,6 +20,8 @@ actor FakeMediaServerClient: MediaServerClient {
     var error: Error?
     /// Thrown by `getPlaybackInfo` alone when set.
     var playbackInfoError: Error?
+    /// The `tracks` of the last `getPlaybackInfo`.
+    private(set) var lastTracks: StreamTrackRequest?
 
     var serverURL: URL?
     var userId: String?
@@ -222,6 +224,7 @@ actor FakeMediaServerClient: MediaServerClient {
             "tracks:\(tracks == nil ? "nil" : "set")"
         ]
         try record("getPlaybackInfo(\(args.joined(separator: " ")))")
+        lastTracks = tracks
         if let playbackInfoError { throw playbackInfoError }
         return playbackInfo
     }

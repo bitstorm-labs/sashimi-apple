@@ -9,14 +9,29 @@ private final class KindLog {
 
 // Review fixes: in-flight switches, client swap, overlapping failures.
 extension SessionManagerPlexTests {
+    private func resourcesRequestCount() -> Int {
+        JellyfinRouteStub.requests("GET", "/api/v2/resources").count
+    }
+
+    /// Waits until the account check has reached plex.tv (its answer is
+    /// held by the stub's delay), so the test acts while it is in flight.
+    private func waitForResourcesRequest(after baseline: Int) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while resourcesRequestCount() <= baseline {
+            guard Date() < deadline else { return XCTFail("the resources request was never sent") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     func testRevokedAccountAnswerAfterSwitchShowsNoPromptOverOtherServer() async throws {
         let (manager, jellyfin) = await jellyfinSession()
         let plex = try await addPlex(manager)
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (401, "")
         JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
 
+        let baseline = resourcesRequestCount()
         let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForResourcesRequest(after: baseline)
         await manager.switchServer(to: jellyfin.id)
         await failure.value
 
@@ -31,8 +46,9 @@ extension SessionManagerPlexTests {
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: "another", token: "t"))
         JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
 
+        let baseline = resourcesRequestCount()
         let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForResourcesRequest(after: baseline)
         await manager.switchServer(to: jellyfin.id)
         await failure.value
 
@@ -111,8 +127,9 @@ extension SessionManagerPlexTests {
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "fresh-token"))
         JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
 
+        let baseline = resourcesRequestCount()
         let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForResourcesRequest(after: baseline)
         await manager.switchServer(to: jellyfin.id)
         await failure.value
 
@@ -128,8 +145,9 @@ extension SessionManagerPlexTests {
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "fresh-token"))
         JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
 
+        let baseline = resourcesRequestCount()
         let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitForResourcesRequest(after: baseline)
         await manager.removeServer(id: plex.id)
         await failure.value
 

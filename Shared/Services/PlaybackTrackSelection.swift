@@ -150,3 +150,24 @@ extension PlaybackSelection {
         return wanted != serverAudioStreamIndex
     }
 }
+
+extension PlaybackSelection {
+    /// One option of an HLS stream's legible group, as the selection needs it.
+    struct LegibleCandidate: Equatable {
+        let language: String?
+        let isForcedOnly: Bool
+    }
+
+    /// Which legible option shows a subtitle the stream itself carries
+    /// (Plex's segmented WebVTT rendition): the one in the track's language,
+    /// a full track before a forced-only one; else the only full track. Nil
+    /// when the stream carries none.
+    static func inStreamLegibleOptionIndex(_ options: [LegibleCandidate], language: String?) -> Int? {
+        let full = options.indices.filter { !options[$0].isForcedOnly }
+        if let language, !language.isEmpty {
+            let matching = options.indices.filter { languagesMatch(options[$0].language, language) }
+            if let index = matching.first(where: { !options[$0].isForcedOnly }) ?? matching.first { return index }
+        }
+        return full.count == 1 ? full.first : nil
+    }
+}
