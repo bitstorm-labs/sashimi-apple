@@ -67,6 +67,10 @@ actor PlexClient: MediaServerClient {
     /// nil inside: not looked up yet), for `completionNeedsMarkPlayed`.
     var playStartViewCounts: [String: Int?] = [:]
 
+    /// Items whose current play is already counted (by a stop past the
+    /// watched threshold), so a natural end after it doesn't count it again.
+    var playsCounted: [String: Bool] = [:]
+
     /// The last timeline report sent, for the 10 s throttle.
     var lastTimeline: PlexTimelineMark?
 

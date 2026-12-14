@@ -118,3 +118,60 @@ extension PlexProgressTests {
         XCTAssertNil(sent.query["duration"])
     }
 }
+
+// MARK: - A stop past the watched threshold (review round 5, I1)
+
+extension PlexProgressTests {
+    private var scrobbleCount: Int { JellyfinRouteStub.requests("GET", "/:/scrobble").count }
+
+    /// The movie's metadata reads in turn (the start read, then re-reads).
+    private func routeMovieCounts(_ counts: [Int?]) throws {
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = try counts.map {
+            (200, try metadataBody("metadata-movie", ["viewCount": $0, "viewOffset": nil]))
+        }
+    }
+
+    private func startThenStop(at ticks: Int64) async throws -> PlexClient {
+        let client = try await makeClient()
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: "session-1")
+        return client
+    }
+
+    /// Leaving during the credits (93%), which isn't a natural end: on the
+    /// LAN the stopped timeline counted nothing, so one scrobble counts it.
+    func testCreditsStopNotCountedScrobblesOnce() async throws {
+        try routeMovieCounts([0, 0])
+        _ = try await startThenStop(at: 80_000_000_000)
+        XCTAssertEqual(scrobbleCount, 1)
+    }
+
+    /// Over the public connection the timeline counted it: nothing more.
+    func testCreditsStopCountedSendsNoScrobble() async throws {
+        try routeMovieCounts([0, 1])
+        _ = try await startThenStop(at: 80_000_000_000)
+        XCTAssertEqual(scrobbleCount, 0)
+    }
+
+    /// Under 90% a stop never scrobbles (it only checks the resume point).
+    func testStopUnderTheThresholdNeverScrobbles() async throws {
+        try routeMovieCounts([0, 0])
+        _ = try await startThenStop(at: 6_000_000_000)
+        XCTAssertEqual(scrobbleCount, 0)
+    }
+
+    /// A rebuild's stop past 90% followed by the natural end counts once.
+    @MainActor
+    func testStopPastTheThresholdThenNaturalEndCountsOnce() async throws {
+        try routeMovieCounts([0, 0])
+        let client = try await startThenStop(at: 80_000_000_000)
+        await PlaybackReportDelivery(store: PlaybackReportStore(defaults: defaults)).sendCompletion(
+            PendingPlaybackReport(
+                serverID: "server-machine-1", itemID: movie, playSessionID: "session-2",
+                kind: .completion, positionTicks: 85_800_000_000
+            ),
+            client: client
+        )
+        XCTAssertEqual(scrobbleCount, 1)
+    }
+}
