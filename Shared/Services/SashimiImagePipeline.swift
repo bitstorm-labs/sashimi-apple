@@ -132,8 +132,8 @@ enum SashimiImagePipeline {
             // token if its server credential is missing. The private marker
             // tells the loader to fail closed; it is removed before transport.
             urlRequest.setValue("true", forHTTPHeaderField: scopedServerRequestHeader)
-            if let accessToken = KeychainHelper.get(forKey: "accessToken.\(serverID)") {
-                urlRequest.setValue(accessToken, forHTTPHeaderField: tokenHeader(forServerID: serverID))
+            if let credential = scopedCredential(for: url, serverID: serverID) {
+                urlRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
             }
         } else if let credential = credential(for: url) {
             urlRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
@@ -213,11 +213,38 @@ enum SashimiImagePipeline {
         ["plex.tv", "plex.direct"].contains { host == $0 || host.hasSuffix(".\($0)") }
     }
 
-    private static func tokenHeader(forServerID serverID: String) -> String {
-        guard let data = UserDefaults.standard.data(forKey: "servers"),
-              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data),
-              servers.first(where: { $0.id == serverID })?.kind == .plex else { return "X-Emby-Token" }
-        return "X-Plex-Token"
+    /// The scoped server's credential, only when `url` is on one of that
+    /// server's own origins. Plex metadata links to absolute URLs on other
+    /// hosts (person thumbs on plex.tv's CDN), and the server token must
+    /// never travel there; those load uncredentialed. Jellyfin artwork URLs
+    /// are built from the server's own address, so they always match.
+    ///
+    /// A server id missing from the saved list (no list yet: a legacy
+    /// single-server install; or a list that decodes without it:
+    /// mid-migration) keeps the behaviour from before Plex support: its token
+    /// as `X-Emby-Token`. Only Jellyfin predates the list, and a removed
+    /// server's token is deleted with it. A list that exists but won't decode
+    /// says nothing about the id's kind, so it sends nothing, and the fallback
+    /// never goes to a plex.tv or plex.direct host.
+    private static func scopedCredential(for url: URL, serverID: String) -> (header: String, token: String)? {
+        guard let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
+        var servers: [ServerConfig] = []
+        if let data = UserDefaults.standard.data(forKey: "servers") {
+            guard let decoded = try? JSONDecoder().decode([ServerConfig].self, from: data) else { return nil }
+            servers = decoded
+        }
+        guard let server = servers.first(where: { $0.id == serverID }) else {
+            guard let host = url.host?.lowercased(), !isPlexHost(host) else { return nil }
+            return ("X-Emby-Token", token)
+        }
+        guard serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }
+        return (server.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", token)
+    }
+
+    private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.scheme?.lowercased() == rhs.scheme?.lowercased()
+            && lhs.host?.lowercased() == rhs.host?.lowercased()
+            && effectivePort(for: lhs) == effectivePort(for: rhs)
     }
 
     /// A Plex server is reachable at several addresses (local, plex.direct,
@@ -225,7 +252,8 @@ enum SashimiImagePipeline {
     /// the live address a `PlexClient` was repointed to.
     private static func serverURLs(of server: ServerConfig) -> [URL] {
         guard server.kind == .plex, let plex = server.plex else { return [server.url] }
-        return [server.url] + (plex.lastGoodURI.map { [$0] } ?? []) + plex.connections.map(\.uri)
+        return [server.url] + (plex.lastGoodURI.map { [$0] } ?? [])
+            + PlexConnectionPicker.eligible(plex.connections).map(\.uri)
             + (PlexLiveAddresses.url(for: server.id).map { [$0] } ?? [])
     }
 

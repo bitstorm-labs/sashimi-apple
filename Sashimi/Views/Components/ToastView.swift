@@ -21,7 +21,7 @@ struct ToastMessage: Identifiable, Equatable {
             }
         }
 
-        var color: Color {
+        @MainActor var color: Color {
             switch self {
             case .error: return SashimiTheme.error
             case .warning: return SashimiTheme.warning

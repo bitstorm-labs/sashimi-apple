@@ -135,7 +135,7 @@ final class SeerrDetailModel: ObservableObject {
     /// The active server's copy of a title, matched by TMDB id among the
     /// library's search results for its name.
     static func findInLibrary(tmdbId: Int, kind: SeerrMediaKind, title: String) async -> BaseItemDto? {
-        guard let items = try? await JellyfinClient.shared.search(query: title, limit: 20) else { return nil }
+        guard let items = try? await SessionManager.shared.currentClient.search(query: title, limit: 20) else { return nil }
         return SeerrSearchMerge.libraryMatch(in: items, tmdbId: tmdbId, kind: kind)
     }
 }

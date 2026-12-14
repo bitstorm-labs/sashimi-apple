@@ -154,6 +154,20 @@ enum SideMenuOrder {
         return result
     }
 
+    /// `all` with the entry at `index` of `displayed` (some of `all`, in the
+    /// same order, less what the active server hides) moved one place up or
+    /// down past its displayed neighbour. Entries `displayed` leaves out keep
+    /// their places, so hiding them never rewrites the saved order. Nil when
+    /// there is no neighbour that way.
+    static func movingDisplayed(_ all: [Entry], displayed: [Entry], from index: Int, by offset: Int) -> [Entry]? {
+        let target = index + offset
+        guard offset != 0, displayed.indices.contains(index), displayed.indices.contains(target),
+              let source = all.firstIndex(of: displayed[index]),
+              let neighbour = all.firstIndex(of: displayed[target]) else { return nil }
+        // Array.move semantics: moving down lands after the neighbour.
+        return moving(all, from: [source], to: offset > 0 ? neighbour + 1 : neighbour)
+    }
+
     /// The keys to save for `entries`.
     static func savedKeys(_ entries: [Entry]) -> [String] {
         entries.map(\.storageKey)

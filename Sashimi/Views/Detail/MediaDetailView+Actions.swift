@@ -12,7 +12,14 @@ extension MediaDetailView {
         selectedServerMedia = source
     }
 
+    /// What this page's server supports: Plex has no delete, favorites,
+    /// metadata refresh, lists or person pages.
+    var capabilities: ServerCapabilities {
+        session.capabilities(forServerID: serverID)
+    }
+
     func deleteItem() async {
+        guard capabilities.deleteItem else { return }
         do {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             ToastManager.shared.show("Item deleted", type: .success)
@@ -28,7 +35,7 @@ extension MediaDetailView {
 
     func refreshItemState() async {
         do {
-            let refreshedItem = try await JellyfinClient.shared.getItem(itemId: item.id)
+            let refreshedItem = try await SessionManager.shared.currentClient.getItem(itemId: item.id)
 
             isWatched = refreshedItem.userData?.played ?? false
             hasProgress = refreshedItem.progressPercent > 0 && !(refreshedItem.userData?.played ?? false)
@@ -49,6 +56,7 @@ extension MediaDetailView {
 
     /// Optimistic favorite toggle (reverts on failure), matching toggleWatched.
     func toggleFavorite() async {
+        guard capabilities.favorites else { return }
         let newState = !isFavorite
         isFavorite = newState
         do {
@@ -67,6 +75,7 @@ extension MediaDetailView {
     }
 
     func refreshMetadata() async {
+        guard capabilities.refreshMetadata else { return }
         isRefreshing = true
         do {
             // Refresh metadata on server
@@ -91,7 +100,7 @@ extension MediaDetailView {
     /// local trailer exists (LocalTrailerCount > 0), matching Roku.
     private func playLocalTrailer() async {
         DetailAmbience.stopForPlayback()
-        if let trailer = try? await JellyfinClient.shared.getLocalTrailers(itemId: item.id).first {
+        if let trailer = try? await SessionManager.shared.currentClient.getLocalTrailers(itemId: item.id).first {
             selectedEpisode = trailer
             startFromBeginning = true
             showingPlayer = true
@@ -101,7 +110,7 @@ extension MediaDetailView {
     /// Shuffle: play a random episode of this series.
     private func shuffleEpisode() async {
         let seriesId = isSeries ? item.id : (item.seriesId ?? item.id)
-        if let ep = try? await JellyfinClient.shared.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
+        if let ep = try? await SessionManager.shared.currentClient.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
             selectedEpisode = ep
             startFromBeginning = false
             DetailAmbience.stopForPlayback()
@@ -129,7 +138,7 @@ extension MediaDetailView {
             hasTrailer: (item.localTrailerCount ?? 0) > 0,
             supportsDownloads: false,
             // Lists live on the active server only.
-            supportsLists: serverID == nil || serverID == session.activeServerId
+            supportsLists: (serverID == nil || serverID == session.activeServerId) && capabilities.lists
         )
     }
 
@@ -213,9 +222,9 @@ extension MediaDetailView {
         }
         do {
             if newState {
-                try await JellyfinClient.shared.markPlayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
             } else {
-                try await JellyfinClient.shared.markUnplayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
             }
         } catch {
             isWatched = !newState

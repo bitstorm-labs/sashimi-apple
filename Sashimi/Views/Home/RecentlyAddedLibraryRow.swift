@@ -103,7 +103,7 @@ struct RecentlyAddedLibraryRow: View {
             let isTVLibrary = library.collectionType?.lowercased() == "tvshows"
             let fetchLimit = 30
 
-            let latestItems = try await JellyfinClient.shared.getLatestMedia(
+            let latestItems = try await SessionManager.shared.currentClient.getLatestMedia(
                 parentId: library.id,
                 limit: fetchLimit,
                 includeWatched: true,
@@ -147,7 +147,7 @@ struct RecentlyAddedLibraryRow: View {
             for seriesId in seriesIds {
                 group.addTask {
                     do {
-                        let series = try await JellyfinClient.shared.getItem(itemId: seriesId)
+                        let series = try await SessionManager.shared.currentClient.getItem(itemId: seriesId)
                         guard let unplayedCount = series.userData?.unplayedItemCount, unplayedCount > 0 else { return nil }
                         return (seriesId, unplayedCount)
                     } catch {
@@ -178,7 +178,7 @@ struct RecentlyAddedLibraryRow: View {
             for channelId in channelIds {
                 group.addTask {
                     do {
-                        let response = try await JellyfinClient.shared.getItems(
+                        let response = try await SessionManager.shared.currentClient.getItems(
                             parentId: channelId,
                             includeTypes: [.episode],
                             sortBy: "DateCreated",

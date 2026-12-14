@@ -43,7 +43,7 @@
 		<string>_jellyfin._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sashimi looks for Jellyfin servers on your local network.</string>
+	<string>Sashimi looks for Jellyfin and Plex servers on your local network.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIUserInterfaceStyle</key>

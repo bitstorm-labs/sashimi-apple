@@ -33,16 +33,45 @@ struct PlexConnectionPicker: Sendable {
         return .remoteHTTPS
     }
 
-    /// By tier, then https before http, original order kept within each.
-    static func ordered(_ connections: [PlexConnectionInfo]) -> [PlexConnectionInfo] {
+    /// Order inside a tier: in the remote tier, a plex.direct host that
+    /// encodes a private IPv4 (`192-168-1-20.<hash>.plex.direct`) before the
+    /// rest. A server's own LAN address added as a custom connection comes
+    /// back from plex.tv as `local=false` and after the public one, so without
+    /// this a client at home streamed through the router's public address.
+    /// Lower is better.
+    static func rank(_ connection: PlexConnectionInfo) -> Int {
+        switch tier(connection) {
+        case .local: return 0
+        case .remoteHTTPS: return encodesPrivateIPv4(connection.uri.host) ? 1 : 2
+        case .relay: return 3
+        }
+    }
+
+    /// Whether `host` is `a-b-c-d.<hash>.plex.direct` with a-b-c-d in
+    /// 10/8, 172.16/12 or 192.168/16.
+    static func encodesPrivateIPv4(_ host: String?) -> Bool {
+        guard let host = host?.lowercased(), host.hasSuffix(".plex.direct"),
+              let label = host.split(separator: ".").first else { return false }
+        let parts = label.split(separator: "-", omittingEmptySubsequences: false)
+        let octets = parts.compactMap { UInt8($0) }
+        guard parts.count == 4, octets.count == 4 else { return false }
+        switch (octets[0], octets[1]) {
+        case (10, _), (192, 168): return true
+        case (172, 16...31): return true
+        default: return false
+        }
+    }
+
+    /// The connections allowed to carry the server token. `/identity` answers
+    /// without a token, so over plain http any host on the path could claim
+    /// this server's `machineIdentifier` and then receive the token in clear.
+    /// When the server offers any https connection, only https ones count;
+    /// a server with no https at all is reached over http only at a local
+    /// (non-relay) address.
+    static func eligible(_ connections: [PlexConnectionInfo]) -> [PlexConnectionInfo] {
         func isHTTPS(_ connection: PlexConnectionInfo) -> Bool { connection.uri.scheme?.lowercased() == "https" }
-        return connections.enumerated().sorted { lhs, rhs in
-            let (lt, rt) = (tier(lhs.element), tier(rhs.element))
-            if lt != rt { return lt < rt }
-            let (lh, rh) = (isHTTPS(lhs.element), isHTTPS(rhs.element))
-            if lh != rh { return lh }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
+        if connections.contains(where: isHTTPS) { return connections.filter(isHTTPS) }
+        return connections.filter { $0.isLocal && !$0.isRelay && $0.uri.scheme?.lowercased() == "http" }
     }
 
     private enum Event: Sendable {
@@ -51,10 +80,13 @@ struct PlexConnectionPicker: Sendable {
         case graceElapsed
     }
 
-    /// Probes every connection at once. Within the budget the best-tier live
-    /// connection wins (returning early once nothing better is still pending).
+    /// Probes every connection at once. Within the budget the best-ranked
+    /// live connection wins (returning early once nothing better is still
+    /// pending).
     /// If none answered in time, the first to answer in the grace window wins.
-    func pick(_ connections: [PlexConnectionInfo]) async -> PlexConnectionInfo? {
+    /// Only `eligible` connections are probed, so plain http never races https.
+    func pick(_ offered: [PlexConnectionInfo]) async -> PlexConnectionInfo? {
+        let connections = Self.eligible(offered)
         guard !connections.isEmpty else { return nil }
         let probe = probe, budget = budget
         return await withTaskGroup(of: Event.self) { group -> PlexConnectionInfo? in
@@ -90,8 +122,8 @@ struct PlexConnectionPicker: Sendable {
                     break loop
                 }
                 if let first = best(alive, in: connections) {
-                    let bestTier = Self.tier(connections[first])
-                    if !pending.contains(where: { Self.tier(connections[$0]) < bestTier }) {
+                    let bestRank = Self.rank(connections[first])
+                    if !pending.contains(where: { Self.rank(connections[$0]) < bestRank }) {
                         result = connections[first]
                         break loop
                     }
@@ -103,12 +135,12 @@ struct PlexConnectionPicker: Sendable {
         }
     }
 
-    /// Best tier among `alive`; earliest arrival wins within a tier.
+    /// Best rank among `alive`; earliest arrival wins within a rank.
     private func best(_ alive: [Int], in connections: [PlexConnectionInfo]) -> Int? {
         var winner: Int?
         for index in alive {
             guard let current = winner else { winner = index; continue }
-            if Self.tier(connections[index]) < Self.tier(connections[current]) { winner = index }
+            if Self.rank(connections[index]) < Self.rank(connections[current]) { winner = index }
         }
         return winner
     }

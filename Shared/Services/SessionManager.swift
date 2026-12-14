@@ -24,6 +24,8 @@ enum SessionError: LocalizedError {
     case invalidServerURL
     /// The edit form supplied an empty username.
     case invalidUsername
+    /// Plex servers come from the Plex account and have no edit form.
+    case serverNotEditable
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +41,8 @@ enum SessionError: LocalizedError {
             return "Enter a valid http:// or https:// server address."
         case .invalidUsername:
             return "Enter a username."
+        case .serverNotEditable:
+            return "This Plex server can't be edited. Remove it and add it again from Plex."
         }
     }
 }
@@ -318,6 +322,8 @@ final class SessionManager: ObservableObject {
     }
     /// Clock for the failure debounce; tests move it.
     var plexNow: () -> Date = Date.init
+    /// Saves a credential (value, Keychain key); tests make it fail.
+    var saveCredential: (String, String) -> Bool = { KeychainHelper.save($0, forKey: $1) }
     /// The launch re-resolve running behind the activation; tests await or
     /// cancel it.
     private(set) var plexLaunchResolveTask: Task<Void, Never>?
@@ -352,8 +358,15 @@ final class SessionManager: ObservableObject {
 
     /// The session a remote-control socket belongs to, nil while signed out
     /// (#723). A new value means the old socket speaks for the wrong session.
+    /// Nil too on a server without remote control (Plex): no socket.
     var remoteControlIdentity: String? {
-        isAuthenticated ? activeSessionIdentity : nil
+        Self.remoteControlIdentity(isAuthenticated: isAuthenticated, session: activeSessionIdentity,
+                                   capabilities: activeCapabilities)
+    }
+
+    static func remoteControlIdentity(isAuthenticated: Bool, session: String,
+                                      capabilities: ServerCapabilities) -> String? {
+        isAuthenticated && capabilities.remoteControl ? session : nil
     }
 
 #if DEBUG
@@ -874,9 +887,22 @@ final class SessionManager: ObservableObject {
         // Point the client at the new server first: the authenticated root is
         // keyed on activeServerId, so publishing it earlier rebuilt Home against
         // the old server with nothing to reload it afterwards (apple#422).
-        await activate(server, token: token)
+        guard server.kind == .plex else {
+            // A Plex re-pick still running belongs to a server that is no
+            // longer active: stop its plex.tv lookup and probes.
+            plexLaunchResolveTask?.cancel()
+            await activate(server, token: token)
+            activeServerId = id
+            saveServers()
+            return
+        }
+        // A Plex server is handed over the way launch restores one: its last
+        // good address now, plex.tv's list and the picker behind it. A switch
+        // used to keep the saved address forever (task 20b).
+        await activate(plexServerAtLastGoodAddress(server), token: token)
         activeServerId = id
         saveServers()
+        startPlexLaunchReresolve(serverID: id)
     }
 
     @discardableResult
@@ -938,9 +964,22 @@ final class SessionManager: ObservableObject {
 
         if activeServerId == id {
             if let next = servers.first, let token = KeychainHelper.get(forKey: tokenKey(next.id)) {
+                // Client first, then the id the authenticated root is keyed
+                // on (as in switchServer, apple#422).
+                // Persist the removal before the suspension: an app that dies
+                // mid-hand-over must not bring the removed server back.
+                // Launch restores from defaultServerId, already corrected.
+                saveServers()
+                if next.kind == .plex {
+                    // Same hand-over as restore: the last good address now,
+                    // the connection picker behind it.
+                    await activate(plexServerAtLastGoodAddress(next), token: token)
+                    startPlexLaunchReresolve(serverID: next.id)
+                } else {
+                    await activate(next, token: token)
+                }
                 activeServerId = next.id
                 saveServers()
-                await activate(next, token: token)
             } else {
                 activeServerId = nil
                 saveServers()
@@ -1045,6 +1084,9 @@ extension SessionManager {
         guard let index = servers.firstIndex(where: { $0.id == id }) else {
             throw SessionError.serverNotFound
         }
+        // The edit flow signs in to Jellyfin; a Plex server's address and
+        // account come from plex.tv.
+        guard servers[index].kind == .jellyfin else { throw SessionError.serverNotEditable }
 
         let current = servers[index]
         let request = ServerEditRequest(
@@ -1126,6 +1168,15 @@ extension SessionManager {
         currentClient.capabilities
     }
 
+    /// What a screen showing `serverID`'s items may offer: the active
+    /// server's capabilities for nil or the active server, otherwise those of
+    /// that saved server's kind.
+    func capabilities(forServerID serverID: String?) -> ServerCapabilities {
+        guard let serverID, serverID != activeServerId,
+              let server = servers.first(where: { $0.id == serverID }) else { return activeCapabilities }
+        return server.kind == .plex ? .plex : .jellyfin
+    }
+
     /// A client permanently tied to one saved server: `makeClient(for:)` for
     /// Jellyfin; for Plex the active server's own client when it is the one
     /// asked for (one timeline throttle per server), otherwise a new one.
@@ -1174,7 +1225,7 @@ extension SessionManager {
 
         var savedIDs: [String] = []
         for entry in pending {
-            guard KeychainHelper.save(entry.token, forKey: tokenKey(entry.config.id)) else {
+            guard saveCredential(entry.token, tokenKey(entry.config.id)) else {
                 for id in savedIDs { KeychainHelper.delete(forKey: tokenKey(id)) }
                 logger.error("Keychain save for a Plex server token failed")
                 throw SessionError.credentialStorageFailed
@@ -1187,11 +1238,54 @@ extension SessionManager {
         if defaultServerId == nil {
             defaultServerId = first.config.id
         }
-        activeServerId = first.config.id
+        // Durable before the activation suspends: the tokens are saved.
         saveServers()
         logoutReason = nil
+        // Point the client at it first: the authenticated root is keyed on
+        // activeServerId (as in switchServer, apple#422).
         await activate(first.config, token: first.token)
+        activeServerId = first.config.id
+        saveServers()
         return pending.count
+    }
+
+    /// Sign in with Plex finished for a saved Plex server that needed it
+    /// (`reauthServer`): saves its fresh token from `choices` (the account's
+    /// servers, from plex.tv) and makes it the active server. False, changing
+    /// nothing, when the server is no longer saved (removed while sign-in
+    /// ran), the account no longer lists it, or the Keychain refuses.
+    /// Nothing here suspends before the token is saved, so the one lookup
+    /// below holds until then.
+    func reauthorizePlexServer(id: String, from choices: [PlexServerChoice]) async -> Bool {
+        guard let index = servers.firstIndex(where: { $0.id == id }), servers[index].kind == .plex,
+              let match = choices.first(where: { $0.id == servers[index].plex?.machineIdentifier }) else { return false }
+        guard saveCredential(match.accessToken, tokenKey(id)) else {
+            logger.error("Keychain save for a re-authorized Plex server token failed")
+            return false
+        }
+        if !match.connections.isEmpty {
+            servers[index].plex?.connections = match.connections
+        }
+        if plexServerUnavailable?.id == id { plexServerUnavailable = nil }
+        logoutReason = nil
+        await activate(plexServerAtLastGoodAddress(servers[index]), token: match.accessToken)
+        activeServerId = id
+        saveServers()
+        // Only now: cleared earlier, the signed-out root would show the
+        // choice screen for a moment before the app.
+        if reauthServer?.id == id { reauthServer = nil }
+        // As at launch: the saved address first, a better answer repoints it.
+        startPlexLaunchReresolve(serverID: id)
+        return true
+    }
+
+    /// Sign in with Plex for a saved server found plex.tv no longer lists it
+    /// for this account: the "no longer shared" question (Remove / Not now)
+    /// replaces the sign-in.
+    func reportPlexServerNoLongerShared(_ server: ServerConfig) {
+        guard servers.contains(where: { $0.id == server.id }) else { return }
+        if reauthServer?.id == server.id { reauthServer = nil }
+        plexServerUnavailable = server
     }
 
     private typealias PlexCandidate = (config: ServerConfig, token: String)
@@ -1294,20 +1388,23 @@ extension SessionManager {
     /// The server refused its token: ask plex.tv with the account token
     /// whether this account still reaches the server.
     private func refreshPlexServerAccess(_ server: ServerConfig) async {
-        guard let accountToken = plexAccountStore.token() else {
+        guard plexAccountStore.token() != nil else {
             reauthServer = server
             return
         }
         let choices: [PlexServerChoice]
         do {
-            choices = try await PlexTVClient(accountToken: accountToken).servers()
+            choices = try await plexAccountStore.servers()
         } catch PlexError.unauthorized {
-            // The user may have switched servers while plex.tv answered: no
-            // prompt over another server.
+            // The account token itself was revoked: `servers()` has already
+            // signed out of Plex on this device, whichever server is active
+            // now. Saved Plex servers are kept. The sign-in prompt is for this
+            // server only, so not over one the user switched to meanwhile.
             guard activeServerId == server.id else { return }
-            // The account token itself was revoked: sign out of Plex on this
-            // device and ask for sign-in for this server. Other servers stay.
-            plexAccountStore.signOutLocally()
+            reauthServer = server
+            return
+        } catch PlexError.notSignedIn {
+            guard activeServerId == server.id else { return }
             reauthServer = server
             return
         } catch {
@@ -1418,14 +1515,54 @@ extension SessionManager {
         return config
     }
 
-    /// Re-runs the picker behind the launch activation; a better answer
-    /// repoints the live client. If nothing answers the last good address
-    /// stays and the first failing request re-resolves again.
+    /// Re-runs the picker behind an activation (launch, switch, hand-over);
+    /// a better answer repoints the live client. plex.tv's connection list is
+    /// read first, so a connection added on the server after sign-in (a LAN
+    /// address, say) can win. If nothing answers the last good address stays
+    /// and the first failing request re-resolves again.
     private func startPlexLaunchReresolve(serverID: String) {
         plexLaunchResolveTask?.cancel()
         plexLaunchResolveTask = Task { @MainActor [weak self] in
+            await self?.refreshPlexConnections(serverID: serverID)
+            guard !Task.isCancelled else { return }
             _ = await self?.reresolvePlexConnection(serverID: serverID)
         }
+    }
+
+    /// Replaces a saved Plex server's connections with the ones plex.tv lists
+    /// now. The list was otherwise only refreshed after a 401 or a new
+    /// sign-in. Any plex.tv failure, or a server plex.tv no longer lists,
+    /// keeps the saved list.
+    ///
+    /// A real 401 means plex.tv revoked the account token: `servers()` has
+    /// signed out of Plex on this device. That is logged and, if this server
+    /// is still active, surfaced with the same sign-in prompt the 401 path
+    /// uses, rather than the account row, Watchlist link and Requests sign-in
+    /// vanishing with no explanation.
+    private func refreshPlexConnections(serverID: String) async {
+        guard plexAccountStore.token() != nil,
+              let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
+        let choices: [PlexServerChoice]
+        do {
+            choices = try await plexAccountStore.servers()
+        } catch PlexError.unauthorized {
+            logger.info("plex.tv refused the Plex account token during a connection refresh; signed out of Plex")
+            if !Task.isCancelled, activeServerId == serverID,
+               let server = servers.first(where: { $0.id == serverID }) {
+                reauthServer = server
+            }
+            return
+        } catch {
+            return
+        }
+        // Cancelled (logout, a switch away) while plex.tv answered: write nothing.
+        guard !Task.isCancelled,
+              let match = choices.first(where: { $0.id == machineIdentifier }),
+              !match.connections.isEmpty,
+              let index = servers.firstIndex(where: { $0.id == serverID }),
+              servers[index].plex?.connections != match.connections else { return }
+        servers[index].plex?.connections = match.connections
+        saveServers()
     }
 
     private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {

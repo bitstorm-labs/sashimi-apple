@@ -11,8 +11,13 @@ enum StreamChange: Equatable {
     case audio(name: String)
     /// An image subtitle (PGS, VobSub) to burn into the picture (#595).
     case burnInSubtitle(name: String)
+    /// A text subtitle the stream carries as its own rendition (Plex's
+    /// segmented WebVTT). Nothing is burned in.
+    case streamSubtitle(name: String)
     /// Back to a stream with no burned-in subtitle.
     case removeBurnedInSubtitle
+    /// Back to a stream with no subtitle rendition (Plex text).
+    case removeStreamSubtitle
     /// Auto started on an unmeasured default and a measurement has since
     /// landed that carries a better stream (#631).
     case bandwidthMeasured
@@ -22,10 +27,16 @@ enum StreamChange: Equatable {
         switch self {
         case .quality: return "Switching to \(quality.menuTitle)…"
         case .audio(let name): return "Switching audio to \(name)…"
-        case .burnInSubtitle(let name): return "Loading subtitles: \(name)…"
-        case .removeBurnedInSubtitle: return "Switching subtitles…"
+        case .burnInSubtitle(let name), .streamSubtitle(let name): return "Loading subtitles: \(name)…"
+        case .removeBurnedInSubtitle, .removeStreamSubtitle: return "Switching subtitles…"
         case .bandwidthMeasured: return "Improving quality for your connection…"
         }
+    }
+
+    /// Takes the in-stream subtitle out (so a server that stores track
+    /// picks, Plex, is told "none").
+    var removesSubtitle: Bool {
+        self == .removeBurnedInSubtitle || self == .removeStreamSubtitle
     }
 
     var diagnosticName: String {
@@ -33,7 +44,9 @@ enum StreamChange: Equatable {
         case .quality: return "quality"
         case .audio: return "audio"
         case .burnInSubtitle: return "subtitle-burn-in"
+        case .streamSubtitle: return "subtitle-in-stream"
         case .removeBurnedInSubtitle: return "subtitle-burn-in-removed"
+        case .removeStreamSubtitle: return "subtitle-in-stream-removed"
         case .bandwidthMeasured: return "bandwidth-upgrade"
         }
     }
@@ -124,6 +137,8 @@ extension PlayerViewModel {
             ])
         }
 
+        endOutgoingSessionForRebuild(itemID: item.id, positionTicks: positionTicks)
+
         // Kill the old transcode session before requesting a new one, so the
         // server isn't left encoding a stream nobody is watching.
         await stopActiveEncodingIfNeeded(reason: .qualityChange)
@@ -135,7 +150,7 @@ extension PlayerViewModel {
             // source under the cap would otherwise make the pick a no-op.
             // The audio and subtitle streams to ask for are resolved inside
             // setupPlayer, from the session's picks.
-            clearsStoredSubtitle = change == .removeBurnedInSubtitle
+            clearsStoredSubtitle = change.removesSubtitle
             defer { clearsStoredSubtitle = false }
             try await withLoadDeadline {
                 try await self.setupPlayer(
@@ -194,12 +209,32 @@ extension PlayerViewModel {
         return true
     }
 
+    /// Before a rebuild (stream change or recovery) replaces the play
+    /// session: Plex keys sessions by identifier, so the outgoing one needs
+    /// its own stopped timeline, or the server lists it as a paused session
+    /// that never ends (seen on a real Apple TV after subtitle picks).
+    /// Jellyfin keys sessions by device and the new session's reports carry
+    /// on from this one, so it gets nothing extra.
+    ///
+    /// Sent without waiting: a slow server would otherwise hold the rebuild
+    /// (or a recovery) for the request's whole timeout before the new stream
+    /// is even asked for. The report is persisted when the task starts, ahead
+    /// of its network attempt, and a failure is retried by the delivery
+    /// layer, as for any report.
+    func endOutgoingSessionForRebuild(itemID: String, positionTicks: Int64) {
+        guard client.kind == .plex, let outgoingSession = playSessionId else { return }
+        let reporter = playbackReporter
+        outgoingSessionEndTask = Task { @MainActor in
+            await reporter.endSession(itemID: itemID, positionTicks: positionTicks, playSessionID: outgoingSession)
+        }
+    }
+
     private func finishNotice(for change: StreamChange) -> String? {
         switch change {
         case .quality, .bandwidthMeasured: return "Quality: \(qualityStatusLabel)"
         case .audio(let name): return "Audio: \(name)"
-        case .burnInSubtitle(let name): return "Subtitles: \(name)"
-        case .removeBurnedInSubtitle: return nil
+        case .burnInSubtitle(let name), .streamSubtitle(let name): return "Subtitles: \(name)"
+        case .removeBurnedInSubtitle, .removeStreamSubtitle: return nil
         }
     }
 }

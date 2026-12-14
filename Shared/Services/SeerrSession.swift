@@ -63,7 +63,7 @@ final class SeerrSession: ObservableObject {
     /// address stored on this device is ignored (but kept, for when the
     /// server stops setting one).
     @Published private(set) var isServerAddressManaged = false
-    /// The server's own name ("MondoVision"), for "from MondoVision".
+    /// The server's own name ("HomeVision"), for "from HomeVision".
     @Published private(set) var applicationTitle = "Seerr"
     @Published private(set) var partialRequestsEnabled = true
     @Published private(set) var localLoginEnabled = true
@@ -80,12 +80,18 @@ final class SeerrSession: ObservableObject {
     #endif
     /// Bumped after a request is sent or cancelled, so open lists reload.
     @Published private(set) var requestsRevision = 0
+    /// The session came from a Plex sign-in, so "Sign out of Plex" also signs
+    /// out of Requests. Persisted; cleared with the session.
+    @Published private(set) var signedInWithPlex: Bool
 
     private(set) var client: SeerrClient?
     private let defaults: UserDefaults
     private let credentials: SeerrCredentialStore
     private let pollInterval: Duration
     private let plexPinLifetime: Duration
+    /// The one shared Plex account: a Plex sign-in uses its token with no
+    /// code, and a code sign-in fills it. Nil (iOS in v1): neither happens.
+    private let plexAccount: PlexAccountProviding?
     /// How many PIN checks have started, so Plex's web page can give the poll
     /// one more after it closes.
     private(set) var plexPinChecks = 0
@@ -101,14 +107,18 @@ final class SeerrSession: ObservableObject {
         static let userName = "seerr.user.name"
         static let permissions = "seerr.user.permissions"
         static let title = "seerr.applicationTitle"
+        static let signedInWithPlex = "seerr.signedInWithPlex"
     }
 
     init(defaults: UserDefaults, credentials: SeerrCredentialStore, pollInterval: Duration,
-         plexPinLifetime: Duration = .seconds(15 * 60)) {
+         plexPinLifetime: Duration = .seconds(15 * 60),
+         plexAccount: PlexAccountProviding? = PlexAccountStore.sharedSignIn) {
         self.defaults = defaults
         self.credentials = credentials
         self.pollInterval = pollInterval
         self.plexPinLifetime = plexPinLifetime
+        self.plexAccount = plexAccount
+        signedInWithPlex = defaults.bool(forKey: Keys.signedInWithPlex)
         let managed = defaults.string(forKey: Keys.managedServer).flatMap(Self.normalizedServerURL)
         serverURL = managed ?? defaults.string(forKey: Keys.server).flatMap(Self.normalizedServerURL)
         isServerAddressManaged = managed != nil
@@ -179,9 +189,23 @@ final class SeerrSession: ObservableObject {
         defaults.removeObject(forKey: Keys.userId)
         defaults.removeObject(forKey: Keys.userName)
         defaults.removeObject(forKey: Keys.permissions)
+        // The flag described the old server's session.
+        setSignedInWithPlex(false)
         state = .notConfigured
         serverURL = effective
         await restore()
+    }
+
+    /// No Jellyfin server is left to set the Requests address: the address
+    /// in use becomes this device's own, so it stays signed in and the person
+    /// can change it in Requests. Nothing else changes.
+    func releaseManagedAddress() {
+        guard isServerAddressManaged else { return }
+        if let managed = defaults.string(forKey: Keys.managedServer) {
+            defaults.set(managed, forKey: Keys.server)
+        }
+        defaults.removeObject(forKey: Keys.managedServer)
+        isServerAddressManaged = false
     }
 
     // MARK: Launch
@@ -232,6 +256,7 @@ final class SeerrSession: ObservableObject {
         do {
             let result = try await client.signInLocal(email: email.trimmingCharacters(in: .whitespaces), password: password)
             signedIn(result.user, cookie: result.cookie, client: client)
+            setSignedInWithPlex(false)
             await refreshPublicSettings()
         } catch {
             state = previous == .expired ? .expired : .notConfigured
@@ -266,6 +291,9 @@ final class SeerrSession: ObservableObject {
             onCheck: { self.plexPinChecks += 1 }
         )
         if let token {
+            // Fill the shared slot so servers and the Watchlist skip their
+            // code. Its outcome never changes this sign-in.
+            _ = await plexAccount?.adopt(token: token)
             await exchangePlexToken(token)
             return
         }
@@ -281,13 +309,31 @@ final class SeerrSession: ObservableObject {
         if case .awaitingPlex = state { state = .notConfigured }
     }
 
-    /// The tvOS flow in one call: show a code and wait for it.
+    /// The tvOS flow in one call: with a shared Plex account, sign in with
+    /// its token and no code; otherwise show a code and wait for it.
     func startPlexCodeSignIn() {
         plexWait?.cancel()
         plexWait = Task {
-            guard let pin = await beginPlexSignIn(strong: false) else { return }
+            if await signInWithSharedPlexAccount() { return }
+            guard !Task.isCancelled, let pin = await beginPlexSignIn(strong: false) else { return }
             await completePlexSignIn(pin: pin)
         }
+    }
+
+    /// Signs in with the shared Plex account's token, no code. False when
+    /// there is no account, or its token turned out revoked (the account is
+    /// then signed out locally): the caller falls back to the code. True once
+    /// the token was tried, whatever Seerr answered.
+    func signInWithSharedPlexAccount() async -> Bool {
+        guard canSignIn, let plexAccount, let token = plexAccount.token() else { return false }
+        errorMessage = nil
+        await exchangePlexToken(token)
+        if isActive { return true }
+        // Seerr refused it. If plex.tv refuses it too, the account token was
+        // revoked: drop the error and let the code sign in afresh.
+        guard await plexAccount.revalidate() == .rejected else { return true }
+        errorMessage = nil
+        return false
     }
 
     func plexWebSignInURL(for pin: PlexPin) -> URL {
@@ -304,6 +350,7 @@ final class SeerrSession: ObservableObject {
         do {
             let result = try await client.signInWithPlex(authToken: token)
             signedIn(result.user, cookie: result.cookie, client: client)
+            setSignedInWithPlex(true)
             await refreshPublicSettings()
             if let observer = plexTokenObserver {
                 let handOff = Task { @MainActor in await observer(token) }
@@ -381,5 +428,15 @@ final class SeerrSession: ObservableObject {
         defaults.removeObject(forKey: Keys.userName)
         defaults.removeObject(forKey: Keys.permissions)
         client = nil
+        setSignedInWithPlex(false)
+    }
+
+    private func setSignedInWithPlex(_ value: Bool) {
+        signedInWithPlex = value
+        if value {
+            defaults.set(true, forKey: Keys.signedInWithPlex)
+        } else {
+            defaults.removeObject(forKey: Keys.signedInWithPlex)
+        }
     }
 }

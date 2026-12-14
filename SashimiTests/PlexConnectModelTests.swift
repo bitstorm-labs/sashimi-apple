@@ -30,7 +30,8 @@ final class PlexConnectModelTests: XCTestCase {
                        server: String = "http://stub.local", user: String = "me") throws -> PlexConnectModel {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: server)), accessToken: "token", userId: user)
         let store = WatchlistStore(service: WatchlistService(client: client))
-        return PlexConnectModel(store: store, defaults: defaults, pollInterval: .zero, pinLifetime: pinLifetime, now: now)
+        return PlexConnectModel(store: store, defaults: defaults, pollInterval: .zero, pinLifetime: pinLifetime, now: now,
+                                plexAccount: FakePlexAccount())
     }
 
     /// The saved pending PIN, as stored.
@@ -145,7 +146,7 @@ final class PlexConnectModelTests: XCTestCase {
         JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"marge\",\"needsReconnect\":false}")
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
         let model = PlexConnectModel(store: WatchlistStore(service: WatchlistService(client: client)),
-                                     defaults: empty, pollInterval: .zero)
+                                     defaults: empty, pollInterval: .zero, plexAccount: FakePlexAccount())
 
         let pin = await model.begin(strong: true)
         XCTAssertEqual(model.state, .awaitingPlex(code: "K7QF"))
@@ -156,7 +157,8 @@ final class PlexConnectModelTests: XCTestCase {
     }
 
     func testConnectUsesTheSameClientIdentifierAsRequests() async throws {
-        let session = SeerrSession(defaults: defaults, credentials: InMemorySeerrCredentials(), pollInterval: .zero)
+        let session = SeerrSession(defaults: defaults, credentials: InMemorySeerrCredentials(), pollInterval: .zero,
+                                   plexAccount: FakePlexAccount())
         _ = session.setServerAddress(SeerrFixtures.server.absoluteString)
         _ = await session.beginPlexSignIn(strong: false)
         let requestsId = try XCTUnwrap(SeerrStubServer.requests("POST", "/api/v2/pins").last?.headers["X-Plex-Client-Identifier"])
@@ -398,7 +400,7 @@ final class PlexConnectModelTests: XCTestCase {
         ]
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
         let model = PlexConnectModel(store: WatchlistStore(service: WatchlistService(client: client)),
-                                     defaults: defaults, pollInterval: .zero)
+                                     defaults: defaults, pollInterval: .zero, plexAccount: FakePlexAccount())
         try await connect(model)
         XCTAssertEqual(model.state, .conflict(currentUsername: "marge", newUsername: "homer"))
 

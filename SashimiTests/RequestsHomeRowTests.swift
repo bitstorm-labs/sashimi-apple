@@ -40,7 +40,7 @@ final class RequestsHomeRowTests: XCTestCase {
         .library(id: "tv", name: "TV Shows"),
         .builtIn(.continueWatching),
         .library(id: "movies", name: "Movies"),
-        .list(id: "abc", title: "From Chad: Halloween")
+        .list(id: "abc", title: "From Friend: Halloween")
     ]
 
     private func settings(saving rows: [HomeRowConfig]? = nil) -> HomeScreenSettings {

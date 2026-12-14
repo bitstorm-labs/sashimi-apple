@@ -50,7 +50,7 @@ final class WatchlistPageViewModelTests: XCTestCase {
     }
 
     private func signedInSeerr(server: String = SeerrFixtures.server.absoluteString) async -> SeerrSession {
-        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         _ = session.setServerAddress(server)
         SeerrStubServer.on("POST", "/api/v1/auth/local", body: SeerrFixtures.user(id: 7), headers: ["Set-Cookie": SeerrFixtures.setCookie])
         await session.signInLocal(email: "test@example.com", password: "pw")
@@ -59,7 +59,7 @@ final class WatchlistPageViewModelTests: XCTestCase {
     }
 
     private func signedOutSeerr() -> SeerrSession {
-        SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero)
+        SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
     }
 
     private func makeModel(seerr: SeerrSession, lookup: RequestedLookup? = nil) throws -> WatchlistPageViewModel {

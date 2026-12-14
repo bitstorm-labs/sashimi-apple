@@ -97,6 +97,8 @@ struct SearchView: View {
     @State private var searchText = ""
     @State private var results: [ServerMediaResultGroup] = []
     @State private var isSearching = false
+    /// The active Plex server didn't answer the last search.
+    @State private var searchFailed = false
     @State private var selectedGroup: ServerMediaResultGroup?
     @State private var selectedSource: ServerMediaResult?
     @State private var searchTask: Task<Void, Never>?
@@ -161,6 +163,7 @@ struct SearchView: View {
                 // Back clears the query before leaving the screen.
                 searchText = ""
                 results = []
+                searchFailed = false
                 seerr.clear()
             } else {
                 onBackAtRoot?()
@@ -243,6 +246,16 @@ struct SearchView: View {
                     message: "Find movies and TV shows"
                 )
             }
+        } else if searchFailed && results.isEmpty && !seerr.isVisible {
+            centeredMessage {
+                ErrorStateView(
+                    title: "Couldn't search \(SessionManager.shared.activeServer?.displayName ?? "the server")",
+                    message: "The server didn't answer. Check that it's on, then try again."
+                ) {
+                    searchTask?.cancel()
+                    searchTask = Task { await performSearch() }
+                }
+            }
         } else if results.isEmpty && !seerr.isVisible {
             centeredMessage {
                 EmptyStateView(
@@ -295,6 +308,7 @@ struct SearchView: View {
     private func performSearch() async {
         guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else {
             results = []
+            searchFailed = false
             seerr.clear()
             return
         }
@@ -302,12 +316,14 @@ struct SearchView: View {
         isSearching = true
         defer { isSearching = false }
 
-        let serverResults = await MultiServerSearchService.search(query: searchText)
+        let outcome = await ActiveServerSearch.search(query: searchText)
+        let serverResults = outcome.results
         let activeServerID = await MainActor.run { SessionManager.shared.activeServerId }
         // A search cancelled by the next keystroke must not publish its
         // results or clear the spinner — otherwise a slow older query that
         // finishes late overwrites the newer one's results.
         guard !Task.isCancelled else { return }
+        searchFailed = outcome.failed
         results = ServerMediaResultGrouping.groups(
             from: serverResults,
             preferredServerID: activeServerID
@@ -325,6 +341,35 @@ struct SearchView: View {
             selectedSource = source
         } else {
             selectedGroup = group
+        }
+    }
+}
+
+// MARK: - Which servers a search covers
+
+/// On a Plex server, search covers that server only, through its own client
+/// (cross-server search is Jellyfin-only). Otherwise every saved Jellyfin
+/// server, as before.
+enum ActiveServerSearch {
+    struct Outcome {
+        let results: [ServerMediaResult]
+        /// The Plex server didn't answer. The client has already reported it
+        /// (one re-resolve); the screen shows an error, not "No results".
+        let failed: Bool
+    }
+
+    @MainActor
+    static func search(query: String, session: SessionManager = .shared) async -> Outcome {
+        guard let server = session.activeServer, server.kind == .plex else {
+            return Outcome(results: await MultiServerSearchService.search(query: query), failed: false)
+        }
+        do {
+            let items = try await session.currentClient.search(query: query)
+            return Outcome(results: items.map {
+                ServerMediaResult(item: $0, serverID: server.id, serverName: server.displayName, serverURL: server.url)
+            }, failed: false)
+        } catch {
+            return Outcome(results: [], failed: !(error is CancellationError) && !Task.isCancelled)
         }
     }
 }
@@ -433,7 +478,7 @@ private struct TVKeyButton: View {
                         .font(.title3.weight(.semibold))
                 }
             }
-            .foregroundStyle(isFocused ? Color.white : SashimiTheme.textSecondary)
+            .foregroundStyle(isFocused ? SashimiTheme.accentForeground : SashimiTheme.textSecondary)
             .frame(maxWidth: .infinity)
             .frame(height: 62)
             .background(isFocused ? SashimiTheme.accent : SashimiTheme.cardBackground)

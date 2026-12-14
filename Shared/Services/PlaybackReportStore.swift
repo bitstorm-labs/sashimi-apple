@@ -28,6 +28,10 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     /// already succeeded but the mark-played request failed.
     var completionStoppedDelivered: Bool
     var completionMarkedPlayed: Bool
+    /// The server refused the completion's stopped report for good, so it
+    /// counted nothing and the play must be marked explicitly. Optional so
+    /// reports persisted before it decode (nil = not refused).
+    var completionStopRefused: Bool? // swiftlint:disable:this discouraged_optional_boolean
 
     init(
         id: UUID = UUID(),
@@ -102,6 +106,7 @@ final class PlaybackReportStore {
             stored.id = existing.id
             stored.completionStoppedDelivered = existing.completionStoppedDelivered
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
+            stored.completionStopRefused = existing.completionStopRefused
             reports[index] = stored
         } else {
             reports.append(stored)
@@ -137,11 +142,15 @@ final class PlaybackReportStore {
     func markCompletionPhase(
         id: UUID,
         stoppedDelivered: Bool = false,
+        stopRefused: Bool = false,
         markedPlayed: Bool = false
     ) {
         guard let index = reports.firstIndex(where: { $0.id == id }) else { return }
         if stoppedDelivered {
             reports[index].completionStoppedDelivered = true
+        }
+        if stopRefused {
+            reports[index].completionStopRefused = true
         }
         if markedPlayed {
             reports[index].completionMarkedPlayed = true
@@ -203,6 +212,18 @@ protocol PlaybackReportingClient: Sendable {
         playSessionId: String?
     ) async throws
     func markPlayed(itemId: String) async throws
+    /// Whether a completion at `positionTicks` still needs `markPlayed` after
+    /// its stopped report. A server that can confirm the play was already
+    /// counted (Plex reads its play count back and compares it with the one
+    /// at playback start) answers false, so one natural end is one play
+    /// rather than two; one that can't tell answers true.
+    func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool
+}
+
+extension PlaybackReportingClient {
+    /// Jellyfin and test fakes: the stopped report never marks the item
+    /// played, so a completion always sends `markPlayed`.
+    func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool { true }
 }
 
 extension JellyfinClient: PlaybackReportingClient {}
@@ -218,6 +239,10 @@ protocol PlayerPlaybackReporting: AnyObject {
     func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async
     func stopped(itemID: String, positionTicks: Int64, playSessionID: String?) async
     func completed(itemID: String, positionTicks: Int64, playSessionID: String?) async
+    /// Ends one play session of the item that is still playing, as a stream
+    /// rebuild replaces it with a new one. The item's own lifecycle goes on:
+    /// later progress, and the final stop or completion, are still sent.
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async
     /// True when the most recent `stopped` call delivered a report that named
     /// a play session. The server ends that session's transcode on such a
     /// report, so the player skips its own DELETE /Videos/ActiveEncodings.
@@ -228,6 +253,9 @@ extension PlayerPlaybackReporting {
     /// Reporters that send nothing (channels) or do not track delivery leave
     /// the transcode cleanup to the explicit DELETE.
     var lastStoppedReportEndedSession: Bool { false }
+
+    /// Reporters that send nothing (channels) have no session to end.
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async {}
 }
 private let playbackReportLogger = Logger(
     subsystem: "com.mondominator.sashimi",
@@ -241,7 +269,7 @@ private let playbackReportLogger = Logger(
 final class PlaybackReportDelivery {
     static let shared = PlaybackReportDelivery()
 
-    private let store: PlaybackReportStore
+    let store: PlaybackReportStore
     private let injectedSessionManager: SessionManager?
     private var sessionManager: SessionManager { injectedSessionManager ?? .shared }
     private var isFlushing = false
@@ -317,7 +345,9 @@ final class PlaybackReportDelivery {
                     positionTicks: report.positionTicks,
                     playSessionId: report.playSessionID
                 )
-                try await client.markPlayed(itemId: report.itemID)
+                if try await client.completionNeedsMarkPlayed(itemId: report.itemID, positionTicks: report.positionTicks) {
+                    try await client.markPlayed(itemId: report.itemID)
+                }
             } catch {
                 playbackReportLogger.error(
                     "Online completion report failed without a server identity: \(error.localizedDescription, privacy: .public)"
@@ -377,21 +407,7 @@ final class PlaybackReportDelivery {
                     playSessionId: report.playSessionID
                 )
             case .completion:
-                var updated = report
-                if !updated.completionStoppedDelivered {
-                    try await client.reportPlaybackStopped(
-                        itemId: updated.itemID,
-                        positionTicks: updated.positionTicks,
-                        playSessionId: updated.playSessionID
-                    )
-                    updated.completionStoppedDelivered = true
-                    store.markCompletionPhase(id: updated.id, stoppedDelivered: true)
-                }
-                if !updated.completionMarkedPlayed {
-                    try await client.markPlayed(itemId: updated.itemID)
-                    updated.completionMarkedPlayed = true
-                    store.markCompletionPhase(id: updated.id, markedPlayed: true)
-                }
+                try await deliverCompletion(report, using: client)
             }
             if report.kind == .completion {
                 if let current = store.reports.first(where: { $0.id == report.id }) {
@@ -401,6 +417,10 @@ final class PlaybackReportDelivery {
                 store.remove(report)
             }
             return true
+        } catch where Self.isPermanentRejection(error) {
+            Self.logRefused(report, error: error)
+            if let current = store.reports.first(where: { $0.id == report.id }) { store.remove(current) }
+            return false
         } catch {
             playbackReportLogger.error(
                 "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
@@ -423,6 +443,10 @@ final class PlaybackReportDelivery {
                 try await action(client)
                 store.remove(stored)
                 return true
+            } catch where Self.isPermanentRejection(error) {
+                Self.logRefused(report, error: error)
+                store.remove(stored)
+                return false
             } catch {
                 playbackReportLogger.error(
                     "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
@@ -504,6 +528,14 @@ final class PlaybackSessionReporter: PlayerPlaybackReporting {
                 kind: .progress,
                 isPaused: isPaused
             ),
+            client: client
+        )
+    }
+
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async {
+        guard hasStarted, !stopRequested, !completionRequested else { return }
+        await delivery.sendStopped(
+            report(itemID: itemID, positionTicks: positionTicks, playSessionID: playSessionID, kind: .stopped),
             client: client
         )
     }

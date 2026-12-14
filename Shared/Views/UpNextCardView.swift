@@ -14,8 +14,8 @@ struct UpNextCardView: View {
     private let scale: CGFloat = 0.6
     #endif
 
-    /// The apps' shared purple (both themes define the same value).
-    private let accent = Color(red: 140 / 255, green: 92 / 255, blue: 199 / 255)
+    /// The active server's accent (purple on Jellyfin, gold on Plex).
+    private var accent: Color { ServerAccent.active }
 
     private func time(_ date: Date) -> String {
         ClockTime.time(date)

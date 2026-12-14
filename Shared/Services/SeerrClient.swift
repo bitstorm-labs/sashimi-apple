@@ -364,18 +364,9 @@ struct PlexPinClient: Sendable {
     private func send(url: URL, method: String) async throws -> PlexPin {
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue(Self.product, forHTTPHeaderField: "X-Plex-Product")
-        request.setValue(clientIdentifier, forHTTPHeaderField: "X-Plex-Client-Identifier")
-        request.setValue(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0",
-                         forHTTPHeaderField: "X-Plex-Version")
-        #if os(tvOS)
-        request.setValue("tvOS", forHTTPHeaderField: "X-Plex-Platform")
-        request.setValue("Sashimi (Apple TV)", forHTTPHeaderField: "X-Plex-Device-Name")
-        #else
-        request.setValue("iOS", forHTTPHeaderField: "X-Plex-Platform")
-        request.setValue("Sashimi (iPhone/iPad)", forHTTPHeaderField: "X-Plex-Device-Name")
-        #endif
+        for (field, value) in PlexHTTP.headers(token: nil, clientIdentifier: clientIdentifier) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
 
         let data: Data
         let response: URLResponse

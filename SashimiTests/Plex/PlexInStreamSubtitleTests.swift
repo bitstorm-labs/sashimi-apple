@@ -9,7 +9,7 @@ import AVFoundation
 final class PlexInStreamSubtitleTests: XCTestCase {
     private func url(_ string: String) throws -> URL { try XCTUnwrap(URL(string: string)) }
 
-    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
@@ -204,6 +204,38 @@ final class PlexInStreamSubtitleTests: XCTestCase {
         }
     }
 
+    /// PR 1 review item 8: when the request names no audio, the hint falls
+    /// back to the source's default audio (Plex's stored pick), then the
+    /// first track, as `activeAudioStreamIndex` does. Anime: English audio
+    /// first, Japanese stored, so the forced Japanese track is asked for.
+    func testRequestTimePickUsesTheSourceDefaultAudioWhenTheRequestNamesNone() async throws {
+        let streamsJSON = """
+        [{"Type":"Audio","Index":1,"Codec":"aac","Language":"eng"},
+         {"Type":"Audio","Index":2,"Codec":"aac","Language":"jpn","IsDefault":true},
+         {"Type":"Subtitle","Index":20,"Codec":"srt","Language":"eng","DisplayTitle":"English (Forced)","IsExternal":false,
+          "IsForced":true},
+         {"Type":"Subtitle","Index":30,"Codec":"srt","Language":"jpn","DisplayTitle":"Japanese (Forced)","IsExternal":false,
+          "IsForced":true}]
+        """
+        let streams = try decode([MediaStream].self, streamsJSON)
+        let source = try decode(
+            MediaSourceInfo.self,
+            #"{"Id":"83566","DefaultAudioStreamIndex":2,"TranscodingUrl":"/video/x.m3u8","MediaStreams":\#(streamsJSON)}"#
+        )
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        let settings = PlaybackSettings.shared
+        let savedAudio = settings.preferredAudioLanguage
+        settings.preferredAudioLanguage = ""
+        defer { settings.preferredAudioLanguage = savedAudio }
+        try await withSubtitleSettings(enabled: true, language: "ger") {
+            let request = plex.trackRequest(mediaSourceId: "83566", streams: streams, source: source)
+            XCTAssertNil(request.audioStreamIndex, "the request names no audio")
+            XCTAssertEqual(request.subtitleStreamIndex, 30, "forced track for the stored Japanese audio")
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, 20,
+                           "no source: the first audio track")
+        }
+    }
+
     func testPreferenceSelectsAnEmbeddedTrackTheStreamAlreadyCarries() async throws {
         let fake = FakeMediaServerClient(kind: .plex)
         let plex = PlayerViewModel(client: fake)
@@ -251,5 +283,164 @@ final class PlexInStreamSubtitleTests: XCTestCase {
         }
         XCTAssertFalse(viewModel.clearsStoredSubtitle, "only for that rebuild")
         XCTAssertFalse(viewModel.trackRequest(mediaSourceId: "83566", streams: []).clearsStoredSubtitle)
+    }
+}
+
+// MARK: - Selecting the stream's own text rendition (task 20, B4)
+
+extension PlexInStreamSubtitleTests {
+    /// An HLS multivariant playlist, optionally with one WebVTT rendition.
+    /// Its variants don't say `CLOSED-CAPTIONS=NONE`, like Plex's, so
+    /// AVFoundation adds a closed-caption option to the legible group.
+    static func playlist(rendition: String?) -> String {
+        let media = rendition.map { attributes in
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",\(attributes)URI=\"http://127.0.0.1:9/s/subs.m3u8\"\n"
+        } ?? ""
+        let group = rendition == nil ? "" : ",SUBTITLES=\"subs\""
+        return "#EXTM3U\n" + media
+            + "#EXT-X-STREAM-INF:BANDWIDTH=4000000,CODECS=\"avc1.640028,mp4a.40.2\"\(group)\n"
+            + "http://127.0.0.1:9/s/index.m3u8\n"
+    }
+
+    struct Picked {
+        let viewModel: PlayerViewModel
+        let item: AVPlayerItem
+        /// Kept alive: the asset holds its resource loader weakly.
+        let loader: HLSPlaylistResourceLoader
+    }
+
+    /// A Plex player whose item is `playlist`, served from memory, with the
+    /// embedded English track picked.
+    func pickEmbeddedEnglish(on playlist: String, codec: String = "srt", becomeReady: Bool = true) async throws -> Picked {
+        let loader = try XCTUnwrap(HLSPlaylistResourceLoader(playlist: playlist))
+        let item = AVPlayerItem(asset: loader.makeAsset())
+        let viewModel = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        viewModel.currentItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie"}"#)
+        let streams = #"[{"Type":"Subtitle","Index":442532,"Codec":"\#(codec)","Language":"eng","DisplayTitle":"English","IsExternal":false}]"#
+        viewModel.currentMediaSource = try decode(
+            MediaSourceInfo.self, #"{"Id":"83566","TranscodingUrl":"/video/x.m3u8","MediaStreams":\#(streams)}"#
+        )
+        viewModel.player = AVPlayer(playerItem: item)
+        viewModel.loadSubtitleTracks()
+        let track = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 442_532 })
+        viewModel.selectedSubtitleTrackId = track.id
+        await viewModel.selectInStreamTextSubtitle(track)
+        // What the item status observer does at readyToPlay (an item from
+        // an in-memory playlist never gets there in a test).
+        if becomeReady { viewModel.applyPendingInStreamSubtitle(on: item) }
+        return Picked(viewModel: viewModel, item: item, loader: loader)
+    }
+
+    /// The device bug: the stream carried no subtitle rendition AVPlayer
+    /// could show, the synthesized closed-caption option was "selected", and
+    /// nothing said so.
+    func testNoSubtitleRenditionSaysSoInsteadOfPickingClosedCaptions() async throws {
+        let picked = try await pickEmbeddedEnglish(on: Self.playlist(rendition: nil))
+        let viewModel = picked.viewModel
+        let group = try await picked.item.asset.loadMediaSelectionGroup(for: .legible)
+        XCTAssertEqual(group?.options.map(\.mediaType), [.closedCaption], "AVFoundation's own caption option")
+        XCTAssertEqual(viewModel.playbackNotice, "Couldn't load subtitles: English")
+        XCTAssertEqual(viewModel.selectedSubtitleTrackId, "off", "no checkmark on a track that isn't showing")
+    }
+
+    /// A rendition without a LANGUAGE is still the one to show: it is the
+    /// stream's only subtitle. The caption option doesn't make it ambiguous.
+    func testUnlabelledRenditionIsSelectedOverTheCaptionOption() async throws {
+        let picked = try await pickEmbeddedEnglish(
+            on: Self.playlist(rendition: #"NAME="English",DEFAULT=NO,AUTOSELECT=NO,"#)
+        )
+        let (viewModel, item) = (picked.viewModel, picked.item)
+        let loaded = try await item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: group)?.mediaType, .subtitle)
+        XCTAssertNil(viewModel.playbackNotice)
+        XCTAssertEqual(viewModel.selectedSubtitleTrackId, "442532")
+    }
+
+    func testLabelledRenditionIsSelected() async throws {
+        let picked = try await pickEmbeddedEnglish(
+            on: Self.playlist(rendition: #"NAME="English",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,"#)
+        )
+        let (viewModel, item) = (picked.viewModel, picked.item)
+        let loaded = try await item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+        XCTAssertEqual(selected?.mediaType, .subtitle)
+        XCTAssertEqual(selected?.extendedLanguageTag, "eng")
+        XCTAssertNil(viewModel.playbackNotice)
+    }
+}
+
+// MARK: - One track pick, one PUT and one decision (task 20)
+
+extension PlexInStreamSubtitleTests {
+    /// Plex stream ids are the same whichever id names the source, so a
+    /// response naming the part (not the item id the first request used)
+    /// is no reason to ask again. Each pick used to send the PUT and the
+    /// decision twice.
+    func testPlexAsksForTheTracksOnce() async throws {
+        var source = try plexSource(embeddedOnly: true)
+        source.appliedSubtitleStreamIndex = 442_532
+        let fake = FakeMediaServerClient(kind: .plex)
+        let stream = try url("http://127.0.0.1:9/x.m3u8")
+        await fake.configure {
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "ps")
+            $0.hlsResolution = JellyfinClient.HLSStreamResolution(url: stream, pinnedVariant: false, pinnedMultivariantPlaylist: nil)
+        }
+        let viewModel = PlayerViewModel(client: fake)
+        viewModel.sessionSubtitlePreference = PlaybackTrackMemory.Subtitle(language: "eng", displayTitle: "English", isExternal: false)
+        let movieItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie","MediaStreams":\#(Self.subtitleStreamsJSON)}"#)
+        try? await viewModel.setupPlayer(for: movieItem)
+        let requests = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(viewModel.activeTrackRequest?.subtitleStreamIndex, 442_532)
+    }
+
+    /// Jellyfin still asks again when the response names another source: it
+    /// honours the indexes only for the source `MediaSourceId` names.
+    func testJellyfinStillRetriesForAnotherSource() {
+        let sent = StreamTrackRequest(mediaSourceId: "item", audioStreamIndex: 1, subtitleStreamIndex: -1)
+        var resolved = sent
+        resolved.mediaSourceId = "other-source"
+        XCTAssertTrue(PlaybackSelection.needsTrackRetry(sent: sent, resolved: resolved, serverAudioStreamIndex: 1))
+        XCTAssertFalse(PlaybackSelection.needsTrackRetry(
+            sent: sent, resolved: resolved, serverAudioStreamIndex: 1, sourceIdentifiesStreams: false
+        ))
+    }
+}
+
+// MARK: - Real closed captions (review round 1)
+
+extension PlexInStreamSubtitleTests {
+    /// A CEA-608 track lives in the video itself: AVFoundation's caption
+    /// option is the only way to show it, so for that codec it stays a
+    /// candidate.
+    func testCEA608TrackSelectsTheCaptionOption() async throws {
+        let picked = try await pickEmbeddedEnglish(on: Self.playlist(rendition: nil), codec: "eia_608")
+        let loaded = try await picked.item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        XCTAssertEqual(picked.item.currentMediaSelection.selectedMediaOption(in: group)?.mediaType, .closedCaption)
+        XCTAssertNil(picked.viewModel.playbackNotice)
+        XCTAssertEqual(picked.viewModel.selectedSubtitleTrackId, "442532")
+    }
+
+    /// When Plex turns the 608 track into a WebVTT rendition, that rendition
+    /// (in the track's language) wins over the caption option.
+    func testCEA608TrackPrefersARenditionInItsLanguage() async throws {
+        let picked = try await pickEmbeddedEnglish(
+            on: Self.playlist(rendition: #"NAME="English",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,"#), codec: "eia_608"
+        )
+        let loaded = try await picked.item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        XCTAssertEqual(picked.item.currentMediaSelection.selectedMediaOption(in: group)?.mediaType, .subtitle)
+    }
+
+    func testClosedCaptionCodecs() {
+        for codec in ["eia_608", "EIA_708", "cea_608", "cea708"] {
+            XCTAssertTrue(PlayerViewModel.isClosedCaptionCodec(codec), codec)
+        }
+        for codec in ["srt", "subrip", "mov_text", "webvtt", nil] as [String?] {
+            XCTAssertFalse(PlayerViewModel.isClosedCaptionCodec(codec), codec ?? "nil")
+        }
     }
 }

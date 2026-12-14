@@ -61,7 +61,7 @@ targets:
         # discovery silently returns zero results forever.
         NSBonjourServices:
           - _jellyfin._tcp
-        NSLocalNetworkUsageDescription: Sashimi looks for Jellyfin servers on your local network.
+        NSLocalNetworkUsageDescription: Sashimi looks for Jellyfin and Plex servers on your local network.
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - sashimi

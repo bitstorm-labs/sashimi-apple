@@ -75,6 +75,11 @@ enum LibraryFilterOption: String, CaseIterable {
     var displayName: String {
         rawValue
     }
+
+    /// The filters a server can answer: Plex has no favorites.
+    static func available(for capabilities: ServerCapabilities) -> [LibraryFilterOption] {
+        allCases.filter { $0 != .favorites || capabilities.favorites }
+    }
 }
 
 // MARK: - Library Detail View
@@ -158,6 +163,7 @@ struct LibraryDetailView: View {
 
                             FilterMenuButton(
                                 currentFilter: filterOption,
+                                options: LibraryFilterOption.available(for: SessionManager.shared.currentClient.capabilities),
                                 onSelect: { filter in
                                     if filterOption != filter {
                                         filterOption = filter
@@ -253,6 +259,9 @@ struct LibraryDetailView: View {
                 .onChange(of: committedLetter) { _, letter in
                     if let letter = letter {
                         jumpToLetter(letter, proxy: proxy)
+                        // Clear it, or pressing the same letter again (after
+                        // scrolling away) is no change and never jumps.
+                        committedLetter = nil
                     }
                 }
                 .focusSection()
@@ -356,13 +365,36 @@ struct LibraryDetailView: View {
     }
 
     private func findItem(for letter: String) -> BaseItemDto? {
+        Self.jumpTarget(for: letter, in: items)
+    }
+
+    /// The first item filed under `letter` ("#" = anything not starting with
+    /// a letter). Matches the server's sort title, not the display name: a
+    /// name-sorted grid files "The Ultimate Gift" under U, so matching `name`
+    /// sent T to the first "The ..." near the top and found nothing for U.
+    static func jumpTarget(for letter: String, in items: [BaseItemDto]) -> BaseItemDto? {
+        func sortKey(_ item: BaseItemDto) -> String {
+            guard let sortName = item.sortName, !sortName.isEmpty else { return item.name }
+            return sortName
+        }
         if letter == "#" {
             return items.first { item in
-                guard let firstChar = item.name.first else { return false }
+                guard let firstChar = sortKey(item).first else { return false }
                 return !firstChar.isLetter
             }
         }
-        return items.first { $0.name.uppercased().hasPrefix(letter) }
+        return items.first { sortKey($0).uppercased().hasPrefix(letter) }
+    }
+
+    /// The item types a library grid asks for. A show library asks for
+    /// series, which Plex maps to `type=2`: its Watched filter
+    /// (`unwatchedLeaves=0`) only works with that type.
+    static func includeTypes(for collectionType: String?) -> [ItemType]? {
+        switch collectionType {
+        case "tvshows": [.series]
+        case "movies": [.movie]
+        default: nil
+        }
     }
 
     /// Shuffle: play one random item from this library — a random movie for a
@@ -377,7 +409,7 @@ struct LibraryDetailView: View {
             libraryId: library.id,
             itemTypes: types,
             mode: PlaybackSettings.shared.tvShuffleMode,
-            source: JellyfinClient.shared
+            source: SessionManager.shared.currentClient
         ) {
             selectedItemIsYouTube = false
             selectedItem = item
@@ -389,13 +421,9 @@ struct LibraryDetailView: View {
         isLoadingMore = true
         let generation = loadGeneration
         do {
-            let includeTypes: [ItemType]? = switch library.collectionType {
-            case "tvshows": [.series]
-            case "movies": [.movie]
-            default: nil
-            }
+            let includeTypes = Self.includeTypes(for: library.collectionType)
             let filter = filterParams
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: library.id,
                 includeTypes: includeTypes,
                 sortBy: sortOption.rawValue,
@@ -434,14 +462,10 @@ struct LibraryDetailView: View {
 
         isLoading = true
         do {
-            let includeTypes: [ItemType]? = switch library.collectionType {
-            case "tvshows": [.series]
-            case "movies": [.movie]
-            default: nil
-            }
+            let includeTypes = Self.includeTypes(for: library.collectionType)
 
             let filter = filterParams
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: library.id,
                 includeTypes: includeTypes,
                 sortBy: sortOption.rawValue,
@@ -477,14 +501,10 @@ struct LibraryDetailView: View {
         isLoadingMore = true
         let generation = loadGeneration
         do {
-            let includeTypes: [ItemType]? = switch library.collectionType {
-            case "tvshows": [.series]
-            case "movies": [.movie]
-            default: nil
-            }
+            let includeTypes = Self.includeTypes(for: library.collectionType)
 
             let filter = filterParams
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: library.id,
                 includeTypes: includeTypes,
                 sortBy: sortOption.rawValue,
@@ -520,7 +540,7 @@ struct LibraryDetailView: View {
     private func refreshItem(id: String) async {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         do {
-            let refreshed = try await JellyfinClient.shared.getItem(itemId: id)
+            let refreshed = try await SessionManager.shared.currentClient.getItem(itemId: id)
             // The index can move if a load landed while the detail view was up.
             if let current = items.firstIndex(where: { $0.id == id }) {
                 items[current] = refreshed
@@ -664,6 +684,7 @@ struct SortOrderButton: View {
 // MARK: - Filter Menu Button
 struct FilterMenuButton: View {
     let currentFilter: LibraryFilterOption
+    let options: [LibraryFilterOption]
     let onSelect: (LibraryFilterOption) -> Void
     @State private var showingOptions = false
     @FocusState private var isFocused: Bool
@@ -687,7 +708,7 @@ struct FilterMenuButton: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .confirmationDialog("Filter", isPresented: $showingOptions) {
-            ForEach(LibraryFilterOption.allCases, id: \.self) { option in
+            ForEach(options, id: \.self) { option in
                 Button(option.displayName) {
                     onSelect(option)
                 }

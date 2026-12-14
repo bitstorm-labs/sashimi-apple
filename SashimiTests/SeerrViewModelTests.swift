@@ -20,7 +20,7 @@ final class SeerrViewModelTests: XCTestCase {
     }
 
     private func signedInSession(user: String = SeerrFixtures.user()) async -> SeerrSession {
-        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         _ = session.setServerAddress(SeerrFixtures.server.absoluteString)
         SeerrStubServer.on("POST", "/api/v1/auth/local", body: user, headers: ["Set-Cookie": SeerrFixtures.setCookie])
         await session.signInLocal(email: "mom@example.com", password: "pw")
@@ -31,7 +31,7 @@ final class SeerrViewModelTests: XCTestCase {
     // MARK: Search row
 
     func testWithoutAnAccountSearchNeverAsksSeerr() async {
-        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         let model = SeerrSearchModel(session: session)
 
         await model.search(query: "dune", library: [])
@@ -241,7 +241,7 @@ final class SeerrViewModelTests: XCTestCase {
     }
 
     func testMissingSeasonsNeedsAnAccountAndATmdbId() async throws {
-        let signedOut = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero)
+        let signedOut = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         let none = await SeerrDetailModel.missingSeasonsTarget(for: try libraryShow(tmdb: "77"), session: signedOut)
         XCTAssertNil(none)
 
@@ -252,7 +252,7 @@ final class SeerrViewModelTests: XCTestCase {
     }
 
     func testSignedOutHasNoRequests() async {
-        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         let model = SeerrRequestsModel(session: session)
 
         await model.load()

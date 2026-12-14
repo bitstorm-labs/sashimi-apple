@@ -56,6 +56,21 @@ actor PlexClient: MediaServerClient {
     /// `.some(nil)`: looked up, and Plex gave none.
     var durations: [String: Int?] = [:]
 
+    /// Each looked-up parent's Plex `type` ("show", "season", …), keyed by
+    /// rating key. A rating key never changes type, so one lookup is enough.
+    var parentTypes: [String: String] = [:]
+
+    /// Each item's play count from its last lookup (0 when Plex gives none).
+    var viewCounts: [String: Int] = [:]
+
+    /// The play count when playback of each item started (from `viewCounts`;
+    /// nil inside: not looked up yet), for `completionNeedsMarkPlayed`.
+    var playStartViewCounts: [String: Int?] = [:]
+
+    /// Items whose current play is already counted (by a stop past the
+    /// watched threshold), so a natural end after it doesn't count it again.
+    var playsCounted: [String: Bool] = [:]
+
     /// The last timeline report sent, for the 10 s throttle.
     var lastTimeline: PlexTimelineMark?
 
@@ -195,6 +210,7 @@ actor PlexClient: MediaServerClient {
         guard let first = container.metadata?.first else { throw PlexError.httpStatus(404) }
         cacheParts(of: first)
         durations[id] = .some(first.duration)
+        viewCounts[id] = first.viewCount ?? 0
         return (first, container)
     }
 
@@ -246,7 +262,8 @@ actor PlexClient: MediaServerClient {
     }
 
     /// A section id lists the section (`/all`); an item id lists its children,
-    /// or every episode under it (`/allLeaves`) when episodes are asked for.
+    /// or, when episodes are asked for under a show, every episode under it
+    /// (`/allLeaves`; see `episodesSuffix`).
     /// `isPlayed: false` sends `unwatched=1`; `isPlayed: true` uses
     /// `watchedFilter` on a section and `playedChildren` under an item.
     /// Favorites, resumable and person filters have no Plex equivalent; their
@@ -267,7 +284,8 @@ actor PlexClient: MediaServerClient {
             path = "/library/sections/\(section)/all"
             if let type { query.append(URLQueryItem(name: "type", value: type)) }
         } else {
-            path = try metadataPath(parentId, includeTypes?.contains(.episode) == true ? "/allLeaves" : "/children")
+            let wantsEpisodes = includeTypes?.contains(.episode) == true
+            path = try metadataPath(parentId, wantsEpisodes ? try await episodesSuffix(parentId) : "/children")
         }
         if let sort = Self.plexSort(sortBy: sortBy, sortOrder: sortOrder, isSection: section != nil) {
             query.append(URLQueryItem(name: "sort", value: sort))
@@ -341,13 +359,15 @@ actor PlexClient: MediaServerClient {
         return items(try await fetch(path, query: query, size: limit))
     }
 
-    /// Movie, show and episode hubs, flattened in the order Plex ranks them.
+    /// Movie and show hubs, flattened in the order Plex ranks them. Jellyfin's
+    /// search asks for Movie,Series only; keeping episodes let a common word's
+    /// full episode hub, ranked first, crowd every movie and show past the cap.
     func search(query: String, limit: Int) async throws -> [BaseItemDto] {
         let container = try await fetch("/hubs/search", query: [
             URLQueryItem(name: "query", value: query),
             URLQueryItem(name: "limit", value: String(limit))
         ])
-        let kept: Set<String> = ["movie", "show", "episode"]
+        let kept: Set<String> = ["movie", "show"]
         let results = (container.hubs ?? [])
             .filter { kept.contains($0.type ?? "") }
             .flatMap { ($0.metadata ?? []).map { PlexTranslator.item($0, libraryName: nil) } }
@@ -361,7 +381,7 @@ actor PlexClient: MediaServerClient {
             if let type = Self.plexType(itemTypes) { query.append(URLQueryItem(name: "type", value: type)) }
             return items(try await fetch("/library/sections/\(section)/all", query: query, size: 1)).first
         }
-        let suffix = itemTypes.contains(.episode) ? "/allLeaves" : "/children"
+        let suffix = itemTypes.contains(.episode) ? try await episodesSuffix(parentId) : "/children"
         let candidates = items(try await fetch(try metadataPath(parentId, suffix)))
         guard !candidates.isEmpty else { return nil }
         let index = randomIndex(candidates.count)
@@ -449,6 +469,23 @@ extension PlexClient {
         let played = items(try await fetch(path, query: query)).filter { $0.userData?.played == true }
         let page = played.dropFirst(max(0, startIndex)).prefix(max(0, limit))
         return ItemsResponse(items: Array(page), totalRecordCount: played.count)
+    }
+
+    // MARK: Episodes under an item
+
+    /// Where the episodes under `parentId` are listed. Plex's `/allLeaves`
+    /// answers only for a show: on a season it returns nothing, and a
+    /// season's `/children` are already its episodes. Callers (Up Next,
+    /// play-from-season) pass either, so the parent's type is looked up once.
+    fileprivate func episodesSuffix(_ parentId: String) async throws -> String {
+        let type: String
+        if let cached = parentTypes[parentId] {
+            type = cached
+        } else {
+            type = try await fetch(try metadataPath(parentId)).metadata?.first?.type ?? ""
+            parentTypes[parentId] = type
+        }
+        return type == "season" ? "/children" : "/allLeaves"
     }
 
     // MARK: TVShuffleSource

@@ -31,7 +31,7 @@ final class WatchlistV2Tests: XCTestCase {
     }
 
     private func signedOutSeerr(defaults: UserDefaults = SeerrFixtures.defaults()) -> SeerrSession {
-        SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
     }
 
     /// The contract's own example.

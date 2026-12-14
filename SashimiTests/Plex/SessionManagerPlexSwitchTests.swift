@@ -37,7 +37,9 @@ extension SessionManagerPlexTests {
 
         XCTAssertEqual(manager.activeServerId, jellyfin.id)
         XCTAssertNil(manager.reauthServer, "no Plex sign-in prompt over the Jellyfin server")
-        XCTAssertEqual(manager.plexAccountStore.token(), "account-token")
+        // Task 16 (carried from the Task 13 review): the revoked account is
+        // signed out on this device whichever server is active.
+        XCTAssertNil(manager.plexAccountStore.token())
     }
 
     func testServerGoneAnswerAfterSwitchShowsNoPromptOverOtherServer() async throws {
@@ -153,6 +155,86 @@ extension SessionManagerPlexTests {
 
         XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(plex.id)"), "a removed server keeps no token")
         XCTAssertFalse(manager.servers.contains(where: { $0.id == plex.id }))
+    }
+
+    /// PR 2 review: the authenticated root is keyed on activeServerId, so it
+    /// must publish only once `currentClient` is the new server's client.
+    func testAddingPlexPublishesTheServerOnlyOnceThePlexClientIsActive() async throws {
+        let (manager, _) = await jellyfinSession()
+        let log = KindLog()
+        let watch = manager.$activeServerId.dropFirst().sink { _ in log.kinds.append(manager.currentClient.kind) }
+        defer { watch.cancel() }
+
+        _ = try await addPlex(manager)
+
+        XCTAssertEqual(log.kinds, [.plex], "Home must not rebuild against the Jellyfin client")
+    }
+
+    func testRemovingTheActivePlexServerPublishesJellyfinOnlyOnceItsClientIsActive() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager)
+        XCTAssertEqual(manager.activeServerId, plex.id)
+        let log = KindLog()
+        let watch = manager.$activeServerId.dropFirst().sink { _ in log.kinds.append(manager.currentClient.kind) }
+        defer { watch.cancel() }
+
+        await manager.removeServer(id: plex.id)
+
+        XCTAssertEqual(manager.activeServerId, jellyfin.id)
+        XCTAssertEqual(log.kinds, [.jellyfin], "Home must not rebuild against the removed server's Plex client")
+    }
+
+    /// A removed server must not reappear if the app dies while the next
+    /// server is still being activated: the removal is persisted first.
+    func testRemovalIsPersistedBeforeTheNextServerActivates() async throws {
+        let manager = makeManager()
+        let added = try await manager.addPlexServers([choice(), choice(id: "machine-2", token: "second-token")], account: account)
+        XCTAssertEqual(added, 2)
+        let removed = try XCTUnwrap(manager.activeServer)
+        var persistedDuringActivation: [String]?
+        manager.plexClientFactory = { config, token in
+            // Runs inside activate(next), before removeServer resumes.
+            let data = UserDefaults.standard.data(forKey: "servers") ?? Data()
+            persistedDuringActivation = ((try? JSONDecoder().decode([ServerConfig].self, from: data)) ?? []).map(\.id)
+            return SessionManager.makePlexClient(config: config, token: token)
+        }
+
+        await manager.removeServer(id: removed.id)
+
+        let persisted = try XCTUnwrap(persistedDuringActivation, "the next server was activated")
+        XCTAssertFalse(persisted.contains(removed.id), "removal saved before the hand-over suspends")
+        XCTAssertNotEqual(manager.activeServerId, removed.id)
+    }
+
+    /// Removing the active Jellyfin server hands over to a Plex successor the
+    /// way launch does: last good address first, re-resolve behind it.
+    func testRemovingActiveJellyfinHandsOverToPlexOnLastGoodURIAndReresolves() async throws {
+        let info = PlexServerInfo(
+            machineIdentifier: machineID, accountUUID: account.uuid, isOwned: true, sourceTitle: nil,
+            connections: [PlexConnectionInfo(uri: url(remoteURI), isLocal: false, isRelay: false)],
+            lastGoodURI: url(localURI)
+        )
+        let plex = ServerConfig(id: "plex-next", name: "Home", url: url(remoteURI), username: "owner",
+                                userId: account.uuid, kind: .plex, plex: info)
+        let jf = ServerConfig(id: "jf-active", name: "jf", url: url("https://jf.example:8920"), username: "tester", userId: "user-jf")
+        saveToken("plex-server-token", for: plex.id)
+        saveToken("jf-token", for: jf.id)
+        let manager = makeManager(servers: [plex, jf])
+        let counter = ProbeCounter()
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in
+            counter.bump()
+            return false
+        }
+        await manager.switchServer(to: jf.id)
+        XCTAssertEqual(manager.activeServerId, jf.id)
+
+        await manager.removeServer(id: jf.id)
+        await manager.plexLaunchResolveTask?.value
+
+        XCTAssertEqual(manager.activeServerId, plex.id)
+        let client = try XCTUnwrap(manager.currentClient as? PlexClient)
+        XCTAssertEqual(client.baseURL.absoluteString, localURI)
+        XCTAssertGreaterThan(counter.count, 0, "the launch re-resolve ran")
     }
 
     func testHostedRestoreGateHonoursLiveIntegrationOptIn() {

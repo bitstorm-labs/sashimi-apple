@@ -21,7 +21,7 @@ extension SessionManager {
     /// detail page scoped to another saved server hides it: the management
     /// calls go to the active server.
     func canManageChannels(serverID: String?) -> Bool {
-        isAdministrator && (serverID == nil || serverID == activeServerId)
+        isAdministrator && activeCapabilities.channels && (serverID == nil || serverID == activeServerId)
     }
 }
 

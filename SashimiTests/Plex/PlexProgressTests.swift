@@ -10,10 +10,10 @@ import XCTest
 /// unwatched (duration 2460000 ms).
 final class PlexProgressTests: XCTestCase {
     private let suite = "PlexProgressTests-\(UUID().uuidString)"
-    private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
+    lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
     private let token = "server-token"
-    private let movie = "47673"
-    private let episode = "47783"
+    let movie = "47673"
+    let episode = "47783"
     private let timeline = "/:/timeline"
     private let clock = TestClock(Date(timeIntervalSince1970: 1_800_000_000))
     private let journalDirectory = FileManager.default.temporaryDirectory
@@ -37,7 +37,7 @@ final class PlexProgressTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeClient(machine: String = "machine-1", account: String = "account-uuid") async throws -> PlexClient {
+    func makeClient(machine: String = "machine-1", account: String = "account-uuid") async throws -> PlexClient {
         let clock = self.clock
         let client = PlexClient(
             serverID: "server-\(machine)", baseURL: try XCTUnwrap(URL(string: "https://plex.example:32400")),
@@ -54,14 +54,14 @@ final class PlexProgressTests: XCTestCase {
     private lazy var sharedTestJournal = PlexProgressJournal(directory: journalDirectory, now: { [clock] in clock.now })
     #endif
 
-    private func routeMetadata() throws {
+    func routeMetadata() throws {
         for (id, fixture) in [(movie, "metadata-movie"), (episode, "metadata-episode-dv")] {
             JellyfinRouteStub.routes["GET /library/metadata/\(id)"] =
                 (200, try XCTUnwrap(String(bytes: PlexFixture.load(fixture), encoding: .utf8)))
         }
     }
 
-    private func timelines() -> [JellyfinRouteStub.Recorded] {
+    func timelines() -> [JellyfinRouteStub.Recorded] {
         JellyfinRouteStub.requests("GET", timeline)
     }
 
@@ -213,20 +213,30 @@ final class PlexProgressTests: XCTestCase {
         XCTAssertEqual(progress.query["state"], "stopped")
     }
 
+    /// The library writes sent, in order, as "path key".
+    func libraryWrites() -> [String] {
+        JellyfinRouteStub.recorded
+            .filter { ["/:/scrobble", "/:/unscrobble", "/:/progress"].contains($0.path) }
+            .map { "\($0.path) \($0.query["key"] ?? "")" }
+    }
+
+    /// Plex ignores `/:/progress` below about 60 s, so `time=0` never cleared
+    /// a resume point (task 20, B5). A scrobble does; on a watched item an
+    /// unscrobble first keeps the result at one watched play.
     func testClearingPositionOfWatchedItemKeepsItWatched() async throws {
         try routeMetadata()
         let client = try await makeClient()
         try await client.setPlaybackPosition(itemId: movie, ticks: 0)
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] }, ["0"])
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/unscrobble").isEmpty, "unscrobbling would mark it unwatched")
+        XCTAssertEqual(libraryWrites(), ["/:/unscrobble \(movie)", "/:/scrobble \(movie)"], "ends watched, no resume point")
     }
 
-    func testClearingPositionOfUnwatchedItemUnscrobbles() async throws {
+    /// An unwatched item: the scrobble clears the resume point, the
+    /// unscrobble after it puts it back to unwatched.
+    func testClearingPositionOfUnwatchedItemKeepsItUnwatched() async throws {
         try routeMetadata()
         let client = try await makeClient()
         try await client.setPlaybackPosition(itemId: episode, ticks: 0)
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/unscrobble").map { $0.query["key"] }, [episode])
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/progress").isEmpty)
+        XCTAssertEqual(libraryWrites(), ["/:/scrobble \(episode)", "/:/unscrobble \(episode)"], "ends unwatched, no resume point")
     }
 
     // MARK: Forwarding

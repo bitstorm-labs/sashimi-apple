@@ -109,6 +109,8 @@ final class SettingsSyncService {
 
     private let defaults: UserDefaults
     private let client: () -> JellyfinClient
+    /// The active server's capabilities: no settings sync on Plex.
+    private let capabilities: @MainActor () -> ServerCapabilities
     private let now: () -> Int64
     private let bindings: [SettingsSyncBinding]
     private let pushDelay: Duration
@@ -129,9 +131,10 @@ final class SettingsSyncService {
          client: @escaping () -> JellyfinClient = { JellyfinClient.shared },
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
          bindings: [SettingsSyncBinding]? = nil,
-         pushDelay: Duration = .seconds(1)) {
+         pushDelay: Duration = .seconds(1), capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
         self.defaults = defaults
         self.client = client
+        self.capabilities = capabilities
         self.now = now
         self.bindings = bindings ?? SettingsSyncBinding.platform
         self.pushDelay = pushDelay
@@ -186,7 +189,7 @@ final class SettingsSyncService {
         appObservers = [
             session.objectWillChange
                 .receive(on: DispatchQueue.main)
-                .map { session.isAuthenticated ? "\(session.activeSessionIdentity):\(session.currentUser?.id ?? "")" : nil }
+                .map { Self.syncIdentity(isAuthenticated: session.isAuthenticated, session: session.activeSessionIdentity, userId: session.currentUser?.id, capabilities: session.activeCapabilities) }
                 .removeDuplicates()
                 .sink { [weak self] identity in
                     guard identity != nil else { return }
@@ -332,7 +335,7 @@ final class SettingsSyncService {
     }
 
     private func performReconcile() async {
-        guard isEnabled else { return }
+        guard isEnabled, capabilities().settingsSync else { return }
         noteLocalChanges()
         let client = client()
         let stored: Data
@@ -450,5 +453,15 @@ final class SettingsSyncService {
         case .none:
             break
         }
+    }
+}
+
+extension SettingsSyncService {
+    /// Who settings sync for: the signed-in session and user, or nil (no
+    /// sync) when signed out or on a server without settings sync (Plex).
+    static func syncIdentity(isAuthenticated: Bool, session: String, userId: String?,
+                             capabilities: ServerCapabilities) -> String? {
+        guard isAuthenticated, capabilities.settingsSync else { return nil }
+        return "\(session):\(userId ?? "")"
     }
 }

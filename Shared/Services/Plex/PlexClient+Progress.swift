@@ -30,8 +30,19 @@ extension PlexClient {
 
     // MARK: - PlaybackReportingClient
 
+    /// Also notes the item's play count as playback starts (from the lookup
+    /// that set it up), for `completionNeedsMarkPlayed` and
+    /// `confirmPlayCounted` to compare with. Noted before the timeline is
+    /// sent, so a start report that fails can't leave an earlier play's
+    /// count in place. With nothing cached yet (playback set up without a
+    /// lookup of this item), the lookup the timeline itself makes fills it.
     func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {
+        playStartViewCounts[itemId] = viewCounts[itemId]
+        playsCounted[itemId] = nil
         try await sendTimeline(itemId: itemId, ticks: positionTicks, state: "playing", sessionId: playSessionId, throttled: false)
+        if playStartViewCounts[itemId].flatMap({ $0 }) == nil {
+            playStartViewCounts[itemId] = viewCounts[itemId]
+        }
     }
 
     /// Dropped (and counted as delivered) when it repeats the last report's
@@ -43,8 +54,62 @@ extension PlexClient {
         )
     }
 
+    /// The stopped timeline, then a check of what it changed on the server:
+    /// the play count past the watched threshold, the resume point short of
+    /// it (`confirmPlayCounted`, `ensureResumePoint`).
     func reportPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
         try await sendTimeline(itemId: itemId, ticks: positionTicks, state: "stopped", sessionId: playSessionId, throttled: false)
+        let ms = Self.milliseconds(positionTicks)
+        if let duration = durations[itemId].flatMap({ $0 }), duration > 0,
+           Double(ms) >= Double(duration) * Self.watchedThreshold {
+            await confirmPlayCounted(itemId)
+        } else {
+            await ensureResumePoint(itemId, ms: ms)
+        }
+    }
+
+    /// A stop past the watched threshold that isn't a natural end (leaving
+    /// during the credits, Next Episode before the end, a rebuild there) is
+    /// a play. Whether the stopped timeline counted it depends on the
+    /// connection (see `ensureResumePoint`), so the play count is read again
+    /// and compared with the one at playback start, by the same rule as a
+    /// natural end: scrobble if it didn't go up or if that's unsure. The
+    /// result is noted in `playsCounted`, so the natural end that may follow
+    /// (after a rebuild there) doesn't count the play a second time.
+    private func confirmPlayCounted(_ itemId: String) async {
+        guard playsCounted[itemId] != true else { return }
+        let before = playStartViewCounts[itemId].flatMap { $0 }
+        let current = try? await metadata(itemId).0
+        do {
+            if let before, let current, (current.viewCount ?? 0) > before {
+                playsCounted[itemId] = true
+                return
+            }
+            try await sendExpectingSuccess("/:/scrobble", query: libraryQuery(itemId))
+            playsCounted[itemId] = true
+        } catch {
+            logger.error("Plex: could not count a play after a stop past the watched threshold")
+        }
+    }
+
+    /// Whether a timeline changes play state depends on the server and the
+    /// connection. On a real server, over its LAN address, playing timelines
+    /// between about 60 s and 90% saved the resume point, but near the end
+    /// timelines neither saved one nor counted a play (while answering 200);
+    /// over its public address they counted. So after a stopped timeline
+    /// short of the threshold the resume point is read back, and written
+    /// with `/:/progress` if it isn't within 10 s of the position. Not under
+    /// 60 s (Plex ignores progress there). A failed check or write is only
+    /// logged: the stopped report itself went through.
+    private func ensureResumePoint(_ itemId: String, ms: Int64) async {
+        guard ms >= 60_000 else { return }
+        do {
+            let (current, _) = try await metadata(itemId)
+            guard abs(Int64(current.viewOffset ?? 0) - ms) > 10_000 else { return }
+            try await sendExpectingSuccess("/:/progress", query: libraryQuery(itemId) + progressQuery(ms: ms))
+        } catch {
+            logger.error("Plex: could not confirm or write a resume point after a stopped timeline")
+        }
     }
 
     // MARK: - Watched state and resume point
@@ -53,27 +118,100 @@ extension PlexClient {
         try await libraryWrite("/:/scrobble", itemId: itemId)
     }
 
+    /// Whether a natural end still needs a `/:/scrobble` after its stopped
+    /// timeline. Plex counts such a timeline on some connections and not
+    /// others (see `ensureResumePoint`), so nothing is assumed: the play
+    /// count is read again and compared with the one at playback start.
+    /// - It went up: Plex counted the play. No scrobble.
+    /// - It didn't: scrobble.
+    /// - Unsure (no count from the start, as for a queued completion sent by
+    ///   a client created after a relaunch, or the read fails): scrobble. A
+    ///   rare double count beats a lost play; the owner treats Plex watch
+    ///   history as disposable.
+    ///
+    /// A play already counted by the completion's own stopped report (or a
+    /// stop past the threshold before it) needs nothing more.
+    func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool {
+        let before = playStartViewCounts.removeValue(forKey: itemId).flatMap { $0 }
+        if playsCounted.removeValue(forKey: itemId) == true { return false }
+        guard let before, let (current, _) = try? await metadata(itemId) else { return true }
+        return (current.viewCount ?? 0) <= before
+    }
+
+    /// Plex's default "video played threshold": past it, no resume point is
+    /// written back.
+    static let watchedThreshold = 0.9
+
     func markUnplayed(itemId: String) async throws {
         try await libraryWrite("/:/unscrobble", itemId: itemId)
     }
 
-    /// `/:/progress?…&state=stopped`. Clearing (`ticks == 0`, Continue
-    /// Watching's "remove") unscrobbles an unwatched item, which drops its
-    /// resume point; a watched item gets `time=0` instead, so it stays watched.
+    /// `/:/progress?…&state=stopped`.
+    ///
+    /// Clearing (`ticks == 0`, Continue Watching's "remove") can't use
+    /// `/:/progress`: Plex ignores a time below about 60 s (checked on a real
+    /// server: 0, 1 s and 30 s left the resume point; 200 s applied). A
+    /// `/:/scrobble` is what clears it, so the clear is a scrobble paired
+    /// with an unscrobble that keeps the watched state the item had:
+    /// - unwatched: scrobble (clears the point), then unscrobble (unwatched again);
+    /// - watched: unscrobble, then scrobble (watched, no point).
+    /// Chosen over hiding "remove" on Plex: the watched state survives,
+    /// which is what the viewer sees. The cost is server-side detail: a
+    /// watched item's play count becomes 1 and its last-viewed date is now.
+    /// Whether an unscrobble also drops older history rows is unconfirmed.
     func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
         _ = try metadataPath(itemId)
         try await journalBeforeWrite(itemId)
-        if ticks == 0 {
-            let (current, _) = try await metadata(itemId)
-            if (current.viewCount ?? 0) == 0 {
-                try await sendExpectingSuccess("/:/unscrobble", query: libraryQuery(itemId))
-                return
+        let query = libraryQuery(itemId)
+        guard ticks > 0 else {
+            try await clearResumePoint(itemId, query: query)
+            return
+        }
+        try await sendExpectingSuccess("/:/progress", query: query + progressQuery(ms: Self.milliseconds(ticks)))
+    }
+
+    /// The scrobble pair `setPlaybackPosition` documents, never left half
+    /// done: the first write alone flips the watched state. A failed second
+    /// write is retried once; if it fails again the item is put back as it
+    /// was (best effort: its play count, then its resume point) and the error
+    /// is rethrown, so a caller that treats a throw as "nothing was cleared"
+    /// is right.
+    private func clearResumePoint(_ itemId: String, query: [(String, String)]) async throws {
+        let (current, _) = try await metadata(itemId)
+        let count = current.viewCount ?? 0
+        let offset = Int64(current.viewOffset ?? 0)
+        let (first, second) = count > 0 ? ("/:/unscrobble", "/:/scrobble") : ("/:/scrobble", "/:/unscrobble")
+        try await sendExpectingSuccess(first, query: query)
+        do {
+            try await sendExpectingSuccess(second, query: query)
+        } catch {
+            do {
+                try await sendExpectingSuccess(second, query: query)
+            } catch {
+                await restoreWatchState(count: count, offsetMs: offset, query: query)
+                throw error
             }
         }
-        try await sendExpectingSuccess(
-            "/:/progress",
-            query: libraryQuery(itemId) + [("time", String(Self.milliseconds(ticks))), ("state", "stopped")]
-        )
+    }
+
+    /// Puts back `count` plays and the resume point after half a clear. Stops
+    /// at the first failure: the server is unreachable and nothing more can
+    /// be done from here.
+    private func restoreWatchState(count: Int, offsetMs: Int64, query: [(String, String)]) async {
+        let writes = (count > 0 ? Array(repeating: "/:/scrobble", count: min(count, Self.maxRestoredPlays)) : ["/:/unscrobble"])
+        do {
+            for path in writes { try await sendExpectingSuccess(path, query: query) }
+            if offsetMs > 0 { try await sendExpectingSuccess("/:/progress", query: query + progressQuery(ms: offsetMs)) }
+        } catch {
+            logger.error("Plex: could not put an item's watch state back after a failed clear")
+        }
+    }
+
+    /// More plays than this are put back as this many (a scrobble each).
+    static let maxRestoredPlays = 25
+
+    private func progressQuery(ms: Int64) -> [(String, String)] {
+        [("time", String(ms)), ("state", "stopped")]
     }
 
     // MARK: - Private
@@ -105,10 +243,19 @@ extension PlexClient {
         lastTimeline = mark
         do {
             try await journalBeforeWrite(itemId)
+            // Never past the duration sent with it: AVPlayer's end can be a
+            // second or so past Plex's metadata duration, and Plex answers
+            // 400 "Time value greater than duration" and counts nothing
+            // (seen on a real Apple TV at a natural end).
+            // A duration of 0 (metadata not analysed yet) is no bound: the
+            // time goes out as is with no duration, or every report would
+            // reset the resume point to 0.
+            let duration = try await duration(of: itemId).flatMap { $0 > 0 ? $0 : nil }
+            let time = duration.map { min(Self.milliseconds(ticks), Int64($0)) } ?? Self.milliseconds(ticks)
             var query: [(String, String)] = [
-                ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(Self.milliseconds(ticks)))
+                ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(time))
             ]
-            if let duration = try await duration(of: itemId) { query.append(("duration", String(duration))) }
+            if let duration { query.append(("duration", String(duration))) }
             let headers = sessionId.map { ["X-Plex-Session-Identifier": $0] } ?? [:]
             try await sendExpectingSuccess("/:/timeline", query: query, headers: headers)
         } catch {

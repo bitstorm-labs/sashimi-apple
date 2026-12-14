@@ -31,7 +31,7 @@ final class SidebarRailHelpTests: XCTestCase {
     }
 
     func testAccountButtonTooltip() {
-        XCTAssertEqual(SidebarSelection.accountHelpLabel(userName: "mondo"), "mondo — Switch server")
+        XCTAssertEqual(SidebarSelection.accountHelpLabel(userName: "viewer"), "viewer — Switch server")
         XCTAssertEqual(SidebarSelection.accountHelpLabel(userName: nil), "Account and servers")
         XCTAssertEqual(SidebarSelection.accountHelpLabel(userName: " "), "Account and servers")
     }

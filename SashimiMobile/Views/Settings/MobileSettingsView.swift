@@ -49,7 +49,7 @@ struct MobileSettingsView: View {
                 }
                 // Approve the Quick Connect code a TV shows (#801); only when
                 // the server has Quick Connect turned on.
-                if quickConnectApproval.isAvailable {
+                if quickConnectApproval.isAvailable && sessionManager.activeCapabilities.quickConnect {
                     NavigationLink {
                         MobileQuickConnectApprovalView(
                             model: quickConnectApproval,

@@ -37,20 +37,40 @@ enum RailOrder {
     /// Requests so its page can say so. `hasWatchlist` is
     /// `hasWatchlist(_:)` of the Watchlist's availability (#894).
     /// `hasDownloads` is the iPad/Mac rail, which has a Downloads page.
+    /// `capabilities` is the active server's: a Plex server has no Watchlist,
+    /// Dashboard or Downloads, whatever the other flags say. Requests (Seerr)
+    /// stays on every server.
     static func conditionalDestinations(
         seerr: SeerrAuthState,
         canViewDashboard: Bool,
         hasWatchlist: Bool = false,
-        hasDownloads: Bool = false
+        hasDownloads: Bool = false,
+        capabilities: ServerCapabilities = .jellyfin
     ) -> [Destination] {
-        var result: [Destination] = hasWatchlist ? [.watchlist] : []
+        var result: [Destination] = hasWatchlist && capabilities.watchlist ? [.watchlist] : []
         switch seerr {
         case .signedIn, .expired: result.append(.requests)
         case .notConfigured, .signingIn, .awaitingPlex: break
         }
-        if canViewDashboard { result.append(.dashboard) }
-        if hasDownloads { result.append(.downloads) }
+        if canViewDashboard && capabilities.dashboard { result.append(.dashboard) }
+        if hasDownloads && capabilities.downloads { result.append(.downloads) }
         return result
+    }
+
+    /// `destinations` less what the active server can't open: SashimiTV
+    /// (`channels`), Lists (`lists`), and the Watchlist, Dashboard and
+    /// Downloads should a saved order still name them. On Jellyfin, unchanged.
+    static func gatedNavDestinations(_ destinations: [Destination], capabilities: ServerCapabilities) -> [Destination] {
+        destinations.filter { destination in
+            switch destination {
+            case .finTV: return capabilities.channels
+            case .lists: return capabilities.lists
+            case .watchlist: return capabilities.watchlist
+            case .dashboard: return capabilities.dashboard
+            case .downloads: return capabilities.downloads
+            case .library, .requests, .search: return true
+            }
+        }
     }
 
     /// The Watchlist, Requests, Dashboard and Downloads: listed only while

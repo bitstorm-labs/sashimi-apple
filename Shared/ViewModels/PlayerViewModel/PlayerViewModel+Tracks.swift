@@ -418,7 +418,7 @@ extension PlayerViewModel {
         }
 
         if needsRebuild {
-            let change: StreamChange = needsBurnIn ? .burnInSubtitle(name: track.displayName) : .removeBurnedInSubtitle
+            let change: StreamChange = needsBurnIn ? inStreamChange(for: track) : subtitleRemovalChange()
             Task { await rebuildStream(for: change) }
             return
         }
@@ -479,7 +479,8 @@ extension PlayerViewModel {
         sessionSubtitlePreference = nil
         playbackSettings.subtitlesEnabled = false
         if removesBurnIn {
-            Task { await rebuildStream(for: .removeBurnedInSubtitle) }
+            let change = subtitleRemovalChange()
+            Task { await rebuildStream(for: change) }
         }
     }
 
@@ -488,6 +489,19 @@ extension PlayerViewModel {
     /// ever carry text subtitles (as .vtt files).
     private func isInStreamSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {
         stream(for: track).map(subtitleTravelsInStream) ?? false
+    }
+
+    /// The rebuild that puts `track` in the stream: burned into the picture,
+    /// or (Plex text) carried as its own WebVTT rendition.
+    func inStreamChange(for track: SubtitleTrackOption) -> StreamChange {
+        isBurnedInSubtitleTrack(track) ? .burnInSubtitle(name: track.displayName) : .streamSubtitle(name: track.displayName)
+    }
+
+    /// The rebuild that takes the stream's subtitle out: a burn-in, or
+    /// (Plex text) a WebVTT rendition.
+    func subtitleRemovalChange() -> StreamChange {
+        let carried = currentMediaSource?.subtitleStreams.first { $0.index == burnedInSubtitleIndex }
+        return carried.map(subtitleBurnsIn) == false ? .removeStreamSubtitle : .removeBurnedInSubtitle
     }
 
     private func isBurnedInSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {
@@ -526,23 +540,95 @@ extension PlayerViewModel {
     /// Selects the stream's own text rendition (Plex's segmented WebVTT).
     /// Automatic media selection is off for this player, so nothing shows
     /// until it is chosen explicitly.
+    ///
+    /// Only subtitle renditions are candidates (plus, for a CEA-608/708
+    /// track, the caption option that carries it). AVFoundation adds a
+    /// closed-caption option (no language) to every HLS legible group whose
+    /// variants don't say `CLOSED-CAPTIONS=NONE`, and with no language match
+    /// that lone "full track" used to be picked: captions that don't exist
+    /// were selected, nothing showed and nothing said so (task 20, on a real
+    /// Apple TV). Every failure now shows the same notice as a sidecar that
+    /// doesn't load; only a newer pick or a newer stream (which own the menu
+    /// now) ends it quietly.
     func selectInStreamTextSubtitle(_ track: SubtitleTrackOption) async {
         guard let playerItem = player?.currentItem, let itemID = currentItem?.id else { return }
         let generation = PlaybackGeneration(itemID: itemID, attempt: playbackAttempt)
-        guard let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible),
-              isCurrentPlaybackGeneration(generation), selectedSubtitleTrackId == track.id
-        else { return }
-        let candidates = group.options.map { option in
+        let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible)
+        guard isCurrentPlaybackGeneration(generation), selectedSubtitleTrackId == track.id,
+              player?.currentItem === playerItem else { return }
+        let options = group?.options ?? []
+        // A real CEA-608/708 track rides in the video: the caption option is
+        // the only way to show it, so for that codec it stays a candidate.
+        let wantsCaptions = stream(for: track).map { Self.isClosedCaptionCodec($0.codec) } ?? false
+        let subtitles = options.filter { $0.mediaType == .subtitle || (wantsCaptions && $0.mediaType == .closedCaption) }
+        let candidates = subtitles.map { option in
             PlaybackSelection.LegibleCandidate(
                 language: option.locale?.language.languageCode?.identifier ?? option.extendedLanguageTag,
                 isForcedOnly: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles)
             )
         }
-        guard let index = PlaybackSelection.inStreamLegibleOptionIndex(candidates, language: track.languageCode) else {
-            showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
+        guard let group, let index = PlaybackSelection.inStreamLegibleOptionIndex(candidates, language: track.languageCode) else {
+            failInStreamSubtitle(track, reason: subtitles.isEmpty ? "no-subtitle-rendition" : "no-matching-rendition", options: options.count)
             return
         }
-        playerItem.select(group.options[index], in: group)
+        let pending = PendingInStreamSubtitle(
+            item: playerItem, group: group, option: subtitles[index], track: track, optionCount: options.count
+        )
+        // AVPlayer drops a legible selection made before the item is ready
+        // to play, though it reads back as applied: on a real Apple TV a pick
+        // made ~0.6 s early (every mid-play pick: the stream is rebuilt) never
+        // loaded its rendition. Until then the choice waits for the item's
+        // readyToPlay (`applyPendingInStreamSubtitle`).
+        guard playerItem.status == .readyToPlay else {
+            pendingInStreamSubtitle = pending
+            diag(.tracks, [
+                PlayerDiagnostics.field("phase", "in-stream-subtitle"),
+                PlayerDiagnostics.field("outcome", "waiting-for-ready"),
+                PlayerDiagnostics.field("legibleOptions", options.count)
+            ])
+            return
+        }
+        apply(pending)
+    }
+
+    /// The item status observer's readyToPlay: selects a rendition chosen
+    /// while `item` was loading, if it is still the item playing and the
+    /// track is still the pick.
+    func applyPendingInStreamSubtitle(on item: AVPlayerItem) {
+        guard let pending = pendingInStreamSubtitle, pending.item === item else { return }
+        pendingInStreamSubtitle = nil
+        guard player?.currentItem === item, selectedSubtitleTrackId == pending.track.id else { return }
+        apply(pending)
+    }
+
+    private func apply(_ pending: PendingInStreamSubtitle) {
+        pending.item.select(pending.option, in: pending.group)
+        guard pending.item.currentMediaSelection.selectedMediaOption(in: pending.group) == pending.option else {
+            failInStreamSubtitle(pending.track, reason: "selection-not-applied", options: pending.optionCount)
+            return
+        }
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "in-stream-subtitle"),
+            PlayerDiagnostics.field("outcome", "selected"),
+            PlayerDiagnostics.field("legibleOptions", pending.optionCount)
+        ])
+    }
+
+    /// Closed captions carried in the video (CEA-608/708), as Plex and
+    /// Jellyfin name the codec.
+    static func isClosedCaptionCodec(_ codec: String?) -> Bool {
+        let normalized = (codec ?? "").lowercased().replacingOccurrences(of: "_", with: "")
+        return ["eia608", "eia708", "cea608", "cea708"].contains(normalized)
+    }
+
+    private func failInStreamSubtitle(_ track: SubtitleTrackOption, reason: String, options: Int) {
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "in-stream-subtitle"),
+            PlayerDiagnostics.field("outcome", reason),
+            PlayerDiagnostics.field("legibleOptions", options)
+        ])
+        if selectedSubtitleTrackId == track.id { selectedSubtitleTrackId = "off" }
+        showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
     }
 
     /// Whether this server can show `stream` only burned into the picture.
@@ -556,4 +642,13 @@ extension PlayerViewModel {
         loadAudioTracks()
         loadSubtitleTracks()
     }
+}
+
+/// A stream rendition chosen for `track` while `item` was still loading.
+struct PendingInStreamSubtitle {
+    let item: AVPlayerItem
+    let group: AVMediaSelectionGroup
+    let option: AVMediaSelectionOption
+    let track: SubtitleTrackOption
+    let optionCount: Int
 }

@@ -93,7 +93,7 @@ struct ErrorStateView: View {
                         Text("Try Again")
                     }
                     .font(Typography.titleSmall)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(SashimiTheme.accentForeground)
                     .padding(.horizontal, Spacing.md)
                     .padding(.vertical, Spacing.sm)
                     .background(SashimiTheme.accent)
@@ -155,7 +155,7 @@ struct OfflineStateView: View {
                         Text("Retry")
                     }
                     .font(Typography.titleSmall)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(SashimiTheme.accentForeground)
                     .padding(.horizontal, Spacing.md)
                     .padding(.vertical, Spacing.sm)
                     .background(SashimiTheme.accent)

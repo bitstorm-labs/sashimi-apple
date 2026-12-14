@@ -5,7 +5,12 @@ import SwiftUI
 enum SashimiTheme {
     static let background = Color(red: 0.07, green: 0.07, blue: 0.09)
     static let cardBackground = Color(white: 0.12)
-    static let accent = Color(red: 140 / 255, green: 92 / 255, blue: 199 / 255)
+    /// The active server's accent: purple on Jellyfin, gold on Plex. Read on
+    /// each redraw; the root view is keyed on the active session, so a server
+    /// switch rebuilds everything tinted with it.
+    @MainActor static var accent: Color { ServerAccent.active }
+    /// Text and icons on a solid accent fill: white on purple, dark on gold.
+    @MainActor static var accentForeground: Color { ServerAccent.activeForeground }
     static let accentSecondary = Color(red: 0.95, green: 0.65, blue: 0.25)
     // Interactive links / action glyphs (See All, Show More, the Continue
     // Watching play symbol) — the original sky-blue accent, kept distinct from
@@ -17,11 +22,11 @@ enum SashimiTheme {
     // guide day chips) the ring around it carries the accent instead. Keep
     // "current"/"selected" markers in a different colour (the current-episode
     // ring is white) so they never read as focus.
-    static let focus = accent
+    @MainActor static var focus: Color { accent }
     static let textPrimary = Color.white
     static let textSecondary = Color(white: 0.75)
     static let textTertiary = Color(white: 0.55)
-    static let focusGlow = accent.opacity(0.45)
+    @MainActor static var focusGlow: Color { accent.opacity(0.45) }
     static let progressBackground = Color(white: 0.25)
     static let success = Color.green
     static let warning = Color.orange

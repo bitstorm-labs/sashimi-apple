@@ -103,6 +103,7 @@ struct SkipPillHost: View {
             LiveSkipSegmentPill(
                 segment: segment,
                 accent: SashimiTheme.accent,
+                foreground: SashimiTheme.accentForeground,
                 metrics: .tv,
                 currentTime: model.currentTime
             )

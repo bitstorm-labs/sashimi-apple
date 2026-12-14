@@ -5,7 +5,7 @@ extension MediaDetailView {
     func loadContent() async {
         // Refresh item data to ensure consistency regardless of navigation source
         do {
-            let refreshedItem = try await JellyfinClient.shared.getItem(itemId: item.id)
+            let refreshedItem = try await SessionManager.shared.currentClient.getItem(itemId: item.id)
             item = refreshedItem
 
             isWatched = refreshedItem.userData?.played ?? false
@@ -31,7 +31,7 @@ extension MediaDetailView {
 
     private func loadSeriesContent() async {
         do {
-            seasons = try await JellyfinClient.shared.getSeasons(seriesId: item.id)
+            seasons = try await SessionManager.shared.currentClient.getSeasons(seriesId: item.id)
             // Find next episode to play first (from NextUp API)
             await findNextEpisodeToPlay()
 
@@ -52,7 +52,7 @@ extension MediaDetailView {
 
     func findNextEpisodeToPlay() async {
         do {
-            let nextUpItems = try await JellyfinClient.shared.getNextUp(limit: 50)
+            let nextUpItems = try await SessionManager.shared.currentClient.getNextUp(limit: 50)
             // Find next up for this series
             if let next = nextUpItems.first(where: { $0.seriesId == item.id }) {
                 nextEpisodeToPlay = next
@@ -60,7 +60,7 @@ extension MediaDetailView {
             }
             // If no next up, find first unwatched episode
             for season in seasons.specialsLast {
-                let eps = try await JellyfinClient.shared.getEpisodes(seriesId: item.id, seasonId: season.id)
+                let eps = try await SessionManager.shared.currentClient.getEpisodes(seriesId: item.id, seasonId: season.id)
                 if let firstUnwatched = eps.first(where: { !($0.userData?.played ?? false) }) {
                     nextEpisodeToPlay = firstUnwatched
                     return
@@ -75,7 +75,7 @@ extension MediaDetailView {
         guard let seriesId = item.seriesId else { return }
         do {
             // Fetch series to get its official rating and genres as fallback
-            let series = try? await JellyfinClient.shared.getItem(itemId: seriesId)
+            let series = try? await SessionManager.shared.currentClient.getItem(itemId: seriesId)
             if item.officialRating == nil {
                 seriesOfficialRating = series?.officialRating
             }
@@ -87,11 +87,11 @@ extension MediaDetailView {
             seriesCriticRating = series?.criticRating
             seriesStatus = series?.status
 
-            seasons = try await JellyfinClient.shared.getSeasons(seriesId: seriesId)
+            seasons = try await SessionManager.shared.currentClient.getSeasons(seriesId: seriesId)
 
             if let seasonId = item.seasonId {
                 selectedSeason = seasons.first { $0.id == seasonId }
-                let allEpisodes = try await JellyfinClient.shared.getEpisodes(seriesId: seriesId, seasonId: seasonId)
+                let allEpisodes = try await SessionManager.shared.currentClient.getEpisodes(seriesId: seriesId, seasonId: seasonId)
                 episodes = allEpisodes
             } else if let firstSeason = seasons.first {
                 selectedSeason = firstSeason
@@ -105,7 +105,7 @@ extension MediaDetailView {
     private func loadEpisodesForEpisodeView(seriesId: String, seasonId: String) async {
         isLoadingEpisodes = true
         do {
-            episodes = try await JellyfinClient.shared.getEpisodes(seriesId: seriesId, seasonId: seasonId)
+            episodes = try await SessionManager.shared.currentClient.getEpisodes(seriesId: seriesId, seasonId: seasonId)
         } catch {
             ToastManager.shared.show("Failed to load episodes")
         }
@@ -114,10 +114,26 @@ extension MediaDetailView {
 
     private func loadMediaInfo() async {
         do {
-            let playbackInfo = try await JellyfinClient.shared.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
-            mediaInfo = playbackInfo.mediaSources?.first
+            mediaInfo = try await Self.badgeSource(for: item, client: SessionManager.shared.currentClient)
         } catch {
             // Silently ignore media info loading failures - not critical for playback
         }
+    }
+
+    /// The source the quality badges read. Jellyfin asks PlaybackInfo, as
+    /// before. Plex takes the streams already in the item's metadata: its
+    /// PlaybackInfo is a decision call, which would start a transcode
+    /// decision on the server just to draw badges.
+    static func badgeSource(for item: BaseItemDto, client: any MediaServerClient) async throws -> MediaSourceInfo? {
+        if client.kind == .plex {
+            guard let streams = item.mediaStreams, !streams.isEmpty else { return nil }
+            return MediaSourceInfo(
+                id: item.id, path: nil, container: nil, supportsDirectPlay: nil, supportsDirectStream: nil,
+                supportsTranscoding: nil, transcodingUrl: nil, mediaStreams: streams, bitrate: nil,
+                defaultAudioStreamIndex: nil
+            )
+        }
+        let playbackInfo = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
+        return playbackInfo.mediaSources?.first
     }
 }

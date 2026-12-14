@@ -130,6 +130,7 @@ final class PlexClientBrowseTests: XCTestCase {
     }
 
     func testEpisodeQueriesUseAllLeavesInIndexOrder() async throws {
+        try route("GET /library/metadata/47781", fixture: "metadata-show")
         try route("GET /library/metadata/47781/allLeaves", fixture: "children-episodes")
         try route("GET /library/metadata/47782/children", fixture: "children-episodes")
         let client = try makeClient()
@@ -268,28 +269,10 @@ final class PlexClientBrowseTests: XCTestCase {
         XCTAssertNil(try only("/library/recentlyAdded").query["unwatched"])
     }
 
-    // MARK: Search
-
-    func testSearchFlattensMovieShowEpisodeHubs() async throws {
-        try route("GET /hubs/search", fixture: "hubs-search")
-        let results = try await makeClient().search(query: "title", limit: 10)
-        // Hub order in the fixture: show (2), movie (2), episode (3); other hubs dropped.
-        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie, .episode, .episode, .episode])
-        let query = try only("/hubs/search").query
-        XCTAssertEqual(query["query"], "title")
-        XCTAssertEqual(query["limit"], "10")
-    }
-
-    func testSearchCapsFlattenedResultsAtLimit() async throws {
-        try route("GET /hubs/search", fixture: "hubs-search")
-        // Plex's limit is per hub; the whole list must still stop at 4.
-        let results = try await makeClient().search(query: "title", limit: 4)
-        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie])
-    }
-
     // MARK: Random, first episode, ancestors
 
     func testRandomEpisodeUsesInjectedIndex() async throws {
+        try route("GET /library/metadata/47781", fixture: "metadata-show")
         try route("GET /library/metadata/47781/allLeaves", fixture: "children-episodes")
         let picked = try await makeClient(randomIndex: { $0 - 1 }).getRandomItem(parentId: "47781", itemTypes: [.episode])
         XCTAssertEqual(picked?.id, "47789")
@@ -440,6 +423,81 @@ extension PlexClientBrowseTests {
     }
 }
 
+// MARK: - Search
+
+extension PlexClientBrowseTests {
+    func testSearchKeepsMovieAndShowHubsLikeJellyfin() async throws {
+        try route("GET /hubs/search", fixture: "hubs-search")
+        let results = try await makeClient().search(query: "title", limit: 10)
+        // Hub order in the fixture: show (2), movie (2), episode (3). Jellyfin's
+        // search asks for Movie,Series only, so episodes and other hubs drop.
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie, .movie])
+        let query = try only("/hubs/search").query
+        XCTAssertEqual(query["query"], "title")
+        XCTAssertEqual(query["limit"], "10")
+    }
+
+    func testSearchCapsResultsAtLimit() async throws {
+        try route("GET /hubs/search", fixture: "hubs-search")
+        // Plex's limit is per hub; the whole list must still stop at 3.
+        let results = try await makeClient().search(query: "title", limit: 3)
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie])
+    }
+
+    /// A common word ranks the episode hub first and fills it to the limit;
+    /// the movie and show hits must still come back.
+    func testSearchEpisodeHubFirstStillReturnsMoviesAndShows() async throws {
+        var search = try XCTUnwrap(JSONSerialization.jsonObject(with: PlexFixture.load("hubs-search")) as? [String: Any])
+        var container = try XCTUnwrap(search["MediaContainer"] as? [String: Any])
+        var hubs = try XCTUnwrap(container["Hub"] as? [[String: Any]])
+        let episodeHub = try XCTUnwrap(hubs.firstIndex { $0["type"] as? String == "episode" })
+        hubs.insert(hubs.remove(at: episodeHub), at: 0)
+        container["Hub"] = hubs
+        search["MediaContainer"] = container
+        JellyfinRouteStub.routes["GET /hubs/search"] = (
+            200, try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: search), encoding: .utf8))
+        )
+        let results = try await makeClient().search(query: "title", limit: 3)
+        XCTAssertEqual(results.map(\.type), [.series, .series, .movie])
+    }
+}
+
+// MARK: - Episodes under a season or a show
+
+extension PlexClientBrowseTests {
+    /// Up Next asks a SEASON for its episodes: Plex's `/allLeaves` on a season
+    /// returns nothing, so seasons list `/children`; only a show uses `/allLeaves`.
+    func testEpisodesOfASeasonUseChildrenAndOfAShowUseAllLeaves() async throws {
+        JellyfinRouteStub.routes["GET /library/metadata/47782"] = (200, """
+        {"MediaContainer":{"size":1,"Metadata":[{"ratingKey":"47782","type":"season","title":"Season 1","index":1}]}}
+        """)
+        try route("GET /library/metadata/47781", fixture: "metadata-show")
+        try route("GET /library/metadata/47782/children", fixture: "children-episodes")
+        try route("GET /library/metadata/47781/allLeaves", fixture: "children-episodes")
+        let client = try makeClient()
+
+        let inSeason = try await client.getPlayerItems(
+            parentId: "47782", includeTypes: [.episode], sortBy: "IndexNumber", limit: 100
+        )
+        XCTAssertEqual(inSeason.items.count, 6)
+        _ = try only("/library/metadata/47782/children")
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/library/metadata/47782/allLeaves").isEmpty)
+
+        let inShow = try await client.getItems(
+            parentId: "47781", includeTypes: [.episode], sortBy: "ParentIndexNumber,IndexNumber", limit: 1, isPlayed: false
+        )
+        XCTAssertEqual(inShow.items.first?.type, .episode)
+        XCTAssertEqual(try only("/library/metadata/47781/allLeaves").query["unwatched"], "1")
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/library/metadata/47781/children").isEmpty)
+
+        // A random episode from a season comes from its children too.
+        _ = try await client.getRandomItem(parentId: "47782", itemTypes: [.episode])
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/library/metadata/47782/children").count, 2)
+        // A parent's type is looked up once.
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/library/metadata/47782").count, 1)
+    }
+}
+
 // MARK: - Watched-only filter
 
 extension PlexClientBrowseTests {
@@ -458,6 +516,18 @@ extension PlexClientBrowseTests {
         XCTAssertNil(request.query["unwatchedLeaves"])
     }
 
+    /// Task 15 carry: LibraryView's own type mapping for a show library
+    /// reaches Plex as `type=2`, which the Watched filter needs.
+    func testLibraryViewShowLibraryWatchedFilterSendsShowType() async throws {
+        try route("GET /library/sections/2/all", fixture: "section-movies-all")
+        _ = try await makeClient().getItems(
+            parentId: "plex-section-2", includeTypes: LibraryDetailView.includeTypes(for: "tvshows"), isPlayed: true
+        )
+        let request = try only("/library/sections/2/all")
+        XCTAssertEqual(request.query["type"], "2")
+        XCTAssertEqual(request.query["unwatchedLeaves"], "0")
+    }
+
     func testWatchedFilterForShowSection() async throws {
         try route("GET /library/sections/2/all", fixture: "section-movies-all")
         _ = try await makeClient().getItems(parentId: "plex-section-2", includeTypes: [.series], isPlayed: true)
@@ -469,6 +539,7 @@ extension PlexClientBrowseTests {
     }
 
     func testWatchedChildrenAreFilteredAndPagedLocally() async throws {
+        try route("GET /library/metadata/47781", fixture: "metadata-show")
         try routeEpisodes("GET /library/metadata/47781/allLeaves") { metadata in
             var metadata = metadata
             for index in [1, 3, 5] { metadata[index]["viewCount"] = 1 }

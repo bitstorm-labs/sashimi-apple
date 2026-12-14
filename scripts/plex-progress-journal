@@ -44,7 +44,8 @@ module PlexJournal
     Per journaled movie or episode (season/show entries are skipped; their
     episodes have their own entries):
       1. watched state: scrobble/unscrobble until viewCount matches
-      2. resume point: /:/progress back to viewOffsetMs (or cleared)
+      2. resume point: /:/progress back to viewOffsetMs. Clearing one pairs a
+         scrobble with an unscrobble instead (see below), keeping viewCount
       3. history: deletes this account's rows for the item viewed since
          sessionStart (minus 10 min clock skew) from the journal's device,
          plus the rows this script's own scrobbles added. Rows from any other
@@ -61,12 +62,16 @@ module PlexJournal
     journal" (client identifier sashimi-progress-journal). That is how it tells
     the history rows its own scrobbles add from everyone else's.
 
-    Not yet confirmed on a real server (Task 20 checks these before trusting
-    the paths that depend on them):
+    Checked on a real server (Task 20):
+      - /:/progress ignores a time under about 60 s (0, 1 s and 30 s left the
+        resume point; 200 s applied), so time=0 can't clear one. A scrobble
+        does: an unwatched item gets scrobble then unscrobble, a watched one
+        unscrobble then viewCount scrobbles. A journal resume point under
+        60 s can't be put back and shows MISMATCH; set it by hand.
+      - a manual /:/scrobble added no history row there.
+    Not yet confirmed:
       - whether /:/unscrobble removes pre-session history rows; the dry run
-        warns before unscrobbling a watched item (viewCount above the journal)
-      - whether /:/progress time=0 actually clears the resume point
-      - whether /:/scrobble's history row is attributed to this script's device
+        warns before unscrobbling a watched item
       - whether deleting a history row changes viewCount
     PLEX_TV_URL overrides https://plex.tv (tests only).
   HELP
@@ -279,10 +284,7 @@ module PlexJournal
     def plan_item(entry)
       rk = entry["ratingKey"]
       now = current(rk)
-      state = state_of(now)
-      actions = watched_actions(entry, state)
-      actions.each { |a| simulate(a, state) }
-      actions += offset_actions(entry, state)
+      actions = planned_actions(entry, state_of(now))
       rows = history_rows(rk, script_rows: false)
       Row.new(entry: entry, before: entry, now: now, actions: actions, deleted: rows.size, errors: truncation(rk))
     rescue HTTPError => e
@@ -293,9 +295,7 @@ module PlexJournal
       rk = entry["ratingKey"]
       row = Row.new(entry: entry, before: entry, actions: [], deleted: 0, kept: 0, errors: [])
       begin
-        state = state_of(current(rk))
-        watched_actions(entry, state).each { |a| send_action(rk, a, row) }
-        offset_actions(entry, state_of(current(rk))).each { |a| send_action(rk, a, row) }
+        planned_actions(entry, state_of(current(rk))).each { |a| send_action(rk, a, row) }
         delete_history(rk, row)
         row.errors.concat(truncation(rk))
       rescue HTTPError => e
@@ -313,7 +313,23 @@ module PlexJournal
       { count: meta["viewCount"].to_i, offset: meta["viewOffset"].to_i }
     end
 
-    # Scrobble adds one view; unscrobble clears views and the resume point.
+    # Every write for one item, from one read: the dry run prints this list
+    # and --apply sends exactly it. The offset step plans on the simulated
+    # state, which assumes the least of an unscrobble (see simulate).
+    def planned_actions(entry, state)
+      actions = watched_actions(entry, state)
+      actions.each { |a| simulate(a, state) }
+      offset = offset_actions(entry, state)
+      # A server may clear the resume point on unscrobble (unconfirmed), so a
+      # positive journal point is always written back after one.
+      want = entry["viewOffsetMs"].to_i
+      if want.positive? && actions.include?([:unscrobble]) && !offset.include?([:progress, want])
+        offset += [[:progress, want]]
+      end
+      actions + offset
+    end
+
+    # Scrobble adds one view; unscrobble clears views.
     def watched_actions(entry, state)
       want = entry["viewCount"]
       have = state[:count]
@@ -330,17 +346,26 @@ module PlexJournal
       actions + Array.new(gap) { [:scrobble] }
     end
 
+    # Clearing can't use /:/progress (Plex ignores a time under about 60 s);
+    # a scrobble clears the point, paired so viewCount ends where the
+    # journal has it. Neither order counts on an unscrobble clearing it.
     def offset_actions(entry, state)
       want = entry["viewOffsetMs"].to_i
       return [] if want == state[:offset]
       return [[:progress, want]] if want.positive?
 
-      entry["viewCount"].zero? ? [[:unscrobble]] : [[:progress, 0]]
+      count = entry["viewCount"]
+      return [[:scrobble], [:unscrobble]] if count.zero?
+      raise HTTPError, "clearing #{entry['ratingKey']}'s resume point needs #{count} scrobbles; restore it by hand" if count > MAX_SCROBBLES
+
+      [[:unscrobble]] + Array.new(count) { [:scrobble] }
     end
 
     def simulate(action, state)
       case action[0]
-      when :unscrobble then state.merge!(count: 0, offset: 0)
+      # Whether an unscrobble also clears the resume point is unconfirmed;
+      # assume it doesn't, so the plan never counts on it.
+      when :unscrobble then state[:count] = 0
       when :scrobble then state.merge!(count: state[:count] + 1, offset: 0)
       when :progress then state[:offset] = action[1]
       end
@@ -485,8 +510,8 @@ module PlexJournal
       rows.each do |r|
         next unless r.entry["viewCount"].positive? && r.actions&.include?([:unscrobble])
 
-        @out.puts "WARNING #{r.entry['ratingKey']}: unscrobbles a watched item (viewCount #{r.now['viewCount']} is above " \
-                  "the journal's #{r.entry['viewCount']}) and scrobbles it back. Until Task 20 confirms /:/unscrobble " \
+        @out.puts "WARNING #{r.entry['ratingKey']}: unscrobbles a watched item (journal viewCount " \
+                  "#{r.entry['viewCount']}) and scrobbles it back. Until a server confirms /:/unscrobble " \
                   "keeps pre-session history rows, check this item's history in Plex afterwards."
       end
       part_table(part_rows, plan: true)

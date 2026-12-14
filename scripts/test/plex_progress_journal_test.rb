@@ -27,7 +27,7 @@ TOKEN = "Tk9Zz8Yy7Xx6Ww5Vv4Uu"
 # is what keeps other rows.
 class FakePlex
   attr_reader :calls, :items, :history
-  attr_accessor :ignore_progress, :ignore_sort, :devices, :accounts, :root, :machine
+  attr_accessor :ignore_progress, :unscrobble_keeps_offset, :ignore_sort, :devices, :accounts, :root, :machine
 
   def initialize(page_size: 1000)
     @machine = MACHINE
@@ -136,13 +136,16 @@ class FakePlex
   def unscrobble(key)
     item = @items.fetch(key)
     item["viewCount"] = 0
-    item["viewOffset"] = nil
+    item["viewOffset"] = nil unless @unscrobble_keeps_offset
     item["lastViewedAt"] = nil
     nil
   end
 
+  # Like a real server: a time under about 60 s is ignored (task 20).
   def progress(key, time)
-    @items.fetch(key)["viewOffset"] = time.zero? ? nil : time unless @ignore_progress
+    return if @ignore_progress || time < 60_000
+
+    @items.fetch(key)["viewOffset"] = time
     nil
   end
 
@@ -221,6 +224,75 @@ class PlexProgressJournalTest < Minitest::Test
     assert_equal "stopped", progress["state"]
     assert_equal 0, plex.items["47673"]["viewCount"]
     assert_equal 120_000, plex.items["47673"]["viewOffset"]
+  end
+
+  # Plex ignores /:/progress time=0, so clearing a watched item's resume
+  # point unscrobbles and scrobbles back to the journal's count.
+  def test_clearing_resume_point_of_watched_item
+    plex = FakePlex.new
+    plex.add_item("10", view_count: 2, view_offset: 209_000)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 2) }))
+
+    assert ok, out
+    assert_equal ["/:/unscrobble", "/:/scrobble", "/:/scrobble"],
+                 plex.writes.reject { |c| c[0] == :delete }.map { |c| c[1] }
+    assert_equal 2, plex.items["10"]["viewCount"]
+    assert_nil plex.items["10"]["viewOffset"]
+  end
+
+  # An unwatched item: scrobble (clears the point), then unscrobble. Doesn't
+  # count on an unscrobble clearing the point, which no server has confirmed.
+  def test_clearing_resume_point_of_unwatched_item
+    plex = FakePlex.new
+    plex.unscrobble_keeps_offset = true
+    plex.add_item("10", view_count: 0, view_offset: 209_000)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 0) }))
+
+    assert ok, out
+    assert_equal ["/:/scrobble", "/:/unscrobble"], plex.writes.reject { |c| c[0] == :delete }.map { |c| c[1] }
+    assert_equal 0, plex.items["10"]["viewCount"]
+    assert_nil plex.items["10"]["viewOffset"]
+  end
+
+  # The dry run lists exactly the writes --apply sends, whether or not the
+  # server's unscrobble also clears the resume point (unconfirmed).
+  def test_dry_run_plan_is_exactly_what_apply_sends
+    [false, true].each do |keeps_offset|
+      make = lambda do
+        plex = FakePlex.new
+        plex.unscrobble_keeps_offset = keeps_offset
+        plex.add_item("10", view_count: 2, view_offset: 209_000)
+        plex
+      end
+      raw = journal(entries: { "10" => entry("10", view_count: 0) })
+
+      ok, out = run_restore(make.call, raw, apply: false)
+      assert ok, out
+      plan = out.lines.find { |l| l.start_with?("10 ") }.split("|").last.strip
+
+      plex = make.call
+      ok, out = run_restore(plex, raw)
+      assert ok, out
+      sent = plex.writes.reject { |c| c[0] == :delete }.map { |c| c[1].delete_prefix("/:/") }
+      assert_equal "unscrobble, scrobble, unscrobble", plan, "keeps_offset=#{keeps_offset}"
+      assert_equal %w[unscrobble scrobble unscrobble], sent, "keeps_offset=#{keeps_offset}"
+    end
+  end
+
+  # Re-review 2026-12-14: an unscrobble whose server also clears the resume point
+  # must not leave the journal's point lost when it already matched before.
+  def test_unscrobble_that_clears_the_offset_still_restores_the_journal_point
+    plex = FakePlex.new
+    plex.unscrobble_keeps_offset = false
+    plex.add_item("10", view_count: 2, view_offset: 209_000)
+
+    ok, out = run_restore(plex, journal(entries: { "10" => entry("10", view_count: 0, view_offset: 209_000) }))
+
+    assert ok, out
+    assert_equal 0, plex.items["10"]["viewCount"]
+    assert_equal 209_000, plex.items["10"]["viewOffset"]
   end
 
   def test_watched_count_above_journal_unscrobbles_then_scrobbles_back
@@ -593,7 +665,7 @@ class PlexProgressJournalTest < Minitest::Test
     assert_match(/plex-progress-journal-<machineIdentifier>\.json/, out)
     assert_match(/safe to re-run/, out)
     assert_match(/"Sashimi progress\s+journal"/, out)
-    assert_match(%r{/:/progress time=0 actually clears}, out)
+    assert_match(%r{/:/progress ignores a time under about 60 s}, out)
     assert_match(%r{/:/unscrobble removes pre-session history}, out)
     _out, err, status = Open3.capture3({ "PLEX_URL" => nil, "PLEX_TOKEN" => nil }, "ruby", SCRIPT, "restore", "x.json")
     refute status.success?

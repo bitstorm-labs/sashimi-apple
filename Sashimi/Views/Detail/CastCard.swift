@@ -4,6 +4,8 @@ import NukeUI
 struct CastCard: View {
     let person: PersonInfo
     let serverID: String?
+    /// False where person pages don't exist (Plex): no "show more" hint.
+    var opensPerson = true
     let action: () -> Void
     @FocusState private var isFocused: Bool
 
@@ -12,7 +14,7 @@ struct CastCard: View {
         let serverURL = serverID.flatMap { id in
             SessionManager.shared.servers.first(where: { $0.id == id })?.url
         } ?? SessionManager.shared.serverURL
-        return JellyfinClient.shared.personImageURL(
+        return SessionManager.shared.currentClient.personImageURL(
             personId: person.id,
             maxWidth: 200,
             tag: person.primaryImageTag,
@@ -83,6 +85,6 @@ struct CastCard: View {
         .focused($isFocused)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(person.displayRole.map { "\(person.name), \($0)" } ?? person.name)
-        .accessibilityHint("Show other movies and shows with this person")
+        .accessibilityHint(opensPerson ? "Show other movies and shows with this person" : "")
     }
 }

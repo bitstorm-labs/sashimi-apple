@@ -158,6 +158,9 @@ struct MobilePlexSettingsSection: View {
             Button(WatchlistText.reconnect) { start() }
         case .disconnect:
             Button(WatchlistText.disconnect, role: .destructive) { confirmDisconnect = true }
+        case .signOut:
+            // Only Apple TV's account row offers it; iOS keeps today's row.
+            EmptyView()
         }
     }
 

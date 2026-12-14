@@ -56,12 +56,24 @@ final class ChannelsViewModel: ObservableObject {
     @Published private(set) var offAirChannelIDs: Set<String> = []
 
     private let client: JellyfinClient
+    /// The active server's capabilities: no SashimiTV on Plex.
+    private let capabilities: @MainActor () -> ServerCapabilities
 
-    init(client: JellyfinClient? = nil) {
+    init(client: JellyfinClient? = nil,
+         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
         self.client = client ?? JellyfinClient.shared
+        self.capabilities = capabilities
     }
 
+    /// A server without SashimiTV (Plex) has no channels: empty, no request,
+    /// and not a failure.
     func load() async {
+        guard capabilities().channels else {
+            channels = []
+            cards = []
+            loadFailed = false
+            return
+        }
         isLoading = true
         loadFailed = false
         defer { isLoading = false }

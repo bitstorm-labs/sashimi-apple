@@ -323,13 +323,15 @@ struct MediaPosterButton: View {
                 )
             }
 
-            // Refresh metadata
-            Button {
-                Task {
-                    await refreshMetadata()
+            // Refresh metadata (Jellyfin only; Plex has none)
+            if SessionManager.shared.activeCapabilities.refreshMetadata {
+                Button {
+                    Task {
+                        await refreshMetadata()
+                    }
+                } label: {
+                    Label("Refresh Metadata", systemImage: "arrow.triangle.2.circlepath")
                 }
-            } label: {
-                Label("Refresh Metadata", systemImage: "arrow.triangle.2.circlepath")
             }
         }
     }
@@ -337,10 +339,10 @@ struct MediaPosterButton: View {
     private func toggleWatched() async {
         do {
             if item.userData?.played == true {
-                try await JellyfinClient.shared.markUnplayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
                 ToastManager.shared.show("Marked as unwatched", type: .success)
             } else {
-                try await JellyfinClient.shared.markPlayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
                 ToastManager.shared.show("Marked as watched", type: .success)
             }
         } catch {

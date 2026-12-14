@@ -69,10 +69,16 @@ enum PlexHTTP {
     /// never in the URL. `X-Plex-Client-Identifier` is the install's one
     /// plex.tv device identity, so plex.tv lists a single "Sashimi" device.
     static func headers(token: String?, defaults: UserDefaults) -> [String: String] {
+        headers(token: token, clientIdentifier: PlexClientIdentity.identifier(defaults: defaults))
+    }
+
+    /// The same headers for an identifier already read from
+    /// `PlexClientIdentity` (`PlexPinClient` holds it rather than defaults).
+    static func headers(token: String?, clientIdentifier: String) -> [String: String] {
         var headers: [String: String] = [
             "Accept": "application/json",
             "X-Plex-Product": PlexPinClient.product,
-            "X-Plex-Client-Identifier": PlexClientIdentity.identifier(defaults: defaults),
+            "X-Plex-Client-Identifier": clientIdentifier,
             "X-Plex-Version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         ]
         #if os(tvOS)

@@ -13,7 +13,7 @@ extension PlayMode {
 }
 
 extension DashboardTone {
-    var color: Color {
+    @MainActor var color: Color {
         switch self {
         case .ok, .added: return SashimiTheme.success
         case .warning: return SashimiTheme.accentSecondary

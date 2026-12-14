@@ -332,8 +332,19 @@ extension PlexClient {
         return url(path, query: [URLQueryItem(name: "X-Plex-Token", value: token)])
     }
 
+    /// A 404 means the transcode session is already gone, which is the
+    /// goal: after a rebuild the outgoing session's stopped timeline has
+    /// ended it (a real server answers 404 every time). Treating that as
+    /// success was chosen over skipping the stop when the stopped report
+    /// lands, because that report now runs without being awaited (it must
+    /// not hold up the rebuild), so the stop can't wait on its outcome.
     func stopActiveEncoding(playSessionId: String) async throws {
-        try await sendExpectingSuccess("\(Self.transcodePath)/stop", query: [("session", playSessionId)])
+        let path = "\(Self.transcodePath)/stop"
+        let (_, status) = try await send(path, query: [("session", playSessionId)])
+        guard (200..<300).contains(status) || status == 404 else {
+            logger.error("Plex \(path, privacy: .public) answered \(status)")
+            throw PlexError.httpStatus(status)
+        }
     }
 
     func getMediaSegments(itemId: String) async throws -> [MediaSegmentDto] {

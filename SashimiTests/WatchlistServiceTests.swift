@@ -113,9 +113,9 @@ final class WatchlistServiceTests: XCTestCase {
     }
 
     func testPlexConflictCarriesBothUsernames() async throws {
-        JellyfinRouteStub.routes["POST \(base)/Plex"] = (409, "{\"username\":\"marge\",\"newUsername\":\"chad\"}")
+        JellyfinRouteStub.routes["POST \(base)/Plex"] = (409, "{\"username\":\"marge\",\"newUsername\":\"plexuser\"}")
         let result = try await client().linkWatchlistPlex(token: "t", replace: false)
-        XCTAssertEqual(result, .conflict(currentUsername: "marge", newUsername: "chad"))
+        XCTAssertEqual(result, .conflict(currentUsername: "marge", newUsername: "plexuser"))
     }
 
     func testAnOlderPluginsConflictHasNoNewUsername() async throws {

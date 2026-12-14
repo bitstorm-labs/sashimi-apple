@@ -178,12 +178,12 @@ extension MediaDetailView {
     /// to whichever season now holds Next Up).
     private func reloadAfterSeasonWatchChange() async {
         guard isSeries else { return }
-        if let refreshed = try? await JellyfinClient.shared.getItem(itemId: item.id) {
+        if let refreshed = try? await SessionManager.shared.currentClient.getItem(itemId: item.id) {
             item = refreshed
             isWatched = refreshed.userData?.played ?? false
             hasProgress = refreshed.progressPercent > 0 && !isWatched
         }
-        if let reloaded = try? await JellyfinClient.shared.getSeasons(seriesId: item.id) {
+        if let reloaded = try? await SessionManager.shared.currentClient.getSeasons(seriesId: item.id) {
             seasons = reloaded
             selectedSeason = reloaded.first { $0.id == selectedSeason?.id } ?? selectedSeason
         }
@@ -200,7 +200,7 @@ extension MediaDetailView {
     func loadEpisodesForSeason(seriesId: String, season: BaseItemDto) async {
         isLoadingEpisodes = true
         do {
-            let loaded = try await JellyfinClient.shared.getEpisodes(seriesId: seriesId, seasonId: season.id)
+            let loaded = try await SessionManager.shared.currentClient.getEpisodes(seriesId: seriesId, seasonId: season.id)
             // Two quick tab presses race: if S1 resolves after S2 was selected,
             // assigning here would show S1's episodes under a highlighted S2
             // tab, and playing "S2E1" would start S1E1. Drop the stale result,
