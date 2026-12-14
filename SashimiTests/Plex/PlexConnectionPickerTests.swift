@@ -117,3 +117,45 @@ final class PlexConnectionPickerTests: XCTestCase {
         XCTAssertEqual(PlexConnectionPicker.eligible([conn("http://198.51.100.7:32400")]), [])
     }
 }
+
+// MARK: - A LAN address listed as remote (task 20)
+
+extension PlexConnectionPickerTests {
+    /// A server's own LAN address added as a custom connection comes back
+    /// from plex.tv as `local=false`, after the public one. Inside the remote
+    /// tier a plex.direct host that encodes a private IPv4 comes first.
+    func testPrivateAddressLeadsTheRemoteTier() {
+        let publicRemote = conn("https://198-51-100-7.f00dcafe.plex.direct:32400")
+        let lan = conn("https://192-168-1-20.f00dcafe.plex.direct:32400")
+        let ten = conn("https://10-0-0-5.f00dcafe.plex.direct:32400")
+        let carrier = conn("https://172-20-0-9.f00dcafe.plex.direct:32400")
+        let notPrivate = conn("https://172-32-0-9.f00dcafe.plex.direct:32400")
+        let ordered = PlexConnectionPicker.ordered([publicRemote, notPrivate, lan, ten, carrier, conn(local, local: true)])
+        XCTAssertEqual(ordered.map(\.uri.absoluteString), [
+            local, lan.uri.absoluteString, ten.uri.absoluteString, carrier.uri.absoluteString,
+            publicRemote.uri.absoluteString, notPrivate.uri.absoluteString
+        ])
+    }
+
+    func testPrivateRemoteBeatsPublicRemoteThatAnswersFirst() async {
+        let publicRemote = "https://198-51-100-7.f00dcafe.plex.direct:32400"
+        let lan = "https://192-168-1-20.f00dcafe.plex.direct:32400"
+        let p = picker([publicRemote: (0.01, true), lan: (0.3, true)], budget: 1.0)
+        let picked = await p.pick([conn(publicRemote), conn(lan)])
+        XCTAssertEqual(picked?.uri.absoluteString, lan)
+    }
+
+    func testPublicRemoteStillWinsWhenThePrivateOneIsDead() async {
+        let publicRemote = "https://198-51-100-7.f00dcafe.plex.direct:32400"
+        let lan = "https://192-168-1-20.f00dcafe.plex.direct:32400"
+        let p = picker([publicRemote: (0.01, true), lan: (0.05, false)], budget: 1.0)
+        let picked = await p.pick([conn(publicRemote), conn(lan)])
+        XCTAssertEqual(picked?.uri.absoluteString, publicRemote)
+    }
+
+    func testPrivateRuleNeverLetsHTTPIn() {
+        let lanHTTP = conn("http://192-168-1-20.f00dcafe.plex.direct:32400")
+        let publicRemote = conn("https://198-51-100-7.f00dcafe.plex.direct:32400")
+        XCTAssertEqual(PlexConnectionPicker.eligible([lanHTTP, publicRemote]), [publicRemote])
+    }
+}
