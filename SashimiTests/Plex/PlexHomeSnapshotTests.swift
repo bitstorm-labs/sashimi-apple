@@ -101,4 +101,24 @@ final class PlexHomeSnapshotTests: XCTestCase {
         XCTAssertNil(store.snapshot(for: "plex:server-1|account"))
         XCTAssertNotNil(store.snapshot(for: "plex:server-10|account"), "only that server's")
     }
+
+    /// Item 8's root cause: Home's loads ran one stage after another. The
+    /// hero row's per-library fetches now run while Continue Watching is
+    /// still loading, so a cold launch isn't the sum of every round trip.
+    func testHeroFetchesRunWhileContinueWatchingLoads() async throws {
+        let fake = try client(kind: .plex, server: "server-d")
+        let library = try decode(JellyfinLibrary.self, #"{"Id":"1","Name":"Movies","CollectionType":"movies"}"#)
+        let resume = try decode(BaseItemDto.self, #"{"Id":"m1","Name":"Movie","Type":"Movie","UserData":{"PlaybackPositionTicks":100}}"#)
+        await fake.configure {
+            $0.libraryViews = [library]
+            $0.resumeItems = [resume]
+            $0.holdResumeUntilLatest = true
+        }
+        let home = HomeViewModel(client: fake, hideStore: ContinueWatchingHideStore(defaults: defaults))
+        await home.loadContent()
+        let timedOut = await fake.holdTimedOut
+        XCTAssertFalse(timedOut, "the latest-media fetch started while Continue Watching was in flight")
+        XCTAssertEqual(home.continueWatchingItems.map(\.id), ["m1"])
+        XCTAssertEqual(home.libraries.map(\.id), ["1"])
+    }
 }
