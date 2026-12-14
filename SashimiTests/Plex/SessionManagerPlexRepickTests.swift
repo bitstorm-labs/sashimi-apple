@@ -150,4 +150,68 @@ extension SessionManagerPlexTests {
         let saved = try XCTUnwrap(manager.servers.first { $0.id == plex.id })
         XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
     }
+
+    // MARK: Review M5: what the refresh does with odd plex.tv answers
+
+    private func serveResources(_ entries: String) {
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, "[\(entries)]")
+    }
+
+    private func savedConnections(_ manager: SessionManager, _ plex: ServerConfig) -> [String]? {
+        manager.servers.first { $0.id == plex.id }?.plex?.connections.map(\.uri.absoluteString)
+    }
+
+    func testServerMissingFromPlexTVKeepsTheSavedList() async throws {
+        let setup = await jellyfinThenStalePlex()
+        serveResources("""
+        {"name":"Other","clientIdentifier":"another-machine","provides":"server","owned":true,"accessToken":"t",
+         "connections":[{"uri":"\(lanURI)","local":false,"relay":false}]}
+        """)
+        await setup.manager.switchServer(to: setup.plex.id)
+        await setup.manager.plexLaunchResolveTask?.value
+        XCTAssertEqual(savedConnections(setup.manager, setup.plex), [publicURI])
+        XCTAssertNil(setup.manager.reauthServer)
+    }
+
+    func testEmptyConnectionListKeepsTheSavedList() async throws {
+        let setup = await jellyfinThenStalePlex()
+        serveResources("""
+        {"name":"Home","clientIdentifier":"\(machineID)","provides":"server","owned":true,"accessToken":"plex-server-token",
+         "connections":[]}
+        """)
+        await setup.manager.switchServer(to: setup.plex.id)
+        await setup.manager.plexLaunchResolveTask?.value
+        XCTAssertEqual(savedConnections(setup.manager, setup.plex), [publicURI])
+        XCTAssertEqual(setup.manager.activeServer?.url.absoluteString, publicURI)
+    }
+
+    /// An http entry plex.tv lists beside https ones is saved but never
+    /// probed or picked: the token only travels over https.
+    func testHTTPEntryBesideHTTPSIsNeverProbed() async throws {
+        let setup = await jellyfinThenStalePlex()
+        let httpLAN = "http://192-168-1-20.f00dcafe.plex.direct:32400"
+        let probed = ProbedURLs()
+        setup.manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(500)) { uri in
+            probed.add(uri.absoluteString)
+            return true
+        }
+        serveResources("""
+        {"name":"Home","clientIdentifier":"\(machineID)","provides":"server","owned":true,"accessToken":"plex-server-token",
+         "connections":[{"uri":"\(httpLAN)","local":false,"relay":false},
+                        {"uri":"\(publicURI)","local":false,"relay":false}]}
+        """)
+        await setup.manager.switchServer(to: setup.plex.id)
+        await setup.manager.plexLaunchResolveTask?.value
+        XCTAssertEqual(savedConnections(setup.manager, setup.plex), [httpLAN, publicURI])
+        XCTAssertFalse(probed.all.contains(httpLAN))
+        XCTAssertEqual(setup.manager.activeServer?.url.absoluteString, publicURI)
+    }
+}
+
+/// URLs a fake probe was asked about.
+final class ProbedURLs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [String] = []
+    func add(_ url: String) { lock.withLock { urls.append(url) } }
+    var all: [String] { lock.withLock { urls } }
 }
