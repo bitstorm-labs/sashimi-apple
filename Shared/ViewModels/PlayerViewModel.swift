@@ -158,6 +158,10 @@ final class PlayerViewModel: ObservableObject {
     var nextEpisode: BaseItemDto? { transitionState.nextEpisode }
     var previousEpisode: BaseItemDto? { transitionState.previousEpisode }
 
+    /// An in-stream subtitle rendition waiting for its item's readyToPlay
+    /// (`applyPendingInStreamSubtitle`).
+    var pendingInStreamSubtitle: PendingInStreamSubtitle?
+
     /// Bumped whenever the player is rebuilt against a different asset, so
     /// views can refresh track menus that would otherwise describe the old one.
     @Published var tracksVersion = 0

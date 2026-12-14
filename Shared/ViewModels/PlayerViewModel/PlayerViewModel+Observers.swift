@@ -48,6 +48,7 @@ extension PlayerViewModel {
                     self.isPlayerReady = true
                     self.logTrackAvailability(for: observed)
                     self.applyPendingResumeSeekIfNeeded(generation: generation)
+                    self.applyPendingInStreamSubtitle(on: observed)
                 }
             }
         }
@@ -282,6 +283,8 @@ extension PlayerViewModel {
     func invalidatePlayerObservers() {
         statusObserver?.invalidate()
         statusObserver = nil
+        // A rendition chosen for the outgoing item can never apply.
+        pendingInStreamSubtitle = nil
         errorObserver?.invalidate()
         errorObserver = nil
         rateObserver?.invalidate()

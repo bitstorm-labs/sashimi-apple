@@ -9,7 +9,7 @@ import AVFoundation
 final class PlexInStreamSubtitleTests: XCTestCase {
     private func url(_ string: String) throws -> URL { try XCTUnwrap(URL(string: string)) }
 
-    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+    func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 
@@ -292,7 +292,7 @@ extension PlexInStreamSubtitleTests {
     /// An HLS multivariant playlist, optionally with one WebVTT rendition.
     /// Its variants don't say `CLOSED-CAPTIONS=NONE`, like Plex's, so
     /// AVFoundation adds a closed-caption option to the legible group.
-    private static func playlist(rendition: String?) -> String {
+    static func playlist(rendition: String?) -> String {
         let media = rendition.map { attributes in
             "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",\(attributes)URI=\"http://127.0.0.1:9/s/subs.m3u8\"\n"
         } ?? ""
@@ -302,7 +302,7 @@ extension PlexInStreamSubtitleTests {
             + "http://127.0.0.1:9/s/index.m3u8\n"
     }
 
-    private struct Picked {
+    struct Picked {
         let viewModel: PlayerViewModel
         let item: AVPlayerItem
         /// Kept alive: the asset holds its resource loader weakly.
@@ -311,7 +311,7 @@ extension PlexInStreamSubtitleTests {
 
     /// A Plex player whose item is `playlist`, served from memory, with the
     /// embedded English track picked.
-    private func pickEmbeddedEnglish(on playlist: String, codec: String = "srt") async throws -> Picked {
+    func pickEmbeddedEnglish(on playlist: String, codec: String = "srt", becomeReady: Bool = true) async throws -> Picked {
         let loader = try XCTUnwrap(HLSPlaylistResourceLoader(playlist: playlist))
         let item = AVPlayerItem(asset: loader.makeAsset())
         let viewModel = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
@@ -325,6 +325,9 @@ extension PlexInStreamSubtitleTests {
         let track = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 442_532 })
         viewModel.selectedSubtitleTrackId = track.id
         await viewModel.selectInStreamTextSubtitle(track)
+        // What the item status observer does at readyToPlay (an item from
+        // an in-memory playlist never gets there in a test).
+        if becomeReady { viewModel.applyPendingInStreamSubtitle(on: item) }
         return Picked(viewModel: viewModel, item: item, loader: loader)
     }
 

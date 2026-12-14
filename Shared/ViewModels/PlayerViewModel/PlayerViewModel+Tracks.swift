@@ -557,16 +557,46 @@ extension PlayerViewModel {
             failInStreamSubtitle(track, reason: subtitles.isEmpty ? "no-subtitle-rendition" : "no-matching-rendition", options: options.count)
             return
         }
-        let option = subtitles[index]
-        playerItem.select(option, in: group)
-        guard playerItem.currentMediaSelection.selectedMediaOption(in: group) == option else {
-            failInStreamSubtitle(track, reason: "selection-not-applied", options: options.count)
+        let pending = PendingInStreamSubtitle(
+            item: playerItem, group: group, option: subtitles[index], track: track, optionCount: options.count
+        )
+        // AVPlayer drops a legible selection made before the item is ready
+        // to play, though it reads back as applied: on a real Apple TV a pick
+        // made ~0.6 s early (every mid-play pick: the stream is rebuilt) never
+        // loaded its rendition. Until then the choice waits for the item's
+        // readyToPlay (`applyPendingInStreamSubtitle`).
+        guard playerItem.status == .readyToPlay else {
+            pendingInStreamSubtitle = pending
+            diag(.tracks, [
+                PlayerDiagnostics.field("phase", "in-stream-subtitle"),
+                PlayerDiagnostics.field("outcome", "waiting-for-ready"),
+                PlayerDiagnostics.field("legibleOptions", options.count)
+            ])
+            return
+        }
+        apply(pending)
+    }
+
+    /// The item status observer's readyToPlay: selects a rendition chosen
+    /// while `item` was loading, if it is still the item playing and the
+    /// track is still the pick.
+    func applyPendingInStreamSubtitle(on item: AVPlayerItem) {
+        guard let pending = pendingInStreamSubtitle, pending.item === item else { return }
+        pendingInStreamSubtitle = nil
+        guard player?.currentItem === item, selectedSubtitleTrackId == pending.track.id else { return }
+        apply(pending)
+    }
+
+    private func apply(_ pending: PendingInStreamSubtitle) {
+        pending.item.select(pending.option, in: pending.group)
+        guard pending.item.currentMediaSelection.selectedMediaOption(in: pending.group) == pending.option else {
+            failInStreamSubtitle(pending.track, reason: "selection-not-applied", options: pending.optionCount)
             return
         }
         diag(.tracks, [
             PlayerDiagnostics.field("phase", "in-stream-subtitle"),
             PlayerDiagnostics.field("outcome", "selected"),
-            PlayerDiagnostics.field("legibleOptions", options.count)
+            PlayerDiagnostics.field("legibleOptions", pending.optionCount)
         ])
     }
 
@@ -598,4 +628,13 @@ extension PlayerViewModel {
         loadAudioTracks()
         loadSubtitleTracks()
     }
+}
+
+/// A stream rendition chosen for `track` while `item` was still loading.
+struct PendingInStreamSubtitle {
+    let item: AVPlayerItem
+    let group: AVMediaSelectionGroup
+    let option: AVMediaSelectionOption
+    let track: SubtitleTrackOption
+    let optionCount: Int
 }
