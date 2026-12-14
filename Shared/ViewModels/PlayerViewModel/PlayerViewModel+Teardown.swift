@@ -130,8 +130,8 @@ extension PlayerViewModel {
         // anything else gets the persisted Settings preference.
         if let item = currentItem {
             trackMemory.remember(
-                itemID: item.id,
-                seriesID: item.seriesId,
+                key: trackMemoryKey(item.id),
+                seriesKey: item.seriesId.map(trackMemorySeriesKey),
                 subtitle: sessionSubtitlePreference,
                 audio: sessionAudioPreference
             )
@@ -190,7 +190,7 @@ extension PlayerViewModel {
     private static func stopActiveEncoding(
         playSessionID: String,
         reason: PlayerDiagnostics.TeardownReason,
-        client: JellyfinClient,
+        client: any PlayerServerClient,
         tag: String
     ) async {
         let context = [PlayerDiagnostics.field("vm", tag), PlayerDiagnostics.field("reason", reason.rawValue)]

@@ -34,7 +34,11 @@ extension PlayerViewModel {
         // default (the #341/#342 Auto-cap work). An unexplained transcode is
         // almost always this value, and it was previously only visible in the
         // JellyfinClient log, disconnected from the play attempt it belonged to.
-        if effectiveBitrate == nil {
+        // Adaptive Auto (measured caps, constrained retries, upward
+        // renegotiation) is Jellyfin-only. On Plex, Auto sends no cap and
+        // Plex's own decision call picks the stream.
+        let adaptiveQuality = client.capabilities.adaptiveQuality
+        if effectiveBitrate == nil, adaptiveQuality {
             // Auto on a remote server whose probe hasn't landed: wait briefly
             // rather than lock the session to the unmeasured default. A later
             // item or quality change reads the measured cap either way.
@@ -124,7 +128,7 @@ extension PlayerViewModel {
         // (no transcodingUrl, or cap >= source), so a wired/fast client keeps
         // native 4K; explicit quality picks and forceTranscode are untouched.
         var requestedBitrateCap: Int?
-        if effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
+        if adaptiveQuality, effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
            let source = playbackInfo.mediaSources?.first,
            source.transcodingUrl?.isEmpty == false,
            let override = PlaybackSelection.constrainedAutoOverride(
@@ -153,8 +157,9 @@ extension PlayerViewModel {
             noteLoadProgress()
         }
 
-        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? bandwidth.cap
-        activeCapIsUnmeasuredDefault = effectiveBitrate == nil && !bandwidth.isMeasured
+        // Plex reports no Auto cap (0): its Auto stream is uncapped (nil).
+        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)
+        activeCapIsUnmeasuredDefault = adaptiveQuality && effectiveBitrate == nil && !bandwidth.isMeasured
 
         guard let mediaSource = playbackInfo.mediaSources?.first else {
             diagFailure(.playbackInfoResponse, [

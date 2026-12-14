@@ -20,7 +20,7 @@ class SubtitleManager: ObservableObject {
     @Published var currentCue: SubtitleCue?
     @Published var isLoading = false
 
-    private var cues: [SubtitleCue] = []
+    private(set) var cues: [SubtitleCue] = []
     // The observer token is stored together with a strong reference to the
     // player it was created on: removeTimeObserver must be called on that
     // exact player (calling it on a different player throws
@@ -43,7 +43,7 @@ class SubtitleManager: ObservableObject {
 
         do {
             let contents = try String(contentsOf: fileURL, encoding: .utf8)
-            cues = parseWebVTT(contents)
+            cues = Self.parseWebVTT(contents)
             return true
         } catch {
             logger.error("Failed to read downloaded subtitles at \(fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -64,63 +64,95 @@ class SubtitleManager: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    /// The Jellyfin subtitle request for one track, or nil when the server or
-    /// its credential is unknown. A saved `serverID` uses that server's own
-    /// scoped token (with the legacy fallback); no `serverID` uses the active
-    /// server and the unscoped legacy token. The token travels in a header,
-    /// never in the URL.
+    /// The request for one track, or nil when the server or its credential
+    /// is unknown. The token travels in a header, never in the URL.
+    ///
+    /// - A saved Plex server: that server's client builds it.
+    /// - A saved Jellyfin server: its own URL and scoped token (with the
+    ///   legacy fallback).
+    /// - No saved `serverID`: the active server. On Plex its client; on
+    ///   Jellyfin the active URL and the unscoped legacy token.
+    ///
+    /// The Jellyfin branches resolve the credential exactly as before the
+    /// seam and build through `JellyfinClient.subtitleRequest`, the same
+    /// builder the client's own `subtitleRequest` uses.
     static func subtitleRequest(
         itemId: String,
         subtitleIndex: Int,
+        mediaSourceId: String? = nil,
         serverID: String?,
         sessionManager: SessionManager
-    ) -> URLRequest? {
+    ) async -> URLRequest? {
         let serverURL: URL?
         let accessToken: String?
         if let serverID,
            let server = sessionManager.servers.first(where: { $0.id == serverID }) {
+            if server.kind == .plex {
+                let client = sessionManager.makeMediaClient(for: serverID)
+                return await client?.subtitleRequest(itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex)
+            }
             serverURL = server.url
             accessToken = sessionManager.token(for: server, allowLegacyFallback: true)
+        } else if sessionManager.activeServer?.kind == .plex {
+            return await sessionManager.currentClient.subtitleRequest(
+                itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex
+            )
         } else {
             serverURL = sessionManager.serverURL
             accessToken = KeychainHelper.get(forKey: "accessToken")
         }
         guard let serverURL, let accessToken else { return nil }
-
-        let url = serverURL
-            .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
-        var request = URLRequest(url: url)
-        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
-        return request
+        return JellyfinClient.subtitleRequest(
+            serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex
+        )
     }
 
+    /// The session subtitle downloads go through: the app's shared one, which
+    /// carries its certificate-trust policy. Tests substitute a stubbed one.
+    var urlSession: () async -> URLSession = { await JellyfinClient.shared.urlSession }
+
+    /// - Parameter client: the client to ask; nil resolves it from `serverID`
+    ///   (see `subtitleClient`).
     /// - Returns: whether the server returned subtitles for the track.
     @discardableResult
-    func loadSubtitles(itemId: String, subtitleIndex: Int, serverID: String? = nil) async -> Bool {
+    func loadSubtitles(
+        itemId: String,
+        subtitleIndex: Int,
+        mediaSourceId: String? = nil,
+        serverID: String? = nil,
+        client: (any PlayerServerClient)? = nil
+    ) async -> Bool {
         isLoading = true
         currentCue = nil
         cues = []
 
-        guard let request = Self.subtitleRequest(
-            itemId: itemId,
-            subtitleIndex: subtitleIndex,
-            serverID: serverID,
-            sessionManager: SessionManager.shared
-        ) else {
+        let request: URLRequest?
+        if let client {
+            request = await client.subtitleRequest(itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex)
+        } else {
+            request = await Self.subtitleRequest(
+                itemId: itemId,
+                subtitleIndex: subtitleIndex,
+                mediaSourceId: mediaSourceId,
+                serverID: serverID,
+                sessionManager: SessionManager.shared
+            )
+        }
+        guard let request else {
             isLoading = false
             return false
         }
 
         do {
-            let session = await JellyfinClient.shared.urlSession
+            let session = await urlSession()
             let (data, response) = try await session.data(for: request)
-            guard let vttContent = Self.vttText(from: data, response: response) else {
+            guard let text = Self.vttText(from: data, response: response) else {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? -1
                 logger.error("Subtitle request for item \(itemId, privacy: .public) index \(subtitleIndex) returned HTTP \(status)")
                 isLoading = false
                 return false
             }
-            cues = parseWebVTT(vttContent)
+            cues = Self.parseSubtitleText(text)
         } catch {
             // Subtitle loading failed — no subtitles will be shown
             logger.error("Failed to load subtitles for item \(itemId, privacy: .public) index \(subtitleIndex): \(error.localizedDescription, privacy: .public)")
@@ -130,6 +162,24 @@ class SubtitleManager: ObservableObject {
 
         isLoading = false
         return true
+    }
+
+    /// WebVTT (Jellyfin's `Stream.vtt`, downloads) or SRT (a Plex sidecar
+    /// from `/library/streams/{id}` arrives as the file itself).
+    static func parseSubtitleText(_ text: String) -> [SubtitleCue] {
+        let head = text.drop(while: { $0 == "\u{FEFF}" || $0.isWhitespace })
+        return head.hasPrefix("WEBVTT") ? parseWebVTT(text) : parseSRT(text)
+    }
+
+    /// SRT cues: the same blocks as WebVTT, but numbered and with comma
+    /// decimal separators in the timestamps ("00:00:01,500").
+    static func parseSRT(_ text: String) -> [SubtitleCue] {
+        let normalized = text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
+            .map { line in line.contains("-->") ? line.replacingOccurrences(of: ",", with: ".") : line }
+            .joined(separator: "\n")
+        return parseWebVTT(normalized)
     }
 
     func clear() {
@@ -185,7 +235,7 @@ class SubtitleManager: ObservableObject {
         }
     }
 
-    private func parseWebVTT(_ content: String) -> [SubtitleCue] {
+    static func parseWebVTT(_ content: String) -> [SubtitleCue] {
         var result: [SubtitleCue] = []
         let lines = content.components(separatedBy: .newlines)
 
@@ -232,7 +282,7 @@ class SubtitleManager: ObservableObject {
         return result
     }
 
-    private func parseTimestampLine(_ line: String) -> (Double, Double)? {
+    private static func parseTimestampLine(_ line: String) -> (Double, Double)? {
         // Format: "00:00:02.294 --> 00:00:04.046 region:subtitle line:90%"
         let parts = line.components(separatedBy: "-->")
         guard parts.count >= 2 else { return nil }
@@ -246,7 +296,7 @@ class SubtitleManager: ObservableObject {
         return (start, end)
     }
 
-    private func parseTimestamp(_ str: String) -> Double? {
+    private static func parseTimestamp(_ str: String) -> Double? {
         // Format: "00:00:02.294" or "00:02.294"
         let parts = str.components(separatedBy: ":")
         guard parts.count >= 2 else { return nil }

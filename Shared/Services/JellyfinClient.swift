@@ -3436,6 +3436,13 @@ extension JellyfinClient {
     /// `X-Emby-Token`, never in the URL. Nil without a server or token.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) -> URLRequest? {
         guard let serverURL, let accessToken else { return nil }
+        return Self.subtitleRequest(serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex)
+    }
+
+    /// The one builder of that request, for a known server and token.
+    /// `SubtitleManager` uses it for the credential it resolves itself, so a
+    /// subtitle load never has to construct a client (and its URLSessions).
+    nonisolated static func subtitleRequest(serverURL: URL, accessToken: String, itemId: String, subtitleIndex: Int) -> URLRequest {
         let url = serverURL
             .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
         var request = URLRequest(url: url)

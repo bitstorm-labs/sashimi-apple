@@ -23,12 +23,23 @@ final class HomeViewModel: ObservableObject {
     /// view's confirmation toast (and its Undo).
     @Published var removalNotice: ContinueWatchingRemovalNotice?
 
-    private let client: JellyfinClient
+    /// Read on every load, not once at init: the view model outlives a
+    /// server switch (`@StateObject`), and Home must follow the active server.
+    private let clientProvider: @MainActor () -> any MediaLibraryClient
+    private var client: any MediaLibraryClient { clientProvider() }
     private let hideStore: ContinueWatchingHideStore
 
-    init(client: JellyfinClient = .shared, hideStore: ContinueWatchingHideStore = .shared) {
-        self.client = client
+    init(
+        clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
+        hideStore: ContinueWatchingHideStore = .shared
+    ) {
+        self.clientProvider = clientProvider
         self.hideStore = hideStore
+    }
+
+    /// Always this one client (tests, and screens tied to one server).
+    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore = .shared) {
+        self.init(clientProvider: { client }, hideStore: hideStore)
     }
 
     /// When Home last loaded successfully, so a return to Home (or to the
@@ -61,6 +72,7 @@ final class HomeViewModel: ObservableObject {
         error = nil
 
         do {
+            let client = self.client
             async let libraryViews = client.getLibraryViews()
             continueWatchingItems = try await loadContinueWatching()
             libraries = try await libraryViews.filter { isMediaLibrary($0) }
@@ -92,10 +104,11 @@ final class HomeViewModel: ObservableObject {
     }
 
     private func hideScope() async -> String? {
-        ContinueWatchingHideStore.scope(serverURL: await client.currentServerURL, userId: await client.currentUserId)
+        await ContinueWatchingHideStore.scope(for: client)
     }
 
     private func loadUnfilteredContinueWatching() async throws -> [BaseItemDto] {
+        let client = self.client
         if let row = try? await client.getContinueWatching() {
             return row.filter(\.isPlayable)
         }
@@ -176,7 +189,7 @@ final class HomeViewModel: ObservableObject {
                 imageType = "Backdrop"
             }
 
-            guard let imageURL = JellyfinClient.shared.syncImageURL(
+            guard let imageURL = client.syncImageURL(
                 itemId: imageId,
                 imageType: imageType,
                 maxWidth: 1920,

@@ -242,11 +242,14 @@ final class PlaybackReportDelivery {
     static let shared = PlaybackReportDelivery()
 
     private let store: PlaybackReportStore
+    private let injectedSessionManager: SessionManager?
+    private var sessionManager: SessionManager { injectedSessionManager ?? .shared }
     private var isFlushing = false
     private var inFlightReportIDs = Set<UUID>()
 
-    init(store: PlaybackReportStore? = nil) {
+    init(store: PlaybackReportStore? = nil, sessionManager: SessionManager? = nil) {
         self.store = store ?? PlaybackReportStore.shared
+        self.injectedSessionManager = sessionManager
     }
 
     @discardableResult
@@ -330,11 +333,13 @@ final class PlaybackReportDelivery {
         isFlushing = true
         defer { isFlushing = false }
 
-        await SessionManager.shared.restoreSession()
+        await sessionManager.restoreSession()
 
         for report in store.reports {
+            // The report's own server: a scoped JellyfinClient, or that Plex
+            // server's PlexClient (ratingKeys repeat across Plex servers).
             guard !report.serverID.isEmpty,
-                  let client = SessionManager.shared.makeClient(for: report.serverID) else {
+                  let client = sessionManager.makeMediaClient(for: report.serverID) else {
                 continue
             }
             _ = await deliver(report, using: client)

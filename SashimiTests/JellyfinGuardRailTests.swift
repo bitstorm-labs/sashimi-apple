@@ -122,9 +122,10 @@ final class JellyfinGuardRailTests: XCTestCase {
         )
 
         // Scoped: the saved server's own URL and token.
-        let scoped = try XCTUnwrap(SubtitleManager.subtitleRequest(
+        let scopedRequest = await SubtitleManager.subtitleRequest(
             itemId: "i", subtitleIndex: 3, serverID: "sub1", sessionManager: manager
-        ))
+        )
+        let scoped = try XCTUnwrap(scopedRequest)
         XCTAssertEqual(scoped.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
         XCTAssertEqual(scoped.value(forHTTPHeaderField: "X-Emby-Token"), "scoped-tok")
 
@@ -138,20 +139,23 @@ final class JellyfinGuardRailTests: XCTestCase {
             initialActiveServerId: server.id,
             initialDefaultServerId: server.id
         )
-        XCTAssertNil(SubtitleManager.subtitleRequest(
+        let borrowed = await SubtitleManager.subtitleRequest(
             itemId: "i", subtitleIndex: 3, serverID: "sub2", sessionManager: twoServers
-        ))
+        )
+        XCTAssertNil(borrowed)
 
         // Unscoped: the active server's URL and the legacy token. Activating the
         // server populates the manager's URL the way a real sign-in does.
         let signedOut = SessionManager(restoreOnLaunch: false, initialServers: [server])
-        XCTAssertNil(SubtitleManager.subtitleRequest(
+        let signedOutRequest = await SubtitleManager.subtitleRequest(
             itemId: "i", subtitleIndex: 3, serverID: nil, sessionManager: signedOut
-        ), "no active server, no unscoped request")
+        )
+        XCTAssertNil(signedOutRequest, "no active server, no unscoped request")
         await signedOut.switchServer(to: server.id)
-        let unscoped = try XCTUnwrap(SubtitleManager.subtitleRequest(
+        let unscopedRequest = await SubtitleManager.subtitleRequest(
             itemId: "i", subtitleIndex: 3, serverID: nil, sessionManager: signedOut
-        ))
+        )
+        let unscoped = try XCTUnwrap(unscopedRequest)
         XCTAssertEqual(unscoped.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
         XCTAssertEqual(unscoped.value(forHTTPHeaderField: "X-Emby-Token"), "scoped-tok", "activation mirrors the server's token into the legacy slot")
         XCTAssertFalse(unscoped.url?.absoluteString.contains("tok") ?? true, "the token never goes into the URL")

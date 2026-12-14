@@ -23,7 +23,7 @@ struct SmartPosterImage: View {
         guard currentIndex < itemIds.count, currentTypeIndex < imageTypes.count else { return nil }
         let itemId = itemIds[currentIndex]
         let type = imageTypes[currentTypeIndex]
-        return JellyfinClient.shared.syncImageURL(
+        return SessionManager.shared.currentClient.syncImageURL(
             itemId: itemId,
             imageType: type,
             maxWidth: maxWidth,

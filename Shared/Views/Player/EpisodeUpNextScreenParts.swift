@@ -69,7 +69,7 @@ extension EpisodeUpNextScreen {
         }
         return candidates.compactMap { itemID, type in
             itemID.flatMap {
-                JellyfinClient.shared.syncImageURL(
+                SessionManager.shared.currentClient.syncImageURL(
                     itemId: $0,
                     imageType: type,
                     maxWidth: role == .thumbnail

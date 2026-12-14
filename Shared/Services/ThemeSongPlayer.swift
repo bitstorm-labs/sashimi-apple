@@ -148,14 +148,20 @@ final class ThemeSongPlayer: ObservableObject {
         #endif
     }
 
-    init(timings: ThemeSongTimings = ThemeSongTimings()) {
+    /// - Parameter currentClient: the active server's client, read on each
+    ///   call so it follows a server switch; `JellyfinClient.shared` whenever
+    ///   a Jellyfin server is active.
+    init(
+        timings: ThemeSongTimings = ThemeSongTimings(),
+        currentClient: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient }
+    ) {
         self.timings = timings
         self.resolver = { seriesId in
-            let themes = try await JellyfinClient.shared.getThemeSongs(itemId: seriesId)
+            let themes = try await currentClient().getThemeSongs(itemId: seriesId)
             return themes.first?.id
         }
         self.urlBuilder = { themeId in
-            await JellyfinClient.shared.getAudioStreamURL(itemId: themeId)
+            await currentClient().getAudioStreamURL(itemId: themeId)
         }
     }
 

@@ -438,6 +438,7 @@ extension PlayerViewModel {
                 loaded = await subtitleManager.loadSubtitles(
                     itemId: item.id,
                     subtitleIndex: track.index,
+                    mediaSourceId: currentMediaSource?.id,
                     serverID: serverID
                 )
             }
