@@ -84,14 +84,14 @@ extension PlexProgressTests {
     func testUnsavedResumePointIsWritten() async throws {
         try routeMovieReads(viewCounts: [1, 1], viewOffsets: [nil, nil])
         let client = try await makeClient()
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1")
+        try await stopAndConfirm(client, ticks: 6_000_000_000, session: "session-1")
         XCTAssertEqual(progressWrites, ["600000"])
     }
 
     func testSavedResumePointNeedsNothingMore() async throws {
         try routeMovieReads(viewCounts: [1, 1], viewOffsets: [nil, 595_000])
         let client = try await makeClient()
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1")
+        try await stopAndConfirm(client, ticks: 6_000_000_000, session: "session-1")
         XCTAssertEqual(progressWrites, [])
     }
 
@@ -100,8 +100,8 @@ extension PlexProgressTests {
     func testShortOrNearlyFinishedStopsWriteNoResumePoint() async throws {
         try routeMovieReads(viewCounts: [1, 1, 1], viewOffsets: [nil, nil, nil])
         let client = try await makeClient()
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 300_000_000, playSessionId: "session-1")
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 80_000_000_000, playSessionId: "session-2")
+        try await stopAndConfirm(client, ticks: 300_000_000, session: "session-1")
+        try await stopAndConfirm(client, ticks: 80_000_000_000, session: "session-2")
         XCTAssertEqual(progressWrites, [])
     }
 
@@ -112,7 +112,7 @@ extension PlexProgressTests {
     func testZeroDurationSendsTheRealTimeAndNoDuration() async throws {
         JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = (200, try metadataBody("metadata-movie", ["duration": 0]))
         let client = try await makeClient()
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 24_000_000_000, playSessionId: "session-1")
+        try await stopAndConfirm(client, ticks: 24_000_000_000, session: "session-1")
         let sent = try XCTUnwrap(timelines().last)
         XCTAssertEqual(sent.query["time"], "2400000")
         XCTAssertNil(sent.query["duration"])
@@ -134,7 +134,7 @@ extension PlexProgressTests {
     private func startThenStop(at ticks: Int64) async throws -> PlexClient {
         let client = try await makeClient()
         try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: "session-1")
+        try await stopAndConfirm(client, ticks: ticks, session: "session-1")
         return client
     }
 
@@ -195,7 +195,7 @@ extension PlexProgressTests {
         _ = try? await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "play-2", playMethod: "Transcode")
         JellyfinRouteStub.routes["GET /:/timeline"] = (200, "")
 
-        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 85_800_000_000, playSessionId: "play-2")
+        try await stopAndConfirm(client, ticks: 85_800_000_000, session: "play-2")
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1, "count unchanged since play 2's load")
     }
 }

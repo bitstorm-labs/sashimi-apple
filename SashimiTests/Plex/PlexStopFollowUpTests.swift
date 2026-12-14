@@ -1,0 +1,100 @@
+import XCTest
+@testable import Sashimi
+
+// The check after a stopped timeline (the resume point short of the watched
+// threshold, the play count past it) is durable: the stopped report stays
+// queued until it lands, and a retry sends only the check, never the stopped
+// timeline again (#942, review m2/n3).
+extension PlexProgressTests {
+    func stopReport(ticks: Int64, session: String = "session-1", createdAt: Date = Date()) -> PendingPlaybackReport {
+        PendingPlaybackReport(
+            serverID: "server-machine-1", itemID: movie, playSessionID: session,
+            kind: .stopped, positionTicks: ticks, createdAt: createdAt
+        )
+    }
+
+    func movieRead(viewCount: Int?, viewOffset: Int?) throws -> (Int, String) {
+        (200, try metadataBody("metadata-movie", ["viewCount": viewCount, "viewOffset": viewOffset]))
+    }
+
+    private var progressTimes: [String?] { JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] } }
+
+    /// A stop at 10 min whose resume-point read fails stays queued; the next
+    /// delivery reads again and writes the point once.
+    @MainActor
+    func testFailedResumeReadIsRetriedOnTheNextDelivery() async throws {
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = [
+            try movieRead(viewCount: 0, viewOffset: nil), (500, ""), try movieRead(viewCount: 0, viewOffset: nil)
+        ]
+        let client = try await makeClient()
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+
+        let accepted = await delivery.sendStopped(stopReport(ticks: 6_000_000_000), client: client)
+        XCTAssertTrue(accepted, "the stopped timeline itself was accepted")
+        XCTAssertEqual(store.reports.count, 1, "kept until the resume point is confirmed")
+        XCTAssertEqual(progressTimes, [])
+
+        await delivery.deliver(try XCTUnwrap(store.reports.first), using: client)
+        XCTAssertTrue(store.reports.isEmpty)
+        XCTAssertEqual(timelines().count, 1, "the stopped timeline isn't sent again")
+        XCTAssertEqual(progressTimes, ["600000"])
+    }
+
+    /// A failed `/:/progress` stays queued and lands on the next delivery,
+    /// also through a client made after a relaunch (nothing cached).
+    @MainActor
+    func testFailedResumeWriteIsRetriedOnceByAFreshClient() async throws {
+        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = try movieRead(viewCount: 0, viewOffset: nil)
+        JellyfinRouteStub.sequences["GET /:/progress"] = [(500, ""), (200, "")]
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+
+        await delivery.sendStopped(stopReport(ticks: 6_000_000_000), client: try await makeClient())
+        XCTAssertEqual(store.reports.count, 1)
+
+        let relaunched = PlaybackReportDelivery(store: PlaybackReportStore(defaults: defaults))
+        let queued = try XCTUnwrap(relaunched.store.reports.first)
+        await relaunched.deliver(queued, using: try await makeClient())
+        XCTAssertTrue(relaunched.store.reports.isEmpty)
+        XCTAssertEqual(timelines().count, 1, "the stopped timeline isn't sent again")
+        XCTAssertEqual(progressTimes, ["600000", "600000"], "one failed write, then one that landed")
+    }
+
+    /// A credits stop whose scrobble fails stays queued and counts the play
+    /// once on the next delivery.
+    @MainActor
+    func testFailedCreditsScrobbleIsRetriedOnce() async throws {
+        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = try movieRead(viewCount: 0, viewOffset: nil)
+        JellyfinRouteStub.sequences["GET /:/scrobble"] = [(500, ""), (200, "")]
+        let client = try await makeClient()
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+
+        await delivery.sendStopped(stopReport(ticks: 80_000_000_000), client: client)
+        XCTAssertEqual(store.reports.count, 1, "kept until the play is counted")
+
+        await delivery.deliver(try XCTUnwrap(store.reports.first), using: client)
+        await delivery.flushQueued(using: client)
+        XCTAssertTrue(store.reports.isEmpty)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 2, "one failed, one counted the play")
+        XCTAssertEqual(timelines().map { $0.query["state"] }, ["playing", "stopped"])
+    }
+}
+
+extension PlaybackReportDelivery {
+    /// Test helper: delivers every queued report with one client, as `flush`
+    /// does with the session's clients.
+    func flushQueued(using client: any PlaybackReportingClient) async {
+        for report in store.reports { await deliver(report, using: client) }
+    }
+}
+
+extension PlexProgressTests {
+    /// A stopped report as the delivery sends it: the timeline, then its check.
+    func stopAndConfirm(_ client: PlexClient, ticks: Int64, session: String) async throws {
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session)
+        try await client.confirmPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session)
+    }
+}

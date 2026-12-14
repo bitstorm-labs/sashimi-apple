@@ -25,7 +25,9 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     var createdAt: Date
     /// Completion is a two-request Jellyfin operation. Persisting the first
     /// phase prevents a retry from sending the stopped event again after it
-    /// already succeeded but the mark-played request failed.
+    /// already succeeded but the mark-played request failed. A `.stopped`
+    /// report uses it the same way: its stopped request was accepted and only
+    /// `confirmPlaybackStopped` is left.
     var completionStoppedDelivered: Bool
     var completionMarkedPlayed: Bool
     /// The server refused the completion's stopped report for good, so it
@@ -218,12 +220,21 @@ protocol PlaybackReportingClient: Sendable {
     /// at playback start) answers false, so one natural end is one play
     /// rather than two; one that can't tell answers true.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool
+    /// What a server needs once it has accepted a stopped report: Plex checks
+    /// that the resume point (short of the watched threshold) or the play
+    /// (past it) landed, since its stopped timeline doesn't always save them.
+    /// Throws to keep the report queued; the next delivery retries only this,
+    /// never the stopped report itself.
+    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws
 }
 
 extension PlaybackReportingClient {
     /// Jellyfin and test fakes: the stopped report never marks the item
     /// played, so a completion always sends `markPlayed`.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool { true }
+
+    /// Jellyfin and test fakes: the stopped report is all there is.
+    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {}
 }
 
 extension JellyfinClient: PlaybackReportingClient {}
@@ -316,19 +327,20 @@ final class PlaybackReportDelivery {
         })
     }
 
-    /// - Returns: whether the server accepted the report.
+    /// - Returns: whether the server accepted the stopped report. Its
+    /// follow-up check (`confirmPlaybackStopped`) may still be queued.
     @discardableResult
     func sendStopped(
         _ report: PendingPlaybackReport,
         client: any PlaybackReportingClient
     ) async -> Bool {
-        await send(report, client: client, action: { client in
-            try await client.reportPlaybackStopped(
-                itemId: report.itemID,
-                positionTicks: report.positionTicks,
-                playSessionId: report.playSessionID
-            )
-        })
+        guard !report.serverID.isEmpty else {
+            return await sendStoppedWithoutServer(report, client: client)
+        }
+        let stored = store.enqueue(report)
+        guard inFlightReportIDs.insert(stored.id).inserted else { return false }
+        defer { inFlightReportIDs.remove(stored.id) }
+        return await deliverStopped(stored, using: client)
     }
 
     func sendCompletion(
@@ -383,6 +395,9 @@ final class PlaybackReportDelivery {
     ) async -> Bool {
         guard inFlightReportIDs.insert(report.id).inserted else { return false }
         defer { inFlightReportIDs.remove(report.id) }
+        if report.kind == .stopped {
+            return await deliverStopped(report, using: client)
+        }
 
         do {
             switch report.kind {
@@ -401,11 +416,7 @@ final class PlaybackReportDelivery {
                     playSessionId: report.playSessionID
                 )
             case .stopped:
-                try await client.reportPlaybackStopped(
-                    itemId: report.itemID,
-                    positionTicks: report.positionTicks,
-                    playSessionId: report.playSessionID
-                )
+                return await deliverStopped(report, using: client)
             case .completion:
                 try await deliverCompletion(report, using: client)
             }
