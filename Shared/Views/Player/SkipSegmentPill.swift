@@ -30,9 +30,10 @@ struct SkipSegmentPill: View {
     let countdown: SkipSegmentCountdown
     /// The server's accent (SashimiTheme.accent / MobileColors.accent).
     let accent: Color
-    /// Text and glyph colour over the solid fill once the pill is focused
-    /// (white on purple, dark on Plex gold). Unfocused, and over the unfilled
-    /// part, the text sits on the dark pill and stays white.
+    /// The accent's text colour (`ServerAccent.foreground`): white on
+    /// Jellyfin purple, dark on Plex gold. The glyph, label and time are all
+    /// drawn in it, focused or not, so none of them is ever split across the
+    /// fill edge in two colours.
     var foreground: Color = .white
     let metrics: SkipSegmentPillMetrics
 
@@ -62,35 +63,16 @@ struct SkipSegmentPill: View {
         .accessibilityLabel(countdown.accessibilityLabel)
     }
 
-    /// Whether the label is drawn in two parts: only while focused with a
-    /// foreground other than white (Plex gold). Otherwise (Jellyfin, or
-    /// unfocused) it is the single white label it always was.
-    static func splitsLabel(foreground: Color, isHighlighted: Bool) -> Bool {
-        isHighlighted && foreground != .white
+    /// Whether the pill sits on a light track: a dark foreground (Plex gold)
+    /// can't be read on the dark pill, so the whole pill is tinted in the
+    /// accent and the sweep fills it solid. A white foreground (Jellyfin)
+    /// keeps the dark pill it always had.
+    static func usesLightTrack(foreground: Color) -> Bool {
+        foreground != .white
     }
 
     @ViewBuilder private var labelLayers: some View {
-        if Self.splitsLabel(foreground: foreground, isHighlighted: isHighlighted) {
-            // Focused, the fill is solid: the label over it takes the
-            // accent's foreground and the rest stays white on the dark pill.
-            // The two masks don't overlap, so no glyph is drawn twice.
-            label(.white)
-                .mask(alignment: .leading) { fractionMask(filled: false) }
-                .overlay { label(foreground).mask(alignment: .leading) { fractionMask(filled: true) } }
-        } else {
-            label(.white)
-        }
-    }
-
-    /// The filled part of the pill (`filled`) or the rest of it.
-    private func fractionMask(filled: Bool) -> some View {
-        GeometryReader { proxy in
-            let edge = proxy.size.width * countdown.fractionElapsed
-            Rectangle()
-                .frame(width: filled ? edge : max(proxy.size.width - edge, 0))
-                .offset(x: filled ? 0 : edge)
-                .animation(.linear(duration: Self.tick), value: countdown.fractionElapsed)
-        }
+        label(Self.usesLightTrack(foreground: foreground) ? foreground : .white)
     }
 
     private func label(_ color: Color) -> some View {
@@ -110,15 +92,23 @@ struct SkipSegmentPill: View {
     }
 
     private var background: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(.ultraThinMaterial)
-                .environment(\.colorScheme, .dark)
-            Capsule()
-                .fill(Color(red: 20 / 255, green: 18 / 255, blue: 28 / 255).opacity(0.7))
+        let lightTrack = Self.usesLightTrack(foreground: foreground)
+        return ZStack(alignment: .leading) {
+            if lightTrack {
+                // A pale wash of the accent: the dark text reads on it, and
+                // the solid sweep over it still shows the time left.
+                Capsule().fill(Color(white: 0.94))
+                Capsule().fill(accent.opacity(0.45))
+            } else {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .environment(\.colorScheme, .dark)
+                Capsule()
+                    .fill(Color(red: 20 / 255, green: 18 / 255, blue: 28 / 255).opacity(0.7))
+            }
             GeometryReader { proxy in
                 Rectangle()
-                    .fill(accent.opacity(isHighlighted ? 1 : 0.55))
+                    .fill(accent.opacity(isHighlighted || lightTrack ? 1 : 0.55))
                     .frame(width: proxy.size.width * countdown.fractionElapsed)
                     .animation(.linear(duration: Self.tick), value: countdown.fractionElapsed)
             }
