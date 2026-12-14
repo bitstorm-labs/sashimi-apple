@@ -188,6 +188,22 @@ final class PlexInStreamSubtitleTests: XCTestCase {
         }
     }
 
+    /// Fix wave item 8: the request-time pick uses the same audio-language
+    /// hint as `applyPreferredSubtitles`, so with no language match it asks
+    /// for the forced track for the audio, the one the player will select.
+    func testRequestTimePickTakesTheForcedTrackForTheAudio() async throws {
+        let streams = try decode([MediaStream].self, """
+        [{"Type":"Audio","Index":10,"Codec":"aac","Language":"jpn","IsDefault":true},
+         {"Type":"Subtitle","Index":20,"Codec":"srt","Language":"eng","DisplayTitle":"English","IsExternal":false,"IsDefault":true},
+         {"Type":"Subtitle","Index":30,"Codec":"srt","Language":"jpn","DisplayTitle":"Japanese (Forced)","IsExternal":false,
+          "IsForced":true}]
+        """)
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        try await withSubtitleSettings(enabled: true, language: "ger") {
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, 30)
+        }
+    }
+
     func testPreferenceSelectsAnEmbeddedTrackTheStreamAlreadyCarries() async throws {
         let fake = FakeMediaServerClient(kind: .plex)
         let plex = PlayerViewModel(client: fake)

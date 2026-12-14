@@ -283,23 +283,23 @@ final class PlaybackSelectionTests: XCTestCase {
         // #717: direct play and a remux deliver the file's own video, so a
         // reading is the link's rate.
         XCTAssertTrue(PlaybackSelection.readingsMeasureLink(
-            isTranscode: false, transcodeReasons: nil, burnsInSubtitle: false, allowVideoStreamCopy: true))
+            isTranscode: false, transcodeReasons: nil, carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         XCTAssertTrue(PlaybackSelection.readingsMeasureLink(
             isTranscode: true, transcodeReasons: ["ContainerNotSupported", "AudioCodecNotSupported"],
-            burnsInSubtitle: false, allowVideoStreamCopy: true))
+            carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         // A re-encode, a burn-in or a copy-disallowed rebuild is encoder-paced.
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
             isTranscode: true, transcodeReasons: ["VideoCodecNotSupported"],
-            burnsInSubtitle: false, allowVideoStreamCopy: true))
+            carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
             isTranscode: true, transcodeReasons: ["ContainerBitrateExceedsLimit"],
-            burnsInSubtitle: false, allowVideoStreamCopy: true))
+            carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
             isTranscode: true, transcodeReasons: ["SubtitleCodecNotSupported"],
-            burnsInSubtitle: true, allowVideoStreamCopy: true))
+            carriesSubtitleInStream: true, allowVideoStreamCopy: true))
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
             isTranscode: true, transcodeReasons: ["ContainerNotSupported"],
-            burnsInSubtitle: false, allowVideoStreamCopy: false))
+            carriesSubtitleInStream: false, allowVideoStreamCopy: false))
     }
 
     func testHeldDownWifiStreamUpgradesOnceTheLinkProvesItself() {

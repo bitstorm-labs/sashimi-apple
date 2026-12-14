@@ -249,7 +249,7 @@ extension PlayerViewModel {
         readingsMeasureLink = PlaybackSelection.readingsMeasureLink(
             isTranscode: mediaSource.transcodingUrl?.isEmpty == false,
             transcodeReasons: mediaSource.transcodeReasons,
-            burnsInSubtitle: tracks.carriesSubtitleInStream,
+            carriesSubtitleInStream: tracks.carriesSubtitleInStream,
             allowVideoStreamCopy: allowVideoStreamCopy
         )
         videoResolution = mediaSource.videoResolution
@@ -351,7 +351,7 @@ extension PlayerViewModel {
             },
             burnsIn: subtitleTravelsInStream
         )
-        if let index = preferredInStreamTextSubtitle(in: streams) {
+        if let index = preferredInStreamTextSubtitle(in: streams, audioStreamIndex: request.audioStreamIndex) {
             request.subtitleStreamIndex = index
         }
         request.clearsStoredSubtitle = clearsStoredSubtitle
@@ -363,13 +363,18 @@ extension PlayerViewModel {
     /// can carry (a segmented WebVTT rendition, no re-encode). It is asked for
     /// in the first request, so "subtitles on" holds without a rebuild;
     /// `applyPreferredSubtitles` then selects it. Never a burn-in, and never
-    /// on Jellyfin (its text tracks are sideloaded VTT).
-    private func preferredInStreamTextSubtitle(in streams: [MediaStream]) -> Int? {
+    /// on Jellyfin (its text tracks are sideloaded VTT). The audio-language
+    /// hint matches `playingAudioLanguageHint` (the requested audio stream,
+    /// else the first), so both picks land on the same forced track.
+    private func preferredInStreamTextSubtitle(in streams: [MediaStream], audioStreamIndex: Int?) -> Int? {
+        let audio = streams.filter { $0.type == "Audio" }
+        let audioLanguage = (audio.first { $0.index == audioStreamIndex } ?? audio.first)?.language
         guard client.kind == .plex, sessionSubtitlePreference == nil, playbackSettings.subtitlesEnabled,
               let preferred = PlaybackSelection.preferredSubtitleStream(
                 from: streams.filter { $0.type == "Subtitle" },
                 preferredLanguage: playbackSettings.preferredSubtitleLanguage,
                 subtitlesEnabled: true,
+                audioLanguage: audioLanguage,
                 burnsIn: subtitleBurnsIn
               ),
               subtitleTravelsInStream(preferred) else { return nil }

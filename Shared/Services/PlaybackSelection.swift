@@ -334,11 +334,13 @@ enum PlaybackSelection {
     /// remux. A live re-encode or a subtitle burn-in hands out segments no
     /// faster than the encoder makes them, so its readings are encode speed
     /// times stream bitrate -- floors, not the link's rate.
+    /// `carriesSubtitleInStream`: the stream carries a subtitle (a burn-in,
+    /// or on Plex an in-stream text rendition), so it is not a plain copy.
     static func readingsMeasureLink(
-        isTranscode: Bool, transcodeReasons: [String]?, burnsInSubtitle: Bool, allowVideoStreamCopy: Bool
+        isTranscode: Bool, transcodeReasons: [String]?, carriesSubtitleInStream: Bool, allowVideoStreamCopy: Bool
     ) -> Bool {
         guard isTranscode else { return true }
-        return !burnsInSubtitle && allowVideoStreamCopy && !reencodesVideo(transcodeReasons)
+        return !carriesSubtitleInStream && allowVideoStreamCopy && !reencodesVideo(transcodeReasons)
     }
 
     /// Viewer-facing bitrate: "20 Mbps", "9.5 Mbps", "720 kbps".
