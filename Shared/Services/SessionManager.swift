@@ -327,6 +327,10 @@ final class SessionManager: ObservableObject {
     /// The launch re-resolve running behind the activation; tests await or
     /// cancel it.
     private(set) var plexLaunchResolveTask: Task<Void, Never>?
+    /// How long the background connection refresh waits for plex.tv
+    /// (settable so tests needn't wait 5 s).
+    var plexTVRefreshDeadline: Duration = .seconds(5)
+
     /// When each "serverID|failure" was last handled, for the 30 s debounce.
     private var plexFailureHandledAt: [String: Date] = [:]
 
@@ -1452,6 +1456,7 @@ extension SessionManager {
         mirrorPlexServerDefaults(server)
         await clientConfigurationMutex.unlock()
         await installPlexClient(for: server, token: token)
+        HomeSnapshots.shared.remember(serverID: server.id)
         #if os(tvOS)
         // Plex has no Top Shelf: drop the last Jellyfin account's rows now,
         // not only when Home next loads (it may never, offline).
@@ -1539,12 +1544,20 @@ extension SessionManager {
     /// is still active, surfaced with the same sign-in prompt the 401 path
     /// uses, rather than the account row, Watchlist link and Requests sign-in
     /// vanishing with no explanation.
+    ///
+    /// plex.tv gets `plexTVRefreshDeadline` (5 s): with the internet down and
+    /// the LAN up, its request would otherwise hold the pick for the full
+    /// 20 s request timeout. No answer in time keeps the saved list.
     private func refreshPlexConnections(serverID: String) async {
         guard plexAccountStore.token() != nil,
               let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
         let choices: [PlexServerChoice]
         do {
-            choices = try await plexAccountStore.servers()
+            guard let answered = try await plexTVServers(within: plexTVRefreshDeadline) else {
+                logger.info("plex.tv didn't answer the connection refresh in time; keeping the saved list")
+                return
+            }
+            choices = answered
         } catch PlexError.unauthorized {
             logger.info("plex.tv refused the Plex account token during a connection refresh; signed out of Plex")
             if !Task.isCancelled, activeServerId == serverID,
@@ -1565,6 +1578,21 @@ extension SessionManager {
         saveServers()
     }
 
+    /// plex.tv's server list, or nil when it doesn't answer within
+    /// `deadline` (the request is then cancelled).
+    private func plexTVServers(within deadline: Duration) async throws -> [PlexServerChoice]? {
+        let store = plexAccountStore
+        return try await withThrowingTaskGroup(of: [PlexServerChoice]?.self) { group in
+            group.addTask { @MainActor in try await store.servers() }
+            group.addTask {
+                try await Task.sleep(for: deadline)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return try await group.next().flatMap { $0 }
+        }
+    }
+
     private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {
         if let plexConnectionPicker { return plexConnectionPicker }
         return PlexConnectionPicker(probe: PlexConnectionPicker.identityProbe(
@@ -1575,6 +1603,7 @@ extension SessionManager {
     /// A removed server leaves nothing Plex behind.
     private func forgetPlexServerState(_ serverID: String) {
         PlexLiveAddresses.remove(for: serverID)
+        HomeSnapshots.shared.forget(serverID: serverID)
         if plexServerUnavailable?.id == serverID { plexServerUnavailable = nil }
         plexFailureHandledAt = plexFailureHandledAt.filter { !$0.key.hasPrefix("\(serverID)|") }
     }

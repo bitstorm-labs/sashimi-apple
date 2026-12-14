@@ -52,3 +52,77 @@ extension PlaybackReportDelivery {
         store.markCompletionPhase(id: updated.id, markedPlayed: true)
     }
 }
+
+extension PlaybackReportDelivery {
+    /// A stopped report in two phases, like a completion: the stopped request,
+    /// then the server's own check of what it saved (`confirmPlaybackStopped`).
+    /// The report stays queued until both land, and the first phase is
+    /// recorded as it succeeds, so suspending the app or a failed check never
+    /// loses a resume point or a play, and a retry doesn't send the stopped
+    /// report twice.
+    /// - Returns: whether the server accepted the stopped request (now or on
+    ///   an earlier attempt).
+    func deliverStopped(_ report: PendingPlaybackReport, using client: any PlaybackReportingClient) async -> Bool {
+        if !report.completionStoppedDelivered {
+            do {
+                try await client.reportPlaybackStopped(
+                    itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID
+                )
+            } catch {
+                settleFailed(report, error: error)
+                return false
+            }
+            store.markCompletionPhase(id: report.id, stoppedDelivered: true)
+        }
+        // Read from the store, not the snapshot: a later report may have
+        // superseded this one while its stopped request was in flight.
+        let current = store.reports.first { $0.id == report.id } ?? report
+        do {
+            try await client.confirmPlaybackStopped(
+                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
+                reportedAt: report.createdAt, superseded: current.superseded == true
+            )
+            removeCurrent(report)
+        } catch {
+            settleFailed(report, error: error)
+        }
+        return true
+    }
+
+    /// No server identity, so nothing to queue: both phases, best effort.
+    func sendStoppedWithoutServer(_ report: PendingPlaybackReport, client: any PlaybackReportingClient) async -> Bool {
+        do {
+            try await client.reportPlaybackStopped(
+                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID
+            )
+        } catch {
+            refusalLogger.error("Online stopped report failed without a server identity: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+        do {
+            try await client.confirmPlaybackStopped(
+                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
+                reportedAt: report.createdAt, superseded: false
+            )
+        } catch {
+            refusalLogger.error("Check after a stopped report failed without a server identity: \(error.localizedDescription, privacy: .public)")
+        }
+        return true
+    }
+
+    /// A refusal no retry can change drops the report; anything else keeps it.
+    private func settleFailed(_ report: PendingPlaybackReport, error: Error) {
+        if Self.isPermanentRejection(error) {
+            Self.logRefused(report, error: error)
+            removeCurrent(report)
+        } else {
+            refusalLogger.error(
+                "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
+
+    private func removeCurrent(_ report: PendingPlaybackReport) {
+        if let current = store.reports.first(where: { $0.id == report.id }) { store.remove(current) }
+    }
+}

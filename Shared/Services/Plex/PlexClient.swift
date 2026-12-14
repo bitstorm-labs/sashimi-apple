@@ -63,13 +63,15 @@ actor PlexClient: MediaServerClient {
     /// Each item's play count from its last lookup (0 when Plex gives none).
     var viewCounts: [String: Int] = [:]
 
-    /// The play count when playback of each item started (from `viewCounts`;
-    /// nil inside: not looked up yet), for `completionNeedsMarkPlayed`.
-    var playStartViewCounts: [String: Int?] = [:]
+    /// Each item's current play, from its start report: when it started, the
+    /// play count then (`completionNeedsMarkPlayed` and `confirmPlayCounted`
+    /// compare with it) and whether this play is already counted.
+    var plays: [String: PlexPlay] = [:]
 
-    /// Items whose current play is already counted (by a stop past the
-    /// watched threshold), so a natural end after it doesn't count it again.
-    var playsCounted: [String: Bool] = [:]
+    /// How often each item has been marked played (a natural end or
+    /// `markPlayed`) in this client's life, so a resume-point check that was
+    /// already reading can tell it must not write.
+    var playedMarks: [String: Int] = [:]
 
     /// The last timeline report sent, for the 10 s throttle.
     var lastTimeline: PlexTimelineMark?

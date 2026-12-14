@@ -121,6 +121,19 @@ final class ThemeSongPlayer: ObservableObject {
     /// an id can.
     var urlBuilder: (String) async -> URL?
 
+    /// Turns the theme's server URL into the URL the player opens: by default
+    /// the theme is downloaded once, in one request, and played from a local
+    /// file. Handed the server URL, AVPlayer fetched every theme three times
+    /// (a two-byte probe, the whole file, then its tail again, measured
+    /// against a local server), so each visit cost three requests on the
+    /// server. A download that isn't done in time, or is too large, streams
+    /// the server URL as before (see `ThemeSongDownload`). Nil is silence.
+    /// Cancelled with the visit. Overridden in tests.
+    var localCopy: (URL) async -> URL? = { url in await ThemeSongDownload.playableURL(for: url) }
+
+    /// The downloaded file the current theme plays, deleted at teardown.
+    private var playingFile: URL?
+
     /// Reports whether audio belonging to *another* app is already playing.
     /// A theme must never interrupt it (see the type's `AVAudioSession`
     /// note above).
@@ -226,7 +239,12 @@ final class ThemeSongPlayer: ObservableObject {
             }
             guard let url = await resolve(seriesId: seriesId) else { return }
             guard !Task.isCancelled, visit.currentSeriesId == seriesId else { return }
-            play(url: url)
+            guard let playable = await localCopy(url) else { return }
+            guard !Task.isCancelled, visit.currentSeriesId == seriesId else {
+                ThemeSongDownload.discard(playable)
+                return
+            }
+            play(url: playable)
         }
     }
 
@@ -264,6 +282,7 @@ final class ThemeSongPlayer: ObservableObject {
         // second `play()` before the first has torn down leaks the old
         // AVPlayer and its NotificationCenter/time-observer tokens forever.
         teardown()
+        if url.isFileURL { playingFile = url }
         activatePlaybackSessionIfNeeded()
         let item = AVPlayerItem(url: url)
         let p = AVPlayer(playerItem: item)
@@ -416,6 +435,8 @@ final class ThemeSongPlayer: ObservableObject {
         isEndingNaturally = false
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let playingFile { ThemeSongDownload.discard(playingFile) }
+        playingFile = nil
     }
 
     private func fade(to target: Float, over duration: TimeInterval, completion: (() -> Void)? = nil) {

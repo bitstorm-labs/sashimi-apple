@@ -35,6 +35,8 @@ actor FakeMediaServerClient: MediaServerClient {
     var continueWatching: [BaseItemDto]?
     var recentlyPlayedEpisodes: [BaseItemDto] = []
     var latestMedia: [BaseItemDto] = []
+    /// Per-library answers for `getLatestMedia`; `latestMedia` otherwise.
+    var latestByLibrary: [String: [BaseItemDto]] = [:]
     var searchResults: [BaseItemDto] = []
     var randomItem: BaseItemDto?
     var firstRegularEpisode: BaseItemDto?
@@ -51,6 +53,15 @@ actor FakeMediaServerClient: MediaServerClient {
     var bandwidth = JellyfinClient.BandwidthStatus(measuredBitrate: nil, cap: 0, isLocalServer: true, isWired: true)
     var subtitle: URLRequest?
     var playerItems = ItemsResponse(items: [], totalRecordCount: 0)
+    /// `getResumeItems` answers only once `getLatestMedia` has been called
+    /// (or after 2 s, noted in `holdTimedOut`): proves the two are in
+    /// flight together.
+    var holdResumeUntilLatest = false
+    private(set) var holdTimedOut = false
+    private var latestCalled = false
+    /// Libraries whose `getLatestMedia` doesn't answer until removed from
+    /// this set (or 5 s pass): a slow library.
+    var holdLatestFor: Set<String> = []
 
     init(kind: ServerKind = .plex, capabilities: ServerCapabilities? = nil, serverURL: URL? = nil, userId: String? = nil) {
         self.kind = kind
@@ -124,6 +135,11 @@ actor FakeMediaServerClient: MediaServerClient {
 
     func getResumeItems(limit: Int) async throws -> [BaseItemDto] {
         try record("getResumeItems(limit:\(limit))")
+        if holdResumeUntilLatest {
+            let deadline = Date().addingTimeInterval(2)
+            while !latestCalled, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+            holdTimedOut = !latestCalled
+        }
         return resumeItems
     }
 
@@ -140,11 +156,16 @@ actor FakeMediaServerClient: MediaServerClient {
     func getLatestMedia(
         parentId: String?, limit: Int, includeWatched: Bool, collectionType: String?, groupItems: Bool
     ) async throws -> [BaseItemDto] {
+        latestCalled = true
+        let heldSince = Date()
+        while let parentId, holdLatestFor.contains(parentId), Date().timeIntervalSince(heldSince) < 5 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         try record(
             "getLatestMedia(parentId:\(Self.text(parentId)) limit:\(limit) includeWatched:\(includeWatched) "
                 + "collectionType:\(Self.text(collectionType)) groupItems:\(groupItems))"
         )
-        return latestMedia
+        return parentId.flatMap { latestByLibrary[$0] } ?? latestMedia
     }
 
     func search(query: String, limit: Int) async throws -> [BaseItemDto] {

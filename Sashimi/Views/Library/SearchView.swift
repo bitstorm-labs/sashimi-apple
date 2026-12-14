@@ -7,6 +7,10 @@ final class SearchHistoryManager: ObservableObject {
     static let shared = SearchHistoryManager()
 
     @Published private(set) var recentSearches: [String] = []
+    /// The latest live search that found something, kept until the viewer
+    /// opens a result (`recordOpenedSearch`). Not saved: a query typed and
+    /// left is not a recent search.
+    private var lastSearchWithResults: String?
     private let maxHistory = 10
     private let userDefaultsKey = "searchHistory"
 
@@ -34,6 +38,24 @@ final class SearchHistoryManager: ObservableObject {
         }
 
         saveHistory()
+    }
+
+    /// The live search runs on every keystroke ("L", "LO", "LOV", "LOVE"),
+    /// so its queries are only noted here; `recordOpenedSearch` keeps the
+    /// one the viewer acted on.
+    func noteResults(for query: String, hasResults: Bool) {
+        lastSearchWithResults = hasResults ? query : nil
+    }
+
+    /// The query is cleared or the screen is left: nothing is noted any more.
+    func forgetNotedSearch() {
+        lastSearchWithResults = nil
+    }
+
+    /// A result of the latest search was opened: that search is a recent one.
+    func recordOpenedSearch() {
+        guard let query = lastSearchWithResults else { return }
+        addSearch(query)
     }
 
     func removeSearch(_ query: String) {
@@ -158,6 +180,7 @@ struct SearchView: View {
                 }
             }
         }
+        .onDisappear { historyManager.forgetNotedSearch() }
         .onExitCommand {
             if !searchText.isEmpty {
                 // Back clears the query before leaving the screen.
@@ -165,7 +188,9 @@ struct SearchView: View {
                 results = []
                 searchFailed = false
                 seerr.clear()
+                historyManager.forgetNotedSearch()
             } else {
+                historyManager.forgetNotedSearch()
                 onBackAtRoot?()
             }
         }
@@ -284,6 +309,7 @@ struct SearchView: View {
 
                     if seerr.isVisible {
                         SeerrSearchRow(title: seerr.sectionTitle, items: seerr.items) { item in
+                            historyManager.recordOpenedSearch()
                             seerrTarget = item.target
                         }
                     }
@@ -328,15 +354,17 @@ struct SearchView: View {
             from: serverResults,
             preferredServerID: activeServerID
         )
-        if !results.isEmpty {
-            historyManager.addSearch(searchText)
-        }
+        historyManager.noteResults(for: searchText, hasResults: !results.isEmpty)
         // After the library row is up: Seerr's row leaves out anything it
         // already shows.
         await seerr.search(query: searchText, library: serverResults.map(\.item))
+        if !Task.isCancelled, seerr.isVisible {
+            historyManager.noteResults(for: searchText, hasResults: true)
+        }
     }
 
     private func select(_ group: ServerMediaResultGroup) {
+        historyManager.recordOpenedSearch()
         if group.sources.count == 1, let source = group.sources.first {
             selectedSource = source
         } else {

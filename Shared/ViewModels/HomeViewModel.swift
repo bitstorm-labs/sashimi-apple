@@ -76,16 +76,33 @@ final class HomeViewModel: ObservableObject {
             // One client for the whole load: a server switch mid-load must not
             // mix two servers' rows.
             let client = self.client
-            async let libraryViews = client.getLibraryViews()
+            let snapshotKey = await HomeSnapshots.key(for: client)
+            showSnapshotIfEmpty(snapshotKey)
+            // Nothing below waits on more than it needs: the libraries and
+            // each one's latest items load while Continue Watching does, the
+            // library rows (which load their own items) go up as soon as the
+            // libraries are known, not when the slowest library's latest
+            // items arrive, and the row's names load while the hero waits for
+            // every library. One stage after another made a cold Plex Home
+            // the sum of every round trip.
+            let librariesTask = Task { try await client.getLibraryViews().filter(Self.isMediaLibrary) }
+            let latestTask = Task { await Self.latest(for: try await librariesTask.value, using: client) }
+            defer {
+                librariesTask.cancel()
+                latestTask.cancel()
+            }
             continueWatchingItems = try await loadContinueWatching(using: client)
-            libraries = try await libraryViews.filter { isMediaLibrary($0) }
+            let loadedLibraries = try await librariesTask.value
+            libraries = loadedLibraries
 
             #if os(tvOS)
             saveContinueWatchingForTopShelf(using: client)
             #endif
-            await loadContinueWatchingLibraryNames(using: client)
-            await loadHeroItems(using: client)
+            async let names: Void = loadContinueWatchingLibraryNames(using: client)
+            applyHeroItems((try? await latestTask.value) ?? [], libraries: loadedLibraries)
+            await names
             lastLoadedAt = now()
+            saveSnapshot(snapshotKey)
         } catch {
             self.error = error
         }
@@ -237,63 +254,6 @@ final class HomeViewModel: ObservableObject {
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
     #endif
-
-    /// One library's latest-media result, tagged with its position so the
-    /// concurrent fetches can be put back into the original library order.
-    private struct LibraryLatest {
-        let index: Int
-        let items: [BaseItemDto]
-    }
-
-    private func loadHeroItems(using client: any MediaLibraryClient) async {
-        var allHeroItems: [BaseItemDto] = []
-        var libraryNames: [String: String] = [:]
-        var libraryIds: [String: String] = [:]
-
-        // Concurrent, but collected in the ORIGINAL library order: the hero
-        // rotation should not reorder itself based on which server response
-        // happened to land first.
-        let perLibrary = await withTaskGroup(of: LibraryLatest?.self) { group in
-            for (index, library) in libraries.enumerated() {
-                group.addTask { [client] in
-                    do {
-                        let items = try await client.getLatestMedia(parentId: library.id, limit: 10, groupItems: false)
-                        return LibraryLatest(index: index, items: items)
-                    } catch {
-                        // Non-fatal: this library is just missing from the rotation
-                        return nil
-                    }
-                }
-            }
-            var out: [LibraryLatest] = []
-            for await result in group {
-                if let result { out.append(result) }
-            }
-            return out.sorted { $0.index < $1.index }
-        }
-
-        for entry in perLibrary {
-            let library = libraries[entry.index]
-            for item in entry.items {
-                libraryNames[item.id] = library.name
-                libraryIds[item.id] = library.id
-            }
-            allHeroItems.append(contentsOf: entry.items.prefix(5))
-        }
-
-        // Shuffled only on the FIRST load. Reshuffling on every refresh
-        // republished a reordered array while the view's currentIndex stayed
-        // put, so the hero cut to an unrelated title every 30 seconds,
-        // off-cadence from its own 6-second rotation -- and the .id(currentItem.id)
-        // change tore down and re-downloaded the backdrop each time.
-        if heroItems.isEmpty {
-            heroItems = allHeroItems.shuffled()
-        } else {
-            heroItems = allHeroItems
-        }
-        heroItemLibraryNames = libraryNames
-        heroItemLibraryIds = libraryIds
-    }
 
     func refresh() async {
         await loadContent()
@@ -448,7 +408,7 @@ final class HomeViewModel: ObservableObject {
         return dateFormatterNoFraction.date(from: dateString)
     }
 
-    private func isMediaLibrary(_ library: JellyfinLibrary) -> Bool {
+    nonisolated private static func isMediaLibrary(_ library: JellyfinLibrary) -> Bool {
         guard let collectionType = library.collectionType?.lowercased() else { return true }
         return ["movies", "tvshows", "music", "mixed", "homevideos"].contains(collectionType)
     }
@@ -465,6 +425,70 @@ private extension BaseItemDto {
     }
 }
 
+// MARK: - Hero row
+
+extension HomeViewModel {
+    /// One library's latest-media result, tagged with its position so the
+    /// concurrent fetches can be put back into the original library order.
+    private struct LibraryLatest: Sendable {
+        let index: Int
+        let items: [BaseItemDto]
+    }
+
+    /// Each library's latest items, concurrently but returned in the
+    /// ORIGINAL library order: the hero rotation should not reorder itself
+    /// based on which server response happened to land first.
+    nonisolated private static func latest(
+        for libraries: [JellyfinLibrary], using client: any MediaLibraryClient
+    ) async -> [LibraryLatest] {
+        await withTaskGroup(of: LibraryLatest?.self) { group in
+            for (index, library) in libraries.enumerated() {
+                group.addTask {
+                    do {
+                        let items = try await client.getLatestMedia(parentId: library.id, limit: 10, groupItems: false)
+                        return LibraryLatest(index: index, items: items)
+                    } catch {
+                        // Non-fatal: this library is just missing from the rotation
+                        return nil
+                    }
+                }
+            }
+            var out: [LibraryLatest] = []
+            for await result in group {
+                if let result { out.append(result) }
+            }
+            return out.sorted { $0.index < $1.index }
+        }
+    }
+
+    private func applyHeroItems(_ perLibrary: [LibraryLatest], libraries: [JellyfinLibrary]) {
+        var allHeroItems: [BaseItemDto] = []
+        var libraryNames: [String: String] = [:]
+        var libraryIds: [String: String] = [:]
+        for entry in perLibrary {
+            let library = libraries[entry.index]
+            for item in entry.items {
+                libraryNames[item.id] = library.name
+                libraryIds[item.id] = library.id
+            }
+            allHeroItems.append(contentsOf: entry.items.prefix(5))
+        }
+
+        // Shuffled only on the FIRST load. Reshuffling on every refresh
+        // republished a reordered array while the view's currentIndex stayed
+        // put, so the hero cut to an unrelated title every 30 seconds,
+        // off-cadence from its own 6-second rotation -- and the .id(currentItem.id)
+        // change tore down and re-downloaded the backdrop each time.
+        if heroItems.isEmpty {
+            heroItems = allHeroItems.shuffled()
+        } else {
+            heroItems = allHeroItems
+        }
+        heroItemLibraryNames = libraryNames
+        heroItemLibraryIds = libraryIds
+    }
+}
+
 // MARK: - Remove from Continue Watching (#742)
 
 extension HomeViewModel {
@@ -474,6 +498,8 @@ extension HomeViewModel {
     func removeFromContinueWatching(_ item: BaseItemDto) async -> ContinueWatchingRemovalReceipt? {
         let client = self.client
         continueWatchingItems.removeAll { $0.id == item.id }
+        // A switch away before the server answers must not bring it back.
+        await refreshSnapshot(using: client)
         let plan = ContinueWatchingRemoval.plan(for: item)
         var receipt = ContinueWatchingRemovalReceipt(item: item, plan: plan, hiddenEntry: nil)
 
@@ -540,5 +566,6 @@ extension HomeViewModel {
         saveContinueWatchingForTopShelf(using: client)
         #endif
         await loadContinueWatchingLibraryNames(using: client)
+        await refreshSnapshot(using: client)
     }
 }

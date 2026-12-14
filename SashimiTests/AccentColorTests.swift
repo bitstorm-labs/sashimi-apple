@@ -42,16 +42,11 @@ final class AccentColorTests: XCTestCase {
         assertRGB(SashimiTheme.accentForeground, 255, 255, 255)
     }
 
-    /// Jellyfin's focused pill (white foreground) and every unfocused pill
-    /// keep the single white label they always drew; only Plex's focused
-    /// pill is split.
-    func testSkipPillSplitsLabelOnlyForADarkForegroundWhileFocused() {
-        let jellyfin = ServerAccent.foreground(for: .jellyfin)
-        let plex = ServerAccent.foreground(for: .plex)
-        XCTAssertFalse(SkipSegmentPill.splitsLabel(foreground: jellyfin, isHighlighted: true))
-        XCTAssertFalse(SkipSegmentPill.splitsLabel(foreground: jellyfin, isHighlighted: false))
-        XCTAssertFalse(SkipSegmentPill.splitsLabel(foreground: plex, isHighlighted: false))
-        XCTAssertTrue(SkipSegmentPill.splitsLabel(foreground: plex, isHighlighted: true))
+    /// Only a dark accent foreground (Plex) needs the light track; Jellyfin
+    /// keeps its dark pill.
+    func testSkipPillUsesALightTrackOnlyForADarkForeground() {
+        XCTAssertFalse(SkipSegmentPill.usesLightTrack(foreground: ServerAccent.foreground(for: .jellyfin)))
+        XCTAssertTrue(SkipSegmentPill.usesLightTrack(foreground: ServerAccent.foreground(for: .plex)))
     }
 
     // MARK: - Helpers

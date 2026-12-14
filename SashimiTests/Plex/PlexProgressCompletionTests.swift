@@ -10,9 +10,10 @@ import XCTest
 
 extension PlexProgressTests {
     /// A completion short of Plex's threshold (credits skipped early, 70%):
-    /// the stop under 90% checks only the resume point (the count is not
-    /// confirmed there), and the completion, finding the play count where it
-    /// was at the start, counts the play with one scrobble.
+    /// the completion, finding the play count where it was at the start,
+    /// counts the play with one scrobble. Its stopped timeline writes no
+    /// resume point (the check after a stop is for stops, not completions;
+    /// the scrobble would clear it anyway).
     @MainActor
     func testCompletionShortOfThresholdScrobblesOnce() async throws {
         try routeMetadata()
@@ -29,8 +30,8 @@ extension PlexProgressTests {
         )
         XCTAssertEqual(timelines().map { $0.query["state"] }, ["playing", "stopped"])
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1)
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] }, ["6000000"],
-                       "under 90% the resume point is checked (the fixture has none)")
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0,
+                       "a completion writes no resume point before its scrobble")
         XCTAssertTrue(store.reports.isEmpty)
     }
 }

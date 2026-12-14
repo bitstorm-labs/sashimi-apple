@@ -10,7 +10,7 @@ struct HomeView: View {
     /// Hands focus to Home's default through the parent's rail-drift guard;
     /// used when "Hide Wrapped" removes the focused Wrapped row.
     var onFocusHomeDefault: (() -> Void)?
-    @StateObject private var viewModel = HomeViewModel()
+    @StateObject private var viewModel: HomeViewModel
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var channelsViewModel = ChannelsViewModel()
     @StateObject private var homeSettings = HomeScreenSettings.shared
@@ -211,6 +211,13 @@ struct HomeView: View {
             // rest of Home on it.
             await channelsViewModel.load()
             await keepChannelsCurrent()
+        }
+        .onChange(of: viewModel.libraries) { _, libraries in
+            // A row draws only once it has a config: follow the libraries as
+            // they're published, not when the whole load (the slowest
+            // library's latest items) ends. The call after loadContent stays
+            // for a load that published nothing new.
+            homeSettings.updateWithLibraries(libraries)
         }
         .onChange(of: viewModel.heroItems.count) { _, count in
             if count > 0 { onHeroReady?() }
@@ -453,6 +460,21 @@ extension HeroLayout {
     /// flush to the top edge with no feathered top, like the Roku hero: the
     /// 30pt inset (#636) plus the top feather read as a gap above the art.
     @MainActor static var tv: HeroLayout { HeroLayout(fadesImageTop: false, accent: SashimiTheme.accent) }
+}
+
+extension HomeView {
+    /// `viewModel`: tests only; the app always builds its own.
+    init(
+        focusNamespace: Namespace.ID? = nil,
+        onHeroReady: (() -> Void)? = nil,
+        onFocusHomeDefault: (() -> Void)? = nil,
+        viewModel: HomeViewModel? = nil
+    ) {
+        self.focusNamespace = focusNamespace
+        self.onHeroReady = onHeroReady
+        self.onFocusHomeDefault = onFocusHomeDefault
+        _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
+    }
 }
 
 #Preview {

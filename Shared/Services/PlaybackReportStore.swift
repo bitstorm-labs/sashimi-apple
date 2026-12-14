@@ -25,13 +25,21 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     var createdAt: Date
     /// Completion is a two-request Jellyfin operation. Persisting the first
     /// phase prevents a retry from sending the stopped event again after it
-    /// already succeeded but the mark-played request failed.
+    /// already succeeded but the mark-played request failed. A `.stopped`
+    /// report uses it the same way: its stopped request was accepted and only
+    /// `confirmPlaybackStopped` is left.
     var completionStoppedDelivered: Bool
     var completionMarkedPlayed: Bool
     /// The server refused the completion's stopped report for good, so it
     /// counted nothing and the play must be marked explicitly. Optional so
     /// reports persisted before it decode (nil = not refused).
     var completionStopRefused: Bool? // swiftlint:disable:this discouraged_optional_boolean
+    /// A `.stopped` report whose position is no longer the item's latest: a
+    /// later report for the same item was queued after it (a replay, a
+    /// rebuild's new session, the natural end).
+    /// Its check then writes no resume point from that position. Optional so
+    /// reports persisted before it decode (nil = not superseded).
+    var superseded: Bool? // swiftlint:disable:this discouraged_optional_boolean
 
     init(
         id: UUID = UUID(),
@@ -107,13 +115,27 @@ final class PlaybackReportStore {
             stored.completionStoppedDelivered = existing.completionStoppedDelivered
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
             stored.completionStopRefused = existing.completionStopRefused
+            stored.superseded = existing.superseded
             reports[index] = stored
         } else {
             reports.append(stored)
         }
+        markSupersededStops(by: stored)
         reports.sort { $0.createdAt < $1.createdAt }
         persist()
         return stored
+    }
+
+    /// Flags the queued stops of `report`'s item that came before it, so their
+    /// checks don't write an older resume point over what came after. Any
+    /// later report counts: its position (or the natural end) is newer.
+    private func markSupersededStops(by report: PendingPlaybackReport) {
+        for index in reports.indices {
+            let queued = reports[index]
+            guard queued.kind == .stopped, queued.serverID == report.serverID, queued.itemID == report.itemID,
+                  queued.deduplicationKey != report.deduplicationKey, queued.createdAt < report.createdAt else { continue }
+            reports[index].superseded = true
+        }
     }
 
     func update(_ report: PendingPlaybackReport) {
@@ -218,12 +240,29 @@ protocol PlaybackReportingClient: Sendable {
     /// at playback start) answers false, so one natural end is one play
     /// rather than two; one that can't tell answers true.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool
+    /// What a server needs once it has accepted a stopped report: Plex checks
+    /// that the resume point (short of the watched threshold) or the play
+    /// (past it) landed, since its stopped timeline doesn't always save them.
+    /// Throws to keep the report queued; the next delivery retries only this,
+    /// never the stopped report itself.
+    ///
+    /// `superseded`: a later report for the item exists, so no resume point
+    /// may be written from this one's position. `reportedAt`: when the stop
+    /// happened, so a server can tell a resume point saved after it.
+    func confirmPlaybackStopped(
+        itemId: String, positionTicks: Int64, playSessionId: String?, reportedAt: Date, superseded: Bool
+    ) async throws
 }
 
 extension PlaybackReportingClient {
     /// Jellyfin and test fakes: the stopped report never marks the item
     /// played, so a completion always sends `markPlayed`.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool { true }
+
+    /// Jellyfin and test fakes: the stopped report is all there is.
+    func confirmPlaybackStopped(
+        itemId: String, positionTicks: Int64, playSessionId: String?, reportedAt: Date, superseded: Bool
+    ) async throws {}
 }
 
 extension JellyfinClient: PlaybackReportingClient {}
@@ -316,19 +355,20 @@ final class PlaybackReportDelivery {
         })
     }
 
-    /// - Returns: whether the server accepted the report.
+    /// - Returns: whether the server accepted the stopped report. Its
+    /// follow-up check (`confirmPlaybackStopped`) may still be queued.
     @discardableResult
     func sendStopped(
         _ report: PendingPlaybackReport,
         client: any PlaybackReportingClient
     ) async -> Bool {
-        await send(report, client: client, action: { client in
-            try await client.reportPlaybackStopped(
-                itemId: report.itemID,
-                positionTicks: report.positionTicks,
-                playSessionId: report.playSessionID
-            )
-        })
+        guard !report.serverID.isEmpty else {
+            return await sendStoppedWithoutServer(report, client: client)
+        }
+        let stored = store.enqueue(report)
+        guard inFlightReportIDs.insert(stored.id).inserted else { return false }
+        defer { inFlightReportIDs.remove(stored.id) }
+        return await deliverStopped(stored, using: client)
     }
 
     func sendCompletion(
@@ -376,13 +416,18 @@ final class PlaybackReportDelivery {
         }
     }
 
+    /// Delivers the queued report as the store holds it now. A flush works
+    /// from a copy of the queue, and a live send may have delivered the
+    /// report (or a phase of it) since the copy was taken: a report that is
+    /// gone is skipped, and the stored phase flags are the ones that count.
     @discardableResult
     func deliver(
-        _ report: PendingPlaybackReport,
+        _ snapshot: PendingPlaybackReport,
         using client: any PlaybackReportingClient
     ) async -> Bool {
-        guard inFlightReportIDs.insert(report.id).inserted else { return false }
-        defer { inFlightReportIDs.remove(report.id) }
+        guard inFlightReportIDs.insert(snapshot.id).inserted else { return false }
+        defer { inFlightReportIDs.remove(snapshot.id) }
+        guard let report = store.reports.first(where: { $0.id == snapshot.id }) else { return false }
 
         do {
             switch report.kind {
@@ -401,11 +446,7 @@ final class PlaybackReportDelivery {
                     playSessionId: report.playSessionID
                 )
             case .stopped:
-                try await client.reportPlaybackStopped(
-                    itemId: report.itemID,
-                    positionTicks: report.positionTicks,
-                    playSessionId: report.playSessionID
-                )
+                return await deliverStopped(report, using: client)
             case .completion:
                 try await deliverCompletion(report, using: client)
             }
