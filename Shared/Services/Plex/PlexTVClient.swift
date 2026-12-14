@@ -24,16 +24,17 @@ struct PlexTVClient: Sendable {
     private static let userURL = URL(string: "https://plex.tv/api/v2/user")
     private static let resourcesURL = URL(string: "https://clients.plex.tv/api/v2/resources?includeHttps=1&includeRelay=1")
 
-    private let accountToken: String
-    private let defaults: UserDefaults
-    private let session: URLSession
+    /// Plex's headers with the account token, built once: holding them
+    /// rather than the (non-Sendable) `UserDefaults` keeps this Sendable.
+    private let headers: [String: String]
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "PlexTV")
 
     init(accountToken: String, defaults: UserDefaults = .standard) {
-        self.accountToken = accountToken
-        self.defaults = defaults
-        self.session = PlexHTTP.makeSession()
+        self.headers = PlexHTTP.headers(token: accountToken, defaults: defaults)
     }
+
+    /// `PlexHTTP.session`, read per request so a test's stub classes apply.
+    var session: URLSession { PlexHTTP.session }
 
     func user() async throws -> PlexAccount {
         let data = try await get(Self.userURL)
@@ -65,7 +66,7 @@ struct PlexTVClient: Sendable {
     private func get(_ url: URL?) async throws -> Data {
         guard let url else { throw PlexError.decoding }
         var request = URLRequest(url: url)
-        for (field, value) in PlexHTTP.headers(token: accountToken, defaults: defaults) {
+        for (field, value) in headers {
             request.setValue(value, forHTTPHeaderField: field)
         }
         do {

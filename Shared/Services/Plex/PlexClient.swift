@@ -35,7 +35,8 @@ actor PlexClient: MediaServerClient {
 
     let token: String
     let defaults: UserDefaults
-    let session: URLSession
+    /// `PlexHTTP.session`, read per request so a test's stub classes apply.
+    nonisolated var session: URLSession { PlexHTTP.session }
     /// Clock for the timeline throttle and journal (Task 11).
     let now: @Sendable () -> Date
     /// `randomIndex(n)` returns an index in `0..<n`; injected so tests can pick.
@@ -69,7 +70,7 @@ actor PlexClient: MediaServerClient {
         accountUUID: String,
         machineIdentifier: String,
         defaults: UserDefaults = .standard,
-        now: @escaping @Sendable () -> Date = Date.init,
+        now: @escaping @Sendable () -> Date = { Date() },
         randomIndex: @escaping @Sendable (Int) -> Int = { Int.random(in: 0..<$0) }
     ) {
         self.serverID = serverID
@@ -80,7 +81,6 @@ actor PlexClient: MediaServerClient {
         self.defaults = defaults
         self.now = now
         self.randomIndex = randomIndex
-        self.session = PlexHTTP.makeSession()
         PlexLiveAddresses.set(baseURL, for: serverID)
     }
 

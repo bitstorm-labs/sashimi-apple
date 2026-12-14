@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Failures of Plex requests, mapped from HTTP and transport outcomes.
 enum PlexError: LocalizedError, Equatable {
@@ -27,10 +28,31 @@ enum PlexError: LocalizedError, Equatable {
 
 /// Shared request plumbing for plex.tv and Plex Media Server calls.
 enum PlexHTTP {
-    /// Tests only: URLProtocol classes put in front of every session made afterwards.
+    /// Tests only: URLProtocol classes put in front of the session `session`
+    /// returns from then on.
     nonisolated(unsafe) static var testURLProtocolClasses: [AnyClass] = []
 
-    static func makeSession() -> URLSession {
+    /// One session per set of test protocol classes; the app only ever has
+    /// the empty set, so it builds exactly one.
+    private static let sessions = OSAllocatedUnfairLock<[[ObjectIdentifier]: URLSession]>(initialState: [:])
+
+    /// The one ephemeral session every Plex request goes through (plex.tv,
+    /// servers, `/identity` probes). Shared rather than made per client, so
+    /// short-lived clients (a refresh, a subtitle load, a report flush) leave
+    /// no session behind. Tests' `testURLProtocolClasses` still apply: a new
+    /// set of classes gets its own session.
+    static var session: URLSession {
+        let classes = testURLProtocolClasses
+        let key = classes.map { ObjectIdentifier($0) }
+        return sessions.withLock { cache in
+            if let session = cache[key] { return session }
+            let session = makeSession(protocolClasses: classes)
+            cache[key] = session
+            return session
+        }
+    }
+
+    private static func makeSession(protocolClasses: [AnyClass]) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 60
@@ -39,7 +61,7 @@ enum PlexHTTP {
         config.httpCookieAcceptPolicy = .never
         config.httpCookieStorage = nil
         config.urlCache = nil
-        config.protocolClasses = testURLProtocolClasses + (config.protocolClasses ?? [])
+        config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
         return URLSession(configuration: config)
     }
 

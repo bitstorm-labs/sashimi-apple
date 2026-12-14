@@ -525,8 +525,8 @@ extension SessionManagerPlexTests {
     func testIdentityProbeChecksMachineIdentifier() async throws {
         let body = #"{"MediaContainer":{"size":0,"machineIdentifier":"machine-1"}}"#
         JellyfinRouteStub.routes["GET /identity"] = (200, body)
-        let right = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", session: PlexHTTP.makeSession())
-        let wrong = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-2", session: PlexHTTP.makeSession())
+        let right = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", session: PlexHTTP.session)
+        let wrong = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-2", session: PlexHTTP.session)
         let rightAnswer = await right(url(localURI))
         let wrongAnswer = await wrong(url(localURI))
         XCTAssertTrue(rightAnswer)
@@ -542,7 +542,7 @@ extension SessionManagerPlexTests {
         JellyfinRouteStub.routes["GET /identity"] = (200, body)
         JellyfinRouteStub.routes["GET /slow/identity"] = (200, body)
         JellyfinRouteStub.delays["GET /slow/identity"] = 20
-        let probe = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", session: PlexHTTP.makeSession())
+        let probe = PlexConnectionPicker.identityProbe(machineIdentifier: "machine-1", session: PlexHTTP.session)
         let picker = PlexConnectionPicker(budget: .seconds(1), probe: probe)
         // The slow one is the better tier, so the picker waits out the budget,
         // takes the remote one, then must not wait 20 s for the local probe.

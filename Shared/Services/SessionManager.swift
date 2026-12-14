@@ -321,7 +321,6 @@ final class SessionManager: ObservableObject {
     var plexNow: () -> Date = Date.init
     /// When each "serverID|failure" was last handled, for the 30 s debounce.
     private var plexFailureHandledAt: [String: Date] = [:]
-    private lazy var plexProbeSession = PlexHTTP.makeSession()
 
     var activeServer: ServerConfig? {
         servers.first(where: { $0.id == activeServerId })
@@ -1415,7 +1414,7 @@ extension SessionManager {
     private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {
         if let plexConnectionPicker { return plexConnectionPicker }
         return PlexConnectionPicker(probe: PlexConnectionPicker.identityProbe(
-            machineIdentifier: machineIdentifier, session: plexProbeSession
+            machineIdentifier: machineIdentifier, session: PlexHTTP.session
         ))
     }
 
