@@ -28,6 +28,10 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     /// already succeeded but the mark-played request failed.
     var completionStoppedDelivered: Bool
     var completionMarkedPlayed: Bool
+    /// The server refused the completion's stopped report for good, so it
+    /// counted nothing and the play must be marked explicitly. Optional so
+    /// reports persisted before it decode (nil = not refused).
+    var completionStopRefused: Bool? // swiftlint:disable:this discouraged_optional_boolean
 
     init(
         id: UUID = UUID(),
@@ -102,6 +106,7 @@ final class PlaybackReportStore {
             stored.id = existing.id
             stored.completionStoppedDelivered = existing.completionStoppedDelivered
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
+            stored.completionStopRefused = existing.completionStopRefused
             reports[index] = stored
         } else {
             reports.append(stored)
@@ -137,11 +142,15 @@ final class PlaybackReportStore {
     func markCompletionPhase(
         id: UUID,
         stoppedDelivered: Bool = false,
+        stopRefused: Bool = false,
         markedPlayed: Bool = false
     ) {
         guard let index = reports.firstIndex(where: { $0.id == id }) else { return }
         if stoppedDelivered {
             reports[index].completionStoppedDelivered = true
+        }
+        if stopRefused {
+            reports[index].completionStopRefused = true
         }
         if markedPlayed {
             reports[index].completionMarkedPlayed = true
@@ -259,7 +268,7 @@ private let playbackReportLogger = Logger(
 final class PlaybackReportDelivery {
     static let shared = PlaybackReportDelivery()
 
-    private let store: PlaybackReportStore
+    let store: PlaybackReportStore
     private let injectedSessionManager: SessionManager?
     private var sessionManager: SessionManager { injectedSessionManager ?? .shared }
     private var isFlushing = false
@@ -397,25 +406,7 @@ final class PlaybackReportDelivery {
                     playSessionId: report.playSessionID
                 )
             case .completion:
-                var updated = report
-                if !updated.completionStoppedDelivered {
-                    try await client.reportPlaybackStopped(
-                        itemId: updated.itemID,
-                        positionTicks: updated.positionTicks,
-                        playSessionId: updated.playSessionID
-                    )
-                    updated.completionStoppedDelivered = true
-                    store.markCompletionPhase(id: updated.id, stoppedDelivered: true)
-                }
-                if !updated.completionMarkedPlayed {
-                    if try await client.completionNeedsMarkPlayed(
-                        itemId: updated.itemID, positionTicks: updated.positionTicks
-                    ) {
-                        try await client.markPlayed(itemId: updated.itemID)
-                    }
-                    updated.completionMarkedPlayed = true
-                    store.markCompletionPhase(id: updated.id, markedPlayed: true)
-                }
+                try await deliverCompletion(report, using: client)
             }
             if report.kind == .completion {
                 if let current = store.reports.first(where: { $0.id == report.id }) {
@@ -425,6 +416,10 @@ final class PlaybackReportDelivery {
                 store.remove(report)
             }
             return true
+        } catch where Self.isPermanentRejection(error) {
+            Self.logRefused(report, error: error)
+            if let current = store.reports.first(where: { $0.id == report.id }) { store.remove(current) }
+            return false
         } catch {
             playbackReportLogger.error(
                 "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
@@ -447,6 +442,10 @@ final class PlaybackReportDelivery {
                 try await action(client)
                 store.remove(stored)
                 return true
+            } catch where Self.isPermanentRejection(error) {
+                Self.logRefused(report, error: error)
+                store.remove(stored)
+                return false
             } catch {
                 playbackReportLogger.error(
                     "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
