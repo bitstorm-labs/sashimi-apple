@@ -464,8 +464,10 @@ struct MainTabView: View {
 
             // App version under the avatar (centered when collapsed)
             Text(Self.appVersion)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: RailVersionLabel.fontSize, weight: .medium))
                 .foregroundStyle(.white.opacity(0.4))
+                // One line, shrunk (never ellipsised) to the 56pt a collapsed rail leaves.
+                .lineLimit(1).minimumScaleFactor(RailVersionLabel.minimumScale)
                 .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
                 .padding(.top, 4)
         }
