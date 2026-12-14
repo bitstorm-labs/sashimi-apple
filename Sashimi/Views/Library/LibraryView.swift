@@ -253,6 +253,9 @@ struct LibraryDetailView: View {
                 .onChange(of: committedLetter) { _, letter in
                     if let letter = letter {
                         jumpToLetter(letter, proxy: proxy)
+                        // Clear it, or pressing the same letter again (after
+                        // scrolling away) is no change and never jumps.
+                        committedLetter = nil
                     }
                 }
                 .focusSection()
@@ -356,13 +359,25 @@ struct LibraryDetailView: View {
     }
 
     private func findItem(for letter: String) -> BaseItemDto? {
+        Self.jumpTarget(for: letter, in: items)
+    }
+
+    /// The first item filed under `letter` ("#" = anything not starting with
+    /// a letter). Matches the server's sort title, not the display name: a
+    /// name-sorted grid files "The Ultimate Gift" under U, so matching `name`
+    /// sent T to the first "The ..." near the top and found nothing for U.
+    static func jumpTarget(for letter: String, in items: [BaseItemDto]) -> BaseItemDto? {
+        func sortKey(_ item: BaseItemDto) -> String {
+            guard let sortName = item.sortName, !sortName.isEmpty else { return item.name }
+            return sortName
+        }
         if letter == "#" {
             return items.first { item in
-                guard let firstChar = item.name.first else { return false }
+                guard let firstChar = sortKey(item).first else { return false }
                 return !firstChar.isLetter
             }
         }
-        return items.first { $0.name.uppercased().hasPrefix(letter) }
+        return items.first { sortKey($0).uppercased().hasPrefix(letter) }
     }
 
     /// The item types a library grid asks for. A show library asks for

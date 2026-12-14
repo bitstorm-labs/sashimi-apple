@@ -69,6 +69,7 @@ enum PlexTranslator {
         }
         let ids = providerIds(m.guids ?? [])
         item.providerIds = ids.isEmpty ? nil : ids
+        item.sortName = m.titleSort ?? m.title
         return item
     }
 

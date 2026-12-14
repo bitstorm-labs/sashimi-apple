@@ -134,6 +134,12 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     /// ProviderIds field. Search uses the TMDB id to keep Seerr's results
     /// from repeating what the library row already shows.
     var providerIds: [String: String]?
+    /// The title the server sorts by, with leading articles dropped ("The
+    /// Matrix" sorts as "matrix"/"Matrix"). Jellyfin returns it when the query
+    /// asks for the SortName field; Plex's `titleSort`, or the title when the
+    /// two match. The A-Z jump matches letters against it, because a grid
+    /// sorted by name is ordered by this, not by `name`.
+    var sortName: String?
 
     /// Resolution chip for cover art: "4K", "HD", or "SD". Nil when the item
     /// has no video stream (series/season) or dimensions are unknown.
@@ -188,7 +194,7 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case seriesPrimaryImageTag = "SeriesPrimaryImageTag"
         case seriesThumbImageTag = "SeriesThumbImageTag"
         case playlistItemId = "PlaylistItemId"
-        case providerIds = "ProviderIds"
+        case providerIds = "ProviderIds", sortName = "SortName"
     }
 
     func hash(into hasher: inout Hasher) {

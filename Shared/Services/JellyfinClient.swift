@@ -1451,9 +1451,9 @@ actor JellyfinClient {
     ) async throws -> ItemsResponse {
         guard let userId else { throw JellyfinError.notConfigured }
 
-        let fields = personId == nil
-            ? "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams"
-            : "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams"
+        // SortName: the library A-Z jump matches letters against it.
+        let fields = "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,"
+            + "ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams,SortName"
         var queryItems = [
             URLQueryItem(name: "SortBy", value: sortBy),
             URLQueryItem(name: "SortOrder", value: sortOrder),

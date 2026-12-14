@@ -63,6 +63,9 @@ struct PlexMetadata: Decodable, Sendable {
     let key: String?
     let type: String?
     let title: String?
+    /// The title Plex sorts by, without a leading article. Absent when it
+    /// matches `title`.
+    let titleSort: String?
     let summary: String?
     let year: Int?
     let contentRating: String?
@@ -106,7 +109,7 @@ struct PlexMetadata: Decodable, Sendable {
     let media: [PlexMedia]?
 
     private enum CodingKeys: String, CodingKey {
-        case ratingKey, key, type, title, summary, year, contentRating, audienceRating, rating, duration
+        case ratingKey, key, type, title, titleSort, summary, year, contentRating, audienceRating, rating, duration
         case viewOffset, viewCount, lastViewedAt, leafCount, viewedLeafCount, index, parentIndex
         case parentRatingKey, grandparentRatingKey, parentTitle, grandparentTitle
         case librarySectionTitle, librarySectionID, thumb, art, parentThumb, grandparentThumb, grandparentArt
@@ -127,6 +130,7 @@ struct PlexMetadata: Decodable, Sendable {
         key = c.lossyString(.key)
         type = c.lossyString(.type)
         title = c.lossyString(.title)
+        titleSort = c.lossyString(.titleSort)
         summary = c.lossyString(.summary)
         year = c.lossyInt(.year)
         contentRating = c.lossyString(.contentRating)
