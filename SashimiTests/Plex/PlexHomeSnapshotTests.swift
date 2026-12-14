@@ -67,4 +67,38 @@ final class PlexHomeSnapshotTests: XCTestCase {
         await home.loadContent()
         XCTAssertEqual(home.continueWatchingItems.map(\.id), [])
     }
+
+    /// A card removed from Continue Watching stays gone on a switch back,
+    /// instead of returning until the reload replaces the row (review I4).
+    func testARemovedCardDoesNotReturnOnASwitchBack() async throws {
+        let first = try client(kind: .plex, server: "server-c")
+        let kept = try decode(BaseItemDto.self, #"{"Id":"m2","Name":"Kept","Type":"Movie","UserData":{"PlaybackPositionTicks":100}}"#)
+        let removed = try decode(BaseItemDto.self, #"{"Id":"m1","Name":"Gone","Type":"Movie","UserData":{"PlaybackPositionTicks":100}}"#)
+        await first.configure { $0.resumeItems = [removed, kept] }
+        let home = HomeViewModel(client: first, hideStore: ContinueWatchingHideStore(defaults: defaults))
+        await home.loadContent()
+        await first.configure { $0.resumeItems = [kept] } // the server after the removal
+        await home.removeFromContinueWatching(removed)
+        XCTAssertEqual(home.continueWatchingItems.map(\.id), ["m2"])
+
+        let serverURL = await first.serverURL, userId = await first.userId
+        let second = FakeMediaServerClient(kind: .plex, serverURL: serverURL, userId: userId)
+        await second.configure { $0.error = FakeMediaServerClient.Failure() }
+        let reopened = HomeViewModel(client: second, hideStore: ContinueWatchingHideStore(defaults: defaults))
+        await reopened.loadContent()
+        XCTAssertEqual(reopened.continueWatchingItems.map(\.id), ["m2"], "the removed card stays gone")
+    }
+
+    func testForgettingAServerDropsItsSnapshot() {
+        let snapshot = HomeSnapshots.Snapshot(
+            continueWatchingItems: [], continueWatchingLibraryNames: [:], libraries: [],
+            heroItems: [], heroItemLibraryNames: [:], heroItemLibraryIds: [:]
+        )
+        let store = HomeSnapshots()
+        store.store(snapshot, for: "plex:server-1|account")
+        store.store(snapshot, for: "plex:server-10|account")
+        store.forget(serverID: "server-1")
+        XCTAssertNil(store.snapshot(for: "plex:server-1|account"))
+        XCTAssertNotNil(store.snapshot(for: "plex:server-10|account"), "only that server's")
+    }
 }

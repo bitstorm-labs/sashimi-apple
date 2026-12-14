@@ -1601,6 +1601,7 @@ extension SessionManager {
     /// A removed server leaves nothing Plex behind.
     private func forgetPlexServerState(_ serverID: String) {
         PlexLiveAddresses.remove(for: serverID)
+        HomeSnapshots.shared.forget(serverID: serverID)
         if plexServerUnavailable?.id == serverID { plexServerUnavailable = nil }
         plexFailureHandledAt = plexFailureHandledAt.filter { !$0.key.hasPrefix("\(serverID)|") }
     }

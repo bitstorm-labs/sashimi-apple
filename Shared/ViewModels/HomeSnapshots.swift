@@ -34,6 +34,12 @@ final class HomeSnapshots {
     func snapshot(for key: String) -> Snapshot? { snapshots[key] }
 
     func store(_ snapshot: Snapshot, for key: String) { snapshots[key] = snapshot }
+
+    /// A removed Plex server leaves no rows behind (keys are
+    /// `ContinueWatchingHideStore.scope`'s `plex:<serverID>|<account>`).
+    func forget(serverID: String) {
+        snapshots = snapshots.filter { !$0.key.hasPrefix("plex:\(serverID)|") }
+    }
 }
 
 extension HomeViewModel {
@@ -48,6 +54,13 @@ extension HomeViewModel {
         heroItems = snapshot.heroItems
         heroItemLibraryNames = snapshot.heroItemLibraryNames
         heroItemLibraryIds = snapshot.heroItemLibraryIds
+    }
+
+    /// After the Continue Watching row changes outside a full load (a removal,
+    /// an undo, the row's reload), so a switch back never shows a removed or
+    /// hidden card again.
+    func refreshSnapshot(using client: any MediaLibraryClient) async {
+        saveSnapshot(await HomeSnapshots.key(for: client))
     }
 
     /// Keeps what a successful load showed, for the next fresh Home.

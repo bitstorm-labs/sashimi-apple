@@ -477,6 +477,8 @@ extension HomeViewModel {
     func removeFromContinueWatching(_ item: BaseItemDto) async -> ContinueWatchingRemovalReceipt? {
         let client = self.client
         continueWatchingItems.removeAll { $0.id == item.id }
+        // A switch away before the server answers must not bring it back.
+        await refreshSnapshot(using: client)
         let plan = ContinueWatchingRemoval.plan(for: item)
         var receipt = ContinueWatchingRemovalReceipt(item: item, plan: plan, hiddenEntry: nil)
 
@@ -543,5 +545,6 @@ extension HomeViewModel {
         saveContinueWatchingForTopShelf(using: client)
         #endif
         await loadContinueWatchingLibraryNames(using: client)
+        await refreshSnapshot(using: client)
     }
 }
