@@ -211,10 +211,30 @@ final class SessionManager: ObservableObject {
     /// UserDefaults.standard, the Keychain and JellyfinClient.shared with the
     /// tests, and a 401 there logs it out mid-test (deleting keys a test just
     /// wrote). Tests build their own managers.
-    static let shared = SessionManager(restoreOnLaunch: !isHostingUnitTests, suppressRestore: isHostingUnitTests)
+    /// The opt-in live integration tests (SashimiMobileTests' Siri suite)
+    /// still restore the real session.
+    static let shared: SessionManager = {
+        let info = ProcessInfo.processInfo
+        let suppress = suppressesHostedRestore(environment: info.environment, arguments: info.arguments)
+        return SessionManager(restoreOnLaunch: !suppress, suppressRestore: suppress)
+    }()
 
     nonisolated static var isHostingUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    /// True when this process hosts unit tests that did not opt into the live
+    /// integration run (`SASHIMI_RUN_LIVE_INT_TESTS=1` or
+    /// `--sashimi-run-live-int-tests`, the switches those tests check).
+    nonisolated static func suppressesHostedRestore(environment: [String: String], arguments: [String]) -> Bool {
+        guard environment["XCTestConfigurationFilePath"] != nil else { return false }
+        #if SASHIMI_LIVE_INT_TESTS
+        return false
+        #else
+        let liveOptIn = environment["SASHIMI_RUN_LIVE_INT_TESTS"] == "1"
+            || arguments.contains("--sashimi-run-live-int-tests")
+        return !liveOptIn
+        #endif
     }
 #else
     static let shared = SessionManager()
@@ -1298,12 +1318,15 @@ extension SessionManager {
             logger.error("Could not refresh Plex server access")
             return
         }
-        guard activeServerId == server.id else { return }
         guard let machineIdentifier = server.plex?.machineIdentifier,
               let match = choices.first(where: { $0.id == machineIdentifier }) else {
+            // No prompt over a server the user switched to meanwhile.
+            guard activeServerId == server.id else { return }
             plexServerUnavailable = server
             return
         }
+        // The refreshed token is saved even if the user switched away: it is
+        // this server's credential for its next activation.
         guard KeychainHelper.save(match.accessToken, forKey: tokenKey(server.id)) else {
             logger.error("Keychain save for a refreshed Plex server token failed")
             return

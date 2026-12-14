@@ -31,7 +31,7 @@ final class SessionManagerPlexTests: XCTestCase {
     private let jellyfinURL = "https://jf.example:8920"
     private let localURI = "https://192-0-2-2.abc.plex.example:32400"
     private let remoteURI = "https://192-0-2-1.abc.plex.example:32400"
-    private let machineID = "machine-1"
+    let machineID = "machine-1"
 
     override func setUp() async throws {
         try await super.setUp()

@@ -103,4 +103,36 @@ extension SessionManagerPlexTests {
         let shared = await JellyfinClient.shared.currentServerURL
         XCTAssertNil(shared)
     }
+
+    func testRefreshedTokenIsSavedEvenAfterSwitchingAway() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager, token: "old-token")
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "fresh-token"))
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
+
+        let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
+        try await Task.sleep(for: .milliseconds(100))
+        await manager.switchServer(to: jellyfin.id)
+        await failure.value
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(plex.id)"), "fresh-token")
+        XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared, "no Plex client over Jellyfin")
+        XCTAssertNil(manager.reauthServer)
+        XCTAssertNil(manager.plexServerUnavailable)
+    }
+
+    func testHostedRestoreGateHonoursLiveIntegrationOptIn() {
+        let hosted = ["XCTestConfigurationFilePath": "/tmp/x.xctestconfiguration"]
+        XCTAssertFalse(SessionManager.suppressesHostedRestore(environment: [:], arguments: []), "the app itself restores")
+        XCTAssertTrue(SessionManager.suppressesHostedRestore(environment: hosted, arguments: []))
+        XCTAssertTrue(SessionManager.suppressesHostedRestore(
+            environment: hosted.merging(["SASHIMI_RUN_LIVE_INT_TESTS": "0"]) { $1 }, arguments: []
+        ))
+        XCTAssertFalse(SessionManager.suppressesHostedRestore(
+            environment: hosted.merging(["SASHIMI_RUN_LIVE_INT_TESTS": "1"]) { $1 }, arguments: []
+        ), "live Siri integration tests keep the real session")
+        XCTAssertFalse(SessionManager.suppressesHostedRestore(
+            environment: hosted, arguments: ["Sashimi", "--sashimi-run-live-int-tests"]
+        ))
+    }
 }

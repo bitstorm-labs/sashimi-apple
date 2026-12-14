@@ -266,8 +266,7 @@ final class SessionManagerTests: XCTestCase {
         let manager = SessionManager.shared
 
         manager.logout(reason: .userInitiated)
-        // Let the teardown task run.
-        try await Task.sleep(for: .milliseconds(50))
+        await manager.pendingTeardown?.value
 
         XCTAssertFalse(manager.isAuthenticated,
                        "Sign-out must not leave the app authenticated against a successor server")
