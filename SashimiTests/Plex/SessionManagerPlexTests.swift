@@ -22,7 +22,7 @@ final class ProbeCounter: @unchecked Sendable {
 @MainActor
 final class SessionManagerPlexTests: XCTestCase {
     private let defaultsKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
-                                "legacyAccessTokenServerID", "activeServerKind"]
+                                "legacyAccessTokenServerID"]
     private var savedDefaults: [String: Any] = [:]
     private var savedLegacyToken: String?
     private var keychainToClean: Set<String> = []
@@ -163,7 +163,6 @@ final class SessionManagerPlexTests: XCTestCase {
         let (manager, _) = await jellyfinSession()
         XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
         XCTAssertEqual(manager.activeCapabilities, .jellyfin)
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerKind"), "jellyfin")
     }
 
     func testCurrentClientIsSharedJellyfinClientWhenSignedOut() {
@@ -191,7 +190,6 @@ final class SessionManagerPlexTests: XCTestCase {
         XCTAssertEqual(plex.userId, account.uuid)
         XCTAssertEqual(plex.username, account.username)
         XCTAssertFalse(manager.isAdministrator)
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerKind"), "plex")
         let client = try XCTUnwrap(manager.currentClient as? PlexClient)
         XCTAssertEqual(client.serverID, plex.id)
         XCTAssertEqual(client.machineIdentifier, machineID)
@@ -311,7 +309,6 @@ final class SessionManagerPlexTests: XCTestCase {
         XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
         XCTAssertEqual(manager.activeServerId, jellyfin.id)
         XCTAssertEqual(manager.activeCapabilities, .jellyfin)
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerKind"), "jellyfin")
         XCTAssertNil(WatchlistStore.shared.notice, "switching back resets the Watchlist again")
         let backURL = await JellyfinClient.shared.currentServerURL
         XCTAssertEqual(backURL?.absoluteString, jellyfinURL)
@@ -507,7 +504,6 @@ extension SessionManagerPlexTests {
         XCTAssertFalse(manager.isAuthenticated)
         XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
         await manager.pendingTeardown?.value
-        XCTAssertNil(UserDefaults.standard.string(forKey: "activeServerKind"))
         XCTAssertNil(PlexLiveAddresses.url(for: plex.id))
     }
 

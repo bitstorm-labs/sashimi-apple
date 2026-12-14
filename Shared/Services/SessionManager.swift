@@ -298,7 +298,6 @@ final class SessionManager: ObservableObject {
 
     // MARK: Plex
 
-    private let activeServerKindKey = "activeServerKind"
     /// The active Plex server's client. Nil whenever the active server is
     /// Jellyfin or nobody is signed in, so `currentClient` falls back to
     /// `JellyfinClient.shared` itself.
@@ -660,7 +659,6 @@ final class SessionManager: ObservableObject {
             return
         }
         await dropPlexClient()
-        UserDefaults.standard.set(ServerKind.jellyfin.rawValue, forKey: activeServerKindKey)
         // Keep the legacy single-server keys in sync for unscoped legacy routes
         // that still read them directly. Multi-server downloads, subtitles, and
         // scoped artwork resolve their own server URL and token explicitly, so
@@ -947,7 +945,6 @@ final class SessionManager: ObservableObject {
                 activeServerId = nil
                 saveServers()
                 await dropPlexClient()
-                UserDefaults.standard.removeObject(forKey: activeServerKindKey)
                 await clientConfigurationMutex.lock()
                 await JellyfinClient.shared.clearCredentials()
                 configuredServerID = nil
@@ -1026,7 +1023,6 @@ final class SessionManager: ObservableObject {
         // Clear the mirrored global token so a signed-out app can't authorize a
         // download/subtitle fetch with the last session's token.
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
-        UserDefaults.standard.removeObject(forKey: activeServerKindKey)
         await clientConfigurationMutex.lock()
         await JellyfinClient.shared.clearCredentials()
         configuredServerID = nil
@@ -1402,7 +1398,6 @@ extension SessionManager {
         UserDefaults.standard.removeObject(forKey: userDefaultsServerURLKey)
         UserDefaults.standard.set(server.userId, forKey: userDefaultsUserIdKey)
         UserDefaults.standard.set(server.username, forKey: "userName")
-        UserDefaults.standard.set(ServerKind.plex.rawValue, forKey: activeServerKindKey)
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
         UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
     }

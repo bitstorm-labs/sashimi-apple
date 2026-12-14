@@ -10,7 +10,7 @@ import AVFoundation
 @MainActor
 final class SeamCallSiteTests: XCTestCase {
     private let defaultsKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
-                                "legacyAccessTokenServerID", "activeServerKind"]
+                                "legacyAccessTokenServerID"]
     private var savedDefaults: [String: Any] = [:]
     private var savedLegacyToken: String?
     private var keychainToClean: Set<String> = []
