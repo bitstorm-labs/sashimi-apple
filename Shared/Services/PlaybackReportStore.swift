@@ -34,6 +34,11 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     /// counted nothing and the play must be marked explicitly. Optional so
     /// reports persisted before it decode (nil = not refused).
     var completionStopRefused: Bool? // swiftlint:disable:this discouraged_optional_boolean
+    /// A `.stopped` report whose position is no longer the item's latest: a
+    /// later report for the same item was queued after it (the natural end).
+    /// Its check then writes no resume point from that position. Optional so
+    /// reports persisted before it decode (nil = not superseded).
+    var superseded: Bool? // swiftlint:disable:this discouraged_optional_boolean
 
     init(
         id: UUID = UUID(),
@@ -109,13 +114,33 @@ final class PlaybackReportStore {
             stored.completionStoppedDelivered = existing.completionStoppedDelivered
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
             stored.completionStopRefused = existing.completionStopRefused
+            stored.superseded = existing.superseded
             reports[index] = stored
         } else {
             reports.append(stored)
         }
+        markSupersededStops(by: stored)
         reports.sort { $0.createdAt < $1.createdAt }
         persist()
         return stored
+    }
+
+    /// Flags the queued stops of `report`'s item that came before it, so their
+    /// checks don't write an older resume point over what came after.
+    private func markSupersededStops(by report: PendingPlaybackReport) {
+        guard Self.supersedes(report.kind) else { return }
+        for index in reports.indices {
+            let queued = reports[index]
+            guard queued.kind == .stopped, queued.serverID == report.serverID, queued.itemID == report.itemID,
+                  queued.deduplicationKey != report.deduplicationKey, queued.createdAt < report.createdAt else { continue }
+            reports[index].superseded = true
+        }
+    }
+
+    /// The natural end: the item is watched, so no stop before it may bring
+    /// back a resume point.
+    private static func supersedes(_ kind: PlaybackReportKind) -> Bool {
+        kind == .completion
     }
 
     func update(_ report: PendingPlaybackReport) {
@@ -225,7 +250,10 @@ protocol PlaybackReportingClient: Sendable {
     /// (past it) landed, since its stopped timeline doesn't always save them.
     /// Throws to keep the report queued; the next delivery retries only this,
     /// never the stopped report itself.
-    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws
+    ///
+    /// `superseded`: a later report for the item exists, so no resume point
+    /// may be written from this one's position.
+    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?, superseded: Bool) async throws
 }
 
 extension PlaybackReportingClient {
@@ -234,7 +262,7 @@ extension PlaybackReportingClient {
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool { true }
 
     /// Jellyfin and test fakes: the stopped report is all there is.
-    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {}
+    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?, superseded: Bool) async throws {}
 }
 
 extension JellyfinClient: PlaybackReportingClient {}

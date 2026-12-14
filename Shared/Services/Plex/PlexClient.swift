@@ -71,6 +71,11 @@ actor PlexClient: MediaServerClient {
     /// watched threshold), so a natural end after it doesn't count it again.
     var playsCounted: [String: Bool] = [:]
 
+    /// How often each item has been marked played (a natural end or
+    /// `markPlayed`) in this client's life, so a resume-point check that was
+    /// already reading can tell it must not write.
+    var playedMarks: [String: Int] = [:]
+
     /// The last timeline report sent, for the 10 s throttle.
     var lastTimeline: PlexTimelineMark?
 

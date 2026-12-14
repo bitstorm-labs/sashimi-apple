@@ -64,13 +64,14 @@ extension PlexClient {
     /// threshold, the resume point short of it (`confirmPlayCounted`,
     /// `ensureResumePoint`). Throws when the check or its write fails, so the
     /// stopped report stays queued and this is retried; it is safe to repeat
-    /// (each part reads the server first).
-    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
+    /// (each part reads the server first). A `superseded` stop writes no
+    /// resume point: a later report (the natural end) says where the item is.
+    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?, superseded: Bool) async throws {
         let ms = Self.milliseconds(positionTicks)
         if let duration = try await duration(of: itemId), duration > 0,
            Double(ms) >= Double(duration) * Self.watchedThreshold {
             try await confirmPlayCounted(itemId)
-        } else {
+        } else if !superseded {
             try await ensureResumePoint(itemId, ms: ms)
         }
     }
@@ -104,9 +105,15 @@ extension PlexClient {
     /// short of the threshold the resume point is read back, and written
     /// with `/:/progress` if it isn't within 10 s of the position. Not under
     /// 60 s (Plex ignores progress there). A failed read or write throws.
+    /// Nothing is written once the item has been marked played since the
+    /// check began (its natural end, during the read): the write would land
+    /// after that scrobble and bring the watched item back to Continue
+    /// Watching.
     private func ensureResumePoint(_ itemId: String, ms: Int64) async throws {
         guard ms >= 60_000 else { return }
+        let marks = playedMarks[itemId, default: 0]
         let (current, _) = try await metadata(itemId)
+        guard playedMarks[itemId, default: 0] == marks else { return }
         guard abs(Int64(current.viewOffset ?? 0) - ms) > 10_000 else { return }
         try await sendExpectingSuccess("/:/progress", query: libraryQuery(itemId) + progressQuery(ms: ms))
     }
@@ -114,6 +121,7 @@ extension PlexClient {
     // MARK: - Watched state and resume point
 
     func markPlayed(itemId: String) async throws {
+        playedMarks[itemId, default: 0] += 1
         try await libraryWrite("/:/scrobble", itemId: itemId)
     }
 
@@ -131,6 +139,7 @@ extension PlexClient {
     /// A play already counted by the completion's own stopped report (or a
     /// stop past the threshold before it) needs nothing more.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool {
+        playedMarks[itemId, default: 0] += 1
         let before = playStartViewCounts.removeValue(forKey: itemId).flatMap { $0 }
         if playsCounted.removeValue(forKey: itemId) == true { return false }
         guard let before, let (current, _) = try? await metadata(itemId) else { return true }

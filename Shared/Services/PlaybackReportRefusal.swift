@@ -74,9 +74,13 @@ extension PlaybackReportDelivery {
             }
             store.markCompletionPhase(id: report.id, stoppedDelivered: true)
         }
+        // Read from the store, not the snapshot: a later report may have
+        // superseded this one while its stopped request was in flight.
+        let current = store.reports.first { $0.id == report.id } ?? report
         do {
             try await client.confirmPlaybackStopped(
-                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID
+                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
+                superseded: current.superseded == true
             )
             removeCurrent(report)
         } catch {
@@ -97,7 +101,8 @@ extension PlaybackReportDelivery {
         }
         do {
             try await client.confirmPlaybackStopped(
-                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID
+                itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
+                superseded: false
             )
         } catch {
             refusalLogger.error("Check after a stopped report failed without a server identity: \(error.localizedDescription, privacy: .public)")

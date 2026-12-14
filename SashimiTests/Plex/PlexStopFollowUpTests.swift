@@ -95,6 +95,62 @@ extension PlexProgressTests {
     /// A stopped report as the delivery sends it: the timeline, then its check.
     func stopAndConfirm(_ client: PlexClient, ticks: Int64, session: String) async throws {
         try await client.reportPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session)
-        try await client.confirmPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session)
+        try await client.confirmPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session, superseded: false)
+    }
+}
+
+// MARK: - A resume point never lands after the natural end (#942, review m3)
+
+extension PlexProgressTests {
+    private func completion(session: String) -> PendingPlaybackReport {
+        PendingPlaybackReport(
+            serverID: "server-machine-1", itemID: movie, playSessionID: session,
+            kind: .completion, positionTicks: 85_800_000_000
+        )
+    }
+
+    /// A rebuild's stop at 10 min whose check is still queued, then the
+    /// natural end: the queued check must not write the old point back after
+    /// the end's scrobble (the watched item would return to Continue Watching).
+    @MainActor
+    func testQueuedStopCheckWritesNoResumePointAfterTheEnd() async throws {
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = [
+            try movieRead(viewCount: 0, viewOffset: nil), (500, ""), try movieRead(viewCount: 0, viewOffset: nil)
+        ]
+        let client = try await makeClient()
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+        await delivery.sendStopped(stopReport(ticks: 6_000_000_000), client: client)
+        XCTAssertEqual(store.reports.count, 1)
+
+        await delivery.sendCompletion(completion(session: "session-2"), client: client)
+        await delivery.flushQueued(using: try await makeClient())
+        XCTAssertTrue(store.reports.isEmpty)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "no resume point after the end")
+    }
+
+    /// The same race in flight: the check is in its read when the end starts.
+    /// Its write would land after the end's scrobble, so it's dropped.
+    @MainActor
+    func testInFlightStopCheckWritesNoResumePointOnceTheEndStarts() async throws {
+        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = try movieRead(viewCount: 0, viewOffset: nil)
+        let client = try await makeClient()
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1")
+        let reads = JellyfinRouteStub.requests("GET", "/library/metadata/\(movie)").count
+        JellyfinRouteStub.delays["GET /library/metadata/\(movie)"] = 0.5
+
+        let check = Task { try await client.confirmPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1", superseded: false) }
+        while JellyfinRouteStub.requests("GET", "/library/metadata/\(movie)").count == reads { await Task.yield() }
+        let end = Task { @MainActor in
+            await PlaybackReportDelivery(store: PlaybackReportStore(defaults: self.defaults))
+                .sendCompletion(self.completion(session: "session-2"), client: client)
+        }
+        try await check.value
+        await end.value
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "no resume point after the end")
     }
 }
