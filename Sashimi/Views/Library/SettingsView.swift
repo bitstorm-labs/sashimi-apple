@@ -593,7 +593,7 @@ struct HomeScreenSettingsView: View {
         .task {
             // Wait for the libraries before listing: moving anything before
             // the menu-only ones are known would save an order without them.
-            railLibraries = (try? await JellyfinClient.shared.getLibraryViews()) ?? []
+            railLibraries = (try? await SessionManager.shared.currentClient.getLibraryViews()) ?? []
             if settings.rowConfigs.isEmpty {
                 for type in HomeRowType.allCases {
                     settings.rowConfigs.append(.builtIn(type))

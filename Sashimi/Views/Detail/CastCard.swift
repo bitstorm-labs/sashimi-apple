@@ -12,7 +12,7 @@ struct CastCard: View {
         let serverURL = serverID.flatMap { id in
             SessionManager.shared.servers.first(where: { $0.id == id })?.url
         } ?? SessionManager.shared.serverURL
-        return JellyfinClient.shared.personImageURL(
+        return SessionManager.shared.currentClient.personImageURL(
             personId: person.id,
             maxWidth: 200,
             tag: person.primaryImageTag,

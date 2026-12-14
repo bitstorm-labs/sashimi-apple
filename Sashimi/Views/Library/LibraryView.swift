@@ -365,6 +365,17 @@ struct LibraryDetailView: View {
         return items.first { $0.name.uppercased().hasPrefix(letter) }
     }
 
+    /// The item types a library grid asks for. A show library asks for
+    /// series, which Plex maps to `type=2`: its Watched filter
+    /// (`unwatchedLeaves=0`) only works with that type.
+    static func includeTypes(for collectionType: String?) -> [ItemType]? {
+        switch collectionType {
+        case "tvshows": [.series]
+        case "movies": [.movie]
+        default: nil
+        }
+    }
+
     /// Shuffle: play one random item from this library — a random movie for a
     /// movie library; for a TV library, what the TV Shuffle setting picks.
     private func shufflePlay() async {
@@ -377,7 +388,7 @@ struct LibraryDetailView: View {
             libraryId: library.id,
             itemTypes: types,
             mode: PlaybackSettings.shared.tvShuffleMode,
-            source: JellyfinClient.shared
+            source: SessionManager.shared.currentClient
         ) {
             selectedItemIsYouTube = false
             selectedItem = item
@@ -389,13 +400,9 @@ struct LibraryDetailView: View {
         isLoadingMore = true
         let generation = loadGeneration
         do {
-            let includeTypes: [ItemType]? = switch library.collectionType {
-            case "tvshows": [.series]
-            case "movies": [.movie]
-            default: nil
-            }
+            let includeTypes = Self.includeTypes(for: library.collectionType)
             let filter = filterParams
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: library.id,
                 includeTypes: includeTypes,
                 sortBy: sortOption.rawValue,
@@ -434,14 +441,10 @@ struct LibraryDetailView: View {
 
         isLoading = true
         do {
-            let includeTypes: [ItemType]? = switch library.collectionType {
-            case "tvshows": [.series]
-            case "movies": [.movie]
-            default: nil
-            }
+            let includeTypes = Self.includeTypes(for: library.collectionType)
 
             let filter = filterParams
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: library.id,
                 includeTypes: includeTypes,
                 sortBy: sortOption.rawValue,
@@ -477,14 +480,10 @@ struct LibraryDetailView: View {
         isLoadingMore = true
         let generation = loadGeneration
         do {
-            let includeTypes: [ItemType]? = switch library.collectionType {
-            case "tvshows": [.series]
-            case "movies": [.movie]
-            default: nil
-            }
+            let includeTypes = Self.includeTypes(for: library.collectionType)
 
             let filter = filterParams
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: library.id,
                 includeTypes: includeTypes,
                 sortBy: sortOption.rawValue,
@@ -520,7 +519,7 @@ struct LibraryDetailView: View {
     private func refreshItem(id: String) async {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         do {
-            let refreshed = try await JellyfinClient.shared.getItem(itemId: id)
+            let refreshed = try await SessionManager.shared.currentClient.getItem(itemId: id)
             // The index can move if a load landed while the detail view was up.
             if let current = items.firstIndex(where: { $0.id == id }) {
                 items[current] = refreshed

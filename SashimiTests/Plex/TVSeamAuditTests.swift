@@ -1,0 +1,111 @@
+import XCTest
+@testable import Sashimi
+
+/// Task 15: the tvOS screens call the active server's client
+/// (`SessionManager.currentClient`). What still talks to
+/// `JellyfinClient.shared` directly is exactly the allowlist below, each entry
+/// tagged with what keeps it off a Plex server. A new direct use fails this
+/// test until it is added here on purpose, with its gate.
+final class TVSeamAuditTests: XCTestCase {
+    /// "path:symbol" (the member read off `JellyfinClient.shared`, or `shared`
+    /// when the client itself is passed on) → why it never runs on Plex.
+    static let allowlist: [String: String] = [
+        // Jellyfin-only features, hidden on Plex (Task 17 capability gates).
+        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:deleteItem": "capabilities.delete",
+        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:markFavorite": "capabilities.favorites",
+        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:removeFavorite": "capabilities.favorites",
+        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Sashimi/Views/Components/MediaRow.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Sashimi/Views/Detail/PersonDetailView.swift:personImageURL": "capabilities.personPages",
+        "Sashimi/Views/Home/HomeView.swift:getItem": "capabilities.channels (tuned channel item)",
+        "Sashimi/Views/Home/GuideView.swift:getItem": "capabilities.channels",
+        "Sashimi/Views/Home/ChannelCardView.swift:syncImageURL": "capabilities.channels",
+        "Sashimi/Views/Home/ReminderBanner.swift:getItem": "capabilities.channels",
+        "Shared/ViewModels/ChannelsViewModel.swift:shared": "capabilities.channels",
+        "Shared/ViewModels/GuideViewModel.swift:shared": "capabilities.channels",
+        "Shared/ViewModels/ChannelManagementViewModel.swift:shared": "capabilities.channels",
+        "Shared/Views/ChannelLogoView.swift:channelLogoURL": "capabilities.channels",
+        "Shared/Views/ChannelLogoKeyView.swift:channelLogoURL": "capabilities.channels",
+        "Sashimi/Views/Lists/ListDetailView.swift:getRandomItem": "capabilities.lists",
+        "Sashimi/Views/Lists/WatchlistTitleView.swift:getItem": "capabilities.lists",
+        "Shared/ViewModels/ServerDashboardViewModel.swift:shared": "capabilities.serverDashboard",
+        "Shared/ViewModels/ServerPluginsViewModel.swift:shared": "capabilities.serverDashboard",
+        "Shared/ViewModels/QuickConnectApprovalViewModel.swift:shared": "capabilities.quickConnect",
+        "Sashimi/Views/Library/SettingsView.swift:bandwidthStatus": "capabilities.adaptiveQuality (bandwidth readout)",
+        // Launch services: no Jellyfin call on a Plex-only install (Task 17,
+        // testPlexOnlyLaunchMakesNoJellyfinRequests).
+        "Shared/Services/SettingsSyncService.swift:shared": "Task 17 launch gate (settings sync)",
+        "Shared/Services/RemoteControlCoordinator.swift:shared": "Task 17 launch gate (remote control)",
+        "Shared/Services/RemoteControlCoordinator.swift:registerRemoteControlCapabilities":
+            "Task 17 launch gate (remote control)",
+        "Shared/Services/NetworkConnectionMonitor.swift:startBandwidthMeasurement":
+            "Task 17 launch gate (bandwidth probe)",
+        // Plex branch beside it: the Plex account's avatar on a Plex server.
+        "Sashimi/App/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
+        // Not Plex-reachable: Jellyfin sign-in and the shared client's own
+        // lifecycle, or plumbing that carries no server identity.
+        "Shared/Services/SessionManager.swift:authenticate": "not Plex-reachable (Jellyfin sign-in)",
+        "Shared/Services/SessionManager.swift:authenticateWithQuickConnect": "not Plex-reachable (Jellyfin sign-in)",
+        "Shared/Services/SessionManager.swift:getPublicSystemInfo": "not Plex-reachable (Jellyfin sign-in)",
+        "Shared/Services/SessionManager.swift:configure": "not Plex-reachable (Jellyfin activation)",
+        "Shared/Services/SessionManager.swift:clearCredentials": "not Plex-reachable (clears the Jellyfin client)",
+        "Shared/Services/SessionManager.swift:startBandwidthMeasurement": "not Plex-reachable (Jellyfin activation)",
+        "Shared/Services/SessionManager.swift:shared": "currentClient's Jellyfin answer",
+        "Shared/ViewModels/PlayerViewModel.swift:shared": "fallback only with no server id (makeMediaClient first)",
+        "Shared/Services/SubtitleManager.swift:urlSession": "not Plex-reachable (session plumbing, no token)",
+        "Shared/Services/SashimiImagePipeline.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)"
+    ]
+
+    func testDirectJellyfinCallsAreOnlyGatedJellyfinFeatures() throws {
+        let found = try Self.directSharedClientUses(in: ["Sashimi", "Shared"])
+        XCTAssertFalse(found.isEmpty, "the source tree was not found")
+        let allowed = Set(Self.allowlist.keys)
+        XCTAssertEqual(found.subtracting(allowed).sorted(), [], "new direct uses: move them or allowlist them with a gate")
+        XCTAssertEqual(allowed.subtracting(found).sorted(), [], "stale allowlist entries")
+    }
+
+    /// LibraryView keeps asking a show library for series: Plex's Watched
+    /// filter for shows (`type=2`, `unwatchedLeaves=0`) needs that type.
+    func testLibraryGridAsksShowLibrariesForSeries() {
+        XCTAssertEqual(LibraryDetailView.includeTypes(for: "tvshows"), [.series])
+        XCTAssertEqual(LibraryDetailView.includeTypes(for: "movies"), [.movie])
+        XCTAssertNil(LibraryDetailView.includeTypes(for: "homevideos"))
+        XCTAssertNil(LibraryDetailView.includeTypes(for: nil))
+    }
+
+    // MARK: - Scanner
+
+    /// The repo root, from this file's own path (the simulator reads the
+    /// host's file system).
+    private static var repoRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()  // Plex
+            .deletingLastPathComponent()  // SashimiTests
+            .deletingLastPathComponent()
+    }
+
+    /// Every `JellyfinClient.shared` outside a comment, as "path:symbol".
+    static func directSharedClientUses(in folders: [String]) throws -> Set<String> {
+        let regex = try NSRegularExpression(pattern: #"JellyfinClient\.shared(?:\.([A-Za-z_][A-Za-z0-9_]*))?"#)
+        var uses: Set<String> = []
+        let fileManager = FileManager.default
+        for folder in folders {
+            let base = repoRoot.appendingPathComponent(folder)
+            guard let enumerator = fileManager.enumerator(at: base, includingPropertiesForKeys: nil) else { continue }
+            for case let file as URL in enumerator where file.pathExtension == "swift" {
+                let path = folder + file.path.dropFirst(base.path.count)
+                let text = try String(contentsOf: file, encoding: .utf8)
+                for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+                    let code = String(line)
+                    if code.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
+                    let range = NSRange(code.startIndex..., in: code)
+                    for match in regex.matches(in: code, range: range) {
+                        let symbol = Range(match.range(at: 1), in: code).map { String(code[$0]) } ?? "shared"
+                        uses.insert("\(path):\(symbol)")
+                    }
+                }
+            }
+        }
+        return uses
+    }
+}

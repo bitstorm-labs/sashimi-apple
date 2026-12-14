@@ -1,7 +1,7 @@
 import XCTest
 @testable import Sashimi
 
-private final class InMemoryPlexTokenStore: PlexTokenStore {
+final class InMemoryPlexTokenStore: PlexTokenStore {
     var token: String?
     init(_ token: String?) { self.token = token }
     func get() -> String? { token }

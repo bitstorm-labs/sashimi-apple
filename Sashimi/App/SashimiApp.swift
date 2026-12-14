@@ -195,7 +195,7 @@ struct ContentView: View {
         deepLinkTask = Task {
             do {
                 let serverID = sessionManager.activeServerId
-                let client = serverID.flatMap { sessionManager.makeClient(for: $0) } ?? JellyfinClient.shared
+                let client = serverID.flatMap { sessionManager.makeMediaClient(for: $0) } ?? sessionManager.currentClient
                 let item = try await client.getItem(itemId: link.itemId)
                 guard !Task.isCancelled else { return }
                 switch link.action {
@@ -378,7 +378,7 @@ struct MainTabView: View {
         // gone from the server". Force-quitting was the only recovery.
         for attempt in 0..<3 {
             do {
-                libraries = try await JellyfinClient.shared.getLibraryViews()
+                libraries = try await SessionManager.shared.currentClient.getLibraryViews()
                 return
             } catch is CancellationError {
                 return
@@ -565,8 +565,7 @@ struct MainTabView: View {
                             )
                         )
                         .frame(width: 52, height: 52)
-                    if let userId = sessionManager.currentUser?.id,
-                       let imageURL = JellyfinClient.shared.userImageURL(userId: userId) {
+                    if let imageURL = sessionManager.avatarURL {
                         LazyImage(url: imageURL) { state in
                             if let image = state.image {
                                 image.resizable().scaledToFill()

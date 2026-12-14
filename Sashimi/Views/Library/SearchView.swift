@@ -302,7 +302,7 @@ struct SearchView: View {
         isSearching = true
         defer { isSearching = false }
 
-        let serverResults = await MultiServerSearchService.search(query: searchText)
+        let serverResults = await ActiveServerSearch.search(query: searchText)
         let activeServerID = await MainActor.run { SessionManager.shared.activeServerId }
         // A search cancelled by the next keystroke must not publish its
         // results or clear the spinner — otherwise a slow older query that
@@ -325,6 +325,24 @@ struct SearchView: View {
             selectedSource = source
         } else {
             selectedGroup = group
+        }
+    }
+}
+
+// MARK: - Which servers a search covers
+
+/// On a Plex server, search covers that server only, through its own client
+/// (cross-server search is Jellyfin-only). Otherwise every saved Jellyfin
+/// server, as before.
+enum ActiveServerSearch {
+    @MainActor
+    static func search(query: String, session: SessionManager = .shared) async -> [ServerMediaResult] {
+        guard let server = session.activeServer, server.kind == .plex else {
+            return await MultiServerSearchService.search(query: query)
+        }
+        guard let items = try? await session.currentClient.search(query: query) else { return [] }
+        return items.map {
+            ServerMediaResult(item: $0, serverID: server.id, serverName: server.displayName, serverURL: server.url)
         }
     }
 }

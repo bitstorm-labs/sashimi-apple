@@ -28,7 +28,7 @@ extension MediaDetailView {
 
     func refreshItemState() async {
         do {
-            let refreshedItem = try await JellyfinClient.shared.getItem(itemId: item.id)
+            let refreshedItem = try await SessionManager.shared.currentClient.getItem(itemId: item.id)
 
             isWatched = refreshedItem.userData?.played ?? false
             hasProgress = refreshedItem.progressPercent > 0 && !(refreshedItem.userData?.played ?? false)
@@ -91,7 +91,7 @@ extension MediaDetailView {
     /// local trailer exists (LocalTrailerCount > 0), matching Roku.
     private func playLocalTrailer() async {
         DetailAmbience.stopForPlayback()
-        if let trailer = try? await JellyfinClient.shared.getLocalTrailers(itemId: item.id).first {
+        if let trailer = try? await SessionManager.shared.currentClient.getLocalTrailers(itemId: item.id).first {
             selectedEpisode = trailer
             startFromBeginning = true
             showingPlayer = true
@@ -101,7 +101,7 @@ extension MediaDetailView {
     /// Shuffle: play a random episode of this series.
     private func shuffleEpisode() async {
         let seriesId = isSeries ? item.id : (item.seriesId ?? item.id)
-        if let ep = try? await JellyfinClient.shared.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
+        if let ep = try? await SessionManager.shared.currentClient.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
             selectedEpisode = ep
             startFromBeginning = false
             DetailAmbience.stopForPlayback()
@@ -213,9 +213,9 @@ extension MediaDetailView {
         }
         do {
             if newState {
-                try await JellyfinClient.shared.markPlayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
             } else {
-                try await JellyfinClient.shared.markUnplayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
             }
         } catch {
             isWatched = !newState

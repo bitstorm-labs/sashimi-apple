@@ -458,6 +458,18 @@ extension PlexClientBrowseTests {
         XCTAssertNil(request.query["unwatchedLeaves"])
     }
 
+    /// Task 15 carry: LibraryView's own type mapping for a show library
+    /// reaches Plex as `type=2`, which the Watched filter needs.
+    func testLibraryViewShowLibraryWatchedFilterSendsShowType() async throws {
+        try route("GET /library/sections/2/all", fixture: "section-movies-all")
+        _ = try await makeClient().getItems(
+            parentId: "plex-section-2", includeTypes: LibraryDetailView.includeTypes(for: "tvshows"), isPlayed: true
+        )
+        let request = try only("/library/sections/2/all")
+        XCTAssertEqual(request.query["type"], "2")
+        XCTAssertEqual(request.query["unwatchedLeaves"], "0")
+    }
+
     func testWatchedFilterForShowSection() async throws {
         try route("GET /library/sections/2/all", fixture: "section-movies-all")
         _ = try await makeClient().getItems(parentId: "plex-section-2", includeTypes: [.series], isPlayed: true)

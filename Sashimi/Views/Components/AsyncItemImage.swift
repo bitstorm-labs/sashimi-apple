@@ -26,7 +26,7 @@ struct AsyncItemImage: View {
     private var currentURL: URL? {
         guard currentTypeIndex < allImageTypes.count else { return nil }
         let type = allImageTypes[currentTypeIndex]
-        return JellyfinClient.shared.syncImageURL(
+        return SessionManager.shared.currentClient.syncImageURL(
             itemId: itemId,
             imageType: type,
             maxWidth: maxWidth,

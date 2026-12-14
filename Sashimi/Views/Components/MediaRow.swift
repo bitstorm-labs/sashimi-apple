@@ -337,10 +337,10 @@ struct MediaPosterButton: View {
     private func toggleWatched() async {
         do {
             if item.userData?.played == true {
-                try await JellyfinClient.shared.markUnplayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
                 ToastManager.shared.show("Marked as unwatched", type: .success)
             } else {
-                try await JellyfinClient.shared.markPlayed(itemId: item.id)
+                try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
                 ToastManager.shared.show("Marked as watched", type: .success)
             }
         } catch {
