@@ -1,0 +1,100 @@
+import XCTest
+@testable import Sashimi
+
+// Task 20b (Bedroom device check): a connection added on the server after
+// sign-in was never seen, and a switch to a Plex server never re-picked.
+struct StalePlexSetup {
+    let manager: SessionManager
+    let jellyfin: ServerConfig
+    let plex: ServerConfig
+    let probes: ProbeCounter
+}
+
+extension SessionManagerPlexTests {
+    private var publicURI: String { "https://198-51-100-7.f00dcafe.plex.direct:32400" }
+    private var lanURI: String { "https://192-168-1-20.f00dcafe.plex.direct:32400" }
+
+    /// A Jellyfin server (active) and a Plex server saved with only its
+    /// public connection, as it was at sign-in.
+    private func jellyfinThenStalePlex() async -> StalePlexSetup {
+        let info = PlexServerInfo(
+            machineIdentifier: machineID, accountUUID: account.uuid, isOwned: true, sourceTitle: nil,
+            connections: [PlexConnectionInfo(uri: url(publicURI), isLocal: false, isRelay: false)],
+            lastGoodURI: url(publicURI)
+        )
+        let plex = ServerConfig(id: "plex-stale", name: "Home", url: url(publicURI), username: "owner",
+                                userId: account.uuid, kind: .plex, plex: info)
+        let jellyfin = ServerConfig(id: "jf-active", name: "jf", url: url("https://jf.example:8920"),
+                                    username: "tester", userId: "user-jf")
+        saveToken("plex-server-token", for: plex.id)
+        saveToken("jf-token", for: jellyfin.id)
+        let manager = makeManager(servers: [jellyfin, plex])
+        let counter = ProbeCounter()
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(500)) { _ in
+            counter.bump()
+            return true
+        }
+        await manager.switchServer(to: jellyfin.id)
+        return StalePlexSetup(manager: manager, jellyfin: jellyfin, plex: plex, probes: counter)
+    }
+
+    /// plex.tv now lists the server's LAN address too (`local=false`).
+    private func serveResourcesWithLAN() {
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, """
+        [{"name":"Home","clientIdentifier":"\(machineID)","provides":"server","owned":true,
+          "accessToken":"plex-server-token",
+          "connections":[{"uri":"\(publicURI)","local":false,"relay":false},
+                         {"uri":"\(lanURI)","local":false,"relay":false}]}]
+        """)
+    }
+
+    func testSwitchToPlexRefreshesTheConnectionsAndPicksTheLANAddress() async throws {
+        let setup = await jellyfinThenStalePlex()
+        let (manager, plex, counter) = (setup.manager, setup.plex, setup.probes)
+        serveResourcesWithLAN()
+
+        await manager.switchServer(to: plex.id)
+        await manager.plexLaunchResolveTask?.value
+
+        XCTAssertGreaterThan(counter.count, 0, "switching to a Plex server runs the picker")
+        let saved = try XCTUnwrap(manager.servers.first { $0.id == plex.id })
+        XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI, lanURI], "the list plex.tv gives now")
+        XCTAssertEqual(saved.url.absoluteString, lanURI)
+        let client = try XCTUnwrap(manager.currentClient as? PlexClient)
+        XCTAssertEqual(client.baseURL.absoluteString, lanURI)
+    }
+
+    func testPlexTVFailureKeepsTheSavedConnections() async throws {
+        let setup = await jellyfinThenStalePlex()
+        let (manager, plex, counter) = (setup.manager, setup.plex, setup.probes)
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (500, "")
+
+        await manager.switchServer(to: plex.id)
+        await manager.plexLaunchResolveTask?.value
+
+        XCTAssertGreaterThan(counter.count, 0, "the pick still runs on the saved list")
+        let saved = try XCTUnwrap(manager.servers.first { $0.id == plex.id })
+        XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
+        XCTAssertEqual(saved.url.absoluteString, publicURI)
+        XCTAssertNotNil(manager.plexAccountStore.token(), "a plex.tv error signs nothing out")
+    }
+
+    func testSwitchToJellyfinRunsNoPlexPick() async throws {
+        let setup = await jellyfinThenStalePlex()
+        let (manager, jellyfin, plex) = (setup.manager, setup.jellyfin, setup.plex)
+        let counter = setup.probes
+        serveResourcesWithLAN()
+        await manager.switchServer(to: plex.id)
+        await manager.plexLaunchResolveTask?.value
+        let probes = counter.count
+        let lookups = JellyfinRouteStub.requests("GET", "/api/v2/resources").count
+
+        await manager.switchServer(to: jellyfin.id)
+        await manager.plexLaunchResolveTask?.value
+
+        XCTAssertEqual(manager.activeServerId, jellyfin.id)
+        XCTAssertEqual(counter.count, probes)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/api/v2/resources").count, lookups)
+        XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
+    }
+}

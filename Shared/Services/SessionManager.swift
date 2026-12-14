@@ -887,9 +887,19 @@ final class SessionManager: ObservableObject {
         // Point the client at the new server first: the authenticated root is
         // keyed on activeServerId, so publishing it earlier rebuilt Home against
         // the old server with nothing to reload it afterwards (apple#422).
-        await activate(server, token: token)
+        guard server.kind == .plex else {
+            await activate(server, token: token)
+            activeServerId = id
+            saveServers()
+            return
+        }
+        // A Plex server is handed over the way launch restores one: its last
+        // good address now, plex.tv's list and the picker behind it. A switch
+        // used to keep the saved address forever (task 20b).
+        await activate(plexServerAtLastGoodAddress(server), token: token)
         activeServerId = id
         saveServers()
+        startPlexLaunchReresolve(serverID: id)
     }
 
     @discardableResult
@@ -1502,14 +1512,34 @@ extension SessionManager {
         return config
     }
 
-    /// Re-runs the picker behind the launch activation; a better answer
-    /// repoints the live client. If nothing answers the last good address
-    /// stays and the first failing request re-resolves again.
+    /// Re-runs the picker behind an activation (launch, switch, hand-over);
+    /// a better answer repoints the live client. plex.tv's connection list is
+    /// read first, so a connection added on the server after sign-in (a LAN
+    /// address, say) can win. If nothing answers the last good address stays
+    /// and the first failing request re-resolves again.
     private func startPlexLaunchReresolve(serverID: String) {
         plexLaunchResolveTask?.cancel()
         plexLaunchResolveTask = Task { @MainActor [weak self] in
+            await self?.refreshPlexConnections(serverID: serverID)
+            guard !Task.isCancelled else { return }
             _ = await self?.reresolvePlexConnection(serverID: serverID)
         }
+    }
+
+    /// Replaces a saved Plex server's connections with the ones plex.tv lists
+    /// now. The list was otherwise only refreshed after a 401 or a new
+    /// sign-in. Any plex.tv failure, or a server plex.tv no longer lists,
+    /// keeps the saved list.
+    private func refreshPlexConnections(serverID: String) async {
+        guard plexAccountStore.token() != nil,
+              let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier,
+              let choices = try? await plexAccountStore.servers(),
+              let match = choices.first(where: { $0.id == machineIdentifier }),
+              !match.connections.isEmpty,
+              let index = servers.firstIndex(where: { $0.id == serverID }),
+              servers[index].plex?.connections != match.connections else { return }
+        servers[index].plex?.connections = match.connections
+        saveServers()
     }
 
     private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {
