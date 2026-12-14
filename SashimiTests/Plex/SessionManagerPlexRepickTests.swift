@@ -115,4 +115,22 @@ extension SessionManagerPlexTests {
         let saved = try XCTUnwrap(manager.servers.first { $0.id == plex.id })
         XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
     }
+
+    /// Review M3: a switch to Jellyfin while the Plex re-pick is still
+    /// waiting on plex.tv cancels it, so no probe runs for a server that is
+    /// no longer active.
+    func testSwitchToJellyfinCancelsARunningPlexRepick() async throws {
+        let setup = await jellyfinThenStalePlex()
+        let (manager, jellyfin, plex) = (setup.manager, setup.jellyfin, setup.plex)
+        serveResourcesWithLAN()
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
+
+        await manager.switchServer(to: plex.id)
+        let repick = try XCTUnwrap(manager.plexLaunchResolveTask)
+        await manager.switchServer(to: jellyfin.id)
+        await repick.value
+
+        XCTAssertTrue(repick.isCancelled)
+        XCTAssertEqual(setup.probes.count, 0, "no probe for a server that is no longer active")
+    }
 }

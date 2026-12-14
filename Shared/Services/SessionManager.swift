@@ -888,6 +888,9 @@ final class SessionManager: ObservableObject {
         // keyed on activeServerId, so publishing it earlier rebuilt Home against
         // the old server with nothing to reload it afterwards (apple#422).
         guard server.kind == .plex else {
+            // A Plex re-pick still running belongs to a server that is no
+            // longer active: stop its plex.tv lookup and probes.
+            plexLaunchResolveTask?.cancel()
             await activate(server, token: token)
             activeServerId = id
             saveServers()
