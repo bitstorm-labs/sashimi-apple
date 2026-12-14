@@ -1530,11 +1530,29 @@ extension SessionManager {
     /// now. The list was otherwise only refreshed after a 401 or a new
     /// sign-in. Any plex.tv failure, or a server plex.tv no longer lists,
     /// keeps the saved list.
+    ///
+    /// A real 401 means plex.tv revoked the account token: `servers()` has
+    /// signed out of Plex on this device. That is logged and, if this server
+    /// is still active, surfaced with the same sign-in prompt the 401 path
+    /// uses, rather than the account row, Watchlist link and Requests sign-in
+    /// vanishing with no explanation.
     private func refreshPlexConnections(serverID: String) async {
         guard plexAccountStore.token() != nil,
-              let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier,
-              let choices = try? await plexAccountStore.servers(),
-              let match = choices.first(where: { $0.id == machineIdentifier }),
+              let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
+        let choices: [PlexServerChoice]
+        do {
+            choices = try await plexAccountStore.servers()
+        } catch PlexError.unauthorized {
+            logger.info("plex.tv refused the Plex account token during a connection refresh; signed out of Plex")
+            if !Task.isCancelled, activeServerId == serverID,
+               let server = servers.first(where: { $0.id == serverID }) {
+                reauthServer = server
+            }
+            return
+        } catch {
+            return
+        }
+        guard let match = choices.first(where: { $0.id == machineIdentifier }),
               !match.connections.isEmpty,
               let index = servers.firstIndex(where: { $0.id == serverID }),
               servers[index].plex?.connections != match.connections else { return }

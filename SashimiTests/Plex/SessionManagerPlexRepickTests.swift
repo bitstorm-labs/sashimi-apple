@@ -97,4 +97,22 @@ extension SessionManagerPlexTests {
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/api/v2/resources").count, lookups)
         XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
     }
+
+    /// A real plex.tv 401 in the background refresh: the account token is
+    /// revoked, so the device signs out of Plex (as on the 401 path) and,
+    /// with this server still active, asks to sign in again instead of
+    /// staying silent. The saved list is kept.
+    func testRevokedAccountDuringTheRefreshAsksToSignInAgain() async throws {
+        let setup = await jellyfinThenStalePlex()
+        let (manager, plex) = (setup.manager, setup.plex)
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (401, "")
+
+        await manager.switchServer(to: plex.id)
+        await manager.plexLaunchResolveTask?.value
+
+        XCTAssertNil(manager.plexAccountStore.token(), "a revoked account token is dropped")
+        XCTAssertEqual(manager.reauthServer?.id, plex.id, "the sign-in expiry is surfaced")
+        let saved = try XCTUnwrap(manager.servers.first { $0.id == plex.id })
+        XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
+    }
 }
