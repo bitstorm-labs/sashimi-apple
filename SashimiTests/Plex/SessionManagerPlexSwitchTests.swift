@@ -86,7 +86,8 @@ extension SessionManagerPlexTests {
     /// simulator has saved (a legacy one here): it would share these keys and
     /// JellyfinClient.shared with the tests and log out mid-test.
     func testHostedTestSingletonNeverRestoresSavedSession() async throws {
-        XCTAssertTrue(SessionManager.isHostingUnitTests)
+        let info = ProcessInfo.processInfo
+        XCTAssertTrue(SessionManager.suppressesHostedRestore(environment: info.environment, arguments: info.arguments))
         UserDefaults.standard.set("https://legacy.example", forKey: "serverURL")
         UserDefaults.standard.set("legacy-user", forKey: "userId")
         XCTAssertTrue(KeychainHelper.save("legacy-token", forKey: "accessToken"))
@@ -119,6 +120,21 @@ extension SessionManagerPlexTests {
         XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared, "no Plex client over Jellyfin")
         XCTAssertNil(manager.reauthServer)
         XCTAssertNil(manager.plexServerUnavailable)
+    }
+
+    func testServerRemovedDuringRefreshLeavesNoOrphanedToken() async throws {
+        let (manager, _) = await jellyfinSession()
+        let plex = try await addPlex(manager, token: "old-token")
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "fresh-token"))
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 0.5
+
+        let failure = Task { await manager.handlePlexFailure(.unauthorized, serverID: plex.id) }
+        try await Task.sleep(for: .milliseconds(100))
+        await manager.removeServer(id: plex.id)
+        await failure.value
+
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(plex.id)"), "a removed server keeps no token")
+        XCTAssertFalse(manager.servers.contains(where: { $0.id == plex.id }))
     }
 
     func testHostedRestoreGateHonoursLiveIntegrationOptIn() {

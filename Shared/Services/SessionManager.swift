@@ -219,10 +219,6 @@ final class SessionManager: ObservableObject {
         return SessionManager(restoreOnLaunch: !suppress, suppressRestore: suppress)
     }()
 
-    nonisolated static var isHostingUnitTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-    }
-
     /// True when this process hosts unit tests that did not opt into the live
     /// integration run (`SASHIMI_RUN_LIVE_INT_TESTS=1` or
     /// `--sashimi-run-live-int-tests`, the switches those tests check).
@@ -1325,13 +1321,15 @@ extension SessionManager {
             plexServerUnavailable = server
             return
         }
+        // A server removed while plex.tv answered gets no token: it would be
+        // orphaned in the Keychain.
+        guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
         // The refreshed token is saved even if the user switched away: it is
         // this server's credential for its next activation.
         guard KeychainHelper.save(match.accessToken, forKey: tokenKey(server.id)) else {
             logger.error("Keychain save for a refreshed Plex server token failed")
             return
         }
-        guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
         if !match.connections.isEmpty {
             servers[index].plex?.connections = match.connections
             saveServers()
