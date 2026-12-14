@@ -60,6 +60,13 @@ actor PlexClient: MediaServerClient {
     /// rating key. A rating key never changes type, so one lookup is enough.
     var parentTypes: [String: String] = [:]
 
+    /// Each item's play count from its last lookup (0 when Plex gives none).
+    var viewCounts: [String: Int] = [:]
+
+    /// The play count when playback of each item started (from `viewCounts`;
+    /// nil inside: not looked up yet), for `completionNeedsMarkPlayed`.
+    var playStartViewCounts: [String: Int?] = [:]
+
     /// The last timeline report sent, for the 10 s throttle.
     var lastTimeline: PlexTimelineMark?
 
@@ -199,6 +206,7 @@ actor PlexClient: MediaServerClient {
         guard let first = container.metadata?.first else { throw PlexError.httpStatus(404) }
         cacheParts(of: first)
         durations[id] = .some(first.duration)
+        viewCounts[id] = first.viewCount ?? 0
         return (first, container)
     }
 

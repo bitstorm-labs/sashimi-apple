@@ -2,6 +2,10 @@ import XCTest
 @testable import Sashimi
 
 // Timeline edge cases found on a real server (task 20e, review round 4).
+// Over the LAN connection Plex answered 200 to every timeline but none
+// changed play state (no count at a natural end, no resume point); over the
+// public connection the same timelines did. The client can't assume either
+// way, so it checks and falls back.
 extension PlexProgressTests {
     /// `fixture`'s metadata with fields replaced (nil removes one).
     func metadataBody(_ fixture: String, _ edits: [String: Int?]) throws -> String {
@@ -12,6 +16,93 @@ extension PlexProgressTests {
         container["Metadata"] = metadata
         json["MediaContainer"] = container
         return try XCTUnwrap(String(bytes: JSONSerialization.data(withJSONObject: json), encoding: .utf8))
+    }
+
+    /// The movie's metadata reads in turn: `viewCounts[0]` first, then the rest.
+    private func routeMovieReads(viewCounts: [Int?], viewOffsets: [Int?] = []) throws {
+        let reads = try viewCounts.enumerated().map { index, count in
+            (200, try metadataBody("metadata-movie", [
+                "viewCount": count, "viewOffset": viewOffsets.indices.contains(index) ? viewOffsets[index] : nil
+            ]))
+        }
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = reads
+    }
+
+    @MainActor
+    private func playToTheEnd(_ client: PlexClient) async throws {
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "session-1", playMethod: "Transcode")
+        let store = PlaybackReportStore(defaults: defaults)
+        await PlaybackReportDelivery(store: store).sendCompletion(
+            PendingPlaybackReport(
+                serverID: "server-machine-1", itemID: movie, playSessionID: "session-1",
+                kind: .completion, positionTicks: 85_800_000_000
+            ),
+            client: client
+        )
+        XCTAssertTrue(store.reports.isEmpty)
+    }
+
+    private var scrobbles: Int { JellyfinRouteStub.requests("GET", "/:/scrobble").count }
+
+    /// The stopped timeline counted the play (public connection): no scrobble.
+    @MainActor
+    func testCountedEndSendsNoScrobble() async throws {
+        try routeMovieReads(viewCounts: [0, 1])
+        try await playToTheEnd(try await makeClient())
+        XCTAssertEqual(scrobbles, 0)
+    }
+
+    /// It didn't (LAN connection): one scrobble counts it.
+    @MainActor
+    func testUncountedEndScrobblesOnce() async throws {
+        try routeMovieReads(viewCounts: [0, 0])
+        try await playToTheEnd(try await makeClient())
+        XCTAssertEqual(scrobbles, 1)
+    }
+
+    /// A completion delivered by a client that never saw the start (a queued
+    /// retry after relaunch) can't compare: it scrobbles, because a rare
+    /// double count beats a lost play.
+    @MainActor
+    func testQueuedCompletionWithoutAStartScrobbles() async throws {
+        try routeMovieReads(viewCounts: [1, 1])
+        let store = PlaybackReportStore(defaults: defaults)
+        await PlaybackReportDelivery(store: store).sendCompletion(
+            PendingPlaybackReport(
+                serverID: "server-machine-1", itemID: movie, playSessionID: "session-1",
+                kind: .completion, positionTicks: 85_800_000_000
+            ),
+            client: try await makeClient()
+        )
+        XCTAssertEqual(scrobbles, 1)
+    }
+
+    private var progressWrites: [String?] { JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] } }
+
+    /// A stop at 10 min whose resume point the server didn't save gets it
+    /// written with /:/progress.
+    func testUnsavedResumePointIsWritten() async throws {
+        try routeMovieReads(viewCounts: [1, 1], viewOffsets: [nil, nil])
+        let client = try await makeClient()
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1")
+        XCTAssertEqual(progressWrites, ["600000"])
+    }
+
+    func testSavedResumePointNeedsNothingMore() async throws {
+        try routeMovieReads(viewCounts: [1, 1], viewOffsets: [nil, 595_000])
+        let client = try await makeClient()
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1")
+        XCTAssertEqual(progressWrites, [])
+    }
+
+    /// Plex ignores /:/progress under about 60 s, and past its watched
+    /// threshold a resume point is not wanted: neither checks.
+    func testShortOrNearlyFinishedStopsWriteNoResumePoint() async throws {
+        try routeMovieReads(viewCounts: [1, 1, 1], viewOffsets: [nil, nil, nil])
+        let client = try await makeClient()
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 300_000_000, playSessionId: "session-1")
+        try await client.reportPlaybackStopped(itemId: movie, positionTicks: 80_000_000_000, playSessionId: "session-2")
+        XCTAssertEqual(progressWrites, [])
     }
 
     // MARK: Duration 0 (review round 4, I1)

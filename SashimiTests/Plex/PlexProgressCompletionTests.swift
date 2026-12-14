@@ -5,29 +5,10 @@ import XCTest
 // from PlexProgressTests.swift for length; same fixtures and stubs.
 
 // MARK: - End of playback
+// Whether a natural end is counted by its stopped timeline or by a scrobble
+// is in PlexPlayStateVerifyTests.swift (the play count is checked).
 
 extension PlexProgressTests {
-    /// Plex scrobbles on its own when the stopped timeline is past its
-    /// watched threshold (90%), so the completion must not scrobble again:
-    /// one natural end is one play.
-    @MainActor
-    func testNaturalEndCountsOnePlay() async throws {
-        try routeMetadata()
-        let client = try await makeClient()
-        let store = PlaybackReportStore(defaults: defaults)
-        // 8_577_000 of 8_580_000 ms: the very end of the movie.
-        await PlaybackReportDelivery(store: store).sendCompletion(
-            PendingPlaybackReport(
-                serverID: "server-machine-1", itemID: movie, playSessionID: "session-1",
-                kind: .completion, positionTicks: 85_770_000_000
-            ),
-            client: client
-        )
-        XCTAssertEqual(timelines().map { $0.query["state"] }, ["stopped"])
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/scrobble").isEmpty, "the stopped timeline already scrobbled")
-        XCTAssertTrue(store.reports.isEmpty)
-    }
-
     /// A completion short of Plex's threshold (credits skipped early) still
     /// marks the item watched with one explicit scrobble.
     @MainActor
