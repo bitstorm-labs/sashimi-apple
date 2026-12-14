@@ -14,7 +14,7 @@ extension SessionManagerPlexTests {
         let results = outcome.results
         XCTAssertFalse(outcome.failed)
 
-        XCTAssertEqual(results.count, 7, "movie, show and episode hubs")
+        XCTAssertEqual(results.count, 4, "movie and show hubs, like Jellyfin")
         XCTAssertEqual(Set(results.map(\.serverID)), [plex.id])
         XCTAssertEqual(Set(results.map(\.serverURL)), [plex.url])
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/hubs/search").count, 1)
