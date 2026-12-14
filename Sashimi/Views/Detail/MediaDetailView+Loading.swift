@@ -114,10 +114,26 @@ extension MediaDetailView {
 
     private func loadMediaInfo() async {
         do {
-            let playbackInfo = try await SessionManager.shared.currentClient.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
-            mediaInfo = playbackInfo.mediaSources?.first
+            mediaInfo = try await Self.badgeSource(for: item, client: SessionManager.shared.currentClient)
         } catch {
             // Silently ignore media info loading failures - not critical for playback
         }
+    }
+
+    /// The source the quality badges read. Jellyfin asks PlaybackInfo, as
+    /// before. Plex takes the streams already in the item's metadata: its
+    /// PlaybackInfo is a decision call, which would start a transcode
+    /// decision on the server just to draw badges.
+    static func badgeSource(for item: BaseItemDto, client: any MediaServerClient) async throws -> MediaSourceInfo? {
+        if client.kind == .plex {
+            guard let streams = item.mediaStreams, !streams.isEmpty else { return nil }
+            return MediaSourceInfo(
+                id: item.id, path: nil, container: nil, supportsDirectPlay: nil, supportsDirectStream: nil,
+                supportsTranscoding: nil, transcodingUrl: nil, mediaStreams: streams, bitrate: nil,
+                defaultAudioStreamIndex: nil
+            )
+        }
+        let playbackInfo = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
+        return playbackInfo.mediaSources?.first
     }
 }

@@ -470,11 +470,37 @@ struct ServerScopedMediaDetailView: View {
         }
     }
 
+    /// How a detail route for `serverID` opens: the active Plex server needs
+    /// no scope (its client is `currentClient`, which the detail page reads;
+    /// scopes repoint the Jellyfin client and refuse Plex). Every other server
+    /// opens in a Jellyfin client scope, as before.
+    enum ScopeOpening: Equatable {
+        case activeServer
+        case scoped(ServerClientScopeToken)
+        case unavailable
+    }
+
+    @MainActor
+    static func openScope(for serverID: String, session: SessionManager = .shared) async -> ScopeOpening {
+        if serverID == session.activeServerId, session.activeServer?.kind == .plex {
+            return .activeServer
+        }
+        guard let scope = await session.beginServerScope(for: serverID) else { return .unavailable }
+        return .scoped(scope)
+    }
+
     private func manageServerScope() async {
-        guard let scope = await SessionManager.shared.beginServerScope(for: source.serverID) else {
+        let scope: ServerClientScopeToken
+        switch await Self.openScope(for: source.serverID) {
+        case .activeServer:
+            isReady = true
+            return
+        case .unavailable:
             guard !Task.isCancelled else { return }
             scopeError = "The saved session for \(serverName) is unavailable. Reconnect this server in Settings, then try again."
             return
+        case .scoped(let token):
+            scope = token
         }
 
         if Task.isCancelled {

@@ -10,7 +10,9 @@ extension SessionManagerPlexTests {
         let body = try XCTUnwrap(String(bytes: PlexFixture.load("hubs-search"), encoding: .utf8))
         JellyfinRouteStub.routes["GET /hubs/search"] = (200, body)
 
-        let results = await ActiveServerSearch.search(query: "title", session: manager)
+        let outcome = await ActiveServerSearch.search(query: "title", session: manager)
+        let results = outcome.results
+        XCTAssertFalse(outcome.failed)
 
         XCTAssertEqual(results.count, 7, "movie, show and episode hubs")
         XCTAssertEqual(Set(results.map(\.serverID)), [plex.id])
@@ -32,7 +34,47 @@ extension SessionManagerPlexTests {
 
         XCTAssertEqual(manager.avatarURL, thumb)
         await manager.switchServer(to: jellyfin.id)
-        XCTAssertNotEqual(manager.avatarURL, thumb)
-        XCTAssertNotNil(manager.avatarURL, "the Jellyfin user image")
+        let userId = try XCTUnwrap(manager.currentUser?.id)
+        let jellyfinImage = JellyfinClient.shared.userImageURL(userId: userId)
+        XCTAssertNotNil(jellyfinImage)
+        XCTAssertEqual(manager.avatarURL, jellyfinImage, "the Jellyfin user image")
+    }
+
+    /// A Plex server that doesn't answer a search is an error, not "No
+    /// results", and the failure goes through the client's normal path: one
+    /// re-resolve.
+    func testPlexSearchFailureIsAnErrorAndReresolves() async throws {
+        let (manager, _) = await jellyfinSession()
+        _ = try await addPlex(manager)
+        let counter = ProbeCounter()
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in
+            counter.bump()
+            return true
+        }
+        JellyfinRouteStub.transportFailures.insert("GET /hubs/search")
+
+        let outcome = await ActiveServerSearch.search(query: "title", session: manager)
+
+        XCTAssertTrue(outcome.failed)
+        XCTAssertTrue(outcome.results.isEmpty)
+        let deadline = Date().addingTimeInterval(5)
+        while counter.count < 1, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertGreaterThanOrEqual(counter.count, 1, "the network failure re-resolved the connection")
+    }
+
+    /// A Plex search result opens on the active server with no client scope
+    /// (scopes repoint the Jellyfin client and refuse Plex); another
+    /// Jellyfin server still opens in a scope.
+    func testPlexSearchResultOpensWithoutAScopeJellyfinStillScopes() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager)
+
+        let plexOpening = await ServerScopedMediaDetailView.openScope(for: plex.id, session: manager)
+        XCTAssertEqual(plexOpening, .activeServer)
+        XCTAssertTrue(manager.currentClient is PlexClient, "no scope begun: still the Plex client")
+
+        let jellyfinOpening = await ServerScopedMediaDetailView.openScope(for: jellyfin.id, session: manager)
+        guard case .scoped(let scope) = jellyfinOpening else { return XCTFail("Jellyfin opens in a scope") }
+        await manager.endServerScope(scope)
     }
 }
