@@ -71,22 +71,32 @@ extension PlexClient {
         try await libraryWrite("/:/unscrobble", itemId: itemId)
     }
 
-    /// `/:/progress?…&state=stopped`. Clearing (`ticks == 0`, Continue
-    /// Watching's "remove") unscrobbles an unwatched item, which drops its
-    /// resume point; a watched item gets `time=0` instead, so it stays watched.
+    /// `/:/progress?…&state=stopped`.
+    ///
+    /// Clearing (`ticks == 0`, Continue Watching's "remove") can't use
+    /// `/:/progress`: Plex ignores a time below about 60 s (checked on a real
+    /// server: 0, 1 s and 30 s left the resume point; 200 s applied). A
+    /// `/:/scrobble` is what clears it, so the clear is a scrobble paired
+    /// with an unscrobble that keeps the watched state the item had:
+    /// - unwatched: scrobble (clears the point), then unscrobble (unwatched again);
+    /// - watched: unscrobble, then scrobble (watched, no point).
+    /// Chosen over hiding "remove" on Plex: the watched state survives,
+    /// which is what the viewer sees. The cost is server-side detail: a
+    /// watched item's play count becomes 1 and its last-viewed date is now.
+    /// Whether an unscrobble also drops older history rows is unconfirmed.
     func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
         _ = try metadataPath(itemId)
         try await journalBeforeWrite(itemId)
-        if ticks == 0 {
+        let query = libraryQuery(itemId)
+        guard ticks > 0 else {
             let (current, _) = try await metadata(itemId)
-            if (current.viewCount ?? 0) == 0 {
-                try await sendExpectingSuccess("/:/unscrobble", query: libraryQuery(itemId))
-                return
-            }
+            let watched = (current.viewCount ?? 0) > 0
+            let writes = watched ? ["/:/unscrobble", "/:/scrobble"] : ["/:/scrobble", "/:/unscrobble"]
+            for path in writes { try await sendExpectingSuccess(path, query: query) }
+            return
         }
         try await sendExpectingSuccess(
-            "/:/progress",
-            query: libraryQuery(itemId) + [("time", String(Self.milliseconds(ticks))), ("state", "stopped")]
+            "/:/progress", query: query + [("time", String(Self.milliseconds(ticks))), ("state", "stopped")]
         )
     }
 

@@ -213,20 +213,30 @@ final class PlexProgressTests: XCTestCase {
         XCTAssertEqual(progress.query["state"], "stopped")
     }
 
+    /// The library writes sent, in order, as "path key".
+    private func libraryWrites() -> [String] {
+        JellyfinRouteStub.recorded
+            .filter { ["/:/scrobble", "/:/unscrobble", "/:/progress"].contains($0.path) }
+            .map { "\($0.path) \($0.query["key"] ?? "")" }
+    }
+
+    /// Plex ignores `/:/progress` below about 60 s, so `time=0` never cleared
+    /// a resume point (task 20, B5). A scrobble does; on a watched item an
+    /// unscrobble first keeps the result at one watched play.
     func testClearingPositionOfWatchedItemKeepsItWatched() async throws {
         try routeMetadata()
         let client = try await makeClient()
         try await client.setPlaybackPosition(itemId: movie, ticks: 0)
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] }, ["0"])
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/unscrobble").isEmpty, "unscrobbling would mark it unwatched")
+        XCTAssertEqual(libraryWrites(), ["/:/unscrobble \(movie)", "/:/scrobble \(movie)"], "ends watched, no resume point")
     }
 
-    func testClearingPositionOfUnwatchedItemUnscrobbles() async throws {
+    /// An unwatched item: the scrobble clears the resume point, the
+    /// unscrobble after it puts it back to unwatched.
+    func testClearingPositionOfUnwatchedItemKeepsItUnwatched() async throws {
         try routeMetadata()
         let client = try await makeClient()
         try await client.setPlaybackPosition(itemId: episode, ticks: 0)
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/unscrobble").map { $0.query["key"] }, [episode])
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/:/progress").isEmpty)
+        XCTAssertEqual(libraryWrites(), ["/:/scrobble \(episode)", "/:/unscrobble \(episode)"], "ends unwatched, no resume point")
     }
 
     // MARK: Forwarding
