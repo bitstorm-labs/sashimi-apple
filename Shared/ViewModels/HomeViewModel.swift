@@ -79,20 +79,27 @@ final class HomeViewModel: ObservableObject {
             let snapshotKey = await HomeSnapshots.key(for: client)
             showSnapshotIfEmpty(snapshotKey)
             // Nothing below waits on more than it needs: the libraries and
-            // each one's latest items load while Continue Watching does, and
-            // the row's library names while the hero is put together. One
-            // stage after another made a cold Plex Home the sum of every
-            // round trip.
-            async let libraryLoad = Self.librariesWithLatest(using: client)
+            // each one's latest items load while Continue Watching does, the
+            // library rows (which load their own items) go up as soon as the
+            // libraries are known, not when the slowest library's latest
+            // items arrive, and the row's names load while the hero waits for
+            // every library. One stage after another made a cold Plex Home
+            // the sum of every round trip.
+            let librariesTask = Task { try await client.getLibraryViews().filter(Self.isMediaLibrary) }
+            let latestTask = Task { await Self.latest(for: try await librariesTask.value, using: client) }
+            defer {
+                librariesTask.cancel()
+                latestTask.cancel()
+            }
             continueWatchingItems = try await loadContinueWatching(using: client)
-            let (loadedLibraries, latest) = try await libraryLoad
+            let loadedLibraries = try await librariesTask.value
             libraries = loadedLibraries
 
             #if os(tvOS)
             saveContinueWatchingForTopShelf(using: client)
             #endif
             async let names: Void = loadContinueWatchingLibraryNames(using: client)
-            applyHeroItems(latest, libraries: loadedLibraries)
+            applyHeroItems((try? await latestTask.value) ?? [], libraries: loadedLibraries)
             await names
             lastLoadedAt = now()
             saveSnapshot(snapshotKey)
@@ -428,14 +435,13 @@ extension HomeViewModel {
         let items: [BaseItemDto]
     }
 
-    /// The media libraries, then each one's latest items, concurrently but
-    /// returned in the ORIGINAL library order: the hero rotation should not
-    /// reorder itself based on which server response happened to land first.
-    nonisolated private static func librariesWithLatest(
-        using client: any MediaLibraryClient
-    ) async throws -> ([JellyfinLibrary], [LibraryLatest]) {
-        let libraries = try await client.getLibraryViews().filter(isMediaLibrary)
-        let perLibrary = await withTaskGroup(of: LibraryLatest?.self) { group in
+    /// Each library's latest items, concurrently but returned in the
+    /// ORIGINAL library order: the hero rotation should not reorder itself
+    /// based on which server response happened to land first.
+    nonisolated private static func latest(
+        for libraries: [JellyfinLibrary], using client: any MediaLibraryClient
+    ) async -> [LibraryLatest] {
+        await withTaskGroup(of: LibraryLatest?.self) { group in
             for (index, library) in libraries.enumerated() {
                 group.addTask {
                     do {
@@ -453,7 +459,6 @@ extension HomeViewModel {
             }
             return out.sorted { $0.index < $1.index }
         }
-        return (libraries, perLibrary)
     }
 
     private func applyHeroItems(_ perLibrary: [LibraryLatest], libraries: [JellyfinLibrary]) {

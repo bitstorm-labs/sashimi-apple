@@ -121,4 +121,36 @@ final class PlexHomeSnapshotTests: XCTestCase {
         XCTAssertEqual(home.continueWatchingItems.map(\.id), ["m1"])
         XCTAssertEqual(home.libraries.map(\.id), ["1"])
     }
+
+    /// Review R2: one slow library's latest items must not hold back the
+    /// library rows (each row loads its own items); the hero still waits for
+    /// every library and keeps their order. Jellyfin and Plex alike.
+    func testASlowLibraryDoesNotHoldBackTheRows() async throws {
+        for kind in [ServerKind.jellyfin, .plex] {
+            let fake = try client(kind: kind, server: "server-slow-\(kind)")
+            let fast = try decode(JellyfinLibrary.self, #"{"Id":"1","Name":"Movies","CollectionType":"movies"}"#)
+            let slow = try decode(JellyfinLibrary.self, #"{"Id":"2","Name":"Shows","CollectionType":"tvshows"}"#)
+            let movie = try decode(BaseItemDto.self, #"{"Id":"m9","Name":"Movie","Type":"Movie"}"#)
+            let show = try decode(BaseItemDto.self, #"{"Id":"s9","Name":"Show","Type":"Series"}"#)
+            await fake.configure {
+                $0.libraryViews = [fast, slow]
+                $0.latestByLibrary = ["1": [movie], "2": [show]]
+                $0.holdLatestFor = ["2"]
+            }
+            let home = HomeViewModel(client: fake, hideStore: ContinueWatchingHideStore(defaults: defaults))
+            let load = Task { await home.loadContent() }
+
+            let started = Date()
+            while home.libraries.isEmpty, Date().timeIntervalSince(started) < 3 {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(home.libraries.map(\.id), ["1", "2"], "\(kind): rows are up while one library is slow")
+            XCTAssertTrue(home.heroItems.isEmpty, "\(kind): the hero waits for every library")
+
+            await fake.configure { $0.holdLatestFor = [] }
+            await load.value
+            XCTAssertEqual(Set(home.heroItems.map(\.id)), ["m9", "s9"], "\(kind): the hero has both libraries")
+            XCTAssertEqual(home.heroItemLibraryIds, ["m9": "1", "s9": "2"])
+        }
+    }
 }
