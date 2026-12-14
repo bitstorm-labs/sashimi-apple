@@ -951,9 +951,11 @@ final class SessionManager: ObservableObject {
 
         if activeServerId == id {
             if let next = servers.first, let token = KeychainHelper.get(forKey: tokenKey(next.id)) {
+                // Client first, then the id the authenticated root is keyed
+                // on (as in switchServer, apple#422).
+                await activate(next, token: token)
                 activeServerId = next.id
                 saveServers()
-                await activate(next, token: token)
             } else {
                 activeServerId = nil
                 saveServers()
@@ -1212,10 +1214,14 @@ extension SessionManager {
         if defaultServerId == nil {
             defaultServerId = first.config.id
         }
-        activeServerId = first.config.id
+        // Durable before the activation suspends: the tokens are saved.
         saveServers()
         logoutReason = nil
+        // Point the client at it first: the authenticated root is keyed on
+        // activeServerId (as in switchServer, apple#422).
         await activate(first.config, token: first.token)
+        activeServerId = first.config.id
+        saveServers()
         return pending.count
     }
 

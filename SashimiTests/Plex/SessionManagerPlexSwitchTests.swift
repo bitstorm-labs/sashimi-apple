@@ -157,6 +157,33 @@ extension SessionManagerPlexTests {
         XCTAssertFalse(manager.servers.contains(where: { $0.id == plex.id }))
     }
 
+    /// PR 2 review: the authenticated root is keyed on activeServerId, so it
+    /// must publish only once `currentClient` is the new server's client.
+    func testAddingPlexPublishesTheServerOnlyOnceThePlexClientIsActive() async throws {
+        let (manager, _) = await jellyfinSession()
+        let log = KindLog()
+        let watch = manager.$activeServerId.dropFirst().sink { _ in log.kinds.append(manager.currentClient.kind) }
+        defer { watch.cancel() }
+
+        _ = try await addPlex(manager)
+
+        XCTAssertEqual(log.kinds, [.plex], "Home must not rebuild against the Jellyfin client")
+    }
+
+    func testRemovingTheActivePlexServerPublishesJellyfinOnlyOnceItsClientIsActive() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager)
+        XCTAssertEqual(manager.activeServerId, plex.id)
+        let log = KindLog()
+        let watch = manager.$activeServerId.dropFirst().sink { _ in log.kinds.append(manager.currentClient.kind) }
+        defer { watch.cancel() }
+
+        await manager.removeServer(id: plex.id)
+
+        XCTAssertEqual(manager.activeServerId, jellyfin.id)
+        XCTAssertEqual(log.kinds, [.jellyfin], "Home must not rebuild against the removed server's Plex client")
+    }
+
     func testHostedRestoreGateHonoursLiveIntegrationOptIn() {
         let hosted = ["XCTestConfigurationFilePath": "/tmp/x.xctestconfiguration"]
         XCTAssertFalse(SessionManager.suppressesHostedRestore(environment: [:], arguments: []), "the app itself restores")
