@@ -89,7 +89,13 @@ final class PlexSettingsModel: ObservableObject {
         }
     }
 
-    var footer: String { WatchlistText.plexRowFooter }
+    /// The note under the row. Signed in to Plex, it says what the sign-in is
+    /// for, and mentions the Watchlist only when there is one to keep in sync
+    /// (none on a Plex server or without the plugin).
+    var footer: String {
+        guard case .account(_, let link) = row else { return WatchlistText.plexRowFooter }
+        return link == .hidden ? PlexAccountText.footer : PlexAccountText.footerWithWatchlist
+    }
 
     /// The row's one line on Apple TV: the status, then what selecting it does.
     var summary: String {
@@ -147,6 +153,9 @@ final class PlexSettingsModel: ObservableObject {
 enum PlexAccountText {
     static func signedInAs(_ username: String) -> String { "Signed in as \(username)" }
     static let signOut = "Sign Out of Plex"
+    static let footer = "Signs you in to your Plex servers and Requests."
+    static let footerWithWatchlist =
+        "Signs you in to your Plex servers and Requests, and keeps your Watchlist in sync with your Plex watchlist."
     static let signOutQuestion = "Sign out of Plex?"
     /// The confirmation's line when signing out removes nothing else.
     static let signOutOnlyHere = "Signs you out of Plex on this Apple TV."

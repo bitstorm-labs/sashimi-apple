@@ -212,6 +212,17 @@ final class PlexSettingsModelTests: XCTestCase {
         XCTAssertEqual(model.row, .account(username: "owner", watchlist: .hidden))
         XCTAssertNil(model.watchlistStatus)
         XCTAssertEqual(model.actions, [.signOut])
+        XCTAssertEqual(model.footer, "Signs you in to your Plex servers and Requests.",
+                       "no Watchlist here, so the note must not promise to sync it")
+    }
+
+    func testSignedInAccountRowWithTheWatchlistMentionsBoth() async throws {
+        serve()
+        let model = PlexSettingsModel(store: try makeStore(), account: .testStore(token: "t"))
+        await model.load()
+        XCTAssertEqual(model.row, .account(username: "owner", watchlist: .notConnected))
+        XCTAssertEqual(model.footer,
+                       "Signs you in to your Plex servers and Requests, and keeps your Watchlist in sync with your Plex watchlist.")
     }
 
     func testAccountRowFollowsSignOut() async throws {
