@@ -55,6 +55,11 @@ enum ThemeSongDownload {
             }
             let first = await group.next() ?? .stream
             group.cancelAll()
+            // The deadline can win while the download has just finished: a
+            // file nobody will play is deleted, not left in tmp.
+            for await late in group {
+                if case .file(let file) = late { discard(file) }
+            }
             return first
         }
         guard !Task.isCancelled else {
@@ -80,6 +85,10 @@ enum ThemeSongDownload {
         let limit = SizeLimit(maxBytes: maxBytes)
         do {
             let (temporary, response) = try await session.download(from: url, delegate: limit)
+            // The download's own file is the caller's to delete: gone after a
+            // move, removed here on every other way out (an HTTP error, over
+            // the cap, a failed move).
+            defer { try? FileManager.default.removeItem(at: temporary) }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return .httpError }
             if response.expectedContentLength > maxBytes { return .stream }
             let fileManager = FileManager.default

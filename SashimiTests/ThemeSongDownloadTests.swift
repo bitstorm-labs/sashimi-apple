@@ -100,6 +100,34 @@ final class ThemeSongDownloadTests: XCTestCase {
         XCTAssertNil(playable)
     }
 
+    // MARK: No temp file left behind (review R1)
+
+    /// The download task's own temporary files and the theme folder's files.
+    private func leftoverFiles() -> Set<String> {
+        let fileManager = FileManager.default
+        let temporary = (try? fileManager.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? []
+        let themes = (try? fileManager.contentsOfDirectory(atPath: ThemeSongDownload.directory.path)) ?? []
+        return Set(temporary.filter { $0.hasPrefix("CFNetworkDownload") } + themes)
+    }
+
+    func testAnHTTPErrorLeavesNoFile() async throws {
+        JellyfinRouteStub.routes["GET /theme.mp3"] = (404, String(repeating: "x", count: 2048))
+        let url = try XCTUnwrap(URL(string: "https://jellyfin.example/theme.mp3"))
+        let before = leftoverFiles()
+        let playable = await ThemeSongDownload.playableURL(for: url, session: stubSession())
+        XCTAssertNil(playable)
+        XCTAssertEqual(leftoverFiles().subtracting(before), [])
+    }
+
+    func testAnOversizedThemeLeavesNoFile() async throws {
+        JellyfinRouteStub.routes["GET /theme.mp3"] = (200, String(repeating: "x", count: 4096))
+        let url = try XCTUnwrap(URL(string: "https://jellyfin.example/theme.mp3"))
+        let before = leftoverFiles()
+        let playable = await ThemeSongDownload.playableURL(for: url, session: stubSession(), maxBytes: 1024)
+        XCTAssertEqual(playable, url)
+        XCTAssertEqual(leftoverFiles().subtracting(before), [])
+    }
+
     func testFileExtensionFollowsTheResponseType() throws {
         let plexPath = try XCTUnwrap(URL(string: "https://plex.example/library/metadata/7/theme/9"))
         let jellyfinPath = try XCTUnwrap(URL(string: "https://jellyfin.example/Audio/1/stream.mp3"))
