@@ -67,3 +67,26 @@ extension PlexInStreamSubtitleTests {
         XCTAssertNotEqual(onOld, .legible, "not the item playing any more")
     }
 }
+
+// MARK: - What a subtitle rebuild is called (task 20b minor)
+
+extension PlexInStreamSubtitleTests {
+    /// A Plex text pick rebuilds the stream to carry a WebVTT rendition;
+    /// nothing is burned in, so the teardown no longer logs
+    /// change=subtitle-burn-in for it.
+    func testTextPickRebuildIsNotCalledABurnIn() throws {
+        let viewModel = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        viewModel.currentMediaSource = try decode(MediaSourceInfo.self, """
+        {"Id":"83566","TranscodingUrl":"/video/x.m3u8","MediaStreams":[
+         {"Type":"Subtitle","Index":1,"Codec":"srt","Language":"eng","DisplayTitle":"English","IsExternal":false},
+         {"Type":"Subtitle","Index":2,"Codec":"pgs","Language":"eng","DisplayTitle":"English PGS","IsExternal":false}]}
+        """)
+        viewModel.loadSubtitleTracks()
+        let text = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 1 })
+        let image = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 2 })
+        XCTAssertEqual(viewModel.inStreamChange(for: text), .streamSubtitle(name: "English"))
+        XCTAssertEqual(viewModel.inStreamChange(for: text).diagnosticName, "subtitle-in-stream")
+        XCTAssertEqual(viewModel.inStreamChange(for: image), .burnInSubtitle(name: "English PGS"))
+        XCTAssertEqual(viewModel.inStreamChange(for: image).diagnosticName, "subtitle-burn-in")
+    }
+}

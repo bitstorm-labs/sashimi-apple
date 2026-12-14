@@ -418,7 +418,7 @@ extension PlayerViewModel {
         }
 
         if needsRebuild {
-            let change: StreamChange = needsBurnIn ? .burnInSubtitle(name: track.displayName) : .removeBurnedInSubtitle
+            let change: StreamChange = needsBurnIn ? inStreamChange(for: track) : .removeBurnedInSubtitle
             Task { await rebuildStream(for: change) }
             return
         }
@@ -488,6 +488,12 @@ extension PlayerViewModel {
     /// ever carry text subtitles (as .vtt files).
     private func isInStreamSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {
         stream(for: track).map(subtitleTravelsInStream) ?? false
+    }
+
+    /// The rebuild that puts `track` in the stream: burned into the picture,
+    /// or (Plex text) carried as its own WebVTT rendition.
+    func inStreamChange(for track: SubtitleTrackOption) -> StreamChange {
+        isBurnedInSubtitleTrack(track) ? .burnInSubtitle(name: track.displayName) : .streamSubtitle(name: track.displayName)
     }
 
     private func isBurnedInSubtitleTrack(_ track: SubtitleTrackOption) -> Bool {

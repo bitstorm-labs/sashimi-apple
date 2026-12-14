@@ -11,6 +11,9 @@ enum StreamChange: Equatable {
     case audio(name: String)
     /// An image subtitle (PGS, VobSub) to burn into the picture (#595).
     case burnInSubtitle(name: String)
+    /// A text subtitle the stream carries as its own rendition (Plex's
+    /// segmented WebVTT). Nothing is burned in.
+    case streamSubtitle(name: String)
     /// Back to a stream with no burned-in subtitle.
     case removeBurnedInSubtitle
     /// Auto started on an unmeasured default and a measurement has since
@@ -22,7 +25,7 @@ enum StreamChange: Equatable {
         switch self {
         case .quality: return "Switching to \(quality.menuTitle)…"
         case .audio(let name): return "Switching audio to \(name)…"
-        case .burnInSubtitle(let name): return "Loading subtitles: \(name)…"
+        case .burnInSubtitle(let name), .streamSubtitle(let name): return "Loading subtitles: \(name)…"
         case .removeBurnedInSubtitle: return "Switching subtitles…"
         case .bandwidthMeasured: return "Improving quality for your connection…"
         }
@@ -33,6 +36,7 @@ enum StreamChange: Equatable {
         case .quality: return "quality"
         case .audio: return "audio"
         case .burnInSubtitle: return "subtitle-burn-in"
+        case .streamSubtitle: return "subtitle-in-stream"
         case .removeBurnedInSubtitle: return "subtitle-burn-in-removed"
         case .bandwidthMeasured: return "bandwidth-upgrade"
         }
@@ -198,7 +202,7 @@ extension PlayerViewModel {
         switch change {
         case .quality, .bandwidthMeasured: return "Quality: \(qualityStatusLabel)"
         case .audio(let name): return "Audio: \(name)"
-        case .burnInSubtitle(let name): return "Subtitles: \(name)"
+        case .burnInSubtitle(let name), .streamSubtitle(let name): return "Subtitles: \(name)"
         case .removeBurnedInSubtitle: return nil
         }
     }
