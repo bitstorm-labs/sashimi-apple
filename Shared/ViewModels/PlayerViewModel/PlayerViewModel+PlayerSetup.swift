@@ -109,7 +109,7 @@ extension PlayerViewModel {
         // choice differently from the item's (an item handed over without
         // streams resolves nothing), ask again with the right indexes.
         if let source = playbackInfo.mediaSources?.first {
-            let resolved = trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [])
+            let resolved = trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source)
             if PlaybackSelection.needsTrackRetry(
                 sent: tracks,
                 resolved: resolved,
@@ -334,7 +334,7 @@ extension PlayerViewModel {
         return applied
     }
 
-    func trackRequest(mediaSourceId: String, streams: [MediaStream]) -> StreamTrackRequest {
+    func trackRequest(mediaSourceId: String, streams: [MediaStream], source: MediaSourceInfo? = nil) -> StreamTrackRequest {
         var request = PlaybackSelection.streamTrackRequest(
             mediaSourceId: mediaSourceId,
             streams: streams,
@@ -351,7 +351,10 @@ extension PlayerViewModel {
             },
             burnsIn: subtitleTravelsInStream
         )
-        if let index = preferredInStreamTextSubtitle(in: streams, audioStreamIndex: request.audioStreamIndex) {
+        if let index = preferredInStreamTextSubtitle(
+            in: streams,
+            audioStreamIndex: request.audioStreamIndex ?? source?.defaultAudioStreamIndex
+        ) {
             request.subtitleStreamIndex = index
         }
         request.clearsStoredSubtitle = clearsStoredSubtitle
@@ -365,7 +368,8 @@ extension PlayerViewModel {
     /// `applyPreferredSubtitles` then selects it. Never a burn-in, and never
     /// on Jellyfin (its text tracks are sideloaded VTT). The audio-language
     /// hint matches `playingAudioLanguageHint` (the requested audio stream,
-    /// else the first), so both picks land on the same forced track.
+    /// else the source's default, else the first, as `activeAudioStreamIndex`
+    /// resolves it), so both picks land on the same forced track.
     private func preferredInStreamTextSubtitle(in streams: [MediaStream], audioStreamIndex: Int?) -> Int? {
         let audio = streams.filter { $0.type == "Audio" }
         let audioLanguage = (audio.first { $0.index == audioStreamIndex } ?? audio.first)?.language

@@ -204,6 +204,38 @@ final class PlexInStreamSubtitleTests: XCTestCase {
         }
     }
 
+    /// PR 1 review item 8: when the request names no audio, the hint falls
+    /// back to the source's default audio (Plex's stored pick), then the
+    /// first track, as `activeAudioStreamIndex` does. Anime: English audio
+    /// first, Japanese stored, so the forced Japanese track is asked for.
+    func testRequestTimePickUsesTheSourceDefaultAudioWhenTheRequestNamesNone() async throws {
+        let streamsJSON = """
+        [{"Type":"Audio","Index":1,"Codec":"aac","Language":"eng"},
+         {"Type":"Audio","Index":2,"Codec":"aac","Language":"jpn","IsDefault":true},
+         {"Type":"Subtitle","Index":20,"Codec":"srt","Language":"eng","DisplayTitle":"English (Forced)","IsExternal":false,
+          "IsForced":true},
+         {"Type":"Subtitle","Index":30,"Codec":"srt","Language":"jpn","DisplayTitle":"Japanese (Forced)","IsExternal":false,
+          "IsForced":true}]
+        """
+        let streams = try decode([MediaStream].self, streamsJSON)
+        let source = try decode(
+            MediaSourceInfo.self,
+            #"{"Id":"83566","DefaultAudioStreamIndex":2,"TranscodingUrl":"/video/x.m3u8","MediaStreams":\#(streamsJSON)}"#
+        )
+        let plex = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        let settings = PlaybackSettings.shared
+        let savedAudio = settings.preferredAudioLanguage
+        settings.preferredAudioLanguage = ""
+        defer { settings.preferredAudioLanguage = savedAudio }
+        try await withSubtitleSettings(enabled: true, language: "ger") {
+            let request = plex.trackRequest(mediaSourceId: "83566", streams: streams, source: source)
+            XCTAssertNil(request.audioStreamIndex, "the request names no audio")
+            XCTAssertEqual(request.subtitleStreamIndex, 30, "forced track for the stored Japanese audio")
+            XCTAssertEqual(plex.trackRequest(mediaSourceId: "83566", streams: streams).subtitleStreamIndex, 20,
+                           "no source: the first audio track")
+        }
+    }
+
     func testPreferenceSelectsAnEmbeddedTrackTheStreamAlreadyCarries() async throws {
         let fake = FakeMediaServerClient(kind: .plex)
         let plex = PlayerViewModel(client: fake)
