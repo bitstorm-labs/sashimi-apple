@@ -256,6 +256,31 @@ class PlexProgressJournalTest < Minitest::Test
     assert_nil plex.items["10"]["viewOffset"]
   end
 
+  # The dry run lists exactly the writes --apply sends, whether or not the
+  # server's unscrobble also clears the resume point (unconfirmed).
+  def test_dry_run_plan_is_exactly_what_apply_sends
+    [false, true].each do |keeps_offset|
+      make = lambda do
+        plex = FakePlex.new
+        plex.unscrobble_keeps_offset = keeps_offset
+        plex.add_item("10", view_count: 2, view_offset: 209_000)
+        plex
+      end
+      raw = journal(entries: { "10" => entry("10", view_count: 0) })
+
+      ok, out = run_restore(make.call, raw, apply: false)
+      assert ok, out
+      plan = out.lines.find { |l| l.start_with?("10 ") }.split("|").last.strip
+
+      plex = make.call
+      ok, out = run_restore(plex, raw)
+      assert ok, out
+      sent = plex.writes.reject { |c| c[0] == :delete }.map { |c| c[1].delete_prefix("/:/") }
+      assert_equal "unscrobble, scrobble, unscrobble", plan, "keeps_offset=#{keeps_offset}"
+      assert_equal %w[unscrobble scrobble unscrobble], sent, "keeps_offset=#{keeps_offset}"
+    end
+  end
+
   def test_watched_count_above_journal_unscrobbles_then_scrobbles_back
     plex = FakePlex.new
     plex.add_item("10", view_count: 3)

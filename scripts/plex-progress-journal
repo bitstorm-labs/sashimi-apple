@@ -284,10 +284,7 @@ module PlexJournal
     def plan_item(entry)
       rk = entry["ratingKey"]
       now = current(rk)
-      state = state_of(now)
-      actions = watched_actions(entry, state)
-      actions.each { |a| simulate(a, state) }
-      actions += offset_actions(entry, state)
+      actions = planned_actions(entry, state_of(now))
       rows = history_rows(rk, script_rows: false)
       Row.new(entry: entry, before: entry, now: now, actions: actions, deleted: rows.size, errors: truncation(rk))
     rescue HTTPError => e
@@ -298,9 +295,7 @@ module PlexJournal
       rk = entry["ratingKey"]
       row = Row.new(entry: entry, before: entry, actions: [], deleted: 0, kept: 0, errors: [])
       begin
-        state = state_of(current(rk))
-        watched_actions(entry, state).each { |a| send_action(rk, a, row) }
-        offset_actions(entry, state_of(current(rk))).each { |a| send_action(rk, a, row) }
+        planned_actions(entry, state_of(current(rk))).each { |a| send_action(rk, a, row) }
         delete_history(rk, row)
         row.errors.concat(truncation(rk))
       rescue HTTPError => e
@@ -318,7 +313,16 @@ module PlexJournal
       { count: meta["viewCount"].to_i, offset: meta["viewOffset"].to_i }
     end
 
-    # Scrobble adds one view; unscrobble clears views and the resume point.
+    # Every write for one item, from one read: the dry run prints this list
+    # and --apply sends exactly it. The offset step plans on the simulated
+    # state, which assumes the least of an unscrobble (see simulate).
+    def planned_actions(entry, state)
+      actions = watched_actions(entry, state)
+      actions.each { |a| simulate(a, state) }
+      actions + offset_actions(entry, state)
+    end
+
+    # Scrobble adds one view; unscrobble clears views.
     def watched_actions(entry, state)
       want = entry["viewCount"]
       have = state[:count]
@@ -352,7 +356,9 @@ module PlexJournal
 
     def simulate(action, state)
       case action[0]
-      when :unscrobble then state.merge!(count: 0, offset: 0)
+      # Whether an unscrobble also clears the resume point is unconfirmed;
+      # assume it doesn't, so the plan never counts on it.
+      when :unscrobble then state[:count] = 0
       when :scrobble then state.merge!(count: state[:count] + 1, offset: 0)
       when :progress then state[:offset] = action[1]
       end
