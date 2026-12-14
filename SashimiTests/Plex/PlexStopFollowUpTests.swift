@@ -185,27 +185,15 @@ extension PlexProgressTests {
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "20 min is no longer the latest position")
     }
 
-    /// The item was watched on another device after the stop (the server's
-    /// last-viewed time is later): its resume point is newer, so it stays.
+    /// The server's last-viewed time says nothing about whether the stop's
+    /// position was saved: on a real server every playing timeline and plain
+    /// stop moves it to the time it arrived, whether or not the offset was
+    /// written. A later last-viewed time must not block the write.
     @MainActor
-    func testQueuedStopCheckDoesNotRewindAPointSavedAfterIt() async throws {
+    func testALaterServerViewedTimeDoesNotBlockTheResumeWrite() async throws {
         let stoppedAt = Date(timeIntervalSince1970: 1_800_000_000)
         JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = (200, try metadataBody("metadata-movie", [
-            "viewCount": 0, "viewOffset": 1_500_000, "lastViewedAt": 1_800_000_600
-        ]))
-        let store = PlaybackReportStore(defaults: defaults)
-        await PlaybackReportDelivery(store: store)
-            .sendStopped(stopReport(ticks: 6_000_000_000, createdAt: stoppedAt), client: try await makeClient())
-        XCTAssertTrue(store.reports.isEmpty)
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "the later point is kept")
-    }
-
-    /// Control: a point saved before the stop is older, so the stop's wins.
-    @MainActor
-    func testStopCheckReplacesAPointSavedBeforeIt() async throws {
-        let stoppedAt = Date(timeIntervalSince1970: 1_800_000_000)
-        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = (200, try metadataBody("metadata-movie", [
-            "viewCount": 0, "viewOffset": 1_500_000, "lastViewedAt": 1_799_999_000
+            "viewCount": 0, "viewOffset": 1_500_000, "lastViewedAt": 1_800_000_001
         ]))
         await PlaybackReportDelivery(store: PlaybackReportStore(defaults: defaults))
             .sendStopped(stopReport(ticks: 6_000_000_000, createdAt: stoppedAt), client: try await makeClient())

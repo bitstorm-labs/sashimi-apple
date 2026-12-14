@@ -87,7 +87,7 @@ extension PlexClient {
            Double(ms) >= Double(duration) * Self.watchedThreshold {
             try await confirmPlayCounted(itemId, reportedAt: reportedAt)
         } else if !superseded {
-            try await ensureResumePoint(itemId, ms: ms, reportedAt: reportedAt)
+            try await ensureResumePoint(itemId, ms: ms)
         }
     }
 
@@ -136,16 +136,16 @@ extension PlexClient {
     /// Nothing is written once the item has been marked played since the
     /// check began (its natural end, during the read): the write would land
     /// after that scrobble and bring the watched item back to Continue
-    /// Watching. Nor when the server's last-viewed time is after the stop:
-    /// a point saved since (another device, or this stop's own timeline) is
-    /// newer than this one, so it isn't rewound.
-    private func ensureResumePoint(_ itemId: String, ms: Int64, reportedAt: Date) async throws {
+    /// Watching. The server's last-viewed time is no guide here: on a real
+    /// server every playing timeline and plain stop moves it to its arrival
+    /// time, whether or not the offset was saved. A newer position from this
+    /// device is handled by `superseded` instead.
+    private func ensureResumePoint(_ itemId: String, ms: Int64) async throws {
         guard ms >= 60_000 else { return }
         let marks = playedMarks[itemId, default: 0]
         let (current, _) = try await metadata(itemId)
         guard playedMarks[itemId, default: 0] == marks else { return }
         guard abs(Int64(current.viewOffset ?? 0) - ms) > 10_000 else { return }
-        if let viewed = current.lastViewedAt, TimeInterval(viewed) > reportedAt.timeIntervalSince1970 { return }
         try await sendExpectingSuccess("/:/progress", query: libraryQuery(itemId) + progressQuery(ms: ms))
     }
 
