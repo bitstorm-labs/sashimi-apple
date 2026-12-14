@@ -26,7 +26,7 @@ final class SessionManagerPlexTests: XCTestCase {
     private var savedDefaults: [String: Any] = [:]
     private var savedLegacyToken: String?
     private var keychainToClean: Set<String> = []
-    private var managers: [SessionManager] = []
+    var managers: [SessionManager] = []
 
     private let jellyfinURL = "https://jf.example:8920"
     private let localURI = "https://192-0-2-2.abc.plex.example:32400"
@@ -501,10 +501,13 @@ extension SessionManagerPlexTests {
 
     func testLogoutFromPlexDropsPlexClient() async throws {
         let manager = makeManager()
-        _ = try await addPlex(manager)
+        let plex = try await addPlex(manager)
         manager.logout()
         XCTAssertFalse(manager.isAuthenticated)
         XCTAssertTrue((manager.currentClient as AnyObject) === JellyfinClient.shared)
+        await manager.pendingTeardown?.value
+        XCTAssertNil(UserDefaults.standard.string(forKey: "activeServerKind"))
+        XCTAssertNil(PlexLiveAddresses.url(for: plex.id))
     }
 
     func testServerScopeRefusesPlexServer() async throws {

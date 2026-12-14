@@ -81,4 +81,26 @@ extension SessionManagerPlexTests {
 
         XCTAssertEqual(counter.count, 1)
     }
+
+    /// The test host's own singleton must not sign in from a session the
+    /// simulator has saved (a legacy one here): it would share these keys and
+    /// JellyfinClient.shared with the tests and log out mid-test.
+    func testHostedTestSingletonNeverRestoresSavedSession() async throws {
+        XCTAssertTrue(SessionManager.isHostingUnitTests)
+        UserDefaults.standard.set("https://legacy.example", forKey: "serverURL")
+        UserDefaults.standard.set("legacy-user", forKey: "userId")
+        XCTAssertTrue(KeychainHelper.save("legacy-token", forKey: "accessToken"))
+
+        let manager = SessionManager(restoreOnLaunch: true, suppressRestore: true)
+        managers.append(manager)
+        await manager.restoreSession()
+        await manager.restoreSessionForIntent()
+
+        XCTAssertFalse(manager.isAuthenticated)
+        XCTAssertTrue(manager.servers.isEmpty)
+        XCTAssertNil(UserDefaults.standard.data(forKey: "servers"), "no legacy migration ran")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "serverURL"), "https://legacy.example")
+        let shared = await JellyfinClient.shared.currentServerURL
+        XCTAssertNil(shared)
+    }
 }

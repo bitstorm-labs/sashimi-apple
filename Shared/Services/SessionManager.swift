@@ -205,7 +205,20 @@ struct ServerClientScopeStack {
 // swiftlint:disable file_length
 // swiftlint:disable:next type_body_length
 final class SessionManager: ObservableObject {
+#if DEBUG
+    /// Under hosted unit tests the app's own singleton must not sign in from
+    /// whatever session the simulator has saved: it would share
+    /// UserDefaults.standard, the Keychain and JellyfinClient.shared with the
+    /// tests, and a 401 there logs it out mid-test (deleting keys a test just
+    /// wrote). Tests build their own managers.
+    static let shared = SessionManager(restoreOnLaunch: !isHostingUnitTests, suppressRestore: isHostingUnitTests)
+
+    nonisolated static var isHostingUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+#else
     static let shared = SessionManager()
+#endif
 
     @Published private(set) var isAuthenticated = false
     @Published private(set) var currentUser: UserDto?
@@ -263,6 +276,9 @@ final class SessionManager: ObservableObject {
     /// returns after the user switched servers cannot grant the new server's
     /// session the old one's admin rights.
     private var policyGeneration = 0
+    /// The teardown the last `logout` started; tests await it so it can't
+    /// land in the next test.
+    private(set) var pendingTeardown: Task<Void, Never>?
 
     // MARK: Plex
 
@@ -327,17 +343,20 @@ final class SessionManager: ObservableObject {
     /// The production singleton uses the private initializer below. This
     /// debug-only initializer lets the hosted unit-test target create an
     /// isolated manager without competing with the app's singleton session.
+    /// `suppressRestore` marks the launch restore as done without running it,
+    /// so neither launch nor a later `restoreSession()` loads a saved session.
     init(
         restoreOnLaunch: Bool = true,
         initialServers: [ServerConfig] = [],
         initialActiveServerId: String? = nil,
-        initialDefaultServerId: String? = nil
+        initialDefaultServerId: String? = nil,
+        suppressRestore: Bool = false
     ) {
         servers = initialServers
         activeServerId = initialActiveServerId
         defaultServerId = initialDefaultServerId
-        hasCompletedInitialRestore = !restoreOnLaunch && !initialServers.isEmpty
-        guard restoreOnLaunch else { return }
+        hasCompletedInitialRestore = suppressRestore || (!restoreOnLaunch && !initialServers.isEmpty)
+        guard restoreOnLaunch, !suppressRestore else { return }
         beginSessionRestore()
     }
 #else
@@ -954,7 +973,7 @@ final class SessionManager: ObservableObject {
         self.logoutReason = reason
         self.reauthServer = nil
         self.isAuthenticated = false
-        Task { await teardownSession(reason: reason) }
+        pendingTeardown = Task { await teardownSession(reason: reason) }
     }
 
     /// Signed out: nothing of the last account's Watchlist or Wrapped stays on screen or in memory.
