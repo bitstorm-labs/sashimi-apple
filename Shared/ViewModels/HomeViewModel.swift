@@ -76,6 +76,8 @@ final class HomeViewModel: ObservableObject {
             // One client for the whole load: a server switch mid-load must not
             // mix two servers' rows.
             let client = self.client
+            let snapshotKey = await HomeSnapshots.key(for: client)
+            showSnapshotIfEmpty(snapshotKey)
             async let libraryViews = client.getLibraryViews()
             continueWatchingItems = try await loadContinueWatching(using: client)
             libraries = try await libraryViews.filter { isMediaLibrary($0) }
@@ -86,6 +88,7 @@ final class HomeViewModel: ObservableObject {
             await loadContinueWatchingLibraryNames(using: client)
             await loadHeroItems(using: client)
             lastLoadedAt = now()
+            saveSnapshot(snapshotKey)
         } catch {
             self.error = error
         }

@@ -1,0 +1,70 @@
+import XCTest
+@testable import Sashimi
+
+/// Switching back to a Plex server rebuilds Home (the root is keyed on the
+/// session), and the new Home used to sit on "Loading your library…" until
+/// every request had answered (~15 s on a real TV over the public address).
+/// It now shows that server's last rows at once and refreshes behind them
+/// (#942). Jellyfin is unchanged.
+@MainActor
+final class PlexHomeSnapshotTests: XCTestCase {
+    private let suite = "PlexHomeSnapshotTests-\(UUID().uuidString)"
+    private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+
+    private func client(kind: ServerKind, server: String) throws -> FakeMediaServerClient {
+        FakeMediaServerClient(kind: kind, serverURL: URL(string: "https://\(server).example"), userId: "user-\(UUID().uuidString)")
+    }
+
+    /// Loads Home once on `first`, then builds a fresh Home (as a switch back
+    /// does) on `second`, the same server and user, whose requests fail.
+    private func reopen(kind: ServerKind) async throws -> HomeViewModel {
+        let first = try client(kind: kind, server: "server-a")
+        let resume = try decode(BaseItemDto.self, #"{"Id":"m1","Name":"Movie","Type":"Movie","UserData":{"PlaybackPositionTicks":100}}"#)
+        let library = try decode(JellyfinLibrary.self, #"{"Id":"1","Name":"Movies","CollectionType":"movies"}"#)
+        await first.configure {
+            $0.libraryViews = [library]
+            $0.resumeItems = [resume]
+        }
+        let loaded = HomeViewModel(client: first, hideStore: ContinueWatchingHideStore(defaults: defaults))
+        await loaded.loadContent()
+        XCTAssertEqual(loaded.continueWatchingItems.map(\.id), ["m1"])
+
+        let serverURL = await first.serverURL, userId = await first.userId
+        let second = FakeMediaServerClient(kind: kind, serverURL: serverURL, userId: userId)
+        await second.configure { $0.error = FakeMediaServerClient.Failure() }
+        let reopened = HomeViewModel(client: second, hideStore: ContinueWatchingHideStore(defaults: defaults))
+        await reopened.loadContent()
+        return reopened
+    }
+
+    func testPlexHomeShowsTheLastRowsWhileItReloads() async throws {
+        let home = try await reopen(kind: .plex)
+        XCTAssertEqual(home.continueWatchingItems.map(\.id), ["m1"], "the server's last rows, not a blank Home")
+        XCTAssertEqual(home.libraries.map(\.id), ["1"])
+    }
+
+    func testJellyfinHomeIsUnchanged() async throws {
+        let home = try await reopen(kind: .jellyfin)
+        XCTAssertEqual(home.continueWatchingItems.map(\.id), [])
+        XCTAssertEqual(home.libraries.map(\.id), [])
+    }
+
+    /// Another server's rows are never shown.
+    func testAnotherPlexServerStartsEmpty() async throws {
+        _ = try await reopen(kind: .plex)
+        let other = try client(kind: .plex, server: "server-b")
+        await other.configure { $0.error = FakeMediaServerClient.Failure() }
+        let home = HomeViewModel(client: other, hideStore: ContinueWatchingHideStore(defaults: defaults))
+        await home.loadContent()
+        XCTAssertEqual(home.continueWatchingItems.map(\.id), [])
+    }
+}
