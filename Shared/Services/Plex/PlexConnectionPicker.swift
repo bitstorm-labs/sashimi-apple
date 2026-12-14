@@ -62,19 +62,6 @@ struct PlexConnectionPicker: Sendable {
         }
     }
 
-    /// By tier (private addresses first inside the remote tier), then https
-    /// before http, original order kept within each.
-    static func ordered(_ connections: [PlexConnectionInfo]) -> [PlexConnectionInfo] {
-        func isHTTPS(_ connection: PlexConnectionInfo) -> Bool { connection.uri.scheme?.lowercased() == "https" }
-        return connections.enumerated().sorted { lhs, rhs in
-            let (lt, rt) = (rank(lhs.element), rank(rhs.element))
-            if lt != rt { return lt < rt }
-            let (lh, rh) = (isHTTPS(lhs.element), isHTTPS(rhs.element))
-            if lh != rh { return lh }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
-    }
-
     /// The connections allowed to carry the server token. `/identity` answers
     /// without a token, so over plain http any host on the path could claim
     /// this server's `machineIdentifier` and then receive the token in clear.

@@ -19,21 +19,11 @@ final class PlexConnectionPickerTests: XCTestCase {
         }
     }
 
-    func testOrderIsLocalThenPlexDirectThenRelay() {
+    func testTierComesFromTheFlagsNotTheHost() {
         // Every connection is a plex.direct https URL; only the flags differ.
         let cs = [conn(relay, relay: true), conn(remote), conn(local, local: true)]
-        let ordered = PlexConnectionPicker.ordered(cs).map(\.uri.absoluteString)
-        XCTAssertEqual(ordered, [local, remote, relay])
-        XCTAssertEqual(PlexConnectionPicker.tier(cs[0]), .relay)
-        XCTAssertEqual(PlexConnectionPicker.tier(cs[1]), .remoteHTTPS)
-        XCTAssertEqual(PlexConnectionPicker.tier(cs[2]), .local)
-    }
-
-    func testOrderPrefersHTTPSWithinTierAndKeepsOriginalOrder() {
-        let a = conn("http://192.0.2.1:32400", local: true)
-        let b = conn("https://192.0.2.2:32400", local: true)
-        let c = conn("https://192.0.2.3:32400", local: true)
-        XCTAssertEqual(PlexConnectionPicker.ordered([a, b, c]), [b, c, a])
+        XCTAssertEqual(cs.map(PlexConnectionPicker.tier), [.relay, .remoteHTTPS, .local])
+        XCTAssertEqual(cs.map(PlexConnectionPicker.rank), [3, 2, 0])
     }
 
     func testLocalWinsEvenWhenRemoteAnswersFirst() async {
@@ -130,11 +120,8 @@ extension PlexConnectionPickerTests {
         let ten = conn("https://10-0-0-5.f00dcafe.plex.direct:32400")
         let carrier = conn("https://172-20-0-9.f00dcafe.plex.direct:32400")
         let notPrivate = conn("https://172-32-0-9.f00dcafe.plex.direct:32400")
-        let ordered = PlexConnectionPicker.ordered([publicRemote, notPrivate, lan, ten, carrier, conn(local, local: true)])
-        XCTAssertEqual(ordered.map(\.uri.absoluteString), [
-            local, lan.uri.absoluteString, ten.uri.absoluteString, carrier.uri.absoluteString,
-            publicRemote.uri.absoluteString, notPrivate.uri.absoluteString
-        ])
+        let ranks = [conn(local, local: true), lan, ten, carrier, publicRemote, notPrivate].map(PlexConnectionPicker.rank)
+        XCTAssertEqual(ranks, [0, 1, 1, 1, 2, 2])
     }
 
     func testPrivateRemoteBeatsPublicRemoteThatAnswersFirst() async {
