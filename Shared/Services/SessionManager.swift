@@ -953,7 +953,18 @@ final class SessionManager: ObservableObject {
             if let next = servers.first, let token = KeychainHelper.get(forKey: tokenKey(next.id)) {
                 // Client first, then the id the authenticated root is keyed
                 // on (as in switchServer, apple#422).
-                await activate(next, token: token)
+                // Persist the removal before the suspension: an app that dies
+                // mid-hand-over must not bring the removed server back.
+                // Launch restores from defaultServerId, already corrected.
+                saveServers()
+                if next.kind == .plex {
+                    // Same hand-over as restore: the last good address now,
+                    // the connection picker behind it.
+                    await activate(plexServerAtLastGoodAddress(next), token: token)
+                    startPlexLaunchReresolve(serverID: next.id)
+                } else {
+                    await activate(next, token: token)
+                }
                 activeServerId = next.id
                 saveServers()
             } else {
