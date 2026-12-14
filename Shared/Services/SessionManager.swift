@@ -1539,12 +1539,20 @@ extension SessionManager {
     /// is still active, surfaced with the same sign-in prompt the 401 path
     /// uses, rather than the account row, Watchlist link and Requests sign-in
     /// vanishing with no explanation.
+    ///
+    /// plex.tv gets `plexTVRefreshDeadline` (5 s): with the internet down and
+    /// the LAN up, its request would otherwise hold the pick for the full
+    /// 20 s request timeout. No answer in time keeps the saved list.
     private func refreshPlexConnections(serverID: String) async {
         guard plexAccountStore.token() != nil,
               let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
         let choices: [PlexServerChoice]
         do {
-            choices = try await plexAccountStore.servers()
+            guard let answered = try await plexTVServers(within: Self.plexTVRefreshDeadline) else {
+                logger.info("plex.tv didn't answer the connection refresh in time; keeping the saved list")
+                return
+            }
+            choices = answered
         } catch PlexError.unauthorized {
             logger.info("plex.tv refused the Plex account token during a connection refresh; signed out of Plex")
             if !Task.isCancelled, activeServerId == serverID,
@@ -1563,6 +1571,24 @@ extension SessionManager {
               servers[index].plex?.connections != match.connections else { return }
         servers[index].plex?.connections = match.connections
         saveServers()
+    }
+
+    /// How long the background connection refresh waits for plex.tv.
+    static let plexTVRefreshDeadline: Duration = .seconds(5)
+
+    /// plex.tv's server list, or nil when it doesn't answer within
+    /// `deadline` (the request is then cancelled).
+    private func plexTVServers(within deadline: Duration) async throws -> [PlexServerChoice]? {
+        let store = plexAccountStore
+        return try await withThrowingTaskGroup(of: [PlexServerChoice]?.self) { group in
+            group.addTask { @MainActor in try await store.servers() }
+            group.addTask {
+                try await Task.sleep(for: deadline)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return try await group.next().flatMap { $0 }
+        }
     }
 
     private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {

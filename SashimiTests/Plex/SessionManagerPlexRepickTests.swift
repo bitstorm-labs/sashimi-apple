@@ -151,7 +151,25 @@ extension SessionManagerPlexTests {
         XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
     }
 
-    // MARK: Review M5: what the refresh does with odd plex.tv answers
+    /// Review M2 (#942): plex.tv hangs (the internet is down, the LAN is
+    /// fine). The re-pick gives up on plex.tv after 5 s and picks from the
+    /// saved list, rather than waiting out the 20 s request timeout.
+    func testHangingPlexTVHoldsTheRepickAtMostFiveSeconds() async throws {
+        let setup = await jellyfinThenStalePlex()
+        serveResourcesWithLAN()
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 9
+
+        let started = Date()
+        await setup.manager.switchServer(to: setup.plex.id)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "the switch itself never waits for plex.tv")
+        await setup.manager.plexLaunchResolveTask?.value
+
+        XCTAssertLessThan(Date().timeIntervalSince(started), 7, "plex.tv is given 5 s")
+        XCTAssertGreaterThan(setup.probes.count, 0, "the saved list is still picked from")
+        XCTAssertEqual(savedConnections(setup.manager, setup.plex), [publicURI], "no answer, no change")
+    }
+
+
 
     private func serveResources(_ entries: String) {
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, "[\(entries)]")
