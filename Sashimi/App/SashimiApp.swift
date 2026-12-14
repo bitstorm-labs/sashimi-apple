@@ -43,6 +43,8 @@ struct SashimiApp: App {
                 #if DEBUG
                 if let screen = SeerrDemo.screen {
                     SeerrDemoRoot(screen: screen)
+                } else if let screen = PlexSignInDemoRoot.screen {
+                    PlexSignInDemoRoot(screen: screen)
                 } else if let wrapped = WrappedDemo.fixture.flatMap(WrappedDemo.wrapped) {
                     TVWrappedDemoRoot(wrapped: wrapped)
                 } else {
@@ -132,11 +134,7 @@ struct ContentView: View {
                 .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
             } else {
-                ServerConnectionView(
-                    prefillServerURL: sessionManager.reauthServer?.url,
-                    prefillUsername: sessionManager.reauthServer?.username
-                )
-                .id(sessionManager.reauthServer?.id)
+                SignedOutRootView()
             }
         }
         .onOpenURL { url in
@@ -355,19 +353,9 @@ struct MainTabView: View {
             // one row that is not a destination.
             if newValue != .avatar { selection = newValue }
         }
-        // Re-auth a saved server whose session expired: picking it in the
-        // switcher raises reauthServer; present a prefilled login for it.
-        .fullScreenCover(item: $sessionManager.reauthServer) { server in
-            ServerConnectionView(
-                onCancel: { sessionManager.reauthServer = nil },
-                onComplete: { sessionManager.reauthServer = nil },
-                prefillServerURL: server.url,
-                prefillUsername: server.username
-            )
-            .onDisappear {
-                Task { await sessionManager.restoreActiveClient() }
-            }
-        }
+        // Re-auth a saved server whose session expired, and a Plex server
+        // that is no longer shared.
+        .serverPrompts()
     }
 
     private func loadLibraries() async {

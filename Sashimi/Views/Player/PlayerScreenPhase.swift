@@ -39,4 +39,12 @@ enum PlayerScreenPhase: Equatable {
     static func coversPlayer(phase: PlayerScreenPhase, isReadyForDisplay: Bool, gaveUp: Bool) -> Bool {
         phase == .playing && !isReadyForDisplay && !gaveUp
     }
+
+    /// Whether the error screen offers "Try Again". Not when Plex refused
+    /// remote playback (its paywall): trying again can't change the answer,
+    /// and Sashimi never loops around it. Every other failure keeps it.
+    static func offersRetry(for error: Error?) -> Bool {
+        if case .remotePlaybackRefused = error as? PlexError { return false }
+        return true
+    }
 }

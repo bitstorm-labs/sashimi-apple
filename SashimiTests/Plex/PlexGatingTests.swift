@@ -126,8 +126,9 @@ final class PlexGatingTests: XCTestCase {
         let seerr = signedOutSeerr()
         var capabilities = ServerCapabilities.jellyfin
         JellyfinRouteStub.routes["GET /SashimiLists/Config"] = (200, #"{"requestsUrl":"\#(SeerrFixtures.server.absoluteString)"}"#)
+        // A Jellyfin server stays saved while Plex is active.
         let features = SashimiListsFeatures(service: WatchlistService(client: try jellyfinClient()), seerr: seerr,
-                                            capabilities: { capabilities })
+                                            capabilities: { capabilities }, hasJellyfinServer: { true })
 
         func assertSignedInOnPluginAddress(_ when: String, line: UInt = #line) {
             XCTAssertEqual(seerr.serverURL, SeerrFixtures.server, when, line: line)

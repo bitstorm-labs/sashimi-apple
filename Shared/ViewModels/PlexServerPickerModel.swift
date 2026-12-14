@@ -1,0 +1,223 @@
+import Foundation
+
+/// Sign in with Plex, then choose which of the account's servers to add: the
+/// first-run "Sign in with Plex" and Settings › Servers › Add Server › Plex.
+/// With the shared Plex account it skips the code; otherwise it shows the
+/// plex.tv/link code and fills the shared account from the PIN. Never holds
+/// or logs a token beyond the PIN poll.
+@MainActor
+final class PlexServerPickerModel: ObservableObject {
+    enum State: Equatable {
+        case idle
+        case awaitingCode(String)
+        case loadingServers
+        case choosing([PlexServerChoice])
+        case adding
+        case done
+        case failed(String)
+    }
+
+    @Published private(set) var state: State = .idle
+    /// Machine identifiers of the servers to add; owned servers start chosen.
+    @Published var selected: Set<String> = []
+
+    private let account: PlexAccountProviding
+    private let session: SessionManager
+    private let pinClient: PlexPinClient
+    private let pollInterval: Duration
+    private let pinLifetime: Duration
+    /// A saved Plex server that needs Plex sign-in again: after sign-in its
+    /// token is refreshed and it becomes active, with no list to choose from.
+    let reauthServer: ServerConfig?
+    /// Bumped by `cancel()` and each `start()`, so a flow that was waiting on
+    /// plex.tv when the person cancelled changes nothing.
+    private var epoch = 0
+
+    init(account: PlexAccountProviding = PlexAccountStore.shared, session: SessionManager = .shared,
+         pinClient: PlexPinClient = .init(clientIdentifier: PlexClientIdentity.identifier(defaults: .standard)),
+         pollInterval: Duration = .seconds(2), pinLifetime: Duration = .seconds(900),
+         reauthServer: ServerConfig? = nil) {
+        self.reauthServer = reauthServer
+        self.account = account
+        self.session = session
+        self.pinClient = pinClient
+        self.pollInterval = pollInterval
+        self.pinLifetime = pinLifetime
+    }
+
+    /// The account's name, once signed in ("Signed in as …").
+    var accountName: String? { account.account?.username }
+
+    /// With the shared account: straight to its servers. Otherwise the
+    /// plex.tv/link code, polled until it is linked, adopted as the shared
+    /// account, then the servers.
+    func start() async {
+        epoch += 1
+        let current = epoch
+        selected = []
+        if account.token() != nil {
+            await loadServers(epoch: current, codeOnRevoked: true)
+            return
+        }
+        await signInWithCode(epoch: current)
+    }
+
+    /// Adds the chosen servers. `.done` once at least one was added; an error
+    /// naming the server when none answered.
+    func add() async {
+        guard case .choosing(let choices) = state, let owner = account.account else { return }
+        let chosen = choices.filter { selected.contains($0.id) }
+        guard !chosen.isEmpty else { return }
+        let current = epoch
+        state = .adding
+        do {
+            let added = try await session.addPlexServers(chosen, account: owner)
+            guard current == epoch else { return }
+            state = added > 0 ? .done : .failed(PlexPickerText.couldntReach(chosen))
+        } catch is CancellationError {
+            return
+        } catch {
+            guard current == epoch else { return }
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    func cancel() {
+        epoch += 1
+        state = .idle
+        selected = []
+    }
+
+    func toggle(_ choice: PlexServerChoice) {
+        if selected.contains(choice.id) {
+            selected.remove(choice.id)
+        } else {
+            selected.insert(choice.id)
+        }
+    }
+
+    /// The primary button: "Add", or "Add N servers" when more than one is chosen.
+    var addTitle: String { PlexPickerText.addTitle(count: selected.count) }
+
+    static func label(for choice: PlexServerChoice) -> String {
+        guard !choice.isOwned, let owner = choice.sourceTitle, !owner.isEmpty else { return choice.name }
+        return "\(choice.name) · Shared by \(owner)"
+    }
+
+    // MARK: Flow
+
+    private func signInWithCode(epoch current: Int) async {
+        let pin: PlexPin
+        do {
+            pin = try await pinClient.createPin(strong: false)
+        } catch {
+            if current == epoch { state = .failed(PlexPickerText.couldntReachPlex) }
+            return
+        }
+        guard current == epoch else { return }
+        state = .awaitingCode(pin.code)
+        let token = await pinClient.waitForToken(
+            pinId: pin.id,
+            deadline: .now + pinLifetime,
+            interval: pollInterval,
+            isWaiting: { self.epoch == current && self.state == .awaitingCode(pin.code) },
+            onCheck: {}
+        )
+        guard current == epoch, state == .awaitingCode(pin.code) else { return }
+        guard let token else {
+            if !Task.isCancelled { state = .failed(PlexPickerText.codeExpired) }
+            return
+        }
+        state = .loadingServers
+        let check = await account.adopt(token: token)
+        guard current == epoch else { return }
+        switch check {
+        case .signedIn:
+            await loadServers(epoch: current, codeOnRevoked: false)
+        case .rejected:
+            state = .failed(PlexPickerText.rejected)
+        case .unreachable:
+            state = .failed(PlexPickerText.couldntReachPlex)
+        case .notSaved:
+            state = .failed(PlexPickerText.notSaved)
+        }
+    }
+
+    /// The account's servers, less those already saved. A revoked shared
+    /// token (signed out by `servers()`) falls back to the code, once.
+    private func loadServers(epoch current: Int, codeOnRevoked: Bool) async {
+        state = .loadingServers
+        let choices: [PlexServerChoice]
+        do {
+            choices = try await account.servers()
+        } catch PlexError.unauthorized where codeOnRevoked {
+            guard current == epoch else { return }
+            await signInWithCode(epoch: current)
+            return
+        } catch is CancellationError {
+            return
+        } catch {
+            if current == epoch { state = .failed(PlexPickerText.couldntReachPlex) }
+            return
+        }
+        guard current == epoch else { return }
+        if let reauthServer {
+            await reauthorize(reauthServer, from: choices, epoch: current)
+            return
+        }
+        guard !choices.isEmpty else {
+            state = .failed(PlexPickerText.noServers)
+            return
+        }
+        let accountUUID = account.account?.uuid
+        let new = choices.filter { choice in
+            !session.servers.contains { saved in
+                saved.kind == .plex && saved.plex?.machineIdentifier == choice.id
+                    && saved.plex?.accountUUID == accountUUID
+            }
+        }
+        guard !new.isEmpty else {
+            state = .failed(PlexPickerText.allAdded)
+            return
+        }
+        selected = Set(new.filter(\.isOwned).map(\.id))
+        state = .choosing(new)
+    }
+
+    private func reauthorize(_ server: ServerConfig, from choices: [PlexServerChoice], epoch current: Int) async {
+        guard choices.contains(where: { $0.id == server.plex?.machineIdentifier }) else {
+            state = .failed(PlexPickerText.noLongerShared(server.displayName))
+            return
+        }
+        state = .adding
+        let refreshed = await session.reauthorizePlexServer(id: server.id, from: choices)
+        guard current == epoch else { return }
+        state = refreshed ? .done : .failed(PlexPickerText.notSaved)
+    }
+}
+
+/// Copy for Sign in with Plex and the server picker.
+enum PlexPickerText {
+    static let signInWithJellyfin = "Sign in with Jellyfin"
+    static let signInWithPlex = "Sign in with Plex"
+    static let title = "Choose your Plex servers"
+    static let noServers = "This Plex account has no servers you can use."
+    static let allAdded = "Every server on this Plex account is already added."
+    static let couldntReachPlex = "Couldn't reach Plex. Check your connection and try again."
+    static let codeExpired = "That code expired. Try again for a new one."
+    static let rejected = "Plex didn't accept that sign-in. Try again."
+    static let notSaved = "Sashimi couldn't save your Plex sign-in. Try again."
+    static let yourServer = "Your server"
+    static let shared = "Shared"
+
+    static func addTitle(count: Int) -> String { count > 1 ? "Add \(count) servers" : "Add" }
+
+    static func couldntReach(_ choices: [PlexServerChoice]) -> String {
+        if choices.count == 1, let only = choices.first {
+            return "Couldn't reach \(only.name). Check that it's on and try again."
+        }
+        return "Couldn't reach those Plex servers. Check that they're on and try again."
+    }
+
+    static func noLongerShared(_ name: String) -> String { "\(name) is no longer shared with you." }
+}

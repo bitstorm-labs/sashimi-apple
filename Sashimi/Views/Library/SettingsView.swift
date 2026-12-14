@@ -40,7 +40,7 @@ struct SettingsView: View {
                             SettingsOptionRow(
                                 icon: "server.rack",
                                 title: "Servers",
-                                subtitle: "Add or switch Jellyfin servers"
+                                subtitle: "Add or switch Jellyfin and Plex servers"
                             ) {
                                 navigationPath.append(SettingsDestination.servers)
                             }
@@ -545,9 +545,15 @@ struct HomeScreenSettingsView: View {
     /// Every library the rail can list, for the ones Home has no row for.
     @State private var railLibraries: [JellyfinLibrary] = []
 
+    /// What the list shows: on Plex, `allEntries` less SashimiTV and Lists.
+    private var entries: [SideMenuOrder.Entry] {
+        let capabilities = sessionManager.activeCapabilities
+        return allEntries.filter { $0.isListed(in: settings.rowConfigs, capabilities: capabilities) }
+    }
+
     /// One list (#841): Home's rows with Lists and the menu-only libraries
     /// among them, in side-menu order.
-    private var entries: [SideMenuOrder.Entry] {
+    private var allEntries: [SideMenuOrder.Entry] {
         settings.sideMenuEntries(
             libraryIds: railLibraries.map(\.id),
             available: RailOrder.conditionalDestinations(
@@ -654,11 +660,9 @@ struct HomeScreenSettingsView: View {
         }
     }
 
+    /// Moves within what is shown; entries hidden on this server keep their places.
     private func move(_ entries: [SideMenuOrder.Entry], from index: Int, by offset: Int) {
-        let target = index + offset
-        guard entries.indices.contains(target) else { return }
-        // Array.move semantics: moving down lands after the next entry.
-        let moved = SideMenuOrder.moving(entries, from: [index], to: offset > 0 ? target + 1 : target)
+        guard let moved = SideMenuOrder.movingDisplayed(allEntries, displayed: entries, from: index, by: offset) else { return }
         settings.applySideMenuOrder(moved)
     }
 }
@@ -1450,6 +1454,8 @@ struct AppIconButton: View {
 struct ServersSettingsView: View {
     @EnvironmentObject private var sessionManager: SessionManager
     @State private var showAddServer = false
+    @State private var choosingServerKind = false
+    @State private var showAddPlexServer = false
     @State private var serverBeingEdited: ServerConfig?
     @State private var serverPendingRemoval: ServerConfig?
 
@@ -1472,7 +1478,8 @@ struct ServersSettingsView: View {
                         showsDefaultBadge: sessionManager.shouldShowDefaultServerBadge
                             && sessionManager.isDefaultServer(server.id),
                         onSwitch: { Task { await sessionManager.switchServer(to: server.id) } },
-                        onEdit: { serverBeingEdited = server }
+                        // Plex servers come from the Plex account: nothing to edit.
+                        onEdit: ServerListRow.canEdit(server) ? { serverBeingEdited = server } : nil
                     )
                     .contextMenu {
                         Button(role: .destructive) {
@@ -1484,7 +1491,7 @@ struct ServersSettingsView: View {
                 }
 
                 Button {
-                    showAddServer = true
+                    choosingServerKind = true
                 } label: {
                     HStack {
                         Image(systemName: "plus.circle.fill")
@@ -1497,8 +1504,17 @@ struct ServersSettingsView: View {
             .frame(maxWidth: 900)
             .padding(60)
         }
+        .confirmationDialog("Add Server", isPresented: $choosingServerKind, titleVisibility: .visible) {
+            Button(ServerKindText.jellyfinServer) { showAddServer = true }
+            Button(ServerKindText.plexServer) { showAddPlexServer = true }
+            Button("Cancel", role: .cancel) {}
+        }
         .fullScreenCover(isPresented: $showAddServer) {
             AddServerSheet()
+        }
+        .fullScreenCover(isPresented: $showAddPlexServer) {
+            PlexSignInFlowView(onCancel: { showAddPlexServer = false }, onDone: { showAddPlexServer = false })
+                .environmentObject(sessionManager)
         }
         .fullScreenCover(item: $serverBeingEdited) { server in
             ServerEditView(server: server)
@@ -1532,10 +1548,25 @@ struct ServerListRow: View {
     let isActive: Bool
     let showsDefaultBadge: Bool
     let onSwitch: () -> Void
-    let onEdit: () -> Void
+    /// Nil hides the pencil (Plex servers).
+    let onEdit: (() -> Void)?
     @FocusState private var focusedButton: FocusedButton?
 
     enum FocusedButton { case server, edit }
+
+    /// Only Jellyfin servers have an edit form; a Plex server's address and
+    /// account come from plex.tv.
+    static func canEdit(_ server: ServerConfig) -> Bool { server.kind == .jellyfin }
+
+    /// The line under the name: user and address for Jellyfin, as before;
+    /// "Plex" (and who shares it) for Plex, never its address.
+    static func subtitle(for server: ServerConfig) -> String {
+        guard server.kind == .plex else { return "\(server.username) • \(server.url.absoluteString)" }
+        if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
+            return "Plex · Shared by \(owner)"
+        }
+        return "Plex"
+    }
 
     var body: some View {
         HStack(spacing: 18) {
@@ -1551,7 +1582,7 @@ struct ServerListRow: View {
                                 DefaultServerBadge(tint: SashimiTheme.accent)
                             }
                         }
-                        Text("\(server.username) • \(server.url.absoluteString)")
+                        Text(Self.subtitle(for: server))
                             .font(.caption)
                             .foregroundStyle(focusedButton == .server ? .white.opacity(0.8) : SashimiTheme.textTertiary)
                     }
@@ -1568,18 +1599,20 @@ struct ServerListRow: View {
             .buttonStyle(PlainNoHighlightButtonStyle())
             .focused($focusedButton, equals: .server)
 
-            Button(action: onEdit) {
-                Image(systemName: "pencil")
-                    .font(.title3)
-                    .foregroundStyle(focusedButton == .edit ? .white : SashimiTheme.textSecondary)
-                    .frame(width: 64, height: 64)
-                    .contentShape(Rectangle())
-                    .focusHighlight(focusedButton == .edit, cornerRadius: 12)
+            if let onEdit {
+                Button(action: onEdit) {
+                    Image(systemName: "pencil")
+                        .font(.title3)
+                        .foregroundStyle(focusedButton == .edit ? .white : SashimiTheme.textSecondary)
+                        .frame(width: 64, height: 64)
+                        .contentShape(Rectangle())
+                        .focusHighlight(focusedButton == .edit, cornerRadius: 12)
+                }
+                .buttonStyle(PlainNoHighlightButtonStyle())
+                .focused($focusedButton, equals: .edit)
+                .accessibilityLabel("Edit \(server.displayName)")
+                .padding(.trailing, 8)
             }
-            .buttonStyle(PlainNoHighlightButtonStyle())
-            .focused($focusedButton, equals: .edit)
-            .accessibilityLabel("Edit \(server.displayName)")
-            .padding(.trailing, 8)
         }
         // A filled shape, not a clip: clipping cut off the focused pencil and ring.
         .background(RoundedRectangle(cornerRadius: 12).fill(SashimiTheme.cardBackground))

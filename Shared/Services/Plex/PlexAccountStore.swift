@@ -42,6 +42,8 @@ protocol PlexAccountProviding: AnyObject {
     /// Asks plex.tv whether the saved token still works. A 401 signs out
     /// locally; no answer changes nothing.
     @MainActor func revalidate() async -> PlexAccountCheck
+    /// The servers the account reaches. A 401 signs out locally and rethrows.
+    @MainActor func servers() async throws -> [PlexServerChoice]
 }
 
 /// What "Sign out of Plex" would remove, for the confirmation to list.

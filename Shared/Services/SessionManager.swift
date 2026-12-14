@@ -24,6 +24,8 @@ enum SessionError: LocalizedError {
     case invalidServerURL
     /// The edit form supplied an empty username.
     case invalidUsername
+    /// Plex servers come from the Plex account and have no edit form.
+    case serverNotEditable
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +41,8 @@ enum SessionError: LocalizedError {
             return "Enter a valid http:// or https:// server address."
         case .invalidUsername:
             return "Enter a username."
+        case .serverNotEditable:
+            return "Plex servers can't be edited. Remove it and add it again from Plex."
         }
     }
 }
@@ -1052,6 +1056,9 @@ extension SessionManager {
         guard let index = servers.firstIndex(where: { $0.id == id }) else {
             throw SessionError.serverNotFound
         }
+        // The edit flow signs in to Jellyfin; a Plex server's address and
+        // account come from plex.tv.
+        guard servers[index].kind == .jellyfin else { throw SessionError.serverNotEditable }
 
         let current = servers[index]
         let request = ServerEditRequest(
@@ -1208,6 +1215,36 @@ extension SessionManager {
         logoutReason = nil
         await activate(first.config, token: first.token)
         return pending.count
+    }
+
+    /// Sign in with Plex finished for a saved Plex server that needed it
+    /// (`reauthServer`): saves its fresh token from `choices` (the account's
+    /// servers, from plex.tv) and makes it the active server. False, changing
+    /// nothing, when the account no longer lists it or the Keychain refuses.
+    func reauthorizePlexServer(id: String, from choices: [PlexServerChoice]) async -> Bool {
+        guard let server = servers.first(where: { $0.id == id }), server.kind == .plex,
+              let match = choices.first(where: { $0.id == server.plex?.machineIdentifier }) else { return false }
+        guard KeychainHelper.save(match.accessToken, forKey: tokenKey(id)) else {
+            logger.error("Keychain save for a re-authorized Plex server token failed")
+            return false
+        }
+        // Removed while the token was saved: leave nothing behind.
+        guard let index = servers.firstIndex(where: { $0.id == id }) else {
+            KeychainHelper.delete(forKey: tokenKey(id))
+            return false
+        }
+        if !match.connections.isEmpty {
+            servers[index].plex?.connections = match.connections
+        }
+        if plexServerUnavailable?.id == id { plexServerUnavailable = nil }
+        reauthServer = nil
+        logoutReason = nil
+        await activate(plexServerAtLastGoodAddress(servers[index]), token: match.accessToken)
+        activeServerId = id
+        saveServers()
+        // As at launch: the saved address first, a better answer repoints it.
+        startPlexLaunchReresolve(serverID: id)
+        return true
     }
 
     private typealias PlexCandidate = (config: ServerConfig, token: String)

@@ -10,6 +10,9 @@ final class FakePlexAccount: PlexAccountProviding {
     var adoptResult: PlexAccountCheck = .signedIn
     /// What `revalidate` answers; `.rejected` signs out.
     var revalidateResult: PlexAccountCheck = .signedIn
+    /// What `servers` answers. `PlexError.unauthorized` signs out first, like the store.
+    var serversResult: Result<[PlexServerChoice], Error> = .success([])
+    private(set) var serverLookups = 0
     private(set) var adoptedTokens: [String] = []
     private(set) var revalidations = 0
 
@@ -38,6 +41,15 @@ final class FakePlexAccount: PlexAccountProviding {
             storedAccount = nil
         }
         return revalidateResult
+    }
+
+    @MainActor func servers() async throws -> [PlexServerChoice] {
+        serverLookups += 1
+        if case .failure(PlexError.unauthorized) = serversResult {
+            storedToken = nil
+            storedAccount = nil
+        }
+        return try serversResult.get()
     }
 }
 

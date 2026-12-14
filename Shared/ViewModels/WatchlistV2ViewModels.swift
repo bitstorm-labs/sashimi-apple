@@ -17,12 +17,18 @@ final class SashimiListsFeatures: ObservableObject {
     private let seerr: SeerrSession
     /// The active server's capabilities, read at each refresh.
     private let capabilities: @MainActor () -> ServerCapabilities
+    /// Whether any Jellyfin server is still saved, read at each refresh on Plex.
+    private let hasJellyfinServer: @MainActor () -> Bool
 
     init(service: WatchlistService = WatchlistService(), seerr: SeerrSession = .shared,
-         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
+         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities },
+         hasJellyfinServer: @escaping @MainActor () -> Bool = {
+             SessionManager.shared.servers.contains { $0.kind == .jellyfin }
+         }) {
         self.service = service
         self.seerr = seerr
         self.capabilities = capabilities
+        self.hasJellyfinServer = hasJellyfinServer
     }
 
     var hasWatchlistV2: Bool { availability == .available }
@@ -32,9 +38,13 @@ final class SashimiListsFeatures: ObservableObject {
     /// A server with no Lists (Plex) is "no v2" without a request. The Requests
     /// address the last Jellyfin server set is left as it is: Seerr stays
     /// signed in on Plex, and the next Jellyfin refresh updates it as usual.
+    /// Once no Jellyfin server is saved, nothing can set that address again:
+    /// it becomes this device's own (still signed in), so Requests unlocks
+    /// and the person can change it.
     func refresh() async {
         guard capabilities().lists else {
             availability = .unavailable
+            if !hasJellyfinServer() { seerr.releaseManagedAddress() }
             return
         }
         let config: SashimiListsConfig?

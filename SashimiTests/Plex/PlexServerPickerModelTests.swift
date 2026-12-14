@@ -1,0 +1,329 @@
+import XCTest
+@testable import Sashimi
+
+/// Task 18: Sign in with Plex and the server picker. plex.tv PINs answer from
+/// SeerrStubServer (PlexPinClient's session); the account is a fake; servers
+/// are added to a real SessionManager whose connection probe always answers.
+@MainActor
+final class PlexServerPickerModelTests: XCTestCase {
+    private let defaultsKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
+                                "legacyAccessTokenServerID"]
+    private var savedDefaults: [String: Any] = [:]
+    private var savedLegacyToken: String?
+    private var managers: [SessionManager] = []
+    private var models: [PlexServerPickerModel] = []
+
+    override func setUp() async throws {
+        try await super.setUp()
+        for key in defaultsKeys {
+            if let value = UserDefaults.standard.object(forKey: key) { savedDefaults[key] = value }
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        savedLegacyToken = KeychainHelper.get(forKey: "accessToken")
+        SeerrStubServer.reset()
+        JellyfinRouteStub.reset()
+        SeerrClient.testURLProtocolClasses = [SeerrStubServer.self]
+        JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
+        PlexHTTP.testURLProtocolClasses = [JellyfinRouteStub.self]
+        WatchlistStore.shared.reset()
+    }
+
+    override func tearDown() async throws {
+        for model in models { model.cancel() }
+        models = []
+        for manager in managers {
+            for server in manager.servers { _ = KeychainHelper.delete(forKey: "accessToken.\(server.id)") }
+        }
+        managers = []
+        await JellyfinClient.shared.clearCredentials()
+        for key in defaultsKeys {
+            if let value = savedDefaults[key] {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        savedDefaults = [:]
+        if let savedLegacyToken {
+            _ = KeychainHelper.save(savedLegacyToken, forKey: "accessToken")
+        } else {
+            _ = KeychainHelper.delete(forKey: "accessToken")
+        }
+        WatchlistStore.shared.reset()
+        SeerrClient.testURLProtocolClasses = []
+        JellyfinClient.testURLProtocolClasses = []
+        PlexHTTP.testURLProtocolClasses = []
+        SeerrStubServer.reset()
+        JellyfinRouteStub.reset()
+        try await super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func url(_ string: String) -> URL { URL(string: string) ?? URL(fileURLWithPath: "/") }
+
+    private func choice(_ id: String, name: String, owned: Bool = true, owner: String? = nil) -> PlexServerChoice {
+        PlexServerChoice(
+            id: id, name: name, isOwned: owned, sourceTitle: owner, accessToken: "REDACTED-\(id)",
+            connections: [PlexConnectionInfo(uri: url("https://192-0-2-\(id.count).abc.plex.example:32400"),
+                                             isLocal: true, isRelay: false)]
+        )
+    }
+
+    private func manager(alive: Bool = true, servers: [ServerConfig] = []) -> SessionManager {
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: servers,
+                                     initialActiveServerId: servers.first?.id, initialDefaultServerId: servers.first?.id)
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in alive }
+        manager.plexAccountStore = PlexAccountStore.testStore(token: "REDACTED")
+        managers.append(manager)
+        return manager
+    }
+
+    private func model(account: FakePlexAccount, session: SessionManager? = nil,
+                       reauth: ServerConfig? = nil) -> PlexServerPickerModel {
+        let model = PlexServerPickerModel(
+            account: account, session: session ?? manager(),
+            pinClient: PlexPinClient(clientIdentifier: "test-client"),
+            pollInterval: .milliseconds(10), pinLifetime: .seconds(30), reauthServer: reauth
+        )
+        models.append(model)
+        return model
+    }
+
+    private func stubPin(token: String?) {
+        SeerrStubServer.on("POST", "/api/v2/pins", status: 201, body: "{\"id\":42,\"code\":\"K7QF\"}")
+        let value = token.map { "\"\($0)\"" } ?? "null"
+        SeerrStubServer.on("GET", "/api/v2/pins/42", body: "{\"id\":42,\"code\":\"K7QF\",\"authToken\":\(value)}")
+    }
+
+    private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<500 {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("condition never held", file: file, line: line)
+    }
+
+    private func choices(of model: PlexServerPickerModel) -> [PlexServerChoice] {
+        if case .choosing(let choices) = model.state { return choices }
+        return []
+    }
+
+    // MARK: - Sign-in
+
+    func testSignedInAccountSkipsCode() async {
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m2", name: "Office")])
+        let model = model(account: account)
+
+        await model.start()
+
+        XCTAssertEqual(choices(of: model).map(\.id), ["m1", "m2"])
+        XCTAssertTrue(SeerrStubServer.requests("POST", "/api/v2/pins").isEmpty, "no code with a shared account")
+        XCTAssertTrue(account.adoptedTokens.isEmpty)
+    }
+
+    func testCodeFlowAdoptsTokenThenLists() async {
+        stubPin(token: "pin-token")
+        let account = FakePlexAccount()
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m2", name: "Office")])
+        let model = model(account: account)
+
+        await model.start()
+
+        XCTAssertEqual(account.adoptedTokens, ["pin-token"])
+        XCTAssertEqual(choices(of: model).count, 2)
+        XCTAssertEqual(model.accountName, "owner")
+    }
+
+    func testCodeIsShownWhileWaiting() async {
+        stubPin(token: nil)
+        let model = model(account: FakePlexAccount())
+        let task = Task { await model.start() }
+        await waitUntil { model.state == .awaitingCode("K7QF") }
+        model.cancel()
+        await task.value
+    }
+
+    func testRejectedSignInFailsWithoutListing() async {
+        stubPin(token: "pin-token")
+        let account = FakePlexAccount()
+        account.adoptResult = .rejected
+        let model = model(account: account)
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .failed(PlexPickerText.rejected))
+        XCTAssertEqual(account.serverLookups, 0)
+    }
+
+    func testRevokedSharedTokenFallsBackToCode() async {
+        stubPin(token: nil)
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .failure(PlexError.unauthorized)
+        let model = model(account: account)
+        let task = Task { await model.start() }
+
+        await waitUntil { model.state == .awaitingCode("K7QF") }
+        model.cancel()
+        await task.value
+        XCTAssertNil(account.token())
+    }
+
+    // MARK: - Choosing
+
+    func testOwnedServersPreselected() async {
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([
+            choice("m1", name: "Home"),
+            choice("m2", name: "Movies", owned: false, owner: "friend")
+        ])
+        let model = model(account: account)
+
+        await model.start()
+
+        XCTAssertEqual(model.selected, ["m1"])
+    }
+
+    func testSharedLabelNamesOwner() {
+        XCTAssertEqual(PlexServerPickerModel.label(for: choice("m2", name: "Movies", owned: false, owner: "friend")),
+                       "Movies · Shared by friend")
+        XCTAssertEqual(PlexServerPickerModel.label(for: choice("m1", name: "Home")), "Home")
+    }
+
+    func testAddTitleCountsWhenMoreThanOne() {
+        XCTAssertEqual(PlexPickerText.addTitle(count: 1), "Add")
+        XCTAssertEqual(PlexPickerText.addTitle(count: 2), "Add 2 servers")
+    }
+
+    func testNoServersShowsMessage() async {
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([])
+        let model = model(account: account)
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .failed("This Plex account has no servers you can use."))
+    }
+
+    func testAlreadyAddedServersAreLeftOut() async throws {
+        let session = manager()
+        let account = FakePlexAccount(token: "REDACTED")
+        let owner = try XCTUnwrap(account.account)
+        _ = try await session.addPlexServers([choice("m1", name: "Home")], account: owner)
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m2", name: "Office")])
+        let model = model(account: account, session: session)
+
+        await model.start()
+
+        XCTAssertEqual(choices(of: model).map(\.id), ["m2"])
+    }
+
+    // MARK: - Adding
+
+    func testAddAddsSelectedAndFinishes() async {
+        let session = manager()
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m22", name: "Office")])
+        let model = model(account: account, session: session)
+        await model.start()
+        XCTAssertEqual(model.selected, ["m1", "m22"])
+
+        await model.add()
+
+        XCTAssertEqual(model.state, .done)
+        XCTAssertEqual(session.servers.filter { $0.kind == .plex }.count, 2)
+        XCTAssertTrue(session.isAuthenticated)
+    }
+
+    func testAddOnlyAddsChosenServers() async {
+        let session = manager()
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m22", name: "Office")])
+        let model = model(account: account, session: session)
+        await model.start()
+        model.toggle(choice("m22", name: "Office"))
+
+        await model.add()
+
+        XCTAssertEqual(session.servers.compactMap(\.plex?.machineIdentifier), ["m1"])
+    }
+
+    func testAddWhenNoServerAnswersShowsError() async {
+        let session = manager(alive: false)
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, session: session)
+        await model.start()
+
+        await model.add()
+
+        XCTAssertEqual(model.state, .failed("Couldn't reach Home. Check that it's on and try again."))
+        XCTAssertTrue(session.servers.isEmpty)
+    }
+
+    func testCancelDuringCodeAddsNothing() async {
+        stubPin(token: nil)
+        let session = manager()
+        let account = FakePlexAccount()
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, session: session)
+        let task = Task { await model.start() }
+        await waitUntil { model.state == .awaitingCode("K7QF") }
+
+        model.cancel()
+        // The person links the code after cancelling: nothing happens.
+        stubPin(token: "pin-token")
+        await task.value
+        try? await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertTrue(account.adoptedTokens.isEmpty)
+        XCTAssertEqual(account.serverLookups, 0)
+        XCTAssertTrue(session.servers.isEmpty)
+    }
+
+    // MARK: - Re-authorizing a saved Plex server
+
+    private func savedPlexServer(machine: String = "m1") -> ServerConfig {
+        let connection = PlexConnectionInfo(uri: url("https://192-0-2-2.abc.plex.example:32400"), isLocal: true, isRelay: false)
+        return ServerConfig(
+            id: "plex-saved", name: "Home", url: connection.uri, username: "owner", userId: "account-uuid", kind: .plex,
+            plex: PlexServerInfo(machineIdentifier: machine, accountUUID: "account-uuid", isOwned: true, sourceTitle: nil,
+                                 connections: [connection], lastGoodURI: connection.uri)
+        )
+    }
+
+    func testReauthRefreshesTheServersTokenAndActivatesIt() async {
+        let server = savedPlexServer()
+        let session = manager(servers: [server])
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m2", name: "Office")])
+        let model = model(account: account, session: session, reauth: server)
+        session.reauthServer = server
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .done)
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.plex-saved"), "REDACTED-m1")
+        XCTAssertEqual(session.servers.count, 1, "nothing added")
+        XCTAssertEqual(session.activeServerId, "plex-saved")
+        XCTAssertTrue(session.isAuthenticated)
+        XCTAssertEqual(session.currentClient.kind, .plex)
+        XCTAssertNil(session.reauthServer)
+    }
+
+    func testReauthOfAServerNoLongerSharedSaysSo() async {
+        let server = savedPlexServer(machine: "gone")
+        let session = manager(servers: [server])
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, session: session, reauth: server)
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .failed("Home is no longer shared with you."))
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"))
+        XCTAssertFalse(session.isAuthenticated)
+    }
+}

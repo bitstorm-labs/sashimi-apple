@@ -259,8 +259,10 @@ struct PlayerView: View {
             HStack(spacing: 40) {
                 // A load that timed out or failed is often worth one more go
                 // (a server waking up, a link that came back) without making
-                // the viewer find the title again.
-                Button("Try Again") { loadAttempt += 1 }
+                // the viewer find the title again. Not past Plex's paywall.
+                if PlayerScreenPhase.offersRetry(for: viewModel.error) {
+                    Button("Try Again") { loadAttempt += 1 }
+                }
                 Button("Dismiss") {
                     PlayerDiagnostics.event(.viewDismiss, [
                         PlayerDiagnostics.field("view", viewTag),

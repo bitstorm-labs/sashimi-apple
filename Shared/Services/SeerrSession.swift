@@ -196,6 +196,18 @@ final class SeerrSession: ObservableObject {
         await restore()
     }
 
+    /// No Jellyfin server is left to set the Requests address: the address
+    /// in use becomes this device's own, so it stays signed in and the person
+    /// can change it in Requests. Nothing else changes.
+    func releaseManagedAddress() {
+        guard isServerAddressManaged else { return }
+        if let managed = defaults.string(forKey: Keys.managedServer) {
+            defaults.set(managed, forKey: Keys.server)
+        }
+        defaults.removeObject(forKey: Keys.managedServer)
+        isServerAddressManaged = false
+    }
+
     // MARK: Launch
 
     /// At launch: a stored cookie is checked with the server. A server that
