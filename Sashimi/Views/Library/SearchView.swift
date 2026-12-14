@@ -47,6 +47,11 @@ final class SearchHistoryManager: ObservableObject {
         lastSearchWithResults = hasResults ? query : nil
     }
 
+    /// The query is cleared or the screen is left: nothing is noted any more.
+    func forgetNotedSearch() {
+        lastSearchWithResults = nil
+    }
+
     /// A result of the latest search was opened: that search is a recent one.
     func recordOpenedSearch() {
         guard let query = lastSearchWithResults else { return }
@@ -175,6 +180,7 @@ struct SearchView: View {
                 }
             }
         }
+        .onDisappear { historyManager.forgetNotedSearch() }
         .onExitCommand {
             if !searchText.isEmpty {
                 // Back clears the query before leaving the screen.
@@ -182,9 +188,9 @@ struct SearchView: View {
                 results = []
                 searchFailed = false
                 seerr.clear()
-                historyManager.noteResults(for: "", hasResults: false)
+                historyManager.forgetNotedSearch()
             } else {
-                historyManager.noteResults(for: "", hasResults: false)
+                historyManager.forgetNotedSearch()
                 onBackAtRoot?()
             }
         }

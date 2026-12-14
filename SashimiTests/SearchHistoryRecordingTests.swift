@@ -56,3 +56,19 @@ final class SearchHistoryRecordingTests: XCTestCase {
         XCTAssertFalse(body.contains("addSearch("), "performSearch records every typed prefix")
     }
 }
+
+extension SearchHistoryRecordingTests {
+    /// Review M6: leaving the screen (a tab switch, not only Back) forgets
+    /// the noted query, so nothing stale can be recorded later.
+    func testLeavingSearchForgetsTheNotedQuery() throws {
+        let history = SearchHistoryManager.shared
+        history.noteResults(for: "LOVE", hasResults: true)
+        history.forgetNotedSearch()
+        history.recordOpenedSearch()
+        XCTAssertEqual(history.recentSearches, [])
+
+        let file = TVSeamAuditTests.repoRoot.appendingPathComponent("Sashimi/Views/Library/SearchView.swift")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains(".onDisappear { historyManager.forgetNotedSearch() }"), "the screen forgets it on disappear")
+    }
+}
