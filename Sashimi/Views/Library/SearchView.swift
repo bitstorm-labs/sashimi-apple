@@ -182,7 +182,9 @@ struct SearchView: View {
                 results = []
                 searchFailed = false
                 seerr.clear()
+                historyManager.noteResults(for: "", hasResults: false)
             } else {
+                historyManager.noteResults(for: "", hasResults: false)
                 onBackAtRoot?()
             }
         }

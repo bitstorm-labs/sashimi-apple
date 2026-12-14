@@ -152,24 +152,27 @@ extension SessionManagerPlexTests {
     }
 
     /// Review M2 (#942): plex.tv hangs (the internet is down, the LAN is
-    /// fine). The re-pick gives up on plex.tv after 5 s and picks from the
-    /// saved list, rather than waiting out the 20 s request timeout.
-    func testHangingPlexTVHoldsTheRepickAtMostFiveSeconds() async throws {
+    /// fine). The re-pick gives up on plex.tv at its deadline (5 s; shortened
+    /// here) and picks from the saved list, rather than waiting out the 20 s
+    /// request timeout.
+    func testHangingPlexTVHoldsTheRepickOnlyUntilItsDeadline() async throws {
         let setup = await jellyfinThenStalePlex()
+        XCTAssertEqual(setup.manager.plexTVRefreshDeadline, .seconds(5))
+        setup.manager.plexTVRefreshDeadline = .milliseconds(300)
         serveResourcesWithLAN()
-        JellyfinRouteStub.delays["GET /api/v2/resources"] = 9
+        JellyfinRouteStub.delays["GET /api/v2/resources"] = 4
 
         let started = Date()
         await setup.manager.switchServer(to: setup.plex.id)
         XCTAssertLessThan(Date().timeIntervalSince(started), 1, "the switch itself never waits for plex.tv")
         await setup.manager.plexLaunchResolveTask?.value
 
-        XCTAssertLessThan(Date().timeIntervalSince(started), 7, "plex.tv is given 5 s")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "plex.tv gets only its deadline")
         XCTAssertGreaterThan(setup.probes.count, 0, "the saved list is still picked from")
         XCTAssertEqual(savedConnections(setup.manager, setup.plex), [publicURI], "no answer, no change")
     }
 
-
+    // MARK: Review M5: what the refresh does with odd plex.tv answers
 
     private func serveResources(_ entries: String) {
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, "[\(entries)]")

@@ -327,6 +327,10 @@ final class SessionManager: ObservableObject {
     /// The launch re-resolve running behind the activation; tests await or
     /// cancel it.
     private(set) var plexLaunchResolveTask: Task<Void, Never>?
+    /// How long the background connection refresh waits for plex.tv
+    /// (settable so tests needn't wait 5 s).
+    var plexTVRefreshDeadline: Duration = .seconds(5)
+
     /// When each "serverID|failure" was last handled, for the 30 s debounce.
     private var plexFailureHandledAt: [String: Date] = [:]
 
@@ -1548,7 +1552,7 @@ extension SessionManager {
               let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
         let choices: [PlexServerChoice]
         do {
-            guard let answered = try await plexTVServers(within: Self.plexTVRefreshDeadline) else {
+            guard let answered = try await plexTVServers(within: plexTVRefreshDeadline) else {
                 logger.info("plex.tv didn't answer the connection refresh in time; keeping the saved list")
                 return
             }
@@ -1572,9 +1576,6 @@ extension SessionManager {
         servers[index].plex?.connections = match.connections
         saveServers()
     }
-
-    /// How long the background connection refresh waits for plex.tv.
-    static let plexTVRefreshDeadline: Duration = .seconds(5)
 
     /// plex.tv's server list, or nil when it doesn't answer within
     /// `deadline` (the request is then cancelled).
