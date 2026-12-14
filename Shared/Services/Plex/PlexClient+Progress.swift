@@ -53,6 +53,20 @@ extension PlexClient {
         try await libraryWrite("/:/scrobble", itemId: itemId)
     }
 
+    /// Plex marks an item watched (one play, one history row) when a stopped
+    /// timeline lands past its watched threshold, 90% by default. A completion
+    /// that far in must not scrobble again, or one viewing counts twice; short
+    /// of it (credits skipped early) the explicit scrobble is still needed.
+    /// A server whose admin moved the threshold can still disagree; the
+    /// default is the only value a client can't read without admin rights.
+    func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool {
+        guard let duration = try await duration(of: itemId), duration > 0 else { return true }
+        return Double(Self.milliseconds(positionTicks)) < Double(duration) * Self.watchedThreshold
+    }
+
+    /// Plex's default "video played threshold".
+    static let watchedThreshold = 0.9
+
     func markUnplayed(itemId: String) async throws {
         try await libraryWrite("/:/unscrobble", itemId: itemId)
     }

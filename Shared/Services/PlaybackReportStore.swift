@@ -203,6 +203,17 @@ protocol PlaybackReportingClient: Sendable {
         playSessionId: String?
     ) async throws
     func markPlayed(itemId: String) async throws
+    /// Whether a completion at `positionTicks` still needs `markPlayed` after
+    /// its stopped report. A server that counts the play from the stopped
+    /// report itself (Plex, past its watched threshold) answers false, so one
+    /// natural end is one play rather than two.
+    func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool
+}
+
+extension PlaybackReportingClient {
+    /// Jellyfin and test fakes: the stopped report never marks the item
+    /// played, so a completion always sends `markPlayed`.
+    func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool { true }
 }
 
 extension JellyfinClient: PlaybackReportingClient {}
@@ -317,7 +328,9 @@ final class PlaybackReportDelivery {
                     positionTicks: report.positionTicks,
                     playSessionId: report.playSessionID
                 )
-                try await client.markPlayed(itemId: report.itemID)
+                if try await client.completionNeedsMarkPlayed(itemId: report.itemID, positionTicks: report.positionTicks) {
+                    try await client.markPlayed(itemId: report.itemID)
+                }
             } catch {
                 playbackReportLogger.error(
                     "Online completion report failed without a server identity: \(error.localizedDescription, privacy: .public)"
@@ -388,7 +401,11 @@ final class PlaybackReportDelivery {
                     store.markCompletionPhase(id: updated.id, stoppedDelivered: true)
                 }
                 if !updated.completionMarkedPlayed {
-                    try await client.markPlayed(itemId: updated.itemID)
+                    if try await client.completionNeedsMarkPlayed(
+                        itemId: updated.itemID, positionTicks: updated.positionTicks
+                    ) {
+                        try await client.markPlayed(itemId: updated.itemID)
+                    }
                     updated.completionMarkedPlayed = true
                     store.markCompletionPhase(id: updated.id, markedPlayed: true)
                 }
