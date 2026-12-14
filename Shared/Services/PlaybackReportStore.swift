@@ -416,16 +416,18 @@ final class PlaybackReportDelivery {
         }
     }
 
+    /// Delivers the queued report as the store holds it now. A flush works
+    /// from a copy of the queue, and a live send may have delivered the
+    /// report (or a phase of it) since the copy was taken: a report that is
+    /// gone is skipped, and the stored phase flags are the ones that count.
     @discardableResult
     func deliver(
-        _ report: PendingPlaybackReport,
+        _ snapshot: PendingPlaybackReport,
         using client: any PlaybackReportingClient
     ) async -> Bool {
-        guard inFlightReportIDs.insert(report.id).inserted else { return false }
-        defer { inFlightReportIDs.remove(report.id) }
-        if report.kind == .stopped {
-            return await deliverStopped(report, using: client)
-        }
+        guard inFlightReportIDs.insert(snapshot.id).inserted else { return false }
+        defer { inFlightReportIDs.remove(snapshot.id) }
+        guard let report = store.reports.first(where: { $0.id == snapshot.id }) else { return false }
 
         do {
             switch report.kind {

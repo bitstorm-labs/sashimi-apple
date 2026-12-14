@@ -254,3 +254,57 @@ extension PlexProgressTests {
         XCTAssertTrue(store.reports.isEmpty)
     }
 }
+
+// MARK: - A flush's stale copy never resends a stop (#942, review I1)
+
+extension PlexProgressTests {
+    /// Waits for `condition` without a fixed sleep (fails after `timeout`).
+    @MainActor
+    func waitUntil(timeout: TimeInterval = 5, _ condition: @escaping @MainActor () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        var met = condition()
+        while !met, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+            met = condition()
+        }
+        XCTAssertTrue(met, "condition not met in time")
+    }
+
+    /// A flush copies the queue, then a live stop it holds a copy of
+    /// finishes first. Delivering the copy must not send the stopped
+    /// timeline again, whether the live send removed the report or left it
+    /// queued with its check pending.
+    @MainActor
+    private func liveStopThenStaleFlush(checkFails: Bool) async throws -> PlaybackReportStore {
+        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = try movieRead(viewCount: 0, viewOffset: nil)
+        if checkFails { JellyfinRouteStub.sequences["GET /:/progress"] = [(500, ""), (200, "")] }
+        JellyfinRouteStub.delays["GET /:/timeline"] = 0.3
+        let client = try await makeClient()
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+
+        let live = Task { @MainActor in await delivery.sendStopped(self.stopReport(ticks: 6_000_000_000), client: client) }
+        try await waitUntil { !store.reports.isEmpty && !self.timelines().isEmpty }
+        let flushCopy = try XCTUnwrap(store.reports.first) // the flush's snapshot, taken mid-send
+        _ = await live.value
+        JellyfinRouteStub.delays = [:]
+
+        await delivery.deliver(flushCopy, using: client)
+        XCTAssertEqual(timelines().count, 1, "the stopped timeline is sent once")
+        return store
+    }
+
+    @MainActor
+    func testStaleFlushCopyOfADeliveredStopSendsNothing() async throws {
+        let store = try await liveStopThenStaleFlush(checkFails: false)
+        XCTAssertTrue(store.reports.isEmpty)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 1)
+    }
+
+    @MainActor
+    func testStaleFlushCopyOfAStopAwaitingItsCheckRunsOnlyTheCheck() async throws {
+        let store = try await liveStopThenStaleFlush(checkFails: true)
+        XCTAssertTrue(store.reports.isEmpty, "the check landed on the retry")
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 2)
+    }
+}
