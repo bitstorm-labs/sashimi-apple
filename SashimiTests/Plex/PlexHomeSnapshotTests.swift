@@ -153,4 +153,22 @@ final class PlexHomeSnapshotTests: XCTestCase {
             XCTAssertEqual(home.heroItemLibraryIds, ["m9": "1", "s9": "2"])
         }
     }
+
+    /// Review R3: a Home load that began before its server was removed, and
+    /// finishes after, must not put that server's rows back.
+    func testALateSaveForAForgottenServerIsDropped() {
+        let snapshot = HomeSnapshots.Snapshot(
+            continueWatchingItems: [], continueWatchingLibraryNames: [:], libraries: [],
+            heroItems: [], heroItemLibraryNames: [:], heroItemLibraryIds: [:]
+        )
+        let store = HomeSnapshots()
+        store.store(snapshot, for: "plex:server-1|account")
+        store.forget(serverID: "server-1")
+        store.store(snapshot, for: "plex:server-1|account") // the load in flight finishes
+        XCTAssertNil(store.snapshot(for: "plex:server-1|account"))
+
+        store.remember(serverID: "server-1") // added back and activated
+        store.store(snapshot, for: "plex:server-1|account")
+        XCTAssertNotNil(store.snapshot(for: "plex:server-1|account"))
+    }
 }

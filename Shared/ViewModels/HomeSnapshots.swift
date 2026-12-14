@@ -33,13 +33,30 @@ final class HomeSnapshots {
 
     func snapshot(for key: String) -> Snapshot? { snapshots[key] }
 
-    func store(_ snapshot: Snapshot, for key: String) { snapshots[key] = snapshot }
+    /// Servers removed (or signed out) since they were last activated. A Home
+    /// load that began before the removal can finish after it; its save is
+    /// dropped rather than putting the server's rows back.
+    private var forgotten: Set<String> = []
+
+    func store(_ snapshot: Snapshot, for key: String) {
+        guard !forgotten.contains(where: { key.hasPrefix(Self.prefix($0)) }) else { return }
+        snapshots[key] = snapshot
+    }
 
     /// A removed Plex server leaves no rows behind (keys are
     /// `ContinueWatchingHideStore.scope`'s `plex:<serverID>|<account>`).
     func forget(serverID: String) {
-        snapshots = snapshots.filter { !$0.key.hasPrefix("plex:\(serverID)|") }
+        forgotten.insert(serverID)
+        snapshots = snapshots.filter { !$0.key.hasPrefix(Self.prefix(serverID)) }
     }
+
+    /// The server is active again (added back, signed in again): its Home may
+    /// keep rows once more.
+    func remember(serverID: String) {
+        forgotten.remove(serverID)
+    }
+
+    private static func prefix(_ serverID: String) -> String { "plex:\(serverID)|" }
 }
 
 extension HomeViewModel {
