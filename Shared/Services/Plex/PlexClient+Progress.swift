@@ -65,14 +65,17 @@ extension PlexClient {
     /// `ensureResumePoint`). Throws when the check or its write fails, so the
     /// stopped report stays queued and this is retried; it is safe to repeat
     /// (each part reads the server first). A `superseded` stop writes no
-    /// resume point: a later report (the natural end) says where the item is.
-    func confirmPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?, superseded: Bool) async throws {
+    /// resume point: a later report (a replay, the natural end) says where
+    /// the item is.
+    func confirmPlaybackStopped(
+        itemId: String, positionTicks: Int64, playSessionId: String?, reportedAt: Date, superseded: Bool
+    ) async throws {
         let ms = Self.milliseconds(positionTicks)
         if let duration = try await duration(of: itemId), duration > 0,
            Double(ms) >= Double(duration) * Self.watchedThreshold {
             try await confirmPlayCounted(itemId)
         } else if !superseded {
-            try await ensureResumePoint(itemId, ms: ms)
+            try await ensureResumePoint(itemId, ms: ms, reportedAt: reportedAt)
         }
     }
 
@@ -108,13 +111,16 @@ extension PlexClient {
     /// Nothing is written once the item has been marked played since the
     /// check began (its natural end, during the read): the write would land
     /// after that scrobble and bring the watched item back to Continue
-    /// Watching.
-    private func ensureResumePoint(_ itemId: String, ms: Int64) async throws {
+    /// Watching. Nor when the server's last-viewed time is after the stop:
+    /// a point saved since (another device, or this stop's own timeline) is
+    /// newer than this one, so it isn't rewound.
+    private func ensureResumePoint(_ itemId: String, ms: Int64, reportedAt: Date) async throws {
         guard ms >= 60_000 else { return }
         let marks = playedMarks[itemId, default: 0]
         let (current, _) = try await metadata(itemId)
         guard playedMarks[itemId, default: 0] == marks else { return }
         guard abs(Int64(current.viewOffset ?? 0) - ms) > 10_000 else { return }
+        if let viewed = current.lastViewedAt, TimeInterval(viewed) > reportedAt.timeIntervalSince1970 { return }
         try await sendExpectingSuccess("/:/progress", query: libraryQuery(itemId) + progressQuery(ms: ms))
     }
 

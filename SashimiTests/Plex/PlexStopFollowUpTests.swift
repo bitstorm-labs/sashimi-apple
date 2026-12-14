@@ -95,7 +95,7 @@ extension PlexProgressTests {
     /// A stopped report as the delivery sends it: the timeline, then its check.
     func stopAndConfirm(_ client: PlexClient, ticks: Int64, session: String) async throws {
         try await client.reportPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session)
-        try await client.confirmPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session, superseded: false)
+        try await client.confirmPlaybackStopped(itemId: movie, positionTicks: ticks, playSessionId: session, reportedAt: Date(), superseded: false)
     }
 }
 
@@ -142,7 +142,7 @@ extension PlexProgressTests {
         let reads = JellyfinRouteStub.requests("GET", "/library/metadata/\(movie)").count
         JellyfinRouteStub.delays["GET /library/metadata/\(movie)"] = 0.5
 
-        let check = Task { try await client.confirmPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1", superseded: false) }
+        let check = Task { try await client.confirmPlaybackStopped(itemId: movie, positionTicks: 6_000_000_000, playSessionId: "session-1", reportedAt: Date(), superseded: false) }
         while JellyfinRouteStub.requests("GET", "/library/metadata/\(movie)").count == reads { await Task.yield() }
         let end = Task { @MainActor in
             await PlaybackReportDelivery(store: PlaybackReportStore(defaults: self.defaults))
@@ -152,5 +152,63 @@ extension PlexProgressTests {
         await end.value
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1)
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "no resume point after the end")
+    }
+}
+
+// MARK: - An old queued stop never rewinds a newer resume point (#942, review m4)
+
+extension PlexProgressTests {
+    /// A stop at 20 min whose check is queued, then a replay of the item that
+    /// reported 5 min: the old check must not write 20 min back over it.
+    @MainActor
+    func testQueuedStopCheckDoesNotRewindALaterReport() async throws {
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = [
+            try movieRead(viewCount: 0, viewOffset: nil), (500, ""), try movieRead(viewCount: 0, viewOffset: 300_000)
+        ]
+        let client = try await makeClient()
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+        await delivery.sendStopped(stopReport(ticks: 12_000_000_000, session: "play-1"), client: client)
+        XCTAssertEqual(store.reports.count, 1)
+
+        await delivery.sendProgress(
+            PendingPlaybackReport(
+                serverID: "server-machine-1", itemID: movie, playSessionID: "play-2",
+                kind: .progress, positionTicks: 3_000_000_000
+            ),
+            client: client
+        )
+        // A relaunch in between: the mark is persisted with the report.
+        let relaunched = PlaybackReportDelivery(store: PlaybackReportStore(defaults: defaults))
+        await relaunched.flushQueued(using: try await makeClient())
+        XCTAssertTrue(relaunched.store.reports.isEmpty)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "20 min is no longer the latest position")
+    }
+
+    /// The item was watched on another device after the stop (the server's
+    /// last-viewed time is later): its resume point is newer, so it stays.
+    @MainActor
+    func testQueuedStopCheckDoesNotRewindAPointSavedAfterIt() async throws {
+        let stoppedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = (200, try metadataBody("metadata-movie", [
+            "viewCount": 0, "viewOffset": 1_500_000, "lastViewedAt": 1_800_000_600
+        ]))
+        let store = PlaybackReportStore(defaults: defaults)
+        await PlaybackReportDelivery(store: store)
+            .sendStopped(stopReport(ticks: 6_000_000_000, createdAt: stoppedAt), client: try await makeClient())
+        XCTAssertTrue(store.reports.isEmpty)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").count, 0, "the later point is kept")
+    }
+
+    /// Control: a point saved before the stop is older, so the stop's wins.
+    @MainActor
+    func testStopCheckReplacesAPointSavedBeforeIt() async throws {
+        let stoppedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        JellyfinRouteStub.routes["GET /library/metadata/\(movie)"] = (200, try metadataBody("metadata-movie", [
+            "viewCount": 0, "viewOffset": 1_500_000, "lastViewedAt": 1_799_999_000
+        ]))
+        await PlaybackReportDelivery(store: PlaybackReportStore(defaults: defaults))
+            .sendStopped(stopReport(ticks: 6_000_000_000, createdAt: stoppedAt), client: try await makeClient())
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] }, ["600000"])
     }
 }

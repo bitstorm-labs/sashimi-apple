@@ -80,7 +80,7 @@ extension PlaybackReportDelivery {
         do {
             try await client.confirmPlaybackStopped(
                 itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
-                superseded: current.superseded == true
+                reportedAt: report.createdAt, superseded: current.superseded == true
             )
             removeCurrent(report)
         } catch {
@@ -102,7 +102,7 @@ extension PlaybackReportDelivery {
         do {
             try await client.confirmPlaybackStopped(
                 itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
-                superseded: false
+                reportedAt: report.createdAt, superseded: false
             )
         } catch {
             refusalLogger.error("Check after a stopped report failed without a server identity: \(error.localizedDescription, privacy: .public)")
