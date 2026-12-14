@@ -20,11 +20,35 @@ final class KeychainPlexTokenStore: PlexTokenStore {
     }
 }
 
+/// What plex.tv said about a token, so a sign-in screen can tell "no
+/// network" from "sign-in rejected".
+enum PlexAccountCheck: Equatable, Sendable {
+    /// plex.tv accepted it; the token and account are saved.
+    case signedIn
+    /// plex.tv refused it (401). Nothing is saved; a checked saved token is
+    /// signed out locally.
+    case rejected
+    /// plex.tv couldn't be reached or answered oddly. Nothing changed.
+    case unreachable
+}
+
 protocol PlexAccountProviding: AnyObject {
     @MainActor var account: PlexAccount? { get }
+    /// The shared token, only while an account goes with it.
     @MainActor func token() -> String?
-    /// Verifies the token against plex.tv, then keeps it. False (nothing saved) when plex.tv refuses it.
-    @MainActor func adopt(token: String) async -> Bool
+    /// Verifies the token against plex.tv, then keeps it. Nothing is saved
+    /// unless plex.tv accepts it.
+    @MainActor func adopt(token: String) async -> PlexAccountCheck
+    /// Asks plex.tv whether the saved token still works. A 401 signs out
+    /// locally; no answer changes nothing.
+    @MainActor func revalidate() async -> PlexAccountCheck
+}
+
+/// What "Sign out of Plex" would remove, for the confirmation to list.
+struct SignOutImpact: Equatable {
+    let plexServerNames: [String]
+    let unlinksWatchlist: Bool
+    let signsOutOfRequests: Bool
 }
 
 /// The one Plex account token, shared by Plex servers, the Watchlist's
@@ -32,38 +56,119 @@ protocol PlexAccountProviding: AnyObject {
 @MainActor
 final class PlexAccountStore: ObservableObject, PlexAccountProviding {
     static let shared = PlexAccountStore()
-    private static let accountKey = "plex.account"
+    static let accountKey = "plex.account"
 
     @Published private(set) var account: PlexAccount?
     private let defaults: UserDefaults
     private let keychain: PlexTokenStore
 
+    /// A token without a readable account (or an account without a token) is
+    /// a half-finished sign-in: it counts as signed out and the leftover
+    /// token is removed, so "Signed in as" never disagrees with `token()`.
     init(defaults: UserDefaults = .standard, keychain: PlexTokenStore = KeychainPlexTokenStore()) {
         self.defaults = defaults
         self.keychain = keychain
-        if keychain.get() != nil,
-           let data = defaults.data(forKey: Self.accountKey),
-           let saved = try? JSONDecoder().decode(PlexAccount.self, from: data) {
+        let saved = defaults.data(forKey: Self.accountKey).flatMap { try? JSONDecoder().decode(PlexAccount.self, from: $0) }
+        if keychain.get() != nil, let saved {
             account = saved
+        } else {
+            if keychain.get() != nil { keychain.set(nil) }
+            defaults.removeObject(forKey: Self.accountKey)
         }
     }
 
-    func token() -> String? { keychain.get() }
-
-    func adopt(token: String) async -> Bool {
-        guard !token.isEmpty,
-              let verified = try? await PlexTVClient(accountToken: token, defaults: defaults).user() else { return false }
-        keychain.set(token)
-        if let data = try? JSONEncoder().encode(verified) { defaults.set(data, forKey: Self.accountKey) }
-        account = verified
-        return true
+    func token() -> String? {
+        guard account != nil else { return nil }
+        return keychain.get()
     }
 
-    /// Forgets the token and account on this device. Task 16 adds the
-    /// fan-out to Seerr and the Watchlist.
+    func adopt(token: String) async -> PlexAccountCheck {
+        guard !token.isEmpty else { return .rejected }
+        let verified: PlexAccount
+        do {
+            verified = try await PlexTVClient(accountToken: token, defaults: defaults).user()
+        } catch PlexError.unauthorized {
+            return .rejected
+        } catch {
+            return .unreachable
+        }
+        save(token: token, account: verified)
+        return .signedIn
+    }
+
+    func revalidate() async -> PlexAccountCheck {
+        guard let token = token() else { return .rejected }
+        do {
+            let verified = try await PlexTVClient(accountToken: token, defaults: defaults).user()
+            // Signed out while plex.tv answered: don't bring it back.
+            guard self.token() == token else { return .rejected }
+            save(token: token, account: verified)
+            return .signedIn
+        } catch PlexError.unauthorized {
+            if self.token() == token { signOutLocally() }
+            return .rejected
+        } catch {
+            return .unreachable
+        }
+    }
+
+    /// The servers this account reaches. A 401 means the account token itself
+    /// was revoked: the account is signed out on this device (saved Plex
+    /// servers are kept, for re-sign-in) and the error is rethrown.
+    func servers() async throws -> [PlexServerChoice] {
+        guard let token = token() else { throw PlexError.notSignedIn }
+        do {
+            return try await PlexTVClient(accountToken: token, defaults: defaults).servers()
+        } catch PlexError.unauthorized {
+            if self.token() == token { signOutLocally() }
+            throw PlexError.unauthorized
+        }
+    }
+
+    /// Forgets the token and account on this device only. Saved Plex servers,
+    /// the Watchlist link and a Seerr session are left alone.
     func signOutLocally() {
         keychain.set(nil)
         defaults.removeObject(forKey: Self.accountKey)
         account = nil
+    }
+
+    func impact(servers: [ServerConfig], watchlistLinked: Bool, seerrSignedInWithPlex: Bool) -> SignOutImpact {
+        SignOutImpact(
+            plexServerNames: servers.filter { $0.kind == .plex }.map(\.displayName),
+            unlinksWatchlist: watchlistLinked,
+            signsOutOfRequests: seerrSignedInWithPlex
+        )
+    }
+
+    /// "Sign out of Plex": removes every Plex server, the Watchlist's Plex
+    /// link (while the active Jellyfin server's Watchlist is linked) and a
+    /// Seerr session that came from Plex, then the token and account.
+    /// Jellyfin servers are never touched.
+    func signOutEverywhere(session: SessionManager, watchlist: WatchlistStore, seerr: SeerrSession) async {
+        // The Watchlist first, while a Jellyfin server may still be active.
+        if Self.isWatchlistLinked(watchlist) {
+            _ = await watchlist.unlink()
+        }
+        if seerr.signedInWithPlex {
+            await seerr.signOut()
+        }
+        for server in session.servers where server.kind == .plex {
+            await session.removeServer(id: server.id)
+        }
+        signOutLocally()
+    }
+
+    /// The Watchlist counts as linked only while its plugin answers for the
+    /// active server and holds a Plex link.
+    static func isWatchlistLinked(_ watchlist: WatchlistStore) -> Bool {
+        watchlist.isAvailable && watchlist.watchlist?.plex != nil
+    }
+
+    private func save(token: String, account verified: PlexAccount) {
+        guard let data = try? JSONEncoder().encode(verified) else { return }
+        keychain.set(token)
+        defaults.set(data, forKey: Self.accountKey)
+        account = verified
     }
 }

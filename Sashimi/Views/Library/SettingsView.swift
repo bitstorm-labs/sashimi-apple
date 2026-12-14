@@ -70,8 +70,9 @@ struct SettingsView: View {
                                 navigationPath.append(SettingsDestination.requests)
                             }
 
-                            // Settings › Plex: keeps the Watchlist in sync with
-                            // Plex. Hidden without the Watchlist plugin; needs
+                            // Settings › Plex: the shared Plex account (signed
+                            // in) or the Watchlist's Connect Plex. Hidden when
+                            // signed out with no Watchlist plugin; needs
                             // nothing from Requests.
                             PlexSettingsRow(model: plexSettings)
 

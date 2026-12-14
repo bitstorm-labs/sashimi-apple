@@ -188,7 +188,9 @@ struct MobileRequestsSettingsView: View {
         applyServer()
         plexTask?.cancel()
         plexTask = Task {
-            guard let pin = await session.beginPlexSignIn(strong: true) else { return }
+            // The shared Plex account signs in with no sign-in page.
+            if await session.signInWithSharedPlexAccount() { return }
+            guard !Task.isCancelled, let pin = await session.beginPlexSignIn(strong: true) else { return }
             let page = PlexSignInPage()
             await PlexWebSignIn.run(
                 poll: { await session.completePlexSignIn(pin: pin) },

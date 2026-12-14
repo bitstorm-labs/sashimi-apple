@@ -45,7 +45,7 @@ final class PlexAccountStoreTests: XCTestCase {
         let tokens = MemoryTokenStore()
         let store = PlexAccountStore(defaults: defaults, keychain: tokens)
         let adopted = await store.adopt(token: "t")
-        XCTAssertTrue(adopted)
+        XCTAssertEqual(adopted, .signedIn)
         XCTAssertEqual(store.account?.username, "owner")
         XCTAssertEqual(store.token(), "t")
         XCTAssertEqual(tokens.token, "t")
@@ -55,7 +55,7 @@ final class PlexAccountStoreTests: XCTestCase {
         JellyfinRouteStub.routes["GET /api/v2/user"] = (401, "")
         let store = PlexAccountStore(defaults: defaults, keychain: MemoryTokenStore())
         let adopted = await store.adopt(token: "revoked")
-        XCTAssertFalse(adopted)
+        XCTAssertEqual(adopted, .rejected)
         XCTAssertNil(store.token())
         XCTAssertNil(store.account)
     }
@@ -100,5 +100,70 @@ final class PlexAccountStoreTests: XCTestCase {
         second.signOutLocally()
         XCTAssertNil(PlexAccountStore(defaults: defaults, keychain: tokens).account)
         XCTAssertNil(tokens.token)
+    }
+
+    func testAdoptOfflineSaysUnreachableAndSavesNothing() async {
+        JellyfinRouteStub.routes["GET /api/v2/user"] = (500, "")
+        let tokens = MemoryTokenStore()
+        let store = PlexAccountStore(defaults: defaults, keychain: tokens)
+        let adopted = await store.adopt(token: "t")
+        XCTAssertEqual(adopted, .unreachable)
+        XCTAssertNil(tokens.token)
+        XCTAssertNil(store.account)
+    }
+
+    func testTokenWithoutAccountCountsAsSignedOut() {
+        let tokens = MemoryTokenStore()
+        tokens.token = "orphan"
+        let store = PlexAccountStore(defaults: defaults, keychain: tokens)
+        XCTAssertNil(store.account)
+        XCTAssertNil(store.token(), "no \"Signed in as\" means no token either")
+        XCTAssertNil(tokens.token, "the half-finished sign-in's token is removed")
+    }
+
+    func testRevalidateSignsOutOnlyOnA401() async throws {
+        try stubUser()
+        let tokens = MemoryTokenStore()
+        let store = PlexAccountStore(defaults: defaults, keychain: tokens)
+        _ = await store.adopt(token: "t")
+
+        JellyfinRouteStub.routes["GET /api/v2/user"] = (500, "")
+        let offline = await store.revalidate()
+        XCTAssertEqual(offline, .unreachable)
+        XCTAssertEqual(store.token(), "t", "no answer is not a sign-out")
+
+        JellyfinRouteStub.routes["GET /api/v2/user"] = (401, "")
+        let revoked = await store.revalidate()
+        XCTAssertEqual(revoked, .rejected)
+        XCTAssertNil(store.token())
+        XCTAssertNil(store.account)
+    }
+
+    func testServers401SignsOutLocally() async throws {
+        try stubUser()
+        let store = PlexAccountStore(defaults: defaults, keychain: MemoryTokenStore())
+        _ = await store.adopt(token: "t")
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (401, "")
+        do {
+            _ = try await store.servers()
+            XCTFail("expected unauthorized")
+        } catch {
+            XCTAssertEqual(error as? PlexError, .unauthorized)
+        }
+        XCTAssertNil(store.token())
+        XCTAssertNil(store.account)
+    }
+
+    func testPinRequestsUseThePlexHeaders() async throws {
+        SeerrClient.testURLProtocolClasses = [SeerrStubServer.self]
+        defer { SeerrClient.testURLProtocolClasses = [] }
+        SeerrStubServer.reset()
+        SeerrStubServer.on("POST", "/api/v2/pins", status: 201, body: "{\"id\":42,\"code\":\"K7QF\"}")
+        let identifier = PlexClientIdentity.identifier(defaults: defaults)
+        _ = try await PlexPinClient(clientIdentifier: identifier).createPin(strong: false)
+        let request = try XCTUnwrap(SeerrStubServer.requests("POST", "/api/v2/pins").first)
+        for (field, value) in PlexHTTP.headers(token: nil, defaults: defaults) {
+            XCTAssertEqual(request.headers[field], value, field)
+        }
     }
 }

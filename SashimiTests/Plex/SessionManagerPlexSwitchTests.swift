@@ -37,7 +37,9 @@ extension SessionManagerPlexTests {
 
         XCTAssertEqual(manager.activeServerId, jellyfin.id)
         XCTAssertNil(manager.reauthServer, "no Plex sign-in prompt over the Jellyfin server")
-        XCTAssertEqual(manager.plexAccountStore.token(), "account-token")
+        // Task 16 (carried from the Task 13 review): the revoked account is
+        // signed out on this device whichever server is active.
+        XCTAssertNil(manager.plexAccountStore.token())
     }
 
     func testServerGoneAnswerAfterSwitchShowsNoPromptOverOtherServer() async throws {

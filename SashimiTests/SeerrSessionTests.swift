@@ -22,7 +22,7 @@ final class SeerrSessionTests: XCTestCase {
     }
 
     private func session() -> SeerrSession {
-        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         _ = session.setServerAddress(SeerrFixtures.server.absoluteString)
         return session
     }
@@ -30,7 +30,7 @@ final class SeerrSessionTests: XCTestCase {
     private var cookieKey: String { SeerrSession.cookieKey(for: SeerrFixtures.server) }
 
     func testANewInstallHasNoServerAndStaysOffTheNetwork() async {
-        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
 
         XCTAssertEqual(session.state, .notConfigured)
         XCTAssertFalse(session.isActive)
@@ -50,10 +50,10 @@ final class SeerrSessionTests: XCTestCase {
     }
 
     func testASavedServerAddressSurvivesARelaunch() {
-        let first = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        let first = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
         XCTAssertTrue(first.setServerAddress("requests.example.com"))
 
-        let relaunched = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        let relaunched = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
 
         XCTAssertEqual(relaunched.serverURL?.absoluteString, "https://requests.example.com")
         XCTAssertTrue(relaunched.canSignIn)
@@ -62,7 +62,7 @@ final class SeerrSessionTests: XCTestCase {
     func testAnAddressSavedByAnEarlierVersionKeepsWorking() {
         defaults.set("https://requests.example.com", forKey: "seerr.serverURL")
 
-        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
 
         XCTAssertEqual(session.serverURL?.absoluteString, "https://requests.example.com")
     }
@@ -77,7 +77,7 @@ final class SeerrSessionTests: XCTestCase {
     }
 
     func testAnEmptyAddressIsNotSaved() {
-        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero)
+        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexAccount: FakePlexAccount())
 
         XCTAssertFalse(session.setServerAddress(""))
         XCTAssertNil(session.serverURL)
@@ -138,7 +138,7 @@ final class SeerrSessionTests: XCTestCase {
     func testARequestsPinLinkedJustBeforeTheDeadlineStillSignsIn() async throws {
         stubPlexSignIn()
         SeerrStubServer.on("POST", "/api/v1/auth/plex", body: SeerrFixtures.user(), headers: ["Set-Cookie": SeerrFixtures.setCookie])
-        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexPinLifetime: .zero)
+        let session = SeerrSession(defaults: defaults, credentials: credentials, pollInterval: .zero, plexPinLifetime: .zero, plexAccount: FakePlexAccount())
         _ = session.setServerAddress(SeerrFixtures.server.absoluteString)
 
         let pin = await session.beginPlexSignIn(strong: false)

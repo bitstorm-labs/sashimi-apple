@@ -1,13 +1,19 @@
 import SwiftUI
 
 /// Settings › Plex: the one Plex row, beside the server and account settings.
-/// It runs the Watchlist's own Connect Plex (the plex.tv/link code), so it
-/// needs nothing from Requests. Hidden without the Watchlist plugin. Settings
-/// owns and loads `model`: while the row is hidden there is no view to load from.
+/// Signed in to Plex, it is the account row ("Signed in as …", Sign Out of
+/// Plex) with the Watchlist's link beside it. Otherwise it runs the Watchlist's
+/// own Connect Plex (the plex.tv/link code, or none with the shared account),
+/// so it needs nothing from Requests, and hides without the Watchlist plugin.
+/// Settings owns and loads `model`: while the row is hidden there is no view
+/// to load from.
 struct PlexSettingsRow: View {
     @ObservedObject var model: PlexSettingsModel
+    @EnvironmentObject private var sessionManager: SessionManager
+    @ObservedObject private var seerr = SeerrSession.shared
     @State private var connecting = false
     @State private var confirmDisconnect = false
+    @State private var confirmSignOut = false
     @State private var choosing = false
 
     var body: some View {
@@ -29,13 +35,15 @@ struct PlexSettingsRow: View {
                 ForEach(model.actions, id: \.self) { action in
                     if action == .disconnect {
                         Button(action.title, role: .destructive) { confirmDisconnect = true }
+                    } else if action == .signOut {
+                        Button(action.title, role: .destructive) { confirmSignOut = true }
                     } else {
                         Button(action.title) { connecting = true }
                     }
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(model.status)
+                Text([model.status, model.watchlistStatus].compactMap { $0 }.joined(separator: "\n"))
             }
             .destructiveConfirmation(
                 WatchlistText.disconnectQuestion,
@@ -47,7 +55,21 @@ struct PlexSettingsRow: View {
                     if !(await model.disconnect()) { ToastManager.shared.show(WatchlistText.couldntDisconnect) }
                 }
             }
+            .destructiveConfirmation(
+                PlexAccountText.signOutQuestion,
+                isPresented: $confirmSignOut,
+                message: signOutMessage,
+                confirmTitle: PlexAccountText.signOut
+            ) {
+                Task { await model.signOutEverywhere(session: sessionManager, seerr: seerr) }
+            }
         }
+    }
+
+    /// Exactly what signing out removes, one line each.
+    private var signOutMessage: String {
+        guard let impact = model.signOutImpact(servers: sessionManager.servers, seerr: seerr) else { return "" }
+        return PlexAccountText.impactLines(impact).joined(separator: "\n")
     }
 
     /// One thing to do runs it; Reconnect or Disconnect asks which.
@@ -56,6 +78,10 @@ struct PlexSettingsRow: View {
             choosing = true
             return
         }
-        if only == .disconnect { confirmDisconnect = true } else { connecting = true }
+        switch only {
+        case .disconnect: confirmDisconnect = true
+        case .signOut: confirmSignOut = true
+        case .connect, .reconnect: connecting = true
+        }
     }
 }

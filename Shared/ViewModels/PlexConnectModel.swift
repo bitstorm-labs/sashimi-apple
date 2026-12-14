@@ -1,9 +1,10 @@
 import Foundation
 
-/// Connect Plex for the Watchlist: its own Plex sign-in, independent of
-/// Requests, so it works with or without a Requests account. The token is held
-/// in memory only while a switch question waits, and is never logged, stored
-/// or shown.
+/// Connect Plex for the Watchlist, independent of Requests, so it works with
+/// or without a Requests account. With the shared Plex account it links with
+/// that token and shows no code; a code sign-in fills the shared account. This
+/// model holds a token in memory only while a switch question waits, and never
+/// logs or shows it.
 @MainActor
 final class PlexConnectModel: ObservableObject {
     enum State: Equatable {
@@ -40,6 +41,7 @@ final class PlexConnectModel: ObservableObject {
     private let pollInterval: Duration
     private let pinLifetime: Duration
     private let now: () -> Date
+    private let plexAccount: PlexAccountProviding
     /// The token a switch question waits on, and whose Watchlist it was for.
     private var heldToken: HeldToken?
 
@@ -55,8 +57,10 @@ final class PlexConnectModel: ObservableObject {
 
     init(store: WatchlistStore = .shared, defaults: UserDefaults = .standard,
          pollInterval: Duration = .seconds(2), pinLifetime: Duration = .seconds(15 * 60),
-         now: @escaping () -> Date = Date.init) {
+         now: @escaping () -> Date = Date.init,
+         plexAccount: PlexAccountProviding = PlexAccountStore.shared) {
         self.store = store
+        self.plexAccount = plexAccount
         self.defaults = defaults
         self.pollInterval = pollInterval
         self.pinLifetime = pinLifetime
@@ -121,9 +125,37 @@ final class PlexConnectModel: ObservableObject {
         let owner = await store.currentOwner()
         guard state == .awaitingPlex(code: pin.code) else { return } // Cancelled meanwhile.
         state = .linking
+        // Fill the shared slot so servers and Requests skip their code. Its
+        // outcome never changes this link.
+        _ = await plexAccount.adopt(token: token)
+        guard state == .linking else { return } // Cancelled meanwhile.
         let result = await store.link(token: token, replace: false)
         guard state == .linking else { return } // Cancelled meanwhile.
         apply(result, token: token, owner: owner)
+    }
+
+    /// Links with the shared Plex account's token, no code. False when there
+    /// is no account, or plex.tv says its token was revoked (the account is
+    /// then signed out locally): the caller shows a code instead. True once
+    /// the token was tried; `state` says how it went.
+    func connectWithSharedAccountIfAvailable() async -> Bool {
+        guard let token = plexAccount.token() else { return false }
+        let epoch = cancelEpoch
+        heldToken = nil
+        message = nil
+        let owner = await store.currentOwner()
+        guard epoch == cancelEpoch else { return true } // Cancelled meanwhile.
+        state = .linking
+        let result = await store.link(token: token, replace: false)
+        guard state == .linking, epoch == cancelEpoch else { return true }
+        if result == .rejected, await plexAccount.revalidate() == .rejected {
+            guard state == .linking, epoch == cancelEpoch else { return true }
+            state = .idle
+            return false
+        }
+        guard state == .linking, epoch == cancelEpoch else { return true }
+        apply(result, token: token, owner: owner)
+        return true
     }
 
     /// Collects a PIN begun before the app was relaunched (or suspended until
@@ -144,6 +176,8 @@ final class PlexConnectModel: ObservableObject {
         guard let token = try? await plexClient.checkPin(id: pending.pinId).authToken, !token.isEmpty,
               state == .idle, loadPending()?.pinId == pending.pinId else { return }
         state = .linking
+        _ = await plexAccount.adopt(token: token)
+        guard state == .linking else { return }
         let result = await store.link(token: token, replace: false)
         guard state == .linking else { return }
         if result == nil || result == .plexUnreachable {
@@ -154,11 +188,13 @@ final class PlexConnectModel: ObservableObject {
         apply(result, token: token, owner: owner)
     }
 
-    /// The tvOS flow in one call: show a code and wait for it.
+    /// The tvOS flow in one call: with a shared Plex account, link with its
+    /// token and no code; otherwise show a code and wait for it.
     func startCodeFlow() {
         flow?.cancel()
         flow = Task {
-            guard let pin = await begin(strong: false) else { return }
+            if await connectWithSharedAccountIfAvailable() { return }
+            guard !Task.isCancelled, let pin = await begin(strong: false) else { return }
             await complete(pin: pin)
         }
     }

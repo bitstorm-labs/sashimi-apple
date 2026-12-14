@@ -116,11 +116,7 @@ final class SessionManagerPlexTests: XCTestCase {
             initialActiveServerId: active, initialDefaultServerId: servers.first?.id
         )
         manager.plexConnectionPicker = picker()
-        let suite = "SessionManagerPlexTests.\(UUID().uuidString)"
-        manager.plexAccountStore = PlexAccountStore(
-            defaults: UserDefaults(suiteName: suite) ?? .standard,
-            keychain: InMemoryPlexTokenStore(accountToken)
-        )
+        manager.plexAccountStore = PlexAccountStore.testStore(token: accountToken)
         managers.append(manager)
         return manager
     }

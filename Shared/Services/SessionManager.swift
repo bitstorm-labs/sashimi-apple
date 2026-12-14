@@ -1294,20 +1294,23 @@ extension SessionManager {
     /// The server refused its token: ask plex.tv with the account token
     /// whether this account still reaches the server.
     private func refreshPlexServerAccess(_ server: ServerConfig) async {
-        guard let accountToken = plexAccountStore.token() else {
+        guard plexAccountStore.token() != nil else {
             reauthServer = server
             return
         }
         let choices: [PlexServerChoice]
         do {
-            choices = try await PlexTVClient(accountToken: accountToken).servers()
+            choices = try await plexAccountStore.servers()
         } catch PlexError.unauthorized {
-            // The user may have switched servers while plex.tv answered: no
-            // prompt over another server.
+            // The account token itself was revoked: `servers()` has already
+            // signed out of Plex on this device, whichever server is active
+            // now. Saved Plex servers are kept. The sign-in prompt is for this
+            // server only, so not over one the user switched to meanwhile.
             guard activeServerId == server.id else { return }
-            // The account token itself was revoked: sign out of Plex on this
-            // device and ask for sign-in for this server. Other servers stay.
-            plexAccountStore.signOutLocally()
+            reauthServer = server
+            return
+        } catch PlexError.notSignedIn {
+            guard activeServerId == server.id else { return }
             reauthServer = server
             return
         } catch {
