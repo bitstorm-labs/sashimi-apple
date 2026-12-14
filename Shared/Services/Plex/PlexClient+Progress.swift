@@ -172,7 +172,10 @@ extension PlexClient {
             // second or so past Plex's metadata duration, and Plex answers
             // 400 "Time value greater than duration" and counts nothing
             // (seen on a real Apple TV at a natural end).
-            let duration = try await duration(of: itemId)
+            // A duration of 0 (metadata not analysed yet) is no bound: the
+            // time goes out as is with no duration, or every report would
+            // reset the resume point to 0.
+            let duration = try await duration(of: itemId).flatMap { $0 > 0 ? $0 : nil }
             let time = duration.map { min(Self.milliseconds(ticks), Int64($0)) } ?? Self.milliseconds(ticks)
             var query: [(String, String)] = [
                 ("ratingKey", itemId), ("key", itemKey), ("state", state), ("time", String(time))
