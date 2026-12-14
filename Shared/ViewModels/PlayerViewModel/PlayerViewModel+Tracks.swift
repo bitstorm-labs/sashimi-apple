@@ -527,7 +527,8 @@ extension PlayerViewModel {
     /// Automatic media selection is off for this player, so nothing shows
     /// until it is chosen explicitly.
     ///
-    /// Only subtitle renditions are candidates. AVFoundation adds a
+    /// Only subtitle renditions are candidates (plus, for a CEA-608/708
+    /// track, the caption option that carries it). AVFoundation adds a
     /// closed-caption option (no language) to every HLS legible group whose
     /// variants don't say `CLOSED-CAPTIONS=NONE`, and with no language match
     /// that lone "full track" used to be picked: captions that don't exist
@@ -542,7 +543,10 @@ extension PlayerViewModel {
         guard isCurrentPlaybackGeneration(generation), selectedSubtitleTrackId == track.id,
               player?.currentItem === playerItem else { return }
         let options = group?.options ?? []
-        let subtitles = options.filter { $0.mediaType == .subtitle }
+        // A real CEA-608/708 track rides in the video: the caption option is
+        // the only way to show it, so for that codec it stays a candidate.
+        let wantsCaptions = stream(for: track).map { Self.isClosedCaptionCodec($0.codec) } ?? false
+        let subtitles = options.filter { $0.mediaType == .subtitle || (wantsCaptions && $0.mediaType == .closedCaption) }
         let candidates = subtitles.map { option in
             PlaybackSelection.LegibleCandidate(
                 language: option.locale?.language.languageCode?.identifier ?? option.extendedLanguageTag,
@@ -564,6 +568,13 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("outcome", "selected"),
             PlayerDiagnostics.field("legibleOptions", options.count)
         ])
+    }
+
+    /// Closed captions carried in the video (CEA-608/708), as Plex and
+    /// Jellyfin name the codec.
+    static func isClosedCaptionCodec(_ codec: String?) -> Bool {
+        let normalized = (codec ?? "").lowercased().replacingOccurrences(of: "_", with: "")
+        return ["eia608", "eia708", "cea608", "cea708"].contains(normalized)
     }
 
     private func failInStreamSubtitle(_ track: SubtitleTrackOption, reason: String, options: Int) {

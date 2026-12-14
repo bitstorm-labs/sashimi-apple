@@ -311,12 +311,15 @@ extension PlexInStreamSubtitleTests {
 
     /// A Plex player whose item is `playlist`, served from memory, with the
     /// embedded English track picked.
-    private func pickEmbeddedEnglish(on playlist: String) async throws -> Picked {
+    private func pickEmbeddedEnglish(on playlist: String, codec: String = "srt") async throws -> Picked {
         let loader = try XCTUnwrap(HLSPlaylistResourceLoader(playlist: playlist))
         let item = AVPlayerItem(asset: loader.makeAsset())
         let viewModel = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
         viewModel.currentItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie"}"#)
-        viewModel.currentMediaSource = try plexSource(embeddedOnly: true)
+        let streams = #"[{"Type":"Subtitle","Index":442532,"Codec":"\#(codec)","Language":"eng","DisplayTitle":"English","IsExternal":false}]"#
+        viewModel.currentMediaSource = try decode(
+            MediaSourceInfo.self, #"{"Id":"83566","TranscodingUrl":"/video/x.m3u8","MediaStreams":\#(streams)}"#
+        )
         viewModel.player = AVPlayer(playerItem: item)
         viewModel.loadSubtitleTracks()
         let track = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 442_532 })
@@ -400,5 +403,41 @@ extension PlexInStreamSubtitleTests {
         XCTAssertFalse(PlaybackSelection.needsTrackRetry(
             sent: sent, resolved: resolved, serverAudioStreamIndex: 1, sourceIdentifiesStreams: false
         ))
+    }
+}
+
+// MARK: - Real closed captions (review round 1)
+
+extension PlexInStreamSubtitleTests {
+    /// A CEA-608 track lives in the video itself: AVFoundation's caption
+    /// option is the only way to show it, so for that codec it stays a
+    /// candidate.
+    func testCEA608TrackSelectsTheCaptionOption() async throws {
+        let picked = try await pickEmbeddedEnglish(on: Self.playlist(rendition: nil), codec: "eia_608")
+        let loaded = try await picked.item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        XCTAssertEqual(picked.item.currentMediaSelection.selectedMediaOption(in: group)?.mediaType, .closedCaption)
+        XCTAssertNil(picked.viewModel.playbackNotice)
+        XCTAssertEqual(picked.viewModel.selectedSubtitleTrackId, "442532")
+    }
+
+    /// When Plex turns the 608 track into a WebVTT rendition, that rendition
+    /// (in the track's language) wins over the caption option.
+    func testCEA608TrackPrefersARenditionInItsLanguage() async throws {
+        let picked = try await pickEmbeddedEnglish(
+            on: Self.playlist(rendition: #"NAME="English",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,"#), codec: "eia_608"
+        )
+        let loaded = try await picked.item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        XCTAssertEqual(picked.item.currentMediaSelection.selectedMediaOption(in: group)?.mediaType, .subtitle)
+    }
+
+    func testClosedCaptionCodecs() {
+        for codec in ["eia_608", "EIA_708", "cea_608", "cea708"] {
+            XCTAssertTrue(PlayerViewModel.isClosedCaptionCodec(codec), codec)
+        }
+        for codec in ["srt", "subrip", "mov_text", "webvtt", nil] as [String?] {
+            XCTAssertFalse(PlayerViewModel.isClosedCaptionCodec(codec), codec ?? "nil")
+        }
     }
 }
