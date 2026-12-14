@@ -272,4 +272,64 @@ final class PlexArtworkTests: XCTestCase {
         XCTAssertNil(result.emby)
         XCTAssertNil(result.plex)
     }
+
+    // MARK: - Scoped requests attach a credential only on the server's own origin
+
+    private func scopedHeaders(_ urlString: String, serverID: String) throws -> (plex: String?, emby: String?) {
+        let request = SashimiImagePipeline.request(
+            url: try XCTUnwrap(URL(string: urlString)), serverID: serverID).urlRequest
+        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.value(forHTTPHeaderField: "X-Emby-Token"))
+    }
+
+    func testScopedPlexPersonThumbOnPlexCDNGetsNoToken() throws {
+        try savePlexServer(id: "plex-cast", token: "plex-tok")
+        let result = try scopedHeaders("https://metadata-static.plex.tv/people/abc.jpg", serverID: "plex-cast")
+        XCTAssertNil(result.plex, "the server token must never reach plex.tv's CDN")
+        XCTAssertNil(result.emby)
+    }
+
+    func testScopedPlexRequestOnItsOwnAddressGetsPlexToken() throws {
+        let direct = try XCTUnwrap(URL(string: "https://192-0-2-5.abc.plex.direct:32400"))
+        let server = try plexServer(id: "plex-own", connections: [
+            PlexConnectionInfo(uri: direct, isLocal: true, isRelay: false)
+        ])
+        try save([server], tokens: ["plex-own": "own-tok"])
+        XCTAssertEqual(try scopedHeaders("\(base)/photo/:/transcode", serverID: "plex-own").plex, "own-tok")
+        XCTAssertEqual(try scopedHeaders("\(direct.absoluteString)/photo/:/transcode", serverID: "plex-own").plex,
+                       "own-tok")
+        XCTAssertNil(try scopedHeaders("https://elsewhere.example/photo", serverID: "plex-own").plex)
+    }
+
+    func testScopedPlexRequestOnRepointedLiveAddressGetsPlexToken() async throws {
+        try savePlexServer(id: "plex-live", token: "live-tok")
+        let client = PlexClient(
+            serverID: "plex-live", baseURL: try XCTUnwrap(URL(string: base)), token: "t",
+            accountUUID: "a", machineIdentifier: "m", defaults: defaults)
+        let relay = "https://relay.example:8443"
+        XCTAssertNil(try scopedHeaders("\(relay)/photo", serverID: "plex-live").plex)
+        await client.repoint(baseURL: try XCTUnwrap(URL(string: relay)))
+        XCTAssertEqual(try scopedHeaders("\(relay)/photo", serverID: "plex-live").plex, "live-tok")
+    }
+
+    func testScopedJellyfinRequestOnItsOwnServerStillGetsEmbyToken() throws {
+        let server = ServerConfig(id: "jf-scoped", name: "jf", url: try XCTUnwrap(URL(string: "https://jf.example:8920/base")),
+                                  username: "u", userId: "u")
+        try save([server], tokens: ["jf-scoped": "jf-tok"])
+        let result = try scopedHeaders("https://jf.example:8920/base/Items/a/Images/Primary", serverID: "jf-scoped")
+        XCTAssertEqual(result.emby, "jf-tok")
+        XCTAssertNil(result.plex)
+    }
+
+    func testPlainHTTPConnectionOfAnHTTPSServerGetsNoToken() throws {
+        let https = try XCTUnwrap(URL(string: "https://192-0-2-5.abc.plex.direct:32400"))
+        let http = try XCTUnwrap(URL(string: "http://192.0.2.5:32400"))
+        let server = try plexServer(id: "plex-http", url: https.absoluteString, connections: [
+            PlexConnectionInfo(uri: http, isLocal: true, isRelay: false),
+            PlexConnectionInfo(uri: https, isLocal: true, isRelay: false)
+        ])
+        try save([server], tokens: ["plex-http": "http-tok"])
+        XCTAssertNil(try headers("\(http.absoluteString)/photo").plex)
+        XCTAssertNil(try scopedHeaders("\(http.absoluteString)/photo", serverID: "plex-http").plex)
+        XCTAssertEqual(try headers("\(https.absoluteString)/photo").plex, "http-tok")
+    }
 }

@@ -64,4 +64,56 @@ final class PlexConnectionPickerTests: XCTestCase {
         let picked = await p.pick(cs)
         XCTAssertNil(picked)
     }
+
+    // MARK: - Plain http is never trusted with the token when https exists
+
+    func testLocalHTTPSBeatsLocalHTTPThatAnswersFirst() async {
+        let http = "http://192.0.2.10:32400"
+        let cs = [conn(http, local: true), conn(local, local: true)]
+        let p = picker([http: (0.01, true), local: (0.3, true)], budget: 1.0)
+        let picked = await p.pick(cs)
+        XCTAssertEqual(picked?.uri.absoluteString, local)
+    }
+
+    func testHTTPNeverPickedWhenServerOffersHTTPS() async {
+        // The https connection is dead; the http one answers. Still not picked:
+        // an unauthenticated /identity answer over http proves nothing.
+        let http = "http://192.0.2.10:32400"
+        let cs = [conn(http, local: true), conn(remote)]
+        let p = picker([http: (0.01, true), remote: (0.01, false)])
+        let picked = await p.pick(cs)
+        XCTAssertNil(picked)
+    }
+
+    func testOnlyRemoteHTTPIsNotPicked() async {
+        let http = "http://198.51.100.7:32400"
+        let cs = [conn(http)]
+        let p = picker([http: (0.01, true)])
+        let picked = await p.pick(cs)
+        XCTAssertNil(picked)
+    }
+
+    func testOnlyHTTPRelayIsNotPicked() async {
+        let http = "http://192.0.2.99:8080"
+        let cs = [conn(http, local: true, relay: true)]
+        let p = picker([http: (0.01, true)])
+        let picked = await p.pick(cs)
+        XCTAssertNil(picked)
+    }
+
+    func testOnlyLocalHTTPIsPicked() async {
+        let http = "http://192.0.2.10:32400"
+        let cs = [conn(http, local: true)]
+        let p = picker([http: (0.01, true)])
+        let picked = await p.pick(cs)
+        XCTAssertEqual(picked?.uri.absoluteString, http)
+    }
+
+    func testEligibleKeepsOnlyHTTPSWhenAnyExists() {
+        let http = conn("http://192.0.2.10:32400", local: true)
+        let https = conn(local, local: true)
+        XCTAssertEqual(PlexConnectionPicker.eligible([http, https]), [https])
+        XCTAssertEqual(PlexConnectionPicker.eligible([http]), [http])
+        XCTAssertEqual(PlexConnectionPicker.eligible([conn("http://198.51.100.7:32400")]), [])
+    }
 }

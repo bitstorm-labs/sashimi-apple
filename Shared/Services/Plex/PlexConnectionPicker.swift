@@ -45,6 +45,18 @@ struct PlexConnectionPicker: Sendable {
         }.map(\.element)
     }
 
+    /// The connections allowed to carry the server token. `/identity` answers
+    /// without a token, so over plain http any host on the path could claim
+    /// this server's `machineIdentifier` and then receive the token in clear.
+    /// When the server offers any https connection, only https ones count;
+    /// a server with no https at all is reached over http only at a local
+    /// (non-relay) address.
+    static func eligible(_ connections: [PlexConnectionInfo]) -> [PlexConnectionInfo] {
+        func isHTTPS(_ connection: PlexConnectionInfo) -> Bool { connection.uri.scheme?.lowercased() == "https" }
+        if connections.contains(where: isHTTPS) { return connections.filter(isHTTPS) }
+        return connections.filter { $0.isLocal && !$0.isRelay && $0.uri.scheme?.lowercased() == "http" }
+    }
+
     private enum Event: Sendable {
         case answered(index: Int, alive: Bool)
         case budgetElapsed
@@ -54,7 +66,9 @@ struct PlexConnectionPicker: Sendable {
     /// Probes every connection at once. Within the budget the best-tier live
     /// connection wins (returning early once nothing better is still pending).
     /// If none answered in time, the first to answer in the grace window wins.
-    func pick(_ connections: [PlexConnectionInfo]) async -> PlexConnectionInfo? {
+    /// Only `eligible` connections are probed, so plain http never races https.
+    func pick(_ offered: [PlexConnectionInfo]) async -> PlexConnectionInfo? {
+        let connections = Self.eligible(offered)
         guard !connections.isEmpty else { return nil }
         let probe = probe, budget = budget
         return await withTaskGroup(of: Event.self) { group -> PlexConnectionInfo? in
