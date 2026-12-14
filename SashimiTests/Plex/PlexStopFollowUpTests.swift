@@ -212,3 +212,45 @@ extension PlexProgressTests {
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/progress").map { $0.query["time"] }, ["600000"])
     }
 }
+
+// MARK: - "Already counted" belongs to one play (#942, review n2)
+
+extension PlexProgressTests {
+    /// On the LAN: play 1 is left during the credits and its stop fails, so
+    /// it's queued. The item is played again, and the queued stop is flushed
+    /// during the replay: it counts play 1 (one scrobble). The replay's
+    /// natural end must still count play 2 (a second scrobble), not take
+    /// play 1's count as its own.
+    @MainActor
+    func testQueuedCreditsStopFlushedDuringAReplayDoesNotSwallowItsCount() async throws {
+        JellyfinRouteStub.sequences["GET /library/metadata/\(movie)"] = [
+            try movieRead(viewCount: 0, viewOffset: nil), // play 1's start
+            try movieRead(viewCount: 0, viewOffset: nil), // play 2's load
+            try movieRead(viewCount: 0, viewOffset: nil), // play 1's check: not counted
+            try movieRead(viewCount: 1, viewOffset: nil) // play 2's end: only play 1's scrobble
+        ]
+        let client = try await makeClient()
+        let store = PlaybackReportStore(defaults: defaults)
+        let delivery = PlaybackReportDelivery(store: store)
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "play-1", playMethod: "Transcode")
+        JellyfinRouteStub.routes["GET /:/timeline"] = (500, "")
+        await delivery.sendStopped(stopReport(ticks: 80_000_000_000, session: "play-1"), client: client)
+        JellyfinRouteStub.routes["GET /:/timeline"] = (200, "")
+        XCTAssertEqual(store.reports.count, 1)
+
+        _ = try await client.getItem(itemId: movie)
+        try await client.reportPlaybackStart(itemId: movie, positionTicks: 0, playSessionId: "play-2", playMethod: "Transcode")
+        await delivery.flushQueued(using: client)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 1, "play 1 counted")
+
+        await delivery.sendCompletion(
+            PendingPlaybackReport(
+                serverID: "server-machine-1", itemID: movie, playSessionID: "play-2",
+                kind: .completion, positionTicks: 85_800_000_000
+            ),
+            client: client
+        )
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/:/scrobble").count, 2, "play 2 counted too")
+        XCTAssertTrue(store.reports.isEmpty)
+    }
+}
