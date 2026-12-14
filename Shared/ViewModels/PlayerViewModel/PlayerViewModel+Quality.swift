@@ -128,6 +128,8 @@ extension PlayerViewModel {
             ])
         }
 
+        await endOutgoingSessionForRebuild(itemID: item.id, positionTicks: positionTicks)
+
         // Kill the old transcode session before requesting a new one, so the
         // server isn't left encoding a stream nobody is watching.
         await stopActiveEncodingIfNeeded(reason: .qualityChange)
@@ -196,6 +198,17 @@ extension PlayerViewModel {
             isLoading = false
         }
         return true
+    }
+
+    /// Before a rebuild (stream change or recovery) replaces the play
+    /// session: Plex keys sessions by identifier, so the outgoing one needs
+    /// its own stopped timeline, or the server lists it as a paused session
+    /// that never ends (seen on a real Apple TV after subtitle picks).
+    /// Jellyfin keys sessions by device and the new session's reports carry
+    /// on from this one, so it gets nothing extra.
+    func endOutgoingSessionForRebuild(itemID: String, positionTicks: Int64) async {
+        guard client.kind == .plex, let outgoingSession = playSessionId else { return }
+        await playbackReporter.endSession(itemID: itemID, positionTicks: positionTicks, playSessionID: outgoingSession)
     }
 
     private func finishNotice(for change: StreamChange) -> String? {

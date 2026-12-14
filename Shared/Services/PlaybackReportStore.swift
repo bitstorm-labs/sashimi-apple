@@ -229,6 +229,10 @@ protocol PlayerPlaybackReporting: AnyObject {
     func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async
     func stopped(itemID: String, positionTicks: Int64, playSessionID: String?) async
     func completed(itemID: String, positionTicks: Int64, playSessionID: String?) async
+    /// Ends one play session of the item that is still playing, as a stream
+    /// rebuild replaces it with a new one. The item's own lifecycle goes on:
+    /// later progress, and the final stop or completion, are still sent.
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async
     /// True when the most recent `stopped` call delivered a report that named
     /// a play session. The server ends that session's transcode on such a
     /// report, so the player skips its own DELETE /Videos/ActiveEncodings.
@@ -239,6 +243,9 @@ extension PlayerPlaybackReporting {
     /// Reporters that send nothing (channels) or do not track delivery leave
     /// the transcode cleanup to the explicit DELETE.
     var lastStoppedReportEndedSession: Bool { false }
+
+    /// Reporters that send nothing (channels) have no session to end.
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async {}
 }
 private let playbackReportLogger = Logger(
     subsystem: "com.mondominator.sashimi",
@@ -521,6 +528,14 @@ final class PlaybackSessionReporter: PlayerPlaybackReporting {
                 kind: .progress,
                 isPaused: isPaused
             ),
+            client: client
+        )
+    }
+
+    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async {
+        guard hasStarted, !stopRequested, !completionRequested else { return }
+        await delivery.sendStopped(
+            report(itemID: itemID, positionTicks: positionTicks, playSessionID: playSessionID, kind: .stopped),
             client: client
         )
     }
