@@ -1355,6 +1355,11 @@ extension SessionManager {
         mirrorPlexServerDefaults(server)
         await clientConfigurationMutex.unlock()
         await installPlexClient(for: server, token: token)
+        #if os(tvOS)
+        // Plex has no Top Shelf: drop the last Jellyfin account's rows now,
+        // not only when Home next loads (it may never, offline).
+        HomeViewModel.clearTopShelf()
+        #endif
 
         serverURL = server.url
         currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)

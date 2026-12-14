@@ -57,4 +57,20 @@ extension SessionManagerPlexTests {
         let sent = JellyfinRouteStub.requests("GET", "/library/metadata/5")
         XCTAssertEqual(sent.last?.headers["X-Plex-Token"], "fresh-token")
     }
+
+    /// Fix wave item 6: Plex activation empties the Top Shelf even if Home
+    /// never loads (an unreachable server), so no Jellyfin rows linger.
+    func testPlexActivationEmptiesTheTopShelf() async throws {
+        let group = UserDefaults(suiteName: "group.com.mondominator.sashimi")
+        let saved = group?.object(forKey: "continueWatchingItems")
+        defer {
+            if let saved { group?.set(saved, forKey: "continueWatchingItems") } else { group?.removeObject(forKey: "continueWatchingItems") }
+        }
+        group?.set([["id": "stale-jellyfin-row"]], forKey: "continueWatchingItems")
+        let manager = makeManager()
+
+        _ = try await addPlex(manager)
+
+        XCTAssertEqual(group?.array(forKey: "continueWatchingItems")?.count, 0)
+    }
 }

@@ -53,7 +53,7 @@ final class HomeViewModel: ObservableObject {
     #if os(tvOS)
     /// Shared with the Top Shelf extension. iOS has no such extension and no
     /// app-group entitlement, so the write is tvOS-only (#311).
-    private let appGroupIdentifier = "group.com.mondominator.sashimi"
+    private static let appGroupIdentifier = "group.com.mondominator.sashimi"
     #endif
 
     private let dateFormatter: ISO8601DateFormatter = {
@@ -170,8 +170,22 @@ final class HomeViewModel: ObservableObject {
     }
 
     #if os(tvOS)
+    /// Empties the Top Shelf's Continue Watching row. A server without Top
+    /// Shelf support (Plex) must not leave the last Jellyfin account's rows.
+    static func clearTopShelf() {
+        guard let defaults = UserDefaults(suiteName: appGroupIdentifier) else { return }
+        defaults.set([[String: Any]](), forKey: "continueWatchingItems")
+        TVTopShelfContentProvider.topShelfContentDidChange()
+    }
+
     private func saveContinueWatchingForTopShelf(using client: any MediaLibraryClient) {
-        guard let defaults = UserDefaults(suiteName: appGroupIdentifier),
+        // Before the serverURL guard: Plex activation removes that key, and
+        // returning there would keep the stale Jellyfin rows.
+        guard client.capabilities.topShelf else {
+            Self.clearTopShelf()
+            return
+        }
+        guard let defaults = UserDefaults(suiteName: Self.appGroupIdentifier),
               let serverURL = UserDefaults.standard.string(forKey: "serverURL") else { return }
 
         let items: [[String: Any]] = continueWatchingItems.prefix(10).compactMap { item in
