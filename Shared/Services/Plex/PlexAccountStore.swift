@@ -44,6 +44,8 @@ protocol PlexAccountProviding: AnyObject {
     @MainActor func revalidate() async -> PlexAccountCheck
     /// The servers the account reaches. A 401 signs out locally and rethrows.
     @MainActor func servers() async throws -> [PlexServerChoice]
+    /// Forgets the token and account on this device only.
+    @MainActor func signOutLocally()
 }
 
 /// What "Sign out of Plex" would remove, for the confirmation to list.

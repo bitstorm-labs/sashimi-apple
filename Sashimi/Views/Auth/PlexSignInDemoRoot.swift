@@ -33,6 +33,7 @@ private final class PlexDemoAccount: PlexAccountProviding {
     func token() -> String? { "demo" }
     func adopt(token: String) async -> PlexAccountCheck { .signedIn }
     func revalidate() async -> PlexAccountCheck { .signedIn }
+    func signOutLocally() {}
 
     func servers() async throws -> [PlexServerChoice] {
         [

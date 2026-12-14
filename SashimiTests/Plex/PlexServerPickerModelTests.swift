@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import Sashimi
 
@@ -70,10 +71,22 @@ final class PlexServerPickerModelTests: XCTestCase {
         )
     }
 
-    private func manager(alive: Bool = true, servers: [ServerConfig] = []) -> SessionManager {
+    /// Keychain keys the manager under test saved a credential under.
+    private var savedCredentialKeys: [String] = []
+
+    private func manager(alive: Bool = true, probeDelay: Duration = .zero, servers: [ServerConfig] = [],
+                         keychainWorks: Bool = true) -> SessionManager {
         let manager = SessionManager(restoreOnLaunch: false, initialServers: servers,
                                      initialActiveServerId: servers.first?.id, initialDefaultServerId: servers.first?.id)
-        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in alive }
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .seconds(2)) { _ in
+            if probeDelay > .zero { try? await Task.sleep(for: probeDelay) }
+            return alive
+        }
+        manager.saveCredential = { [weak self] value, key in
+            guard keychainWorks else { return false }
+            self?.savedCredentialKeys.append(key)
+            return KeychainHelper.save(value, forKey: key)
+        }
         manager.plexAccountStore = PlexAccountStore.testStore(token: "REDACTED")
         managers.append(manager)
         return manager
@@ -301,9 +314,16 @@ final class PlexServerPickerModelTests: XCTestCase {
         account.serversResult = .success([choice("m1", name: "Home"), choice("m2", name: "Office")])
         let model = model(account: account, session: session, reauth: server)
         session.reauthServer = server
+        // What the signed-out root would show the moment the app goes signed in.
+        var reauthWhenSignedIn: ServerConfig??
+        let watch = session.$isAuthenticated.dropFirst().sink { signedIn in
+            if signedIn, reauthWhenSignedIn == nil { reauthWhenSignedIn = .some(session.reauthServer) }
+        }
+        defer { watch.cancel() }
 
         await model.start()
 
+        XCTAssertEqual(reauthWhenSignedIn??.id, "plex-saved", "cleared after activation, so no choice-screen flash")
         XCTAssertEqual(model.state, .done)
         XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.plex-saved"), "REDACTED-m1")
         XCTAssertEqual(session.servers.count, 1, "nothing added")
@@ -313,17 +333,82 @@ final class PlexServerPickerModelTests: XCTestCase {
         XCTAssertNil(session.reauthServer)
     }
 
-    func testReauthOfAServerNoLongerSharedSaysSo() async {
+    func testReauthOfAServerNoLongerSharedAsksRemoveOrNotNow() async {
         let server = savedPlexServer(machine: "gone")
         let session = manager(servers: [server])
+        session.reauthServer = server
         let account = FakePlexAccount(token: "REDACTED")
         account.serversResult = .success([choice("m1", name: "Home")])
         let model = model(account: account, session: session, reauth: server)
 
         await model.start()
 
-        XCTAssertEqual(model.state, .failed("Home is no longer shared with you."))
+        XCTAssertEqual(model.state, .done, "no Try Again")
+        XCTAssertEqual(session.plexServerUnavailable?.id, "plex-saved", "the Remove / Not now alert")
+        XCTAssertNil(session.reauthServer)
         XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"))
         XCTAssertFalse(session.isAuthenticated)
+    }
+
+    func testReauthWhenTheKeychainRefusesSavesAndActivatesNothing() async {
+        let server = savedPlexServer()
+        let session = manager(servers: [server], keychainWorks: false)
+        session.reauthServer = server
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, session: session, reauth: server)
+
+        await model.start()
+
+        XCTAssertEqual(model.state, .failed(PlexPickerText.notSaved))
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"))
+        XCTAssertFalse(session.isAuthenticated)
+        XCTAssertEqual(session.reauthServer?.id, "plex-saved", "still asking")
+    }
+
+    func testReauthOfAServerRemovedMeanwhileSavesNothing() async {
+        let session = manager()
+        let removed = await session.reauthorizePlexServer(id: "plex-saved", from: [choice("m1", name: "Home")])
+
+        XCTAssertFalse(removed)
+        XCTAssertTrue(savedCredentialKeys.isEmpty)
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"))
+        XCTAssertFalse(session.isAuthenticated)
+    }
+
+    // MARK: - Cancelling mid-flight
+
+    func testCancelWhileAddingAddsNothing() async {
+        let session = manager(probeDelay: .milliseconds(400))
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home"), choice("m22", name: "Office")])
+        let model = model(account: account, session: session)
+        await model.start()
+        let adding = Task { await model.add() }
+        await waitUntil { model.state == .adding }
+
+        model.cancel()
+        await adding.value
+        try? await Task.sleep(for: .milliseconds(600))
+
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertTrue(session.servers.isEmpty)
+        XCTAssertTrue(savedCredentialKeys.isEmpty, "no accessToken.* entries")
+        XCTAssertFalse(session.isAuthenticated)
+    }
+
+    func testCancelWhilePlexChecksTheCodeKeepsNoSignIn() async {
+        stubPin(token: "pin-token")
+        let account = FakePlexAccount()
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account)
+        account.onAdopt = { model.cancel() }
+
+        await model.start()
+
+        XCTAssertEqual(account.adoptedTokens, ["pin-token"])
+        XCTAssertNil(account.token(), "the shared account isn't kept")
+        XCTAssertEqual(account.serverLookups, 0)
+        XCTAssertEqual(model.state, .idle)
     }
 }

@@ -8,6 +8,13 @@ struct SignedOutRootView: View {
     @EnvironmentObject private var sessionManager: SessionManager
 
     var body: some View {
+        root
+            // A Plex server re-auth found no longer shared asks here too.
+            .plexServerUnavailableAlert()
+    }
+
+    @ViewBuilder
+    private var root: some View {
         if let reauth = sessionManager.reauthServer, reauth.kind == .jellyfin {
             ServerConnectionView(
                 prefillServerURL: reauth.url,
@@ -33,7 +40,12 @@ extension View {
     /// session expired (picking it in the switcher raises `reauthServer`),
     /// and "no longer shared" for a Plex server plex.tv stopped listing.
     func serverPrompts() -> some View {
-        modifier(ServerPrompts())
+        modifier(ServerPrompts()).plexServerUnavailableAlert()
+    }
+
+    /// "<name> is no longer shared with you." with Remove / Not now.
+    func plexServerUnavailableAlert() -> some View {
+        modifier(PlexServerUnavailableAlert())
     }
 }
 
@@ -61,6 +73,14 @@ private struct ServerPrompts: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+private struct PlexServerUnavailableAlert: ViewModifier {
+    @EnvironmentObject private var sessionManager: SessionManager
+
+    func body(content: Content) -> some View {
+        content
             .alert(
                 PlexPickerText.noLongerShared(sessionManager.plexServerUnavailable?.displayName ?? "This server"),
                 isPresented: Binding(

@@ -42,7 +42,7 @@ enum SessionError: LocalizedError {
         case .invalidUsername:
             return "Enter a username."
         case .serverNotEditable:
-            return "Plex servers can't be edited. Remove it and add it again from Plex."
+            return "This Plex server can't be edited. Remove it and add it again from Plex."
         }
     }
 }
@@ -322,6 +322,8 @@ final class SessionManager: ObservableObject {
     }
     /// Clock for the failure debounce; tests move it.
     var plexNow: () -> Date = Date.init
+    /// Saves a credential (value, Keychain key); tests make it fail.
+    var saveCredential: (String, String) -> Bool = { KeychainHelper.save($0, forKey: $1) }
     /// The launch re-resolve running behind the activation; tests await or
     /// cancel it.
     private(set) var plexLaunchResolveTask: Task<Void, Never>?
@@ -1197,7 +1199,7 @@ extension SessionManager {
 
         var savedIDs: [String] = []
         for entry in pending {
-            guard KeychainHelper.save(entry.token, forKey: tokenKey(entry.config.id)) else {
+            guard saveCredential(entry.token, tokenKey(entry.config.id)) else {
                 for id in savedIDs { KeychainHelper.delete(forKey: tokenKey(id)) }
                 logger.error("Keychain save for a Plex server token failed")
                 throw SessionError.credentialStorageFailed
@@ -1220,31 +1222,40 @@ extension SessionManager {
     /// Sign in with Plex finished for a saved Plex server that needed it
     /// (`reauthServer`): saves its fresh token from `choices` (the account's
     /// servers, from plex.tv) and makes it the active server. False, changing
-    /// nothing, when the account no longer lists it or the Keychain refuses.
+    /// nothing, when the server is no longer saved (removed while sign-in
+    /// ran), the account no longer lists it, or the Keychain refuses.
+    /// Nothing here suspends before the token is saved, so the one lookup
+    /// below holds until then.
     func reauthorizePlexServer(id: String, from choices: [PlexServerChoice]) async -> Bool {
-        guard let server = servers.first(where: { $0.id == id }), server.kind == .plex,
-              let match = choices.first(where: { $0.id == server.plex?.machineIdentifier }) else { return false }
-        guard KeychainHelper.save(match.accessToken, forKey: tokenKey(id)) else {
+        guard let index = servers.firstIndex(where: { $0.id == id }), servers[index].kind == .plex,
+              let match = choices.first(where: { $0.id == servers[index].plex?.machineIdentifier }) else { return false }
+        guard saveCredential(match.accessToken, tokenKey(id)) else {
             logger.error("Keychain save for a re-authorized Plex server token failed")
-            return false
-        }
-        // Removed while the token was saved: leave nothing behind.
-        guard let index = servers.firstIndex(where: { $0.id == id }) else {
-            KeychainHelper.delete(forKey: tokenKey(id))
             return false
         }
         if !match.connections.isEmpty {
             servers[index].plex?.connections = match.connections
         }
         if plexServerUnavailable?.id == id { plexServerUnavailable = nil }
-        reauthServer = nil
         logoutReason = nil
         await activate(plexServerAtLastGoodAddress(servers[index]), token: match.accessToken)
         activeServerId = id
         saveServers()
+        // Only now: cleared earlier, the signed-out root would show the
+        // choice screen for a moment before the app.
+        if reauthServer?.id == id { reauthServer = nil }
         // As at launch: the saved address first, a better answer repoints it.
         startPlexLaunchReresolve(serverID: id)
         return true
+    }
+
+    /// Sign in with Plex for a saved server found plex.tv no longer lists it
+    /// for this account: the "no longer shared" question (Remove / Not now)
+    /// replaces the sign-in.
+    func reportPlexServerNoLongerShared(_ server: ServerConfig) {
+        guard servers.contains(where: { $0.id == server.id }) else { return }
+        if reauthServer?.id == server.id { reauthServer = nil }
+        plexServerUnavailable = server
     }
 
     private typealias PlexCandidate = (config: ServerConfig, token: String)

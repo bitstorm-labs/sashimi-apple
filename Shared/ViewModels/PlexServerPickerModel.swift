@@ -32,6 +32,9 @@ final class PlexServerPickerModel: ObservableObject {
     /// Bumped by `cancel()` and each `start()`, so a flow that was waiting on
     /// plex.tv when the person cancelled changes nothing.
     private var epoch = 0
+    /// The add under way, so `cancel()` stops it before anything is saved
+    /// (`addPlexServers` checks for cancellation after its probes).
+    private var addTask: Task<Int, Error>?
 
     init(account: PlexAccountProviding = PlexAccountStore.shared, session: SessionManager = .shared,
          pinClient: PlexPinClient = .init(clientIdentifier: PlexClientIdentity.identifier(defaults: .standard)),
@@ -70,8 +73,12 @@ final class PlexServerPickerModel: ObservableObject {
         guard !chosen.isEmpty else { return }
         let current = epoch
         state = .adding
+        let session = session
+        let task = Task { try await session.addPlexServers(chosen, account: owner) }
+        addTask = task
+        defer { if current == epoch { addTask = nil } }
         do {
-            let added = try await session.addPlexServers(chosen, account: owner)
+            let added = try await task.value
             guard current == epoch else { return }
             state = added > 0 ? .done : .failed(PlexPickerText.couldntReach(chosen))
         } catch is CancellationError {
@@ -84,6 +91,8 @@ final class PlexServerPickerModel: ObservableObject {
 
     func cancel() {
         epoch += 1
+        addTask?.cancel()
+        addTask = nil
         state = .idle
         selected = []
     }
@@ -130,7 +139,12 @@ final class PlexServerPickerModel: ObservableObject {
         }
         state = .loadingServers
         let check = await account.adopt(token: token)
-        guard current == epoch else { return }
+        guard current == epoch else {
+            // Cancelled while plex.tv checked the token: don't keep a sign-in
+            // the person walked away from.
+            if check == .signedIn, account.token() == token { account.signOutLocally() }
+            return
+        }
         switch check {
         case .signedIn:
             await loadServers(epoch: current, codeOnRevoked: false)
@@ -186,7 +200,9 @@ final class PlexServerPickerModel: ObservableObject {
 
     private func reauthorize(_ server: ServerConfig, from choices: [PlexServerChoice], epoch current: Int) async {
         guard choices.contains(where: { $0.id == server.plex?.machineIdentifier }) else {
-            state = .failed(PlexPickerText.noLongerShared(server.displayName))
+            // Signing in again can't bring it back: ask Remove / Not now.
+            session.reportPlexServerNoLongerShared(server)
+            state = .done
             return
         }
         state = .adding

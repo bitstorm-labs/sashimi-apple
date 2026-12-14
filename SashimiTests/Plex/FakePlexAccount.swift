@@ -14,6 +14,8 @@ final class FakePlexAccount: PlexAccountProviding {
     var serversResult: Result<[PlexServerChoice], Error> = .success([])
     private(set) var serverLookups = 0
     private(set) var adoptedTokens: [String] = []
+    /// Runs inside `adopt`, before it answers (a cancel while plex.tv checks).
+    var onAdopt: (@MainActor () -> Void)?
     private(set) var revalidations = 0
 
     init(token: String? = nil, username: String = "owner") {
@@ -27,6 +29,7 @@ final class FakePlexAccount: PlexAccountProviding {
 
     @MainActor func adopt(token: String) async -> PlexAccountCheck {
         adoptedTokens.append(token)
+        onAdopt?()
         if adoptResult == .signedIn {
             storedToken = token
             storedAccount = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
@@ -41,6 +44,11 @@ final class FakePlexAccount: PlexAccountProviding {
             storedAccount = nil
         }
         return revalidateResult
+    }
+
+    @MainActor func signOutLocally() {
+        storedToken = nil
+        storedAccount = nil
     }
 
     @MainActor func servers() async throws -> [PlexServerChoice] {
