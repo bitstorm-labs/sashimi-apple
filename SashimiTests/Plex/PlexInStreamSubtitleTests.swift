@@ -285,3 +285,82 @@ final class PlexInStreamSubtitleTests: XCTestCase {
         XCTAssertFalse(viewModel.trackRequest(mediaSourceId: "83566", streams: []).clearsStoredSubtitle)
     }
 }
+
+// MARK: - Selecting the stream's own text rendition (task 20, B4)
+
+extension PlexInStreamSubtitleTests {
+    /// An HLS multivariant playlist, optionally with one WebVTT rendition.
+    /// Its variants don't say `CLOSED-CAPTIONS=NONE`, like Plex's, so
+    /// AVFoundation adds a closed-caption option to the legible group.
+    private static func playlist(rendition: String?) -> String {
+        let media = rendition.map { attributes in
+            "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",\(attributes)URI=\"http://127.0.0.1:9/s/subs.m3u8\"\n"
+        } ?? ""
+        let group = rendition == nil ? "" : ",SUBTITLES=\"subs\""
+        return "#EXTM3U\n" + media
+            + "#EXT-X-STREAM-INF:BANDWIDTH=4000000,CODECS=\"avc1.640028,mp4a.40.2\"\(group)\n"
+            + "http://127.0.0.1:9/s/index.m3u8\n"
+    }
+
+    private struct Picked {
+        let viewModel: PlayerViewModel
+        let item: AVPlayerItem
+        /// Kept alive: the asset holds its resource loader weakly.
+        let loader: HLSPlaylistResourceLoader
+    }
+
+    /// A Plex player whose item is `playlist`, served from memory, with the
+    /// embedded English track picked.
+    private func pickEmbeddedEnglish(on playlist: String) async throws -> Picked {
+        let loader = try XCTUnwrap(HLSPlaylistResourceLoader(playlist: playlist))
+        let item = AVPlayerItem(asset: loader.makeAsset())
+        let viewModel = PlayerViewModel(client: FakeMediaServerClient(kind: .plex))
+        viewModel.currentItem = try decode(BaseItemDto.self, #"{"Id":"47673","Name":"m","Type":"Movie"}"#)
+        viewModel.currentMediaSource = try plexSource(embeddedOnly: true)
+        viewModel.player = AVPlayer(playerItem: item)
+        viewModel.loadSubtitleTracks()
+        let track = try XCTUnwrap(viewModel.subtitleTracks.first { $0.index == 442_532 })
+        viewModel.selectedSubtitleTrackId = track.id
+        await viewModel.selectInStreamTextSubtitle(track)
+        return Picked(viewModel: viewModel, item: item, loader: loader)
+    }
+
+    /// The device bug: the stream carried no subtitle rendition AVPlayer
+    /// could show, the synthesized closed-caption option was "selected", and
+    /// nothing said so.
+    func testNoSubtitleRenditionSaysSoInsteadOfPickingClosedCaptions() async throws {
+        let picked = try await pickEmbeddedEnglish(on: Self.playlist(rendition: nil))
+        let viewModel = picked.viewModel
+        let group = try await picked.item.asset.loadMediaSelectionGroup(for: .legible)
+        XCTAssertEqual(group?.options.map(\.mediaType), [.closedCaption], "AVFoundation's own caption option")
+        XCTAssertEqual(viewModel.playbackNotice, "Couldn't load subtitles: English")
+        XCTAssertEqual(viewModel.selectedSubtitleTrackId, "off", "no checkmark on a track that isn't showing")
+    }
+
+    /// A rendition without a LANGUAGE is still the one to show: it is the
+    /// stream's only subtitle. The caption option doesn't make it ambiguous.
+    func testUnlabelledRenditionIsSelectedOverTheCaptionOption() async throws {
+        let picked = try await pickEmbeddedEnglish(
+            on: Self.playlist(rendition: #"NAME="English",DEFAULT=NO,AUTOSELECT=NO,"#)
+        )
+        let (viewModel, item) = (picked.viewModel, picked.item)
+        let loaded = try await item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: group)?.mediaType, .subtitle)
+        XCTAssertNil(viewModel.playbackNotice)
+        XCTAssertEqual(viewModel.selectedSubtitleTrackId, "442532")
+    }
+
+    func testLabelledRenditionIsSelected() async throws {
+        let picked = try await pickEmbeddedEnglish(
+            on: Self.playlist(rendition: #"NAME="English",LANGUAGE="eng",DEFAULT=NO,AUTOSELECT=NO,"#)
+        )
+        let (viewModel, item) = (picked.viewModel, picked.item)
+        let loaded = try await item.asset.loadMediaSelectionGroup(for: .legible)
+        let group = try XCTUnwrap(loaded)
+        let selected = item.currentMediaSelection.selectedMediaOption(in: group)
+        XCTAssertEqual(selected?.mediaType, .subtitle)
+        XCTAssertEqual(selected?.extendedLanguageTag, "eng")
+        XCTAssertNil(viewModel.playbackNotice)
+    }
+}

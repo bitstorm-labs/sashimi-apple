@@ -526,23 +526,54 @@ extension PlayerViewModel {
     /// Selects the stream's own text rendition (Plex's segmented WebVTT).
     /// Automatic media selection is off for this player, so nothing shows
     /// until it is chosen explicitly.
+    ///
+    /// Only subtitle renditions are candidates. AVFoundation adds a
+    /// closed-caption option (no language) to every HLS legible group whose
+    /// variants don't say `CLOSED-CAPTIONS=NONE`, and with no language match
+    /// that lone "full track" used to be picked: captions that don't exist
+    /// were selected, nothing showed and nothing said so (task 20, on a real
+    /// Apple TV). Every failure now shows the same notice as a sidecar that
+    /// doesn't load; only a newer pick or a newer stream (which own the menu
+    /// now) ends it quietly.
     func selectInStreamTextSubtitle(_ track: SubtitleTrackOption) async {
         guard let playerItem = player?.currentItem, let itemID = currentItem?.id else { return }
         let generation = PlaybackGeneration(itemID: itemID, attempt: playbackAttempt)
-        guard let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible),
-              isCurrentPlaybackGeneration(generation), selectedSubtitleTrackId == track.id
-        else { return }
-        let candidates = group.options.map { option in
+        let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible)
+        guard isCurrentPlaybackGeneration(generation), selectedSubtitleTrackId == track.id,
+              player?.currentItem === playerItem else { return }
+        let options = group?.options ?? []
+        let subtitles = options.filter { $0.mediaType == .subtitle }
+        let candidates = subtitles.map { option in
             PlaybackSelection.LegibleCandidate(
                 language: option.locale?.language.languageCode?.identifier ?? option.extendedLanguageTag,
                 isForcedOnly: option.hasMediaCharacteristic(.containsOnlyForcedSubtitles)
             )
         }
-        guard let index = PlaybackSelection.inStreamLegibleOptionIndex(candidates, language: track.languageCode) else {
-            showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
+        guard let group, let index = PlaybackSelection.inStreamLegibleOptionIndex(candidates, language: track.languageCode) else {
+            failInStreamSubtitle(track, reason: subtitles.isEmpty ? "no-subtitle-rendition" : "no-matching-rendition", options: options.count)
             return
         }
-        playerItem.select(group.options[index], in: group)
+        let option = subtitles[index]
+        playerItem.select(option, in: group)
+        guard playerItem.currentMediaSelection.selectedMediaOption(in: group) == option else {
+            failInStreamSubtitle(track, reason: "selection-not-applied", options: options.count)
+            return
+        }
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "in-stream-subtitle"),
+            PlayerDiagnostics.field("outcome", "selected"),
+            PlayerDiagnostics.field("legibleOptions", options.count)
+        ])
+    }
+
+    private func failInStreamSubtitle(_ track: SubtitleTrackOption, reason: String, options: Int) {
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "in-stream-subtitle"),
+            PlayerDiagnostics.field("outcome", reason),
+            PlayerDiagnostics.field("legibleOptions", options)
+        ])
+        if selectedSubtitleTrackId == track.id { selectedSubtitleTrackId = "off" }
+        showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
     }
 
     /// Whether this server can show `stream` only burned into the picture.
