@@ -63,7 +63,7 @@ final class SeerrSession: ObservableObject {
     /// address stored on this device is ignored (but kept, for when the
     /// server stops setting one).
     @Published private(set) var isServerAddressManaged = false
-    /// The server's own name ("MondoVision"), for "from MondoVision".
+    /// The server's own name ("HomeVision"), for "from HomeVision".
     @Published private(set) var applicationTitle = "Seerr"
     @Published private(set) var partialRequestsEnabled = true
     @Published private(set) var localLoginEnabled = true

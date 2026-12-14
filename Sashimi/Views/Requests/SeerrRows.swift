@@ -60,7 +60,7 @@ struct SeerrPosterButton: View {
     }
 }
 
-/// Search's "Not in your library · from MondoVision" row (mockup B).
+/// Search's "Not in your library · from HomeVision" row (mockup B).
 struct SeerrSearchRow: View {
     let title: String
     let items: [SeerrSearchItem]

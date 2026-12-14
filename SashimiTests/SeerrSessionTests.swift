@@ -227,13 +227,13 @@ final class SeerrSessionTests: XCTestCase {
     func testRestoreWithAStoredCookieChecksItWithTheServer() async {
         credentials.setCookie(SeerrFixtures.sessionCookie, forKey: cookieKey)
         SeerrStubServer.on("GET", "/api/v1/auth/me", body: SeerrFixtures.user())
-        SeerrStubServer.on("GET", "/api/v1/settings/public", body: "{\"applicationTitle\":\"MondoVision\",\"partialRequestsEnabled\":false}")
+        SeerrStubServer.on("GET", "/api/v1/settings/public", body: "{\"applicationTitle\":\"HomeVision\",\"partialRequestsEnabled\":false}")
         let session = session()
 
         await session.restore()
 
         XCTAssertEqual(session.state.user?.name, "mom")
-        XCTAssertEqual(session.applicationTitle, "MondoVision")
+        XCTAssertEqual(session.applicationTitle, "HomeVision")
         XCTAssertFalse(session.partialRequestsEnabled)
     }
 

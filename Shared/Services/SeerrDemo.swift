@@ -78,7 +78,7 @@ final class SeerrDemoServer: URLProtocol {
         if let movie = movies[route] { return (200, movie) }
         switch route {
         case "GET /api/v1/settings/public":
-            return (200, "{\"applicationTitle\":\"MondoVision\",\"localLogin\":true,\"partialRequestsEnabled\":true}")
+            return (200, "{\"applicationTitle\":\"HomeVision\",\"localLogin\":true,\"partialRequestsEnabled\":true}")
         case "POST /api/v1/auth/local", "GET /api/v1/auth/me":
             return (200, user)
         case "POST /api/v1/auth/logout":
