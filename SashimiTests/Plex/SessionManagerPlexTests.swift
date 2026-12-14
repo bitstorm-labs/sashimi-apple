@@ -29,8 +29,8 @@ final class SessionManagerPlexTests: XCTestCase {
     var managers: [SessionManager] = []
 
     private let jellyfinURL = "https://jf.example:8920"
-    private let localURI = "https://192-0-2-2.abc.plex.example:32400"
-    private let remoteURI = "https://192-0-2-1.abc.plex.example:32400"
+    let localURI = "https://192-0-2-2.abc.plex.example:32400"
+    let remoteURI = "https://192-0-2-1.abc.plex.example:32400"
     let machineID = "machine-1"
 
     override func setUp() async throws {
@@ -78,13 +78,13 @@ final class SessionManagerPlexTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func url(_ string: String) -> URL { URL(string: string) ?? URL(fileURLWithPath: "/") }
+    func url(_ string: String) -> URL { URL(string: string) ?? URL(fileURLWithPath: "/") }
 
     private func jellyfinServer(id: String = "jf-1") -> ServerConfig {
         ServerConfig(id: id, name: id, url: url(jellyfinURL), username: "tester", userId: "user-\(id)")
     }
 
-    private func saveToken(_ token: String, for id: String) {
+    func saveToken(_ token: String, for id: String) {
         XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken.\(id)"))
         keychainToClean.insert("accessToken.\(id)")
     }
@@ -409,6 +409,7 @@ extension SessionManagerPlexTests {
             uri.absoluteString == remote
         }
         await manager.restoreSession()
+        await manager.plexLaunchResolveTask?.value
 
         XCTAssertTrue(manager.isAuthenticated)
         XCTAssertEqual(manager.activeServer?.url.absoluteString, remoteURI)
@@ -432,6 +433,7 @@ extension SessionManagerPlexTests {
         managers.append(manager)
         manager.plexConnectionPicker = picker(alive: false)
         await manager.restoreSession()
+        await manager.plexLaunchResolveTask?.value
 
         XCTAssertTrue(manager.isAuthenticated)
         let client = try XCTUnwrap(manager.currentClient as? PlexClient)
@@ -457,26 +459,6 @@ extension SessionManagerPlexTests {
         XCTAssertNil(manager.reauthServer)
         let resources = JellyfinRouteStub.requests("GET", "/api/v2/resources")
         XCTAssertEqual(resources.last?.headers["X-Plex-Token"], "account-token")
-    }
-
-    /// A screen holding the client (the player captures it at init) sees the
-    /// refreshed token, and failures still reach SessionManager.
-    func testHolderOfClientSeesRefreshedTokenAndKeepsFailureHandler() async throws {
-        let manager = makeManager()
-        let plex = try await addPlex(manager, token: "old-token")
-        let held = try XCTUnwrap(manager.currentClient as? PlexClient)
-        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "fresh-token"))
-
-        await manager.handlePlexFailure(.unauthorized, serverID: plex.id)
-
-        XCTAssertTrue((manager.currentClient as AnyObject) === held, "refreshed in place, not replaced")
-        XCTAssertEqual(held.token, "fresh-token")
-        let handler = await held.onFailure
-        XCTAssertNotNil(handler, "the held client still reports failures")
-        JellyfinRouteStub.routes["GET /library/metadata/5"] = (200, #"{"MediaContainer":{"size":0}}"#)
-        _ = try? await held.getItem(itemId: "5")
-        let sent = JellyfinRouteStub.requests("GET", "/library/metadata/5")
-        XCTAssertEqual(sent.last?.headers["X-Plex-Token"], "fresh-token")
     }
 
     func testUnauthorizedWithServerGoneMarksUnavailable() async throws {

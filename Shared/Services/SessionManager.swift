@@ -319,6 +319,9 @@ final class SessionManager: ObservableObject {
     }
     /// Clock for the failure debounce; tests move it.
     var plexNow: () -> Date = Date.init
+    /// The launch re-resolve running behind the activation; tests await or
+    /// cancel it.
+    private(set) var plexLaunchResolveTask: Task<Void, Never>?
     /// When each "serverID|failure" was last handled, for the 30 s debounce.
     private var plexFailureHandledAt: [String: Date] = [:]
 
@@ -599,7 +602,8 @@ final class SessionManager: ObservableObject {
         }
         reauthServer = nil
         if server.kind == .plex {
-            await activate(await plexServerResolvedForLaunch(server), token: token)
+            await activate(plexServerAtLastGoodAddress(server), token: token)
+            startPlexLaunchReresolve(serverID: server.id)
         } else {
             await activate(server, token: token)
         }
@@ -979,6 +983,7 @@ final class SessionManager: ObservableObject {
     /// "switch to my other server", which is not what the button says.
     func logout(reason: LogoutReason = .userInitiated) {
         forgetSessionStores()
+        plexLaunchResolveTask?.cancel()
         let plexClient = activePlexClient
         activePlexClient = nil
         Task { await plexClient?.setOnFailure(nil) }
@@ -1402,18 +1407,25 @@ extension SessionManager {
         UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
     }
 
-    /// Launch: re-run the picker; if nothing answers, use the last good
-    /// address and let the first failing request re-resolve.
-    private func plexServerResolvedForLaunch(_ server: ServerConfig) async -> ServerConfig {
-        if await reresolvePlexConnection(serverID: server.id),
-           let resolved = servers.first(where: { $0.id == server.id }) {
-            return resolved
+    /// Launch: the saved server at its last good address, without waiting
+    /// for any probe. An unreachable server would otherwise hold the launch
+    /// for the picker's budget plus grace (~10 s).
+    private func plexServerAtLastGoodAddress(_ server: ServerConfig) -> ServerConfig {
+        var config = servers.first(where: { $0.id == server.id }) ?? server
+        if let lastGood = config.plex?.lastGoodURI {
+            config.url = lastGood
         }
-        var fallback = servers.first(where: { $0.id == server.id }) ?? server
-        if let lastGood = fallback.plex?.lastGoodURI {
-            fallback.url = lastGood
+        return config
+    }
+
+    /// Re-runs the picker behind the launch activation; a better answer
+    /// repoints the live client. If nothing answers the last good address
+    /// stays and the first failing request re-resolves again.
+    private func startPlexLaunchReresolve(serverID: String) {
+        plexLaunchResolveTask?.cancel()
+        plexLaunchResolveTask = Task { @MainActor [weak self] in
+            _ = await self?.reresolvePlexConnection(serverID: serverID)
         }
-        return fallback
     }
 
     private func plexPicker(machineIdentifier: String) -> PlexConnectionPicker {
