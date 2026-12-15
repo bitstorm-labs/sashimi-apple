@@ -289,4 +289,4 @@ targets:
 packages:
   Nuke:
     url: https://github.com/kean/Nuke.git
-    from: "13.2.0"
+    from: "14.0.0"
