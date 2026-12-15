@@ -1574,8 +1574,8 @@ actor JellyfinClient {
                 maxWidth: maxWidth,
                 supportsDolbyVision: supportsDolbyVision
             )
-        case .vlc:
-            return vlcDeviceProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth)
+        case .mpv, .vlc:
+            return directPlayEverythingProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth)
         }
     }
 
@@ -1705,7 +1705,7 @@ actor JellyfinClient {
         ]
     }
 
-    private func vlcDeviceProfile(streamingBitrate: Int, maxWidth: Int?) -> [String: Any] {
+    private func directPlayEverythingProfile(streamingBitrate: Int, maxWidth: Int?) -> [String: Any] {
         // libVLC demuxes essentially every container, so the direct-play
         // entry names NO container at all. The "Container" key must be
         // ABSENT — not "", not NSNull(). Jellyfin parses a null/missing
