@@ -61,6 +61,9 @@ struct SashimiMobileApp: App {
             .environmentObject(sessionManager)
             .mobileStationReminders()
             .macWindowConfiguration()
+            // Text follows the person's size (#943) up to the first
+            // accessibility size; past it, fixed-width card rows break apart.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .modelContainer(modelContainer)
         // The Mac menu bar (and the iPad's keyboard shortcut overlay).

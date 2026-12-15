@@ -315,7 +315,7 @@ struct MobileDetailView: View {
             }
         } label: {
             Image(systemName: "ellipsis.circle")
-                .font(.system(size: 20))
+                .font(MobileTypography.scaled(20))
                 .foregroundStyle(MobileColors.textSecondary)
         }
         .buttonStyle(.bordered)
@@ -399,7 +399,7 @@ struct MobileDetailView: View {
                         .clipShape(Circle())
                     }
                     Text(item.name.cleanedYouTubeTitle)
-                        .font(.system(size: 28, weight: .bold))
+                        .font(MobileTypography.scaled(28, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
                 }
             } else if let logoURL = logoImageURL(for: item.id) {
@@ -410,7 +410,7 @@ struct MobileDetailView: View {
                     } else if state.error != nil {
                         // No logo on the server: fall back to the title
                         Text(item.name)
-                            .font(.system(size: 28, weight: .bold))
+                            .font(MobileTypography.scaled(28, weight: .bold))
                             .foregroundStyle(MobileColors.textPrimary)
                     }
                 }
@@ -419,7 +419,7 @@ struct MobileDetailView: View {
             } else {
                 // Fallback to title if no logo
                 Text(item.name)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(MobileTypography.scaled(28, weight: .bold))
                     .foregroundStyle(MobileColors.textPrimary)
             }
 
@@ -468,7 +468,7 @@ struct MobileDetailView: View {
                         .clipShape(Circle())
                     }
                     Text((item.seriesName ?? "").cleanedYouTubeTitle)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(MobileTypography.scaled(20, weight: .semibold))
                         .foregroundStyle(MobileColors.textSecondary)
                 }
             } else if let seriesId = item.seriesId, let logoURL = logoImageURL(for: seriesId) {
@@ -482,7 +482,7 @@ struct MobileDetailView: View {
                 .frame(maxWidth: 250, alignment: .leading)
             } else if let seriesName = item.seriesName {
                 Text(seriesName)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(MobileTypography.scaled(20, weight: .semibold))
                     .foregroundStyle(MobileColors.textSecondary)
             }
 
@@ -490,13 +490,13 @@ struct MobileDetailView: View {
             HStack(spacing: 8) {
                 if !isYouTubeChannelEpisode, let season = item.parentIndexNumber, let episode = item.indexNumber {
                     Text("S\(season):E\(episode)")
-                        .font(.system(size: 22, weight: .bold))
+                        .font(MobileTypography.scaled(22, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
                     Text("•")
                         .foregroundStyle(MobileColors.textTertiary)
                 }
                 Text(item.name)
-                    .font(.system(size: 22, weight: .bold))
+                    .font(MobileTypography.scaled(22, weight: .bold))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(2)
             }
@@ -556,7 +556,7 @@ struct MobileDetailView: View {
                 .frame(maxWidth: 300, alignment: .leading)
             } else {
                 Text(item.name)
-                    .font(.system(size: 28, weight: .bold))
+                    .font(MobileTypography.scaled(28, weight: .bold))
                     .foregroundStyle(MobileColors.textPrimary)
             }
 
@@ -651,16 +651,16 @@ struct MobileDetailView: View {
                             .resizable().scaledToFit()
                             .frame(height: 16)
                         Text(String(format: "%.1f", rating))
-                            .font(.system(size: 14, weight: .bold))
+                            .font(MobileTypography.scaled(14, weight: .bold))
                     }
                 }
 
                 if let critic = criticRating {
                     HStack(spacing: 4) {
                         Text("🍅")
-                            .font(.system(size: 14))
+                            .font(MobileTypography.scaled(14))
                         Text("\(critic)%")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(MobileTypography.scaled(14, weight: .bold))
                     }
                 }
             }
@@ -702,7 +702,7 @@ struct MobileDetailView: View {
                     .resizable().scaledToFit()
                     .frame(height: 10)
                 Text(formatChannels(channels))
-                    .font(.system(size: 11, weight: .bold))
+                    .font(MobileTypography.scaled(11, weight: .bold))
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
@@ -726,7 +726,7 @@ struct MobileDetailView: View {
 
     private func mediaInfoBadge(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .bold))
+            .font(MobileTypography.scaled(11, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -798,7 +798,7 @@ struct MobileDetailView: View {
                     playingItem = nextEp
                 } label: {
                     Label(epLabel, systemImage: "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
@@ -810,7 +810,7 @@ struct MobileDetailView: View {
                         startOverItem = nextEp
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 20))
+                            .font(MobileTypography.scaled(20))
                             .foregroundStyle(MobileColors.textSecondary)
                     }
                     .buttonStyle(.bordered)
@@ -823,7 +823,7 @@ struct MobileDetailView: View {
                 Task { await shuffleEpisode() }
             } label: {
                 Label("Shuffle", systemImage: "shuffle")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
             }
             .buttonStyle(.bordered)
 
@@ -832,7 +832,7 @@ struct MobileDetailView: View {
                     Task { await playLocalTrailer() }
                 } label: {
                     Image(systemName: "film")
-                        .font(.system(size: 20))
+                        .font(MobileTypography.scaled(20))
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
@@ -867,7 +867,7 @@ struct MobileDetailView: View {
                 playingItem = item
             } label: {
                 Label(hasProgress ? "Resume" : "Play", systemImage: "play.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
                     .fixedSize()
             }
             .buttonStyle(.borderedProminent)
@@ -879,7 +879,7 @@ struct MobileDetailView: View {
                     startOverItem = item
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 20))
+                        .font(MobileTypography.scaled(20))
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
@@ -906,7 +906,7 @@ struct MobileDetailView: View {
                 playingItem = item
             } label: {
                 Label(hasProgress ? "Resume" : "Play", systemImage: "play.fill")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
                     .fixedSize()
             }
             .buttonStyle(.borderedProminent)
@@ -918,7 +918,7 @@ struct MobileDetailView: View {
                     startOverItem = item
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 20))
+                        .font(MobileTypography.scaled(20))
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
@@ -931,7 +931,7 @@ struct MobileDetailView: View {
                     Task { await playLocalTrailer() }
                 } label: {
                     Image(systemName: "film")
-                        .font(.system(size: 20))
+                        .font(MobileTypography.scaled(20))
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
@@ -972,7 +972,7 @@ struct MobileDetailView: View {
                 showingAddToList = true
             } label: {
                 Image(systemName: "text.badge.plus")
-                    .font(.system(size: 20))
+                    .font(MobileTypography.scaled(20))
                     .foregroundStyle(MobileColors.textSecondary)
             }
             .buttonStyle(.bordered)
@@ -987,7 +987,7 @@ struct MobileDetailView: View {
             Task { await toggleWatched() }
         } label: {
             Image(systemName: isWatched ? "checkmark.circle.fill" : "checkmark.circle")
-                .font(.system(size: 20))
+                .font(MobileTypography.scaled(20))
                 .foregroundStyle(isWatched ? MobileColors.accent : MobileColors.textSecondary)
         }
         .buttonStyle(.bordered)
@@ -1541,7 +1541,7 @@ struct MobileEpisodeCard: View {
                 // Episode info
                 VStack(alignment: .leading, spacing: 2) {
                     Text(episode.name)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(MobileTypography.scaled(13, weight: .medium))
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(1)
 
@@ -1558,7 +1558,7 @@ struct MobileEpisodeCard: View {
                             Text("\(prefix)\(runtime / 10_000_000 / 60) min")
                         }
                     }
-                    .font(.system(size: 11))
+                    .font(MobileTypography.scaled(11))
                     .foregroundStyle(MobileColors.textTertiary)
                 }
                 .frame(width: 180, alignment: .leading)
@@ -1613,7 +1613,7 @@ struct MobileCastCard: View {
                 }
 
                 Text(person.name)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(MobileTypography.scaled(11, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
 

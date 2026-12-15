@@ -26,7 +26,7 @@ struct ActiveDownloadRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(MobileTypography.scaled(15, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
 
@@ -46,7 +46,7 @@ struct ActiveDownloadRow: View {
 
             Button(action: onCancel) {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 22))
+                    .font(MobileTypography.scaled(22))
                     .foregroundStyle(MobileColors.textTertiary)
             }
             .buttonStyle(.plain)
@@ -73,7 +73,7 @@ struct ActiveDownloadRow: View {
                     Image(systemName: reason == .offline ? "wifi.slash" : "wifi")
                     Text(reason.activeLabel)
                 }
-                .font(.system(size: 12))
+                .font(MobileTypography.scaled(12))
                 .foregroundStyle(MobileColors.textSecondary)
                 .lineLimit(1)
             }
@@ -82,7 +82,7 @@ struct ActiveDownloadRow: View {
                 ProgressView()
                     .scaleEffect(0.6)
                 Text("Preparing...")
-                    .font(.system(size: 12))
+                    .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.textSecondary)
             }
         case .downloading(let detail):
@@ -100,7 +100,7 @@ struct ActiveDownloadRow: View {
             }
         case .queued:
             Text("Queued")
-                .font(.system(size: 12))
+                .font(MobileTypography.scaled(12))
                 .foregroundStyle(MobileColors.textTertiary)
         }
     }
@@ -184,7 +184,7 @@ struct DownloadStatusText: View {
         let rest = Text(line.parts.joined(separator: " · "))
             .foregroundColor(MobileColors.textSecondary)
         guard let percent = line.percent else {
-            return rest.font(.system(size: 12)).monospacedDigit()
+            return rest.font(MobileTypography.scaled(12)).monospacedDigit()
         }
         let lead = Text(percent)
             .fontWeight(.semibold)
@@ -192,6 +192,6 @@ struct DownloadStatusText: View {
         let joined = line.parts.isEmpty
             ? lead
             : lead + Text(" · ").foregroundColor(MobileColors.textTertiary) + rest
-        return joined.font(.system(size: 12)).monospacedDigit()
+        return joined.font(MobileTypography.scaled(12)).monospacedDigit()
     }
 }

@@ -164,7 +164,7 @@ struct MobileSharedListRow<Destination: View>: View {
                         .lineLimit(1)
                     if row.newCount > 0 {
                         Text("\(row.newCount) new")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(MobileTypography.scaled(12, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)

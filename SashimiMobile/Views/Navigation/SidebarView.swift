@@ -315,10 +315,10 @@ struct MainNavigationView: View {
                 if showsName {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(sessionManager.currentUser?.name ?? "Account")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(MobileTypography.scaled(16, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")
-                            .font(.system(size: 13))
+                            .font(MobileTypography.scaled(13))
                             .foregroundStyle(.white.opacity(0.55))
                     }
                     .lineLimit(1)
@@ -364,7 +364,7 @@ struct MainNavigationView: View {
                     )
                 )
             Image(systemName: "person.fill")
-                .font(.system(size: 17))
+                .font(MobileTypography.scaled(17))
                 .foregroundStyle(.white)
             if let userId = sessionManager.currentUser?.id,
                let imageURL = JellyfinClient.shared.userImageURL(userId: userId) {

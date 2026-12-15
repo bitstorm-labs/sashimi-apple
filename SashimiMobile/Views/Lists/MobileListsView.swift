@@ -112,7 +112,7 @@ struct MobileListCard: View {
                 .overlay(alignment: .topTrailing) {
                     if isSubscribed {
                         Label("Subscribed", systemImage: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(MobileTypography.scaled(11, weight: .bold))
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
                             .background(Color.black.opacity(0.75), in: Capsule())

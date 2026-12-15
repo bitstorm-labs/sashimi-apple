@@ -145,7 +145,7 @@ struct MobileWatchlistView: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(MobileColors.textSecondary)
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(MobileTypography.scaled(15, weight: .semibold))
                 .padding(.top, MobileSpacing.xxs)
             }
             .padding(MobileSpacing.sm)
@@ -166,7 +166,7 @@ struct MobileWatchlistView: View {
                     .foregroundStyle(MobileColors.warning)
                 Button(WatchlistText.reconnect) { startConnect() }
                     .buttonStyle(.bordered)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
             }
         case .none:
             EmptyView()

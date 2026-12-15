@@ -100,7 +100,7 @@ struct MobileWrappedCard: View {
             .accessibilityHidden(true)
             if preview {
                 Text("Preview")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(MobileTypography.scaled(11, weight: .bold))
                     .foregroundStyle(Color(theme.background))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)

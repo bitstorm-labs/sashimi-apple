@@ -231,7 +231,7 @@ struct OfflineShowView: View {
                     play(target.item)
                 } label: {
                     Label(label, systemImage: "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
@@ -242,7 +242,7 @@ struct OfflineShowView: View {
                         startOverItem = target.item
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
-                            .font(.system(size: 20))
+                            .font(MobileTypography.scaled(20))
                             .foregroundStyle(MobileColors.textSecondary)
                     }
                     .buttonStyle(.bordered)
@@ -258,7 +258,7 @@ struct OfflineShowView: View {
                     }
                 } label: {
                     Label("Shuffle", systemImage: "shuffle")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                 }
                 .buttonStyle(.bordered)
             }
@@ -417,7 +417,7 @@ private struct OfflinePhoneEpisodeRow: View {
 
             if episode.isPlayed {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14))
+                    .font(MobileTypography.scaled(14))
                     .foregroundStyle(.white, Color(red: 0.29, green: 0.73, blue: 0.47))
                     .padding(3)
             }

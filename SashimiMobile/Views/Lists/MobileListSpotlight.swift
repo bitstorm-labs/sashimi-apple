@@ -99,7 +99,7 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
     private func details(layout: SpotlightBackdropLayout) -> some View {
         VStack(alignment: .leading, spacing: MobileSpacing.xs) {
             Text(eyebrow.uppercased())
-                .font(.system(size: 12, weight: .semibold))
+                .font(MobileTypography.scaled(12, weight: .semibold))
                 .kerning(1)
                 .foregroundStyle(MobileColors.textSecondary)
                 .lineLimit(1)
@@ -114,7 +114,7 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
                     HStack(spacing: MobileSpacing.xs) {
                         if let tag = spotlight.tag {
                             Text(tag)
-                                .font(.system(size: 11, weight: .bold))
+                                .font(MobileTypography.scaled(11, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
@@ -142,7 +142,7 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
                 HStack(spacing: MobileSpacing.sm) {
                     actions()
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(MobileTypography.scaled(15, weight: .semibold))
                 .padding(.vertical, 2)
             }
             .padding(.top, MobileSpacing.xxs)

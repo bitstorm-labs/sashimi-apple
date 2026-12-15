@@ -71,25 +71,62 @@ enum MobileSpacing {
 // MARK: - Typography (iPad-scaled from tvOS)
 
 enum MobileTypography {
+    // Every style follows the person's text size on iPhone and iPad (#943):
+    // each is the system text style whose default size is the old fixed size,
+    // so nothing moves at the default setting. The Mac app uses the native Mac
+    // idiom, where text styles are Mac-sized, so it keeps the fixed sizes.
+
     // Display sizes - for hero sections (tvOS: 76/56 → iPad: 34/28)
-    static let displayLarge: Font = .system(size: 34, weight: .bold)
-    static let displayMedium: Font = .system(size: 28, weight: .bold)
+    static let displayLarge = scaled(34, weight: .bold)
+    static let displayMedium = scaled(28, weight: .bold)
 
     // Headlines - for section titles (tvOS: 40/32 → iPad: 22/20)
-    static let headline: Font = .system(size: 22, weight: .bold)
-    static let headlineSmall: Font = .system(size: 20, weight: .semibold)
+    static let headline = scaled(22, weight: .bold)
+    static let headlineSmall = scaled(20, weight: .semibold)
 
     // Titles - for card titles, list items (tvOS: 28/24 → iPad: 17/15)
-    static let title: Font = .system(size: 17, weight: .semibold)
-    static let titleSmall: Font = .system(size: 15, weight: .medium)
+    static let title = scaled(17, weight: .semibold)
+    static let titleSmall = scaled(15, weight: .medium)
 
     // Body - for descriptions, metadata (tvOS: 24/20 → iPad: 15/14)
-    static let body: Font = .system(size: 15)
-    static let bodySmall: Font = .system(size: 14)
+    static let body = scaled(15)
+    /// 14pt has no text style of its own; it follows subheadline (15pt).
+    static let bodySmall = scaled(14)
 
     // Caption - for secondary info (tvOS: 18/16 → iPad: 13/12)
-    static let caption: Font = .system(size: 13)
-    static let captionSmall: Font = .system(size: 12)
+    static let caption = scaled(13)
+    static let captionSmall = scaled(12)
+
+    /// The text style whose default size is `size`, or nil for a size no
+    /// style has (that size stays fixed).
+    static func textStyle(forSize size: CGFloat) -> Font.TextStyle? {
+        switch size {
+        case 11: return .caption2
+        case 12: return .caption
+        case 13: return .footnote
+        case 14, 15: return .subheadline     // 14 has no style of its own: one point up
+        case 16: return .callout
+        case 17: return .body
+        case 20: return .title3
+        case 22: return .title2
+        case 28: return .title
+        case 34: return .largeTitle
+        default: return nil
+        }
+    }
+
+    /// `.system(size:weight:)` that follows Dynamic Type on iPhone and iPad
+    /// when `size` is a text style's default size; fixed otherwise, and on Mac.
+    static func scaled(_ size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        #if targetEnvironment(macCatalyst)
+        return .system(size: size, weight: weight, design: design)
+        #else
+        guard let style = textStyle(forSize: size) else {
+            return .system(size: size, weight: weight, design: design)
+        }
+        return .system(style, design: design, weight: weight)
+        #endif
+    }
 }
 
 // MARK: - Sizing (iPad-appropriate)

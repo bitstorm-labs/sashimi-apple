@@ -151,15 +151,15 @@ struct DownloadButton: View {
                     .scaleEffect(0.7)
             } else if sizeClass == .compact {
                 Image(systemName: "arrow.down.circle")
-                    .font(.system(size: 20))
+                    .font(MobileTypography.scaled(20))
             } else {
                 Label("Download", systemImage: "arrow.down.circle")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
             }
 
         case .queued:
             Image(systemName: "clock")
-                .font(.system(size: 20))
+                .font(MobileTypography.scaled(20))
                 .foregroundStyle(MobileColors.textSecondary)
 
         case .preparing:
@@ -178,12 +178,12 @@ struct DownloadButton: View {
 
         case .completed:
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 20))
+                .font(MobileTypography.scaled(20))
                 .foregroundStyle(MobileColors.success)
 
         case .failed:
             Label("Retry", systemImage: "exclamationmark.triangle")
-                .font(.system(size: 14, weight: .semibold))
+                .font(MobileTypography.scaled(14, weight: .semibold))
                 .foregroundStyle(MobileColors.error)
         }
     }

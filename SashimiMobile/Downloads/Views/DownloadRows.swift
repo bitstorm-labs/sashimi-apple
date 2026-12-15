@@ -78,7 +78,7 @@ struct DownloadMetadataLine: View {
                 }
                 Text(item.formattedSize)
             }
-            .font(.system(size: 12))
+            .font(MobileTypography.scaled(12))
             .foregroundStyle(MobileColors.textTertiary)
             .lineLimit(1)
         }
@@ -135,7 +135,7 @@ struct DownloadPoster: View {
             .frame(width: 60, height: 90)
             .overlay {
                 Image(systemName: "film")
-                    .font(.system(size: 16))
+                    .font(MobileTypography.scaled(16))
                     .foregroundStyle(MobileColors.textTertiary)
             }
     }
@@ -210,7 +210,7 @@ struct DownloadSelectionMark: View {
 
     var body: some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .font(.system(size: 22))
+            .font(MobileTypography.scaled(22))
             .foregroundStyle(isSelected ? MobileColors.accent : MobileColors.textTertiary)
             .accessibilityLabel(isSelected ? "Selected" : "Not selected")
     }
@@ -248,7 +248,7 @@ struct CompletedDownloadRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(isEpisode ? episodeLabel : item.displayTitle)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(MobileTypography.scaled(15, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(isEpisode ? 1 : 2)
 
@@ -302,7 +302,7 @@ struct LowQualityDownloadBadge: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                 Text("Low quality file · Re-download")
             }
-            .font(.system(size: 12, weight: .semibold))
+            .font(MobileTypography.scaled(12, weight: .semibold))
             .foregroundStyle(.orange)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -337,7 +337,7 @@ struct DownloadShowHeader: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.seriesName ?? episode.name)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(MobileTypography.scaled(17, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
                 Text(episodeCount == 1 ? "1 episode" : "\(episodeCount) episodes")
@@ -354,7 +354,7 @@ struct DownloadShowHeader: View {
                             Image(systemName: "trash")
                             Text("Remove watched (\(ByteCountFormatter.string(fromByteCount: watchedBytes, countStyle: .file)))")
                         }
-                        .font(.system(size: 13, weight: .medium))
+                        .font(MobileTypography.scaled(13, weight: .medium))
                         .foregroundStyle(MobileColors.error.opacity(0.9))
                     }
                     .buttonStyle(.plain)
@@ -371,7 +371,7 @@ struct DownloadShowHeader: View {
                         Text("Go to show")
                         Image(systemName: "chevron.right")
                     }
-                    .font(.system(size: 14, weight: .medium))
+                    .font(MobileTypography.scaled(14, weight: .medium))
                     .foregroundStyle(MobileColors.accent)
                 }
                 .buttonStyle(.plain)
@@ -397,12 +397,12 @@ struct FailedDownloadRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.displayTitle)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(MobileTypography.scaled(15, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
 
                 Text(item.errorMessage ?? "Download failed")
-                    .font(.system(size: 12))
+                    .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.error)
                     .lineLimit(1)
 
@@ -411,7 +411,7 @@ struct FailedDownloadRow: View {
                         Image(systemName: "clock.arrow.circlepath")
                         Text(retryNote)
                     }
-                    .font(.system(size: 12))
+                    .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.textSecondary)
                     .lineLimit(1)
                 }
@@ -422,7 +422,7 @@ struct FailedDownloadRow: View {
             HStack(spacing: 12) {
                 Button(action: onRetry) {
                     Image(systemName: "arrow.clockwise.circle.fill")
-                        .font(.system(size: 22))
+                        .font(MobileTypography.scaled(22))
                         .foregroundStyle(MobileColors.accent)
                 }
                 .buttonStyle(.plain)
@@ -430,7 +430,7 @@ struct FailedDownloadRow: View {
 
                 Button(action: onDelete) {
                     Image(systemName: "trash.circle.fill")
-                        .font(.system(size: 22))
+                        .font(MobileTypography.scaled(22))
                         .foregroundStyle(MobileColors.textTertiary)
                 }
                 .buttonStyle(.plain)

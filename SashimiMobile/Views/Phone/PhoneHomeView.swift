@@ -45,7 +45,7 @@ struct PhoneHomeView: View {
                             .frame(width: 40, height: 40)
                             .clipShape(RoundedRectangle(cornerRadius: 9))
                         Text("Sashimi")
-                            .font(.system(size: 20, weight: .bold))
+                            .font(MobileTypography.scaled(20, weight: .bold))
                             .foregroundStyle(MobileColors.textPrimary)
                     }
                 }

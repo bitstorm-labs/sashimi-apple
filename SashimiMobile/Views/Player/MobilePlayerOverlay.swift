@@ -154,7 +154,7 @@ struct MobilePlayerOverlay: View {
     private var closeButton: some View {
         Button(action: onClose) {
             Image(systemName: "xmark")
-                .font(.system(size: 16, weight: .semibold))
+                .font(MobileTypography.scaled(16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 38, height: 38)
                 .background(.white.opacity(0.16))

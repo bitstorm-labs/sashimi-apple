@@ -215,7 +215,9 @@ struct MobileRecentlyAddedCard: View {
 
     // Title font grows with the cover so bigger grids (small iPhones now fill
     // 2 wide columns) get more readable labels; small covers stay at 13.
-    private var titleFontSize: CGFloat { min(16, max(13, width * 0.095)) }
+    /// The text-size multiplier (1 at the default size) for the title (#943).
+    @ScaledMetric(relativeTo: .subheadline) private var textScale: CGFloat = 1
+    private var titleFontSize: CGFloat { min(16, max(13, width * 0.095)) * textScale }
 
     private var imageURL: URL? {
         let imageId: String
@@ -277,7 +279,7 @@ struct MobileRecentlyAddedCard: View {
                 // Watched checkmark
                 if item.userData?.played == true {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20))
+                        .font(MobileTypography.scaled(20))
                         .symbolRenderingMode(.palette)
                         .foregroundStyle(.black, Color(red: 0.29, green: 0.73, blue: 0.47))
                         .padding(4)
@@ -286,7 +288,7 @@ struct MobileRecentlyAddedCard: View {
                 // "X new" badge
                 if let count = badgeCount, count >= 1 {
                     Text("\(count) new")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(MobileTypography.scaled(11, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
