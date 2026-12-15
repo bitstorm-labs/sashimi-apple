@@ -169,7 +169,7 @@ struct ServerSessionCard: View {
             if !title.ep.isEmpty {
                 Text(title.ep)
                     .fontWeight(.heavy)
-                    .foregroundStyle(SashimiTheme.accent)
+                    .foregroundStyle(SashimiTheme.accentText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 2)
                     .background(SashimiTheme.accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))

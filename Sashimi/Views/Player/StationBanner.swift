@@ -123,7 +123,7 @@ struct StationBannerView: View {
                     if banner.isPaused {
                         Label("PAUSED", systemImage: "pause.fill")
                             .font(.system(size: 20, weight: .heavy))
-                            .foregroundStyle(SashimiTheme.accent)
+                            .foregroundStyle(SashimiTheme.accentText)
                     } else if banner.minutesBehindLive > 0 {
                         Text("\(banner.minutesBehindLive) min behind live")
                             .font(.system(size: 20, weight: .semibold))
@@ -181,7 +181,7 @@ struct StationBannerView: View {
                         if left > 0 {
                             Text("\(left) min left")
                                 .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(SashimiTheme.accent)
+                                .foregroundStyle(SashimiTheme.accentText)
                                 .monospacedDigit()
                                 .fixedSize()
                         }

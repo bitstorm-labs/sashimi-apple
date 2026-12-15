@@ -217,7 +217,7 @@ struct ChannelCard_View: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(card.timeRemaining(at: context.date))
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(SashimiTheme.accent)
+                    .foregroundStyle(SashimiTheme.accentText)
                     .monospacedDigit()
             }
 

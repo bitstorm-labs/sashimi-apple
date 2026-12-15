@@ -171,6 +171,7 @@ struct MobileLibraryBrowseView: View {
                     } label: {
                         Image(systemName: "shuffle")
                     }
+                    .accessibilityLabel("Shuffle")
                 }
                 sortMenu
                 filterMenu
@@ -236,6 +237,7 @@ struct MobileLibraryBrowseView: View {
         } label: {
             Image(systemName: "arrow.up.arrow.down")
         }
+        .accessibilityLabel("Sort")
     }
 
     private var filterMenu: some View {
@@ -250,6 +252,8 @@ struct MobileLibraryBrowseView: View {
                 ? "line.3.horizontal.decrease.circle"
                 : "line.3.horizontal.decrease.circle.fill")
         }
+        .accessibilityLabel("Filter")
+        .accessibilityValue(filter == .all ? "" : filter.label)
     }
 
     private func reload() {

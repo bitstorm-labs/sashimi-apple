@@ -9,6 +9,8 @@ enum SashimiTheme {
     /// each redraw; the root view is keyed on the active session, so a server
     /// switch rebuilds everything tinted with it.
     @MainActor static var accent: Color { ServerAccent.active }
+    /// The accent for text on the dark background (passes WCAG AA; #943).
+    @MainActor static var accentText: Color { ServerAccent.activeText }
     /// Text and icons on a solid accent fill: white on purple, dark on gold.
     @MainActor static var accentForeground: Color { ServerAccent.activeForeground }
     static let accentSecondary = Color(red: 0.95, green: 0.65, blue: 0.25)

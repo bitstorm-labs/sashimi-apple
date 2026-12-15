@@ -17,6 +17,7 @@ struct MobilePlayerLoadingView: View {
                     .background(.white.opacity(0.15))
                     .clipShape(Circle())
             }
+            .accessibilityLabel("Close")
             .padding(20)
 
             VStack(spacing: 16) {

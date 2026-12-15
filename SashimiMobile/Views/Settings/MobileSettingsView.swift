@@ -376,6 +376,9 @@ struct HomeRowOrderView: View {
                         settings.toggleRow(at: index)
                     }
                 }
+                .accessibilityLabel("Show \(row.displayName) on Home")
+                .accessibilityValue(row.isEnabled ? "On" : "Off")
+                .accessibilityAddTraits(.isButton)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.displayName)

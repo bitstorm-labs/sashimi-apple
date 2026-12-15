@@ -8,6 +8,7 @@ struct DownloadActivityRing: View {
     var lineWidth: CGFloat = 3
 
     @State private var spinning = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -25,14 +26,14 @@ struct DownloadActivityRing: View {
                     .stroke(MobileColors.accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(spinning ? 270 : -90))
                     .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: spinning)
-                    .onAppear { spinning = true }
+                    .onAppear { spinning = !reduceMotion }     // a still arc under Reduce Motion (#943)
                     .onDisappear { spinning = false }
             }
             Text("\(snapshot.activeCount)")
                 .font(.system(size: diameter * 0.42, weight: .bold))
                 .monospacedDigit()
                 .minimumScaleFactor(0.5)
-                .foregroundStyle(MobileColors.accent)
+                .foregroundStyle(MobileColors.accentText)
                 .padding(lineWidth)
         }
         .frame(width: diameter, height: diameter)

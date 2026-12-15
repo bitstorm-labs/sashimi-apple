@@ -77,5 +77,8 @@ enum ServerAccent {
     }
 
     @MainActor static var active: Color { color(for: activeKind) }
+    /// The active accent for text: the full purple reads 3.98:1 on the app
+    /// background, under WCAG AA's 4.5:1; lifted is 6.95:1 (#943).
+    @MainActor static var activeText: Color { lifted(for: activeKind) }
     @MainActor static var activeForeground: Color { foreground(for: activeKind) }
 }

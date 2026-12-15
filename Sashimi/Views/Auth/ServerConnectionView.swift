@@ -224,7 +224,7 @@ struct ServerConnectionView: View {
                     Text("Find Servers on Network")
                 }
                 .font(.callout)
-                .foregroundStyle(SashimiTheme.accent)
+                .foregroundStyle(SashimiTheme.accentText)
             }
             .buttonStyle(.plain)
         }

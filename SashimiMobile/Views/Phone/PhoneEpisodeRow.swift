@@ -24,7 +24,7 @@ struct PhoneEpisodeRow: View {
                     if !isYouTube, let epNum = episode.indexNumber {
                         HStack(spacing: 4) {
                             Text("E\(epNum)")
-                                .foregroundStyle(MobileColors.accent)
+                                .foregroundStyle(MobileColors.accentText)
                             if let aired = DateFormatting.formatMediumDate(episode.premiereDate) {
                                 Text("• \(aired)")
                                     .foregroundStyle(MobileColors.textTertiary)

@@ -150,7 +150,7 @@ extension MediaDetailView {
             HStack(spacing: 20) {
                 if let rating = communityRating, rating > 0 {
                     HStack(spacing: 8) {
-                        Image("TMDBLogo")
+                        Image("TMDBLogo", label: Text("TMDb rating"))
                             .resizable().scaledToFit()
                             .frame(height: 24)
                         Text(String(format: "%.1f", rating))

@@ -8,6 +8,7 @@ struct EpisodeCard: View {
 
     @FocusState private var isFocused: Bool
     @State private var pulseAnimation: Bool = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // All possible image sources in order: episode, season, series
     private var fallbackImageIds: [String] {
@@ -71,7 +72,11 @@ struct EpisodeCard: View {
                 )
                 .shadow(color: isFocused ? SashimiTheme.focusGlow : (isCurrentEpisode ? Color.white.opacity(pulseAnimation ? 0.6 : 0.2) : .clear), radius: 12)
                 .onAppear {
-                    if isCurrentEpisode {
+                    guard isCurrentEpisode else { return }
+                    // Reduce Motion: a steady outline instead of the pulse (#943).
+                    if reduceMotion {
+                        pulseAnimation = true
+                    } else {
                         withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
                             pulseAnimation = true
                         }

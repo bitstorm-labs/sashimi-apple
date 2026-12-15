@@ -36,7 +36,7 @@ struct MobileManageChannelsView: View {
                             MobileNewChannelForm(model: model, seed: nil) { _ in }
                         } label: {
                             Label("New Channel", systemImage: "plus")
-                                .foregroundStyle(MobileColors.accent)
+                                .foregroundStyle(MobileColors.accentText)
                         }
                     }
                 }

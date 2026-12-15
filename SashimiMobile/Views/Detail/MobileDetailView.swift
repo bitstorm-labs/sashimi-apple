@@ -518,7 +518,7 @@ struct MobileDetailView: View {
                 if let ends = endsAtText {
                     Text("•")
                     Text(ends)
-                        .foregroundStyle(MobileColors.accent)
+                        .foregroundStyle(MobileColors.accentText)
                 }
             }
             .font(MobileTypography.caption)
@@ -575,7 +575,7 @@ struct MobileDetailView: View {
                 if let ends = endsAtText {
                     Text("•")
                     Text(ends)
-                        .foregroundStyle(MobileColors.accent)
+                        .foregroundStyle(MobileColors.accentText)
                 }
             }
             .font(MobileTypography.caption)
@@ -647,7 +647,7 @@ struct MobileDetailView: View {
             HStack(spacing: MobileSpacing.md) {
                 if let rating = communityRating, rating > 0 {
                     HStack(spacing: 4) {
-                        Image("TMDBLogo")
+                        Image("TMDBLogo", label: Text("TMDb rating"))
                             .resizable().scaledToFit()
                             .frame(height: 16)
                         Text(String(format: "%.1f", rating))
@@ -814,6 +814,7 @@ struct MobileDetailView: View {
                             .foregroundStyle(MobileColors.textSecondary)
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityLabel("Start Over")
                     .tint(.white)
                 }
             }
@@ -835,6 +836,7 @@ struct MobileDetailView: View {
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityLabel("Play Trailer")
                 .tint(.white)
             }
 
@@ -881,6 +883,7 @@ struct MobileDetailView: View {
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityLabel("Start Over")
                 .tint(.white)
             }
 
@@ -919,6 +922,7 @@ struct MobileDetailView: View {
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityLabel("Start Over")
                 .tint(.white)
             }
 
@@ -931,6 +935,7 @@ struct MobileDetailView: View {
                         .foregroundStyle(MobileColors.textSecondary)
                 }
                 .buttonStyle(.bordered)
+                .accessibilityLabel("Play Trailer")
                 .tint(.white)
             }
 

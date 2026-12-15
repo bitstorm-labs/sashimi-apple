@@ -46,7 +46,7 @@ struct MobileAddToChannelSheet: View {
                             }
                         } label: {
                             Label("New Channel…", systemImage: "plus")
-                                .foregroundStyle(MobileColors.accent)
+                                .foregroundStyle(MobileColors.accentText)
                         }
                     }
                 }

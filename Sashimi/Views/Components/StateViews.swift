@@ -221,6 +221,7 @@ struct SashimiProgressBar: View {
 // MARK: - Loading Overlay
 struct LoadingOverlay: View {
     @State private var rotation: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -239,6 +240,7 @@ struct LoadingOverlay: View {
                         .frame(width: 60, height: 60)
                         .rotationEffect(.degrees(rotation))
                         .onAppear {
+                            guard !reduceMotion else { return }     // a still arc (#943)
                             withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) {
                                 rotation = 360
                             }

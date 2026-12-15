@@ -141,7 +141,7 @@ extension MediaDetailView {
                         Text("•")
                             .foregroundStyle(SashimiTheme.textTertiary)
                         HStack(spacing: 8) {
-                            Image("TMDBLogo")
+                            Image("TMDBLogo", label: Text("TMDb rating"))
                                 .resizable().scaledToFit()
                                 .frame(height: 24)
                             Text(String(format: "%.1f", rating))
@@ -169,7 +169,7 @@ extension MediaDetailView {
                         .foregroundStyle(SashimiTheme.textTertiary)
                     Text(finishTime)
                         .font(.subheadline)
-                        .foregroundStyle(SashimiTheme.accent)
+                        .foregroundStyle(SashimiTheme.accentText)
                 }
             }
 

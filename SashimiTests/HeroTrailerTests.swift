@@ -29,11 +29,11 @@ final class HeroTrailerPolicyTests: XCTestCase {
     func testEligibility() {
         func eligible(
             setting: Bool = true, online: Bool = true, expensive: Bool = false, constrained: Bool = false,
-            screen: String? = nil, active: String? = "a"
+            screen: String? = nil, active: String? = "a", reduceMotion: Bool = false
         ) -> Bool {
             HeroTrailerPolicy.Conditions(
                 settingOn: setting, isOnline: online, isExpensive: expensive, isConstrained: constrained,
-                screenServerId: screen, activeServerId: active
+                screenServerId: screen, activeServerId: active, reduceMotion: reduceMotion
             ).isEligible
         }
         XCTAssertTrue(eligible())
@@ -43,6 +43,7 @@ final class HeroTrailerPolicyTests: XCTestCase {
         XCTAssertFalse(eligible(expensive: true))
         XCTAssertFalse(eligible(constrained: true))
         XCTAssertFalse(eligible(screen: "b"), "a screen for another server can't stream through the active client")
+        XCTAssertFalse(eligible(reduceMotion: true), "Reduce Motion: no video starts by itself (#943)")
     }
 
     func testSilentUnderAThemeAudibleOtherwise() {

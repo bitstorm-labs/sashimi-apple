@@ -117,6 +117,7 @@ struct ToastView: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 16)

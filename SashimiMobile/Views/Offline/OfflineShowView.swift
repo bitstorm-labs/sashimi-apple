@@ -385,7 +385,7 @@ private struct OfflinePhoneEpisodeRow: View {
                     if let number = episode.episodeNumber {
                         Text("E\(number)")
                             .font(MobileTypography.captionSmall)
-                            .foregroundStyle(MobileColors.accent)
+                            .foregroundStyle(MobileColors.accentText)
                     }
                     Text(episode.name)
                         .font(MobileTypography.titleSmall)

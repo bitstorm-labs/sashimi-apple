@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import SwiftUI
+import UIKit
 import os
 
 private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "HeroTrailer")
@@ -100,7 +101,8 @@ final class HeroTrailerController: ObservableObject {
                 isExpensive: network.isExpensive,
                 isConstrained: network.isConstrained,
                 screenServerId: screenServerId,
-                activeServerId: SessionManager.shared.activeServerId
+                activeServerId: SessionManager.shared.activeServerId,
+                reduceMotion: UIAccessibility.isReduceMotionEnabled
             ).isEligible
         }
         ThemeSongPlayer.shared.$isPlaying

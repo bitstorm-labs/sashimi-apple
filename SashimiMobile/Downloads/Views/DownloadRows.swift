@@ -69,7 +69,7 @@ struct DownloadMetadataLine: View {
                     separator
                 }
                 if let communityRating, communityRating > 0 {
-                    Image("TMDBLogo")
+                    Image("TMDBLogo", label: Text("TMDb rating"))
                         .resizable().scaledToFit()
                         .frame(height: 10)
                         .accessibilityLabel("TMDb")

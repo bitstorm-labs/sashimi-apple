@@ -140,7 +140,7 @@ struct GuideDetailView: View {
                 Text(row.channel.name.uppercased())
                     .font(.system(size: 20, weight: .heavy))
                     .tracking(1.2)
-                    .foregroundStyle(SashimiTheme.accent)
+                    .foregroundStyle(SashimiTheme.accentText)
 
                 Text(row.title(for: entry))
                     .font(.system(size: 48, weight: .bold))
@@ -213,6 +213,7 @@ struct PageTurn: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .disabled(!enabled)
+        .accessibilityLabel(systemImage == "chevron.left" ? "Earlier" : "Later")
         .focused($isFocused)
     }
 }
