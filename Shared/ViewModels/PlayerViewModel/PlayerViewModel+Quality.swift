@@ -25,11 +25,11 @@ enum StreamChange: Equatable {
     /// Shown while the rebuild is in flight.
     func startNotice(quality: QualityOption) -> String {
         switch self {
-        case .quality: return "Switching to \(quality.menuTitle)…"
-        case .audio(let name): return "Switching audio to \(name)…"
-        case .burnInSubtitle(let name), .streamSubtitle(let name): return "Loading subtitles: \(name)…"
-        case .removeBurnedInSubtitle, .removeStreamSubtitle: return "Switching subtitles…"
-        case .bandwidthMeasured: return "Improving quality for your connection…"
+        case .quality: return String(localized: "Switching to \(quality.menuTitle)…")
+        case .audio(let name): return String(localized: "Switching audio to \(name)…")
+        case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Loading subtitles: \(name)…")
+        case .removeBurnedInSubtitle, .removeStreamSubtitle: return String(localized: "Switching subtitles…")
+        case .bandwidthMeasured: return String(localized: "Improving quality for your connection…")
         }
     }
 
@@ -231,9 +231,9 @@ extension PlayerViewModel {
 
     private func finishNotice(for change: StreamChange) -> String? {
         switch change {
-        case .quality, .bandwidthMeasured: return "Quality: \(qualityStatusLabel)"
-        case .audio(let name): return "Audio: \(name)"
-        case .burnInSubtitle(let name), .streamSubtitle(let name): return "Subtitles: \(name)"
+        case .quality, .bandwidthMeasured: return String(localized: "Quality: \(qualityStatusLabel)")
+        case .audio(let name): return String(localized: "Audio: \(name)")
+        case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Subtitles: \(name)")
         case .removeBurnedInSubtitle, .removeStreamSubtitle: return nil
         }
     }
@@ -400,8 +400,8 @@ extension PlayerViewModel {
     var qualityStatusLabel: String {
         if selectedQuality != .auto { return selectedQuality.menuTitle }
         guard let activeBitrateCap,
-              activeBitrateCap < PlaybackSelection.maximumMeasuredBitrateCap else { return "Auto" }
-        return "Auto · \(PlaybackSelection.bitrateLabel(activeBitrateCap))"
+              activeBitrateCap < PlaybackSelection.maximumMeasuredBitrateCap else { return String(localized: "Auto") }
+        return String(localized: "Auto · \(PlaybackSelection.bitrateLabel(activeBitrateCap))")
     }
 
     /// Shows a brief player message. `duration: nil` keeps it up until it is

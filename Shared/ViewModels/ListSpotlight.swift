@@ -121,9 +121,9 @@ struct ListSpotlight: Equatable {
            let runtime = DateFormatting.formatRuntime(Int64(minutes) * 600_000_000) {
             parts.append(runtime)
         } else if let seasons = details?.seasonCount, seasons > 0 {
-            parts.append(seasons == 1 ? "1 season" : "\(seasons) seasons")
+            parts.append(seasons == 1 ? String(localized: "1 season") : String(localized: "\(seasons) seasons"))
         } else {
-            parts.append(entry.kind == .movie ? "Movie" : "Show")
+            parts.append(entry.kind == .movie ? String(localized: "Movie") : String(localized: "Show"))
         }
         if let rating = details?.officialRating, !rating.isEmpty { parts.append(rating) }
         if let genres = details?.genres, !genres.isEmpty { parts.append(genres.prefix(2).joined(separator: ", ")) }
@@ -163,10 +163,10 @@ struct ListSpotlight: Equatable {
 }
 
 enum ListSpotlightText {
-    static let play = "Play"
-    static let request = "Request"
-    static let signInToRequests = "Sign in to Requests"
-    static let details = "Details"
+    static let play = String(localized: "Play")
+    static let request = String(localized: "Request")
+    static let signInToRequests = String(localized: "Sign in to Requests")
+    static let details = String(localized: "Details")
 }
 
 /// What a tap on a list page's poster does on iPhone, iPad and Mac, as a

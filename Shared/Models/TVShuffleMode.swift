@@ -11,17 +11,17 @@ enum TVShuffleMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .randomEpisode: "Random Episode"
-        case .randomShowNextEpisode: "Random Show, Next Episode"
+        case .randomEpisode: String(localized: "Random Episode")
+        case .randomShowNextEpisode: String(localized: "Random Show, Next Episode")
         }
     }
 
     var detail: String {
         switch self {
         case .randomEpisode:
-            "Plays any episode in the library at random."
+            String(localized: "Plays any episode in the library at random.")
         case .randomShowNextEpisode:
-            "Picks a random show and plays its next episode. A finished show starts over."
+            String(localized: "Picks a random show and plays its next episode. A finished show starts over.")
         }
     }
 }

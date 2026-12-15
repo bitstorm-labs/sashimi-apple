@@ -13,17 +13,17 @@ enum DownloadQuality: String, Codable, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .original: return "Original"
-        case .high: return "High (1080p)"
-        case .medium: return "Medium (720p)"
-        case .low: return "Low (480p)"
+        case .original: return String(localized: "Original")
+        case .high: return String(localized: "High (1080p)")
+        case .medium: return String(localized: "Medium (720p)")
+        case .low: return String(localized: "Low (480p)")
         }
     }
 
     /// Compact form for row captions ("720p · 1.1 GB").
     var shortLabel: String {
         switch self {
-        case .original: return "Original"
+        case .original: return String(localized: "Original")
         case .high: return "1080p"
         case .medium: return "720p"
         case .low: return "480p"
@@ -32,10 +32,10 @@ enum DownloadQuality: String, Codable, CaseIterable, Identifiable {
 
     var subtitle: String {
         switch self {
-        case .original: return "Largest file size"
-        case .high: return "Up to 20 Mbps"
-        case .medium: return "Up to 8 Mbps"
-        case .low: return "Up to 4 Mbps"
+        case .original: return String(localized: "Largest file size")
+        case .high: return String(localized: "Up to 20 Mbps")
+        case .medium: return String(localized: "Up to 8 Mbps")
+        case .low: return String(localized: "Up to 4 Mbps")
         }
     }
 

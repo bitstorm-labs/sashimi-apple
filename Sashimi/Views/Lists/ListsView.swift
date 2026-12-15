@@ -24,16 +24,16 @@ struct ListsView: View {
 
             if creating {
                 NewListForm(
-                    title: "New List",
-                    confirmTitle: "Create",
+                    title: String(localized: "New List"),
+                    confirmTitle: String(localized: "Create"),
                     isWorking: false
                 ) { name, isPublic in
                     Task {
                         if let list = await model.create(name: name, isPublic: isPublic) {
-                            ToastManager.shared.show("Created \(list.name)", type: .success)
+                            ToastManager.shared.show(String(localized: "Created \(list.name)"), type: .success)
                             creating = false
                         } else {
-                            ToastManager.shared.show("Couldn't create the list")
+                            ToastManager.shared.show(String(localized: "Couldn't create the list"))
                         }
                     }
                 } onCancel: {
@@ -97,7 +97,7 @@ struct ListsView: View {
 
     private var yourLists: some View {
         VStack(alignment: .leading, spacing: 20) {
-            sectionTitle("Your lists")
+            sectionTitle(String(localized: "Your lists"))
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 50) {
                     // The Watchlist comes first and takes default focus (index 0).
@@ -124,7 +124,7 @@ struct ListsView: View {
 
     private var fromOthers: some View {
         VStack(alignment: .leading, spacing: 20) {
-            sectionTitle("From others")
+            sectionTitle(String(localized: "From others"))
             if model.others.isEmpty {
                 Text(model.failed ? "Couldn't load lists." : "No one has shared a list yet.")
                     .font(Typography.body)

@@ -54,10 +54,10 @@ struct AddToChannelView: View {
         // Opens with Cancel focused: a stray press of the remote must not
         // take a channel off air.
         .destructiveConfirmation(
-            "Take \(channelName(pendingRemoval)) off air?",
+            String(localized: "Take \(channelName(pendingRemoval)) off air?"),
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
-            message: "\(target.title) is the last title on \(channelName(pendingRemoval)) and nothing else feeds it, so the channel will go off air.",
-            confirmTitle: "Remove"
+            message: String(localized: "\(target.title) is the last title on \(channelName(pendingRemoval)) and nothing else feeds it, so the channel will go off air."),
+            confirmTitle: String(localized: "Remove")
         ) {
             if let option = pendingRemoval { apply(option, confirmed: true) }
         }
@@ -97,10 +97,10 @@ struct AddToChannelView: View {
         if case .dayparts(let channelId) = screen, let channel = model.channel(id: channelId) {
             return ChannelScreenHeader(
                 title: channel.name,
-                subtitle: "Which part of the day should \(target.title) air in?"
+                subtitle: String(localized: "Which part of the day should \(target.title) air in?")
             )
         }
-        return ChannelScreenHeader(title: "Add to Channel", subtitle: target.title)
+        return ChannelScreenHeader(title: String(localized: "Add to Channel"), subtitle: target.title)
     }
 
     private var channelRows: some View {
@@ -128,8 +128,8 @@ struct AddToChannelView: View {
 
             ChannelChoiceRow(
                 logoKey: nil,
-                title: "New Channel…",
-                detail: "Starts with \(target.title)",
+                title: String(localized: "New Channel…"),
+                detail: String(localized: "Starts with \(target.title)"),
                 systemImage: "plus",
                 isEnabled: !model.isWorking
             ) { screen = .newChannel }
@@ -197,7 +197,7 @@ struct AddToChannelView: View {
     }
 
     private func channelName(_ option: ChannelMenuOption?) -> String {
-        option.flatMap { model.channel(id: $0.channelId)?.name } ?? "this channel"
+        option.flatMap { model.channel(id: $0.channelId)?.name } ?? String(localized: "this channel")
     }
 
     private var errorBinding: Binding<Bool> {

@@ -96,8 +96,8 @@ extension MediaDetailView {
 
     private func formatChannels(_ channels: Int) -> String {
         switch channels {
-        case 1: return "Mono"
-        case 2: return "Stereo"
+        case 1: return String(localized: "Mono")
+        case 2: return String(localized: "Stereo")
         case 6: return "5.1"
         case 8: return "7.1"
         default: return "\(channels)ch"
@@ -123,7 +123,7 @@ extension MediaDetailView {
             }
             let seasonCount = seasons.count
             if seasonCount > 0 {
-                parts.append(seasonCount == 1 ? "1 Season" : "\(seasonCount) Seasons")
+                parts.append(seasonCount == 1 ? String(localized: "1 Season") : String(localized: "\(seasonCount) Seasons"))
             }
         } else {
             // Movie: release year, then runtime.
@@ -183,6 +183,6 @@ extension MediaDetailView {
         let remainingSeconds = TimeInterval(remainingTicks) / 10_000_000
         let finishDate = Date().addingTimeInterval(remainingSeconds)
 
-        return "Ends at \(ClockTime.time(finishDate))"
+        return String(localized: "Ends at \(ClockTime.time(finishDate))")
     }
 }

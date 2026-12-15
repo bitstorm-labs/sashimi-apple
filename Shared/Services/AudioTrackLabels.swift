@@ -47,7 +47,7 @@ enum AudioTrackLabels {
             } else if isUnique(byFormat) {
                 chosen = byFormat
             } else {
-                chosen = info.indices.map { join(byFormat[$0], "Track \(indices[$0] + 1)") }
+                chosen = info.indices.map { join(byFormat[$0], String(localized: "Track \(indices[$0] + 1)")) }
             }
             for (position, index) in indices.enumerated() {
                 labels[index] = chosen[position]
@@ -141,8 +141,8 @@ enum AudioTrackLabels {
 
     static func channelsName(_ channels: Int) -> String {
         switch channels {
-        case 1: return "Mono"
-        case 2: return "Stereo"
+        case 1: return String(localized: "Mono")
+        case 2: return String(localized: "Stereo")
         case 6: return "5.1"
         case 8: return "7.1"
         default: return "\(channels)ch"

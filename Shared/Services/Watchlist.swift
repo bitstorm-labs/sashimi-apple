@@ -64,58 +64,59 @@ enum Watchlist {
 }
 
 enum WatchlistText {
-    static let name = "Watchlist"
-    static let cardTitle = "Use Plex too?"
-    static let cardBody = "Connect it and your Plex watchlist and this one stay the same."
-    static let connect = "Connect Plex"
-    static let notNow = "Not now"
-    static let synced = "Synced with Plex"
-    static let disconnect = "Disconnect Plex"
-    static let reconnect = "Reconnect Plex"
-    static let notOnServer = "Not on server"
-    static let requested = "Requested"
-    static let signIntoRequests = "Sign into Requests to ask for this"
-    static let nowSyncs = "Your Watchlist now syncs with Plex"
-    static let plexRowTitle = "Plex"
-    static let notConnected = "Not connected"
-    static let plexRowFooter = "Keeps your Watchlist in sync with your Plex watchlist."
-    static let couldntReachPlex = "Couldn't reach Plex. Try again."
-    static let couldntReachServer = "Couldn't reach your server. Try again."
-    static let codeExpired = "The Plex code expired. Try again."
-    static let plexRejected = "Plex didn't accept that sign-in. Try again."
-    static let waitingForPlex = "Waiting for Plex…"
-    static let connecting = "Connecting…"
-    static let gettingCode = "Getting a code…"
-    static let couldntDisconnect = "Couldn't disconnect Plex. Try again."
-    static let couldntChange = "Couldn't change the Watchlist"
-    static let couldntLoad = "Couldn't load your Watchlist."
-    static let removeATitle = "Remove a Title"
-    static let tapToRemove = "Tap a title to remove it."
-    static let selectToRemove = "Select a title to remove it. Press Menu when you're done."
-    static let onlyWatchlist = "Only the Watchlist takes this title"
-    static let onlyWatchlistTakesIt = "Only the Watchlist takes this title, and this server doesn't have one."
-    static let cantLookUp = "Requests can't look this title up."
-    static let added = "Added to Watchlist"
-    static let alreadyOn = "Already on your Watchlist"
-    static let couldntAdd = "Couldn't add to Watchlist"
+    static let name = String(localized: "Watchlist")
+    static let cardTitle = String(localized: "Use Plex too?")
+    static let cardBody = String(localized: "Connect it and your Plex watchlist and this one stay the same.")
+    static let connect = String(localized: "Connect Plex")
+    static let notNow = String(localized: "Not now")
+    static let synced = String(localized: "Synced with Plex")
+    static let disconnect = String(localized: "Disconnect Plex")
+    static let reconnect = String(localized: "Reconnect Plex")
+    static let notOnServer = String(localized: "Not on server")
+    static let requested = String(localized: "Requested")
+    static let signIntoRequests = String(localized: "Sign into Requests to ask for this")
+    static let nowSyncs = String(localized: "Your Watchlist now syncs with Plex")
+    static let plexRowTitle = String(localized: "Plex")
+    static let notConnected = String(localized: "Not connected")
+    static let plexRowFooter = String(localized: "Keeps your Watchlist in sync with your Plex watchlist.")
+    static let couldntReachPlex = String(localized: "Couldn't reach Plex. Try again.")
+    static let couldntReachServer = String(localized: "Couldn't reach your server. Try again.")
+    static let codeExpired = String(localized: "The Plex code expired. Try again.")
+    static let plexRejected = String(localized: "Plex didn't accept that sign-in. Try again.")
+    static let waitingForPlex = String(localized: "Waiting for Plex…")
+    static let connecting = String(localized: "Connecting…")
+    static let gettingCode = String(localized: "Getting a code…")
+    static let couldntDisconnect = String(localized: "Couldn't disconnect Plex. Try again.")
+    static let couldntChange = String(localized: "Couldn't change the Watchlist")
+    static let couldntLoad = String(localized: "Couldn't load your Watchlist.")
+    static let removeATitle = String(localized: "Remove a Title")
+    static let tapToRemove = String(localized: "Tap a title to remove it.")
+    static let selectToRemove = String(localized: "Select a title to remove it. Press Menu when you're done.")
+    static let onlyWatchlist = String(localized: "Only the Watchlist takes this title")
+    static let onlyWatchlistTakesIt = String(localized: "Only the Watchlist takes this title, and this server doesn't have one.")
+    static let cantLookUp = String(localized: "Requests can't look this title up.")
+    static let added = String(localized: "Added to Watchlist")
+    static let alreadyOn = String(localized: "Already on your Watchlist")
+    static let couldntAdd = String(localized: "Couldn't add to Watchlist")
 
-    static let stoppedSyncing = "Plex stopped syncing."
-    static let disconnectQuestion = "Disconnect Plex?"
-    static let disconnectMessage = "Your Watchlist stays as it is and stops syncing."
-    static let empty = "Nothing on your Watchlist yet. Use Add to List on any movie or show."
-    static let remove = "Remove from Watchlist"
-    static let addToList = "Add to List"
-    static let switchButton = "Switch"
+    static let stoppedSyncing = String(localized: "Plex stopped syncing.")
+    static let disconnectQuestion = String(localized: "Disconnect Plex?")
+    static let disconnectMessage = String(localized: "Your Watchlist stays as it is and stops syncing.")
+    static let empty = String(localized: "Nothing on your Watchlist yet. Use Add to List on any movie or show.")
+    static let remove = String(localized: "Remove from Watchlist")
+    static let addToList = String(localized: "Add to List")
+    static let switchButton = String(localized: "Switch")
 
-    static func connectedAs(_ username: String) -> String { "Connected as \(username)" }
+    static func connectedAs(_ username: String) -> String { String(localized: "Connected as \(username)") }
 
-    static func summary(count: Int) -> String { "Private · \(ListText.titles(count))" }
+    static func summary(count: Int) -> String { String(localized: "Private · \(ListText.titles(count))") }
 
-    static func switchMessage(currentUsername: String) -> String { "It syncs with \(currentUsername) now." }
+    static func switchMessage(currentUsername: String) -> String { String(localized: "It syncs with \(currentUsername) now.") }
 
-    static func keep(_ currentUsername: String) -> String { "Keep \(currentUsername)" }
+    static func keep(_ currentUsername: String) -> String { String(localized: "Keep \(currentUsername)") }
 
     static func switchQuestion(newUsername: String?) -> String {
-        "Sync your Watchlist with \(newUsername.map { "Plex account \($0)" } ?? "this Plex account") instead?"
+        guard let newUsername else { return String(localized: "Sync your Watchlist with this Plex account instead?") }
+        return String(localized: "Sync your Watchlist with Plex account \(newUsername) instead?")
     }
 }

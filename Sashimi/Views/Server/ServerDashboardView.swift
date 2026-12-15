@@ -26,21 +26,21 @@ struct ServerDashboardView: View {
 
             switch model.state {
             case .loading:
-                ServerFocusableMessage(icon: "server.rack", title: "Asking the server…")
+                ServerFocusableMessage(icon: "server.rack", title: String(localized: "Asking the server…"))
                     .prefersDefaultFocus(in: focusNamespace)
                     .frame(maxWidth: 900)
             case .denied:
                 ServerFocusableMessage(
                     icon: "lock",
-                    title: "Administrators only",
-                    message: "This server only shows this to its administrators."
+                    title: String(localized: "Administrators only"),
+                    message: String(localized: "This server only shows this to its administrators.")
                 )
                 .prefersDefaultFocus(in: focusNamespace)
                 .frame(maxWidth: 900)
             case .failed:
                 ErrorStateView(
-                    title: "Can't reach the server",
-                    message: "Trying again every few seconds.",
+                    title: String(localized: "Can't reach the server"),
+                    message: String(localized: "Trying again every few seconds."),
                     retryAction: { Task { await model.refreshAll() } }
                 )
             case .loaded:
@@ -73,7 +73,7 @@ struct ServerDashboardView: View {
                 header
                 nowPlaying
                 HStack(alignment: .top, spacing: 32) {
-                    ServerDashboardPanel(title: "Recent activity") {
+                    ServerDashboardPanel(title: String(localized: "Recent activity")) {
                         if model.activity.isEmpty {
                             Text("Nothing yet").font(Typography.bodySmall).foregroundStyle(SashimiTheme.textTertiary)
                         }
@@ -81,7 +81,7 @@ struct ServerDashboardView: View {
                             ServerDotRow(tone: row.tone, text: row.text, value: row.when)
                         }
                     }
-                    ServerDashboardPanel(title: "Health") {
+                    ServerDashboardPanel(title: String(localized: "Health")) {
                         if model.health.isEmpty {
                             Text("Nothing to report").font(Typography.bodySmall).foregroundStyle(SashimiTheme.textTertiary)
                         }
@@ -108,11 +108,11 @@ struct ServerDashboardView: View {
             }
             Spacer()
             HStack(spacing: 20) {
-                ServerCountPill(value: "\(model.sessions.count)", label: "streaming", tint: SashimiTheme.accent)
-                ServerCountPill(value: "\(model.convertingCount)", label: "converting", tint: SashimiTheme.accentSecondary)
+                ServerCountPill(value: "\(model.sessions.count)", label: String(localized: "streaming"), tint: SashimiTheme.accent)
+                ServerCountPill(value: "\(model.convertingCount)", label: String(localized: "converting"), tint: SashimiTheme.accentSecondary)
                 let out = ServerDashboardLogic.formatBitrate(model.totalBitrate)
                 if !out.isEmpty {
-                    ServerCountPill(value: out, label: "out")
+                    ServerCountPill(value: out, label: String(localized: "out"))
                 }
             }
         }
@@ -124,7 +124,7 @@ struct ServerDashboardView: View {
                 .font(Typography.title)
                 .foregroundStyle(SashimiTheme.textSecondary)
             if model.sessions.isEmpty {
-                ServerFocusableMessage(icon: "sparkles.tv", title: "Nobody's watching")
+                ServerFocusableMessage(icon: "sparkles.tv", title: String(localized: "Nobody's watching"))
                     .prefersDefaultFocus(in: focusNamespace)
             } else {
                 // A grid that wraps, never a sliding rail: every card stays
@@ -154,8 +154,8 @@ struct ServerStreamSheet: View {
     @State private var messageText = ""
     @State private var notice: String?
 
-    private var title: String { session.nowPlayingItem?.displayTitle ?? "this stream" }
-    private var device: String { session.deviceName ?? "their screen" }
+    private var title: String { session.nowPlayingItem?.displayTitle ?? String(localized: "this stream") }
+    private var device: String { session.deviceName ?? String(localized: "their screen") }
 
     var body: some View {
         HStack(alignment: .top, spacing: 60) {
@@ -193,10 +193,10 @@ struct ServerStreamSheet: View {
         }
         .padding(80)
         .destructiveConfirmation(
-            "Stop \(session.userName ?? "this")'s stream?",
+            String(localized: "Stop \(session.userName ?? String(localized: "this"))'s stream?"),
             isPresented: $confirmingStop,
-            message: "\(title) stops playing on \(device).",
-            confirmTitle: "Stop"
+            message: String(localized: "\(title) stops playing on \(device)."),
+            confirmTitle: String(localized: "Stop")
         ) {
             Task {
                 await model.stop(session)
@@ -209,7 +209,7 @@ struct ServerStreamSheet: View {
                 Task {
                     if await model.message(session, text: messageText) {
                         messageText = ""
-                        notice = "Message sent to \(device)."
+                        notice = String(localized: "Message sent to \(device).")
                     }
                 }
             }
@@ -223,10 +223,10 @@ struct ServerStreamSheet: View {
     private var actions: some View {
         HStack(spacing: 24) {
             if session.supportsRemoteControl {
-                ActionButton(title: "Stop stream", icon: "stop.fill") { confirmingStop = true }
-                ActionButton(title: "Send a message", icon: "text.bubble") { composing = true }
+                ActionButton(title: String(localized: "Stop stream"), icon: "stop.fill") { confirmingStop = true }
+                ActionButton(title: String(localized: "Send a message"), icon: "text.bubble") { composing = true }
             }
-            ActionButton(title: "Close", icon: "xmark") { dismiss() }
+            ActionButton(title: String(localized: "Close"), icon: "xmark") { dismiss() }
         }
         .padding(.top, 12)
         if !session.supportsRemoteControl {

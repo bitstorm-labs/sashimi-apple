@@ -90,8 +90,8 @@ enum SearchResultGrouping {
     /// trailing "Other" section so nothing is silently dropped.
     static func groups(from items: [ServerMediaResultGroup]) -> [SearchResultGroup] {
         let ordered: [(title: String, type: ItemType)] = [
-            ("Movies", .movie),
-            ("TV Shows", .series)
+            (String(localized: "Movies"), .movie),
+            (String(localized: "TV Shows"), .series)
         ]
         var groups = ordered.compactMap { entry -> SearchResultGroup? in
             let matching = items.filter { $0.primary.item.type == entry.type }
@@ -102,7 +102,7 @@ enum SearchResultGrouping {
         let placed: Set<ItemType> = [.movie, .series]
         let others = items.filter { !placed.contains($0.primary.item.type ?? .unknown) }
         if !others.isEmpty {
-            groups.append(SearchResultGroup(id: "Other", title: "Other", items: others))
+            groups.append(SearchResultGroup(id: "Other", title: String(localized: "Other"), items: others))
         }
         return groups
     }
@@ -267,15 +267,15 @@ struct SearchView: View {
             centeredMessage {
                 EmptyStateView(
                     icon: "magnifyingglass",
-                    title: "Search your library",
-                    message: "Find movies and TV shows"
+                    title: String(localized: "Search your library"),
+                    message: String(localized: "Find movies and TV shows")
                 )
             }
         } else if searchFailed && results.isEmpty && !seerr.isVisible {
             centeredMessage {
                 ErrorStateView(
-                    title: "Couldn't search \(SessionManager.shared.activeServer?.displayName ?? "the server")",
-                    message: "The server didn't answer. Check that it's on, then try again."
+                    title: String(localized: "Couldn't search \(SessionManager.shared.activeServer?.displayName ?? String(localized: "the server"))"),
+                    message: String(localized: "The server didn't answer. Check that it's on, then try again.")
                 ) {
                     searchTask?.cancel()
                     searchTask = Task { await performSearch() }
@@ -285,16 +285,18 @@ struct SearchView: View {
             centeredMessage {
                 EmptyStateView(
                     icon: "magnifyingglass",
-                    title: "No results found",
-                    message: "Try a different search term"
+                    title: String(localized: "No results found"),
+                    message: String(localized: "Try a different search term")
                 )
             }
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 44) {
                     Text(results.isEmpty
-                         ? "Nothing in your library for \u{201C}\(searchText)\u{201D}"
-                         : "\(results.count) result\(results.count == 1 ? "" : "s") for \u{201C}\(searchText)\u{201D}")
+                         ? String(localized: "Nothing in your library for \u{201C}\(searchText)\u{201D}")
+                         : results.count == 1
+                         ? String(localized: "1 result for \u{201C}\(searchText)\u{201D}")
+                         : String(localized: "\(results.count) results for \u{201C}\(searchText)\u{201D}"))
                         .font(.subheadline)
                         .foregroundStyle(SashimiTheme.textTertiary)
                         .padding(.horizontal, 60)
@@ -413,7 +415,7 @@ private struct QueryDisplayView: View {
                 .font(.title3)
                 .foregroundStyle(text.isEmpty ? SashimiTheme.textTertiary : SashimiTheme.textPrimary)
 
-            Text(text.isEmpty ? "Search" : text)
+            Text(text.isEmpty ? String(localized: "Search") : text)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(text.isEmpty ? SashimiTheme.textTertiary : SashimiTheme.textPrimary)
                 .lineLimit(1)

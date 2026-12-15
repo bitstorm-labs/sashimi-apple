@@ -317,7 +317,7 @@ extension PlayerViewModel {
         // Add "Off" option first
         tracks.append(SubtitleTrackOption(
             id: "off",
-            displayName: "Off",
+            displayName: String(localized: "Off", comment: "subtitles off"),
             languageCode: nil,
             index: -1,
             isOffOption: true
@@ -453,7 +453,7 @@ extension PlayerViewModel {
                 // showing. The saved preference is left alone: the next item
                 // may well have a track that loads.
                 if selectedSubtitleTrackId == track.id { selectedSubtitleTrackId = "off" }
-                showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
+                showPlaybackNotice(String(localized: "Couldn't load subtitles: \(track.displayName)"))
                 return
             }
             subtitleManager.startTracking(player: capturedPlayer)
@@ -628,7 +628,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("legibleOptions", options)
         ])
         if selectedSubtitleTrackId == track.id { selectedSubtitleTrackId = "off" }
-        showPlaybackNotice("Couldn't load subtitles: \(track.displayName)")
+        showPlaybackNotice(String(localized: "Couldn't load subtitles: \(track.displayName)"))
     }
 
     /// Whether this server can show `stream` only burned into the picture.

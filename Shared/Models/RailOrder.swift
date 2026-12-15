@@ -155,7 +155,7 @@ enum RailOrder {
     /// The settings footnote for a destination hidden from both Home and the
     /// side menu, which leaves Search as the only way to it.
     static func reachabilityNote(isOnHome: Bool, isInSideMenu: Bool) -> String? {
-        isOnHome || isInSideMenu ? nil : "Only reachable from Search"
+        isOnHome || isInSideMenu ? nil : String(localized: "Only reachable from Search")
     }
 
     /// The same footnote for one destination. The Dashboard has no other way
@@ -164,7 +164,7 @@ enum RailOrder {
     static func reachabilityNote(for destination: Destination?, isOnHome: Bool, isInSideMenu: Bool) -> String? {
         if destination == .watchlist || destination == .search || destination == .downloads { return nil }
         guard destination == .dashboard else { return reachabilityNote(isOnHome: isOnHome, isInSideMenu: isInSideMenu) }
-        return isInSideMenu ? nil : "Hidden: the Dashboard has no other way in"
+        return isInSideMenu ? nil : String(localized: "Hidden: the Dashboard has no other way in")
     }
 
     static let searchIcon = "magnifyingglass"

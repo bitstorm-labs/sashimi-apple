@@ -61,8 +61,8 @@ enum SharedListsError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .noEpisodes: return "This show has no episodes to add yet."
-        case .unsupportedType: return "Only movies, shows and episodes can go on a list."
+        case .noEpisodes: return String(localized: "This show has no episodes to add yet.")
+        case .unsupportedType: return String(localized: "Only movies, shows and episodes can go on a list.")
         }
     }
 }

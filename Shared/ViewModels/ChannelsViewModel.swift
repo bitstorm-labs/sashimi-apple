@@ -34,10 +34,10 @@ struct ChannelCard: Identifiable, Equatable {
         guard let end = nowPlaying?.endUtc else { return "" }
         let seconds = max(0, Int(end.timeIntervalSince(date)))
         if seconds >= 3600 {
-            return "\(seconds / 3600)h \((seconds % 3600) / 60)m left"
+            return String(localized: "\(seconds / 3600)h \((seconds % 3600) / 60)m left", comment: "time left in the programme now airing")
         }
-        if seconds >= 60 { return "\(seconds / 60)m left" }
-        return "\(seconds)s left"
+        if seconds >= 60 { return String(localized: "\(seconds / 60)m left", comment: "time left in the programme now airing") }
+        return String(localized: "\(seconds)s left", comment: "time left in the programme now airing")
     }
 }
 

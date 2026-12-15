@@ -121,17 +121,17 @@ struct EpisodeCard: View {
 
     private var episodeAccessibilityLabel: String {
         var parts: [String] = []
-        parts.append("Episode \(episode.indexNumber ?? 0)")
+        parts.append(String(localized: "Episode \(String(episode.indexNumber ?? 0))"))
         parts.append(episode.name)
 
         if episode.userData?.played == true {
-            parts.append("watched")
+            parts.append(String(localized: "watched"))
         } else if episode.progressPercent > 0 {
-            parts.append("\(Int(episode.progressPercent * 100)) percent watched")
+            parts.append(String(localized: "\(Int(episode.progressPercent * 100)) percent watched"))
         }
 
         if isCurrentEpisode {
-            parts.append("now playing")
+            parts.append(String(localized: "now playing"))
         }
 
         return parts.joined(separator: ", ")

@@ -149,9 +149,9 @@ struct ListSpotlightActionButton: View {
     var body: some View {
         switch action {
         case .play(let item):
-            ActionButton(title: "Play", icon: "play.fill", isPrimary: true) { onPlay(item) }
+            ActionButton(title: String(localized: "Play"), icon: "play.fill", isPrimary: true) { onPlay(item) }
         case .request(let target):
-            ActionButton(title: "Request", icon: "arrow.down.circle", isPrimary: true) { onRequest(target) }
+            ActionButton(title: String(localized: "Request"), icon: "arrow.down.circle", isPrimary: true) { onRequest(target) }
         case .signInToRequests:
             ActionButton(title: ListSpotlightText.signInToRequests, icon: "person.crop.circle", isPrimary: true) { onSignIn() }
         case .none:

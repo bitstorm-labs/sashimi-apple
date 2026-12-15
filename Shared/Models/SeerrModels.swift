@@ -51,7 +51,7 @@ struct SeerrUser: Codable, Equatable, Sendable {
                 return candidate
             }
         }
-        return "Seerr user"
+        return String(localized: "Seerr user")
     }
 }
 
@@ -116,7 +116,7 @@ struct SeerrRequestUser: Decodable, Equatable, Sendable {
         for candidate in [displayName, username, plexUsername] {
             if let candidate, !candidate.trimmingCharacters(in: .whitespaces).isEmpty { return candidate }
         }
-        return "User \(id)"
+        return String(localized: "User \(id)")
     }
 
     /// The avatar, resolved against the Seerr server for a server path.

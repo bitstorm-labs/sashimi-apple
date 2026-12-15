@@ -167,7 +167,7 @@ struct TVWrappedSettingsRow: View {
     var body: some View {
         if store.showsEntry, let wrapped = store.wrapped {
             SettingsOptionRow(icon: "sparkles", title: WrappedFormat.entryTitle(year: wrapped.year),
-                              subtitle: "Your year on Sashimi", action: store.openStory)
+                              subtitle: String(localized: "Your year on Sashimi"), action: store.openStory)
         }
     }
 }
@@ -198,7 +198,7 @@ struct TVWrappedDemoRoot: View {
             }
             placeholderRow
             SettingsOptionRow(icon: "sparkles", title: WrappedFormat.entryTitle(year: wrapped.year),
-                              subtitle: "Your year on Sashimi", action: { isStoryPresented = true })
+                              subtitle: String(localized: "Your year on Sashimi"), action: { isStoryPresented = true })
                 .padding(.horizontal, 80)
             Spacer()
         }

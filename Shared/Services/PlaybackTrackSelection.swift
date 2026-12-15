@@ -95,7 +95,7 @@ extension PlaybackSelection {
         if let language = stream.language, !language.isEmpty {
             return Locale.current.localizedString(forLanguageCode: language) ?? language.uppercased()
         }
-        return "Track \(stream.index ?? 0)"
+        return String(localized: "Track \(stream.index ?? 0)")
     }
 
     /// The subtitle index to request: the image stream the session asked for,

@@ -49,7 +49,7 @@ enum DownloadHandOff {
     static func step(quality: DownloadQuality, originalVerified: Bool, freeBytes: Int64) -> DownloadHandOffStep {
         guard freeBytes >= DownloadQueuePolicy.minimumFreeBytes else {
             let available = ByteCountFormatter.string(fromByteCount: freeBytes, countStyle: .file)
-            return .fail("Not enough disk space. Available: \(available)")
+            return .fail(String(localized: "Not enough disk space. Available: \(available)"))
         }
         return quality == .original && !originalVerified ? .checkOriginal : .handOver
     }

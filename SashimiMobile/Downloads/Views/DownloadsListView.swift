@@ -194,7 +194,7 @@ struct DownloadsListView: View {
                         .cardRow()
                     }
                 } header: {
-                    sectionHeader("Active")
+                    sectionHeader(String(localized: "Active"))
                 }
             }
 
@@ -204,7 +204,7 @@ struct DownloadsListView: View {
                         completedGroupRows(group, states: states, lowQualityIDs: Set(lowQuality.map(\.recordID)))
                     }
                 } header: {
-                    sectionHeader("Completed") {
+                    sectionHeader(String(localized: "Completed")) {
                         Button(isEditing ? "Done" : "Edit") {
                             withAnimation {
                                 if isEditing {
@@ -243,7 +243,7 @@ struct DownloadsListView: View {
                         .cardRow()
                     }
                 } header: {
-                    sectionHeader("Failed") {
+                    sectionHeader(String(localized: "Failed")) {
                         Button("Retry All") {
                             Task { await downloadManager.restartAllFailed() }
                         }
@@ -309,8 +309,8 @@ struct DownloadsListView: View {
                 Button {
                     requestRemoval(
                         of: allWatched,
-                        title: "Remove all watched downloads?",
-                        what: "watched download"
+                        title: String(localized: "Remove all watched downloads?"),
+                        what: .watchedDownload
                     )
                 } label: {
                     HStack(spacing: 6) {
@@ -368,8 +368,8 @@ struct DownloadsListView: View {
                 onRemoveWatched: {
                     requestRemoval(
                         of: watched,
-                        title: "Remove watched episodes of \(first.seriesName ?? first.name)?",
-                        what: "watched episode"
+                        title: String(localized: "Remove watched episodes of \(first.seriesName ?? first.name)?"),
+                        what: .watchedEpisode
                     )
                 }
             )
@@ -473,7 +473,7 @@ struct DownloadsListView: View {
             Spacer()
 
             Button(role: .destructive) {
-                requestRemoval(of: selected, title: "Delete selected downloads?", what: "download")
+                requestRemoval(of: selected, title: String(localized: "Delete selected downloads?"), what: .download)
             } label: {
                 Text(selected.isEmpty ? "Delete" : "Delete \(selected.count) (\(Self.bytesText(selected)))")
                     .font(MobileTypography.scaled(15, weight: .semibold))
@@ -519,14 +519,13 @@ struct DownloadsListView: View {
 
     // MARK: - Actions
 
-    private func requestRemoval(of items: [DownloadedItem], title: String, what: String) {
+    private func requestRemoval(of items: [DownloadedItem], title: String, what: DownloadRemovalNoun) {
         guard !items.isEmpty else { return }
-        let count = items.count
-        let noun = count == 1 ? what : "\(what)s"
+        let text = what.text(count: items.count, size: Self.bytesText(items))
         pendingRemoval = RemovalRequest(
             title: title,
-            message: "\(count) \(noun) will be removed from this device, freeing \(Self.bytesText(items)).",
-            confirmLabel: "Delete \(count) \(noun)",
+            message: text.message,
+            confirmLabel: text.confirm,
             items: items.map { (itemId: $0.itemId, serverID: $0.serverID) }
         )
     }

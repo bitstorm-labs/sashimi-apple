@@ -15,13 +15,13 @@ enum PlexError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notSignedIn: return "Sign in with Plex first."
-        case .unauthorized: return "Plex no longer accepts this sign-in. Sign in again."
-        case .network: return "Couldn't reach Plex."
-        case .decoding: return "Plex sent a response Sashimi couldn't read."
-        case .httpStatus(let status): return "Plex answered with status \(status)."
+        case .notSignedIn: return String(localized: "Sign in with Plex first.")
+        case .unauthorized: return String(localized: "Plex no longer accepts this sign-in. Sign in again.")
+        case .network: return String(localized: "Couldn't reach Plex.")
+        case .decoding: return String(localized: "Plex sent a response Sashimi couldn't read.")
+        case .httpStatus(let status): return String(localized: "Plex answered with status \(status).")
         case .remotePlaybackRefused(let message): return message
-        case .unsupported: return "Plex doesn't support this."
+        case .unsupported: return String(localized: "Plex doesn't support this.")
         }
     }
 }

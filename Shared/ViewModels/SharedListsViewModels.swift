@@ -14,14 +14,14 @@ struct ListCard: Identifiable, Hashable {
 
     /// "Public · 12 titles", or "Marge · 18 titles" for someone else's list.
     func subtitle(isOwn: Bool) -> String {
-        let who = isOwn ? (list.isPublic ? "Public" : "Private") : (ownerName ?? "Shared list")
+        let who = isOwn ? (list.isPublic ? String(localized: "Public") : String(localized: "Private")) : (ownerName ?? String(localized: "Shared list"))
         return "\(who) · \(ListText.titles(count))"
     }
 }
 
 enum ListText {
     static func titles(_ count: Int) -> String {
-        count == 1 ? "1 title" : "\(count) titles"
+        count == 1 ? String(localized: "1 title") : String(localized: "\(count) titles")
     }
 
     /// Over a list page's Spotlight: "Picks · 3 titles", or
@@ -30,7 +30,7 @@ enum ListText {
         [listName, isOwn ? nil : ownerName, titles(count)].compactMap { $0 }.joined(separator: " · ")
     }
 
-    static let publicFootnote = "Everyone on the server can find and subscribe to it."
+    static let publicFootnote = String(localized: "Everyone on the server can find and subscribe to it.")
 }
 
 /// The Lists page: your lists and everyone's public ones.
@@ -159,13 +159,19 @@ final class ListDetailViewModel: ObservableObject {
         isLoading = false
     }
 
+    /// Whether the last `toggleSubscription()` failed; the message itself is localized.
+    private(set) var lastToggleFailed = false
+
     /// Returns the message to show.
     func toggleSubscription() async -> String {
         if isSubscribed {
-            return await store.unsubscribe(from: list.id) ? "Unsubscribed" : "Couldn't unsubscribe"
+            let done = await store.unsubscribe(from: list.id)
+            lastToggleFailed = !done
+            return done ? String(localized: "Unsubscribed") : String(localized: "Couldn't unsubscribe")
         }
         let saved = await store.subscribe(to: list, current: contents)
-        return saved ? "Subscribed: it's on your Home screen" : "Couldn't subscribe"
+        lastToggleFailed = !saved
+        return saved ? String(localized: "Subscribed: it's on your Home screen") : String(localized: "Couldn't subscribe")
     }
 
     func rename(to name: String) async -> Bool {
@@ -255,7 +261,7 @@ final class AddToListViewModel: ObservableObject {
 
         var id: String { list.id }
         var detail: String {
-            alreadyOn ? "Already on this list" : "\(list.isPublic ? "Public" : "Private") · \(count)"
+            alreadyOn ? String(localized: "Already on this list") : "\(list.isPublic ? String(localized: "Public") : String(localized: "Private")) · \(count)"
         }
     }
 
@@ -269,7 +275,7 @@ final class AddToListViewModel: ObservableObject {
         let count: Int
         let alreadyOn: Bool
 
-        var detail: String { alreadyOn ? WatchlistText.alreadyOn : "Private · \(count)" }
+        var detail: String { alreadyOn ? WatchlistText.alreadyOn : String(localized: "Private · \(count)") }
     }
 
     let subject: Subject
@@ -277,6 +283,8 @@ final class AddToListViewModel: ObservableObject {
     @Published private(set) var watchlist: WatchlistChoice?
     @Published private(set) var isLoading = true
     @Published private(set) var isWorking = false
+    /// Whether the last add or create put the title on a list; the message itself is localized.
+    private(set) var lastActionSucceeded = false
 
     private let service: SharedListsService
     private let store: WatchlistStore
@@ -300,7 +308,7 @@ final class AddToListViewModel: ObservableObject {
         }
     }
 
-    var title: String { "Add “\(titleName)” to…" }
+    var title: String { String(localized: "Add “\(titleName)” to…") }
 
     /// A Seerr title isn't on the server, so only the Watchlist takes it.
     var offersLists: Bool {
@@ -360,6 +368,9 @@ final class AddToListViewModel: ObservableObject {
         case .seerr(let target, let year): message = await store.add(target, year: year)
         }
         await showWatchlist()
+        // Newly added only, as before (the old check was the "Added" prefix);
+        // "Already on Watchlist" stays an info toast and keeps the sheet open.
+        lastActionSucceeded = message == WatchlistText.added
         return message
     }
 
@@ -370,31 +381,36 @@ final class AddToListViewModel: ObservableObject {
 
     /// Returns the message to show.
     func add(to list: SharedList) async -> String {
+        lastActionSucceeded = false
         guard let libraryItem else { return WatchlistText.onlyWatchlist }
         isWorking = true
         defer { isWorking = false }
         do {
             switch try await service.add(libraryItem, to: list.id) {
-            case .added: return "Added to \(list.name)"
-            case .alreadyOnList: return "Already on \(list.name)"
+            case .added:
+                lastActionSucceeded = true
+                return String(localized: "Added to \(list.name)")
+            case .alreadyOnList: return String(localized: "Already on \(list.name)")
             }
         } catch {
-            return (error as? SharedListsError)?.errorDescription ?? "Couldn't add to \(list.name)"
+            return (error as? SharedListsError)?.errorDescription ?? String(localized: "Couldn't add to \(list.name)")
         }
     }
 
     /// Creates a list with this title on it. Returns the message to show.
     func create(name: String, isPublic: Bool) async -> String {
+        lastActionSucceeded = false
         guard let libraryItem else { return WatchlistText.onlyWatchlist }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "Give the list a name" }
+        guard !trimmed.isEmpty else { return String(localized: "Give the list a name") }
         isWorking = true
         defer { isWorking = false }
         do {
             _ = try await service.create(name: trimmed, isPublic: isPublic, adding: libraryItem)
-            return "Added to \(trimmed)"
+            lastActionSucceeded = true
+            return String(localized: "Added to \(trimmed)")
         } catch {
-            return (error as? SharedListsError)?.errorDescription ?? "Couldn't create the list"
+            return (error as? SharedListsError)?.errorDescription ?? String(localized: "Couldn't create the list")
         }
     }
 }

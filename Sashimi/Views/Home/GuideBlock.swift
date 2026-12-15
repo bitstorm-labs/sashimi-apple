@@ -53,7 +53,7 @@ struct GuideBlock: View {
                 // The card says when it is, not which column it sits in: pages
                 // are turned per row, so "Now / Next / Later" would only be
                 // true on a row's first page.
-                Text(isNow ? "Now · \(remaining) left" : startLabel)
+                Text(isNow ? String(localized: "Now · \(remaining) left") : startLabel)
                     .font(.system(size: 16, weight: isNow ? .semibold : .regular))
                     .foregroundStyle(isNow ? SashimiTheme.accent : SashimiTheme.textTertiary)
                     .lineLimit(1)
@@ -112,12 +112,12 @@ struct GuideBlock: View {
 
     private var remaining: String {
         let minutes = max(1, Int((entry.endUtc.timeIntervalSince(Date()) / 60).rounded(.up)))
-        return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes) min"
+        return minutes >= 60 ? String(localized: "\(minutes / 60)h \(minutes % 60)m") : String(localized: "\(minutes) min")
     }
 
     private var accessibility: String {
         let time = ClockTime.time(entry.startUtc)
-        let when = isNow ? "now airing, \(remaining) left" : "at \(time)"
+        let when = isNow ? String(localized: "now airing, \(remaining) left") : String(localized: "at \(time)")
         return "\(row.channel.name), \(row.title(for: entry)), \(when)"
     }
 }

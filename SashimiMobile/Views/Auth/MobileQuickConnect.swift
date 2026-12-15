@@ -30,22 +30,24 @@ enum MobileQuickConnect {
         init(phase: QuickConnectViewModel.Phase) {
             switch phase {
             case .idle, .requesting:
-                status = "Getting a code…"
+                status = String(localized: "Getting a code…")
             case .waiting(let code):
                 self.code = QuickConnectViewModel.spaced(code)
-                instructions = "On a device that's already signed in, open Jellyfin › Profile › Quick Connect "
-                    + "(in Sashimi: Settings › Sign In a TV) and enter this code."
-                status = "Waiting for approval…"
+                instructions = String(localized: """
+                    On a device that's already signed in, open Jellyfin › Profile › Quick Connect \
+                    (in Sashimi: Settings › Sign In a TV) and enter this code.
+                    """)
+                status = String(localized: "Waiting for approval…")
             case .signingIn, .signedIn:
-                status = "Signing in…"
+                status = String(localized: "Signing in…")
             case .expired:
-                message = "Code expired"
+                message = String(localized: "Code expired")
                 tone = .warning
-                retryTitle = "Get New Code"
+                retryTitle = String(localized: "Get New Code")
             case .failed(let reason):
                 message = reason
                 tone = .error
-                retryTitle = "Try Again"
+                retryTitle = String(localized: "Try Again")
             }
         }
     }

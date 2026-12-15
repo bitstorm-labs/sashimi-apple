@@ -71,6 +71,6 @@ struct SignInChoiceView: View {
 
 /// Settings › Servers › Add Server's choice.
 enum ServerKindText {
-    static let jellyfinServer = "Jellyfin server"
-    static let plexServer = "Plex server"
+    static let jellyfinServer = String(localized: "Jellyfin server")
+    static let plexServer = String(localized: "Plex server")
 }

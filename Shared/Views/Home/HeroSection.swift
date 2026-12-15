@@ -112,16 +112,16 @@ struct HeroSection: View {
         }
 
         if let type = currentItem.type {
-            parts.append(type.rawValue)
+            parts.append(type.displayName)
         }
 
         if let year = currentItem.productionYear {
-            parts.append("from \(year)")
+            parts.append(String(localized: "from \(year)", comment: "accessibility: release year of the featured title"))
         }
 
         if slides.count > 1 {
-            parts.append("Item \(safeIndex + 1) of \(slides.count)")
-            parts.append("Swipe left or right to browse")
+            parts.append(String(localized: "Item \(safeIndex + 1) of \(slides.count)"))
+            parts.append(String(localized: "Swipe left or right to browse"))
         }
 
         return parts.joined(separator: ", ")

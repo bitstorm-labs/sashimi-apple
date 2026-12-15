@@ -155,7 +155,7 @@ struct SeasonDetailView: View {
             }
 
             if let series = model.series {
-                ActionButton(title: "Series", icon: "tv", isPrimary: false) {
+                ActionButton(title: String(localized: "Series"), icon: "tv", isPrimary: false) {
                     showingSeries = series
                 }
             }
@@ -181,8 +181,8 @@ struct SeasonDetailView: View {
             } else if model.episodes.isEmpty {
                 EmptyStateView(
                     icon: "tv",
-                    title: model.loadFailed ? "Couldn't Load Episodes" : "No Episodes",
-                    message: model.loadFailed ? "Check the connection and try again" : "This season has no episodes"
+                    title: model.loadFailed ? String(localized: "Couldn't Load Episodes") : String(localized: "No Episodes"),
+                    message: model.loadFailed ? String(localized: "Check the connection and try again") : String(localized: "This season has no episodes")
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: 220)

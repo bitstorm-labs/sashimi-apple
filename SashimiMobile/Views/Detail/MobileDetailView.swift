@@ -94,7 +94,7 @@ struct MobileDetailView: View {
             parts.append(String(year))
         }
         if !seasons.isEmpty {
-            parts.append(seasons.count == 1 ? "1 Season" : "\(seasons.count) Seasons")
+            parts.append(seasons.count == 1 ? String(localized: "1 Season") : String(localized: "\(seasons.count) Seasons"))
         }
         // Rating shown near the ratings row for series, not the meta text line
         return parts
@@ -110,7 +110,7 @@ struct MobileDetailView: View {
         guard let ticks = item.runTimeTicks, ticks > 0 else { return nil }
         let remaining = ticks - (item.userData?.playbackPositionTicks ?? 0)
         guard remaining > 0 else { return nil }
-        return "Ends at \(ClockTime.time(Date().addingTimeInterval(Double(remaining) / 10_000_000)))"
+        return String(localized: "Ends at \(ClockTime.time(Date().addingTimeInterval(Double(remaining) / 10_000_000)))")
     }
 
     private var isYouTubeChannelEpisode: Bool {
@@ -242,7 +242,7 @@ struct MobileDetailView: View {
         .alert("File Info", isPresented: $showingFileInfo) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text(mediaInfo?.path ?? item.path ?? "Path not available")
+            Text(mediaInfo?.path ?? item.path ?? String(localized: "Path not available"))
         }
         .confirmationDialog("Delete Item", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
@@ -365,7 +365,7 @@ struct MobileDetailView: View {
                 item = fresh
             }
         } catch {
-            adminError = "Failed to refresh metadata: \(error.localizedDescription)"
+            adminError = String(localized: "Failed to refresh metadata: \(error.localizedDescription)")
         }
     }
 
@@ -374,7 +374,7 @@ struct MobileDetailView: View {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             dismiss()
         } catch {
-            adminError = "Failed to delete: \(error.localizedDescription)"
+            adminError = String(localized: "Failed to delete: \(error.localizedDescription)")
         }
     }
 
@@ -758,8 +758,8 @@ struct MobileDetailView: View {
 
     private func formatChannels(_ channels: Int) -> String {
         switch channels {
-        case 1: return "Mono"
-        case 2: return "Stereo"
+        case 1: return String(localized: "Mono")
+        case 2: return String(localized: "Stereo")
         case 6: return "5.1"
         case 8: return "7.1"
         default: return "\(channels)ch"
@@ -788,9 +788,10 @@ struct MobileDetailView: View {
                 // PhoneDetailView already does it this way.
                 let epLabel: String = {
                     if let sNum = nextEp.parentIndexNumber, let eNum = nextEp.indexNumber {
-                        return "\(epHasProgress ? "Resume" : "Play") S\(sNum):E\(eNum)"
+                        return epHasProgress ? String(localized: "Resume S\(String(sNum)):E\(String(eNum))")
+                            : String(localized: "Play S\(String(sNum)):E\(String(eNum))")
                     }
-                    return epHasProgress ? "Resume" : "Play"
+                    return epHasProgress ? String(localized: "Resume") : String(localized: "Play")
                 }()
 
                 Button {
@@ -1184,7 +1185,7 @@ struct MobileDetailView: View {
         seasons = seasonNumbers.map { num in
             BaseItemDto(
                 id: "offline-season-\(num)",
-                name: "Season \(num)",
+                name: String(localized: "Season \(String(num))"),
                 type: .season,
                 seriesName: nil, seriesId: item.id, seasonId: nil, parentId: nil,
                 indexNumber: num, parentIndexNumber: nil, overview: nil, runTimeTicks: nil,
@@ -1442,7 +1443,7 @@ struct MobileDetailView: View {
         let seconds = ticks / 10_000_000
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes) min"
+        return hours > 0 ? String(localized: "\(hours)h \(minutes)m") : String(localized: "\(minutes) min")
     }
 
     private func formatPremiereDate(_ dateStr: String) -> String {

@@ -189,7 +189,7 @@ struct MediaDetailView: View {
         .alert("File Info", isPresented: $showingFileInfo) {
             Button("OK", role: .cancel) { }
         } message: {
-            Text(mediaInfo?.path ?? "Path not available")
+            Text(mediaInfo?.path ?? String(localized: "Path not available"))
         }
         .confirmationDialog("Delete Item", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {

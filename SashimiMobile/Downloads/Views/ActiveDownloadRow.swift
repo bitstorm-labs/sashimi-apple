@@ -135,11 +135,11 @@ struct ActiveDownloadRow: View {
             let percent = DownloadProgressText.percent(fraction).replacingOccurrences(of: "%", with: " percent")
             return "\(name), \(reason.activeLabel), \(percent)"
         case .preparing:
-            return "\(name), preparing"
+            return String(localized: "\(name), preparing")
         case .downloading(let detail):
-            return "\(name), downloading, \(DownloadProgressText.accessibilityLabel(for: detail))"
+            return String(localized: "\(name), downloading, \(DownloadProgressText.accessibilityLabel(for: detail))")
         case .queued:
-            return "\(name), queued"
+            return String(localized: "\(name), queued")
         }
     }
 }

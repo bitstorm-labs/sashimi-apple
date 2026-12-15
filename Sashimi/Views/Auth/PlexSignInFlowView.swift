@@ -50,7 +50,7 @@ struct PlexSignInFlowView: View {
 
     private var title: String {
         if case .choosing = model.state { return PlexPickerText.title }
-        if let server = model.reauthServer { return "Sign in to \(server.displayName)" }
+        if let server = model.reauthServer { return String(localized: "Sign in to \(server.displayName)") }
         return PlexPickerText.signInWithPlex
     }
 
@@ -65,7 +65,7 @@ struct PlexSignInFlowView: View {
         case .awaitingCode(let code):
             card {
                 PlexCodePanel(code: code)
-                ActionButton(title: "Cancel", icon: "xmark") { close() }
+                ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                     .padding(.top, 10)
             }
         case .idle, .loadingServers, .adding, .done:
@@ -85,10 +85,10 @@ struct PlexSignInFlowView: View {
                     .font(Typography.body)
                     .foregroundStyle(SashimiTheme.warning)
                 HStack(spacing: 30) {
-                    ActionButton(title: "Try Again", icon: "arrow.clockwise", isPrimary: true) {
+                    ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", isPrimary: true) {
                         Task { await model.start() }
                     }
-                    ActionButton(title: "Cancel", icon: "xmark") { close() }
+                    ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                 }
                 .padding(.top, 10)
             }
@@ -119,7 +119,7 @@ struct PlexSignInFlowView: View {
                 }
                 .disabled(model.selected.isEmpty)
                 .focused($buttonFocus, equals: .add)
-                ActionButton(title: "Cancel", icon: "xmark") { close() }
+                ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                     .focused($buttonFocus, equals: .cancel)
             }
             .padding(.top, 10)

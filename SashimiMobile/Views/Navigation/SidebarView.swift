@@ -20,14 +20,14 @@ enum SidebarSelection: Hashable {
 
     var displayName: String {
         switch self {
-        case .home: return "Home"
+        case .home: return String(localized: "Home")
         case .finTV: return "SashimiTV"
-        case .search: return "Search"
-        case .downloads: return "Downloads"
-        case .settings: return "Settings"
-        case .lists: return "Lists"
-        case .requests: return "Requests"
-        case .dashboard: return "Dashboard"
+        case .search: return String(localized: "Search")
+        case .downloads: return String(localized: "Downloads")
+        case .settings: return String(localized: "Settings")
+        case .lists: return String(localized: "Lists")
+        case .requests: return String(localized: "Requests")
+        case .dashboard: return String(localized: "Dashboard")
         case .watchlist: return WatchlistText.name
         case .library(_, let name, _): return name
         }
@@ -39,13 +39,13 @@ enum SidebarSelection: Hashable {
     /// name still says what it is.
     var helpLabel: String {
         let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Library" : name
+        return name.isEmpty ? String(localized: "Library") : name
     }
 
     /// The account button's tooltip: whose account it is and what it does.
     static func accountHelpLabel(userName: String?) -> String {
         let name = userName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "Account and servers" : "\(name) — Switch server"
+        return name.isEmpty ? String(localized: "Account and servers") : String(localized: "\(name) — Switch server")
     }
 
     /// The menu entry a user can hide (#753); nil for the ones always shown.
@@ -314,7 +314,7 @@ struct MainNavigationView: View {
                 userAvatarView
                 if showsName {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sessionManager.currentUser?.name ?? "Account")
+                        Text(sessionManager.currentUser?.name ?? String(localized: "Account"))
                             .font(MobileTypography.scaled(16, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")

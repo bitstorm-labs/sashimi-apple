@@ -42,8 +42,12 @@ struct DownloadActivityRing: View {
     }
 
     private var accessibilityText: String {
-        let noun = snapshot.activeCount == 1 ? "download" : "downloads"
-        guard let progress = snapshot.progress else { return "\(snapshot.activeCount) \(noun) in progress" }
-        return "\(snapshot.activeCount) \(noun) in progress, \(Int(progress * 100)) percent"
+        let count = snapshot.activeCount
+        guard let progress = snapshot.progress else {
+            return count == 1 ? String(localized: "1 download in progress") : String(localized: "\(count) downloads in progress")
+        }
+        let percent = Int(progress * 100)
+        return count == 1 ? String(localized: "1 download in progress, \(percent) percent")
+            : String(localized: "\(count) downloads in progress, \(percent) percent")
     }
 }

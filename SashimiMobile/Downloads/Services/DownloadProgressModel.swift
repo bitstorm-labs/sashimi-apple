@@ -249,7 +249,8 @@ enum DownloadProgressText {
     static func bytes(_ display: DownloadProgressDisplay) -> String {
         let received = byteCount(display.receivedBytes)
         guard let total = display.totalBytes else { return received }
-        return "\(received) of \(display.isEstimated ? "~" : "")\(byteCount(total))"
+        let size = byteCount(total)
+        return display.isEstimated ? String(localized: "\(received) of ~\(size)") : String(localized: "\(received) of \(size)")
     }
 
     /// "3.1 MB/s", "640 KB/s"
@@ -265,13 +266,13 @@ enum DownloadProgressText {
     static func timeLeft(seconds: Double?) -> String? {
         guard let seconds, seconds.isFinite, seconds >= 0,
               seconds <= DownloadProgressDetail.maximumSecondsRemaining else { return nil }
-        if seconds < 60 { return "less than a minute left" }
+        if seconds < 60 { return String(localized: "less than a minute left") }
         let minutes = Int((seconds / 60).rounded(.up))
-        if minutes < 60 { return "about \(minutes) min left" }
+        if minutes < 60 { return String(localized: "about \(minutes) min left") }
         let rounded = Int((Double(minutes) / 5).rounded()) * 5
         let hours = rounded / 60
         let remainder = rounded % 60
-        return remainder == 0 ? "about \(hours) hr left" : "about \(hours) hr \(remainder) min left"
+        return remainder == 0 ? String(localized: "about \(hours) hr left") : String(localized: "about \(hours) hr \(remainder) min left")
     }
 
     /// The status line from fullest to shortest. The row shows the first one
@@ -306,9 +307,11 @@ enum DownloadProgressText {
         }
         let received = byteCount(detail.display.receivedBytes)
         if let total = detail.display.totalBytes {
-            parts.append("\(received) of \(detail.display.isEstimated ? "about " : "")\(byteCount(total))")
+            let size = byteCount(total)
+            parts.append(detail.display.isEstimated
+                ? String(localized: "\(received) of about \(size)") : String(localized: "\(received) of \(size)"))
         } else {
-            parts.append("\(received) downloaded")
+            parts.append(String(localized: "\(received) downloaded"))
         }
         if let speed = detail.bytesPerSecond {
             parts.append(self.speed(speed).replacingOccurrences(of: "/s", with: " per second"))

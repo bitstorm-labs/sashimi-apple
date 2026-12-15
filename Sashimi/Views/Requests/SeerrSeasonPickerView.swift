@@ -21,7 +21,7 @@ struct SeerrSeasonPickerView: View {
                 VStack(spacing: 12) {
                     if plan.partialRequestsEnabled, plan.missing.count > 1 {
                         SeasonPickRow(
-                            title: "All missing seasons",
+                            title: String(localized: "All missing seasons"),
                             detail: "\(plan.missing.count)",
                             isOn: plan.allMissingSelected,
                             isPickable: true
@@ -35,7 +35,7 @@ struct SeerrSeasonPickerView: View {
                             detail: row.detail,
                             isOn: row.seasons.allSatisfy(plan.selected.contains),
                             isPickable: row.isPickable,
-                            isOnServer: row.detail == "On server"
+                            isOnServer: row.isOnServer
                         ) {
                             row.seasons.forEach { plan.toggle($0) }
                         }
@@ -57,7 +57,7 @@ struct SeerrSeasonPickerView: View {
                     onRequest(plan)
                 }
                 .disabled(plan.requestSeasons.isEmpty)
-                ActionButton(title: "Cancel", icon: "xmark", action: onCancel)
+                ActionButton(title: String(localized: "Cancel"), icon: "xmark", action: onCancel)
             }
             .padding(.top, 10)
             .focusSection()

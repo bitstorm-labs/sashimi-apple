@@ -22,7 +22,7 @@ final class QuickConnectApprovalViewModel: ObservableObject {
     }
 
     static let codeLength = 6
-    static let notFoundMessage = "Code not found or expired"
+    static let notFoundMessage = String(localized: "Code not found or expired")
 
     /// Digits only, at most six; editing after a result starts over.
     @Published var code = "" {
@@ -80,7 +80,7 @@ final class QuickConnectApprovalViewModel: ObservableObject {
              JellyfinError.httpError(statusCode: 500):
             return notFoundMessage
         case JellyfinError.invalidCredentials:
-            return "The server refused the approval. Quick Connect may be turned off."
+            return String(localized: "The server refused the approval. Quick Connect may be turned off.")
         default:
             return SignInFailure.message(for: error) ?? error.localizedDescription
         }

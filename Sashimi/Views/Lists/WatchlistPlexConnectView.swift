@@ -52,7 +52,7 @@ struct WatchlistPlexConnectView: View {
         case .awaitingPlex(let code):
             card {
                 PlexCodePanel(code: code)
-                ActionButton(title: "Cancel", icon: "xmark") { close() }
+                ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                     .padding(.top, 10)
             }
         case .idle, .linking, .linked:
@@ -94,10 +94,10 @@ struct WatchlistPlexConnectView: View {
                     .font(Typography.body)
                     .foregroundStyle(SashimiTheme.warning)
                 HStack(spacing: 30) {
-                    ActionButton(title: "Try Again", icon: "arrow.clockwise", isPrimary: true) {
+                    ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", isPrimary: true) {
                         model.startCodeFlow()
                     }
-                    ActionButton(title: "Cancel", icon: "xmark") { close() }
+                    ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                 }
                 .padding(.top, 10)
             }

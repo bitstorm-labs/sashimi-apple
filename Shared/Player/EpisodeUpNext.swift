@@ -237,16 +237,16 @@ struct EpisodeUpNext: Equatable {
 
     var eyebrow: String {
         switch kind {
-        case .nextEpisode, .lookupFailed: return "UP NEXT"
-        case .finalEpisode: return isYouTube ? "ALL CAUGHT UP" : "SERIES COMPLETE"
+        case .nextEpisode, .lookupFailed: return String(localized: "UP NEXT")
+        case .finalEpisode: return isYouTube ? String(localized: "ALL CAUGHT UP") : String(localized: "SERIES COMPLETE")
         }
     }
 
     var title: String {
         switch kind {
         case .nextEpisode: return episode?.name ?? ""
-        case .finalEpisode: return isYouTube ? "You're all caught up" : "There are no more episodes"
-        case .lookupFailed: return isYouTube ? "Next video unavailable" : "Next episode unavailable"
+        case .finalEpisode: return isYouTube ? String(localized: "You're all caught up") : String(localized: "There are no more episodes")
+        case .lookupFailed: return isYouTube ? String(localized: "Next video unavailable") : String(localized: "Next episode unavailable")
         }
     }
 
@@ -268,7 +268,7 @@ struct EpisodeUpNext: Equatable {
     var runtimeText: String? {
         guard let ticks = episode?.runTimeTicks else { return nil }
         let minutes = Int((Double(ticks) / 10_000_000 / 60).rounded())
-        return minutes > 0 ? "\(minutes) min" : nil
+        return minutes > 0 ? String(localized: "\(minutes) min", comment: "runtime in minutes") : nil
     }
 
     /// The community (TMDb) rating, when the viewer shows review ratings.
@@ -284,14 +284,14 @@ struct EpisodeUpNext: Equatable {
             return overview?.isEmpty == false ? overview : nil
         case .finalEpisode:
             if isYouTube {
-                return "You've watched the latest from \(finishedItem.seriesName ?? "this channel")."
+                return String(localized: "You've watched the latest from \(finishedItem.seriesName ?? String(localized: "this channel")).")
             }
-            return "You've finished \(finishedItem.seriesName ?? "this series")."
+            return String(localized: "You've finished \(finishedItem.seriesName ?? String(localized: "this series")).")
         case .lookupFailed:
             if isYouTube {
-                return "The next video couldn't be loaded. Try again later or replay this video."
+                return String(localized: "The next video couldn't be loaded. Try again later or replay this video.")
             }
-            return "The next episode couldn't be loaded. Try again later or replay this episode."
+            return String(localized: "The next episode couldn't be loaded. Try again later or replay this episode.")
         }
     }
 

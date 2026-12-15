@@ -177,7 +177,9 @@ struct SashimiTitleSearchIntent: AppIntent {
         return .result(
             value: entities,
             dialog: IntentDialog(
-                full: "Sashimi found \(entities.count) title\(entities.count == 1 ? "" : "s") for \(query).",
+                full: entities.count == 1
+                    ? "Sashimi found 1 title for \(query)."
+                    : "Sashimi found \(entities.count) titles for \(query).",
                 supporting: "Choose a title to open it in Sashimi."
             ),
             snippetIntent: SashimiSearchResultsSnippetIntent(results: entities)

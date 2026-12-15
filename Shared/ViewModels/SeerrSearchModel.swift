@@ -47,7 +47,7 @@ final class SeerrSearchModel: ObservableObject {
 
     var isVisible: Bool { session.isActive && !items.isEmpty }
 
-    var sectionTitle: String { "Not in your library · from \(session.applicationTitle)" }
+    var sectionTitle: String { String(localized: "Not in your library · from \(session.applicationTitle)") }
 
     /// `library` is what the library row is showing for the same query, so
     /// nothing appears in both.

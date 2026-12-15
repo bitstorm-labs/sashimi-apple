@@ -198,7 +198,7 @@ struct PhoneDetailView: View {
         .alert("File Info", isPresented: $showingFileInfo) {
             Button("OK", role: .cancel) { }
         } message: {
-            let filePath = mediaInfo?.path ?? item.path ?? "Path not available"
+            let filePath = mediaInfo?.path ?? item.path ?? String(localized: "Path not available")
             Text(filePath)
         }
         .confirmationDialog("Delete Item", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {
@@ -332,7 +332,7 @@ struct PhoneDetailView: View {
                 item = fresh
             }
         } catch {
-            adminError = "Failed to refresh metadata: \(error.localizedDescription)"
+            adminError = String(localized: "Failed to refresh metadata: \(error.localizedDescription)")
         }
     }
 
@@ -341,7 +341,7 @@ struct PhoneDetailView: View {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             dismiss()
         } catch {
-            adminError = "Failed to delete: \(error.localizedDescription)"
+            adminError = String(localized: "Failed to delete: \(error.localizedDescription)")
         }
     }
 
@@ -561,7 +561,7 @@ struct PhoneDetailView: View {
         guard let ticks = item.runTimeTicks, ticks > 0 else { return nil }
         let remaining = ticks - (item.userData?.playbackPositionTicks ?? 0)
         guard remaining > 0 else { return nil }
-        return "Ends at \(ClockTime.time(Date().addingTimeInterval(Double(remaining) / 10_000_000)))"
+        return String(localized: "Ends at \(ClockTime.time(Date().addingTimeInterval(Double(remaining) / 10_000_000)))")
     }
 
     // MARK: - Metadata Row
@@ -818,14 +818,14 @@ struct PhoneDetailView: View {
                 .layoutPriority(1)
             }
         case .startOver:
-            iconButton("arrow.counterclockwise", label: "Start Over") {
+            iconButton("arrow.counterclockwise", label: String(localized: "Start Over")) {
                 DetailAmbience.stopForPlayback()
                 startOverItem = playItem
             }
         case .shuffle:
-            iconButton("shuffle", label: "Shuffle") { Task { await shuffleEpisode() } }
+            iconButton("shuffle", label: String(localized: "Shuffle")) { Task { await shuffleEpisode() } }
         case .trailer:
-            iconButton("film", label: "Play Trailer") { Task { await playLocalTrailer() } }
+            iconButton("film", label: String(localized: "Play Trailer")) { Task { await playLocalTrailer() } }
         case .watched:
             Button {
                 Task { await toggleWatched() }
@@ -840,7 +840,7 @@ struct PhoneDetailView: View {
         case .download:
             downloadButton
         case .addToList:
-            iconButton("text.badge.plus", label: "Add to List") { showingAddToList = true }
+            iconButton("text.badge.plus", label: String(localized: "Add to List")) { showingAddToList = true }
         case .more:
             overflowMenu
         }
@@ -862,11 +862,11 @@ struct PhoneDetailView: View {
     }
 
     private func playLabel(for playItem: BaseItemDto) -> String {
-        let verb = playHasProgress ? "Resume" : "Play"
         if isSeries, let sNum = playItem.parentIndexNumber, let eNum = playItem.indexNumber {
-            return "\(verb) S\(sNum):E\(eNum)"
+            return playHasProgress ? String(localized: "Resume S\(String(sNum)):E\(String(eNum))")
+                : String(localized: "Play S\(String(sNum)):E\(String(eNum))")
         }
-        return verb
+        return playHasProgress ? String(localized: "Resume") : String(localized: "Play")
     }
 
     private func iconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
@@ -1077,7 +1077,7 @@ struct PhoneDetailView: View {
         let seasonNumbers = Array(Set(downloaded.compactMap { $0.seasonNumber })).sorted()
         seasons = seasonNumbers.map { num in
             BaseItemDto(
-                id: "offline-season-\(num)", name: "Season \(num)", type: .season,
+                id: "offline-season-\(num)", name: String(localized: "Season \(String(num))"), type: .season,
                 seriesName: nil, seriesId: item.id, seasonId: nil, parentId: nil,
                 indexNumber: num, parentIndexNumber: nil, overview: nil, runTimeTicks: nil,
                 userData: nil, imageTags: nil, backdropImageTags: nil, parentBackdropImageTags: nil,
@@ -1285,7 +1285,7 @@ struct PhoneDetailView: View {
         let seconds = ticks / 10_000_000
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes) min"
+        return hours > 0 ? String(localized: "\(hours)h \(minutes)m") : String(localized: "\(minutes) min")
     }
 
     private func formatCodec(_ codec: String) -> String {
@@ -1306,8 +1306,8 @@ struct PhoneDetailView: View {
 
     private func formatChannels(_ channels: Int) -> String {
         switch channels {
-        case 1: return "Mono"
-        case 2: return "Stereo"
+        case 1: return String(localized: "Mono")
+        case 2: return String(localized: "Stereo")
         case 6: return "5.1"
         case 8: return "7.1"
         default: return "\(channels)ch"

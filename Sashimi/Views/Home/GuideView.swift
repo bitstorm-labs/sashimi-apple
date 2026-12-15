@@ -215,7 +215,7 @@ struct GuideView: View {
         let chips = GuideJump.chips(now: minute)
         return HStack(spacing: 10) {
             ForEach(chips) { chip in
-                GuideChip(label: chip.label, selected: (jump ?? "Now") == chip.id) {
+                GuideChip(label: chip.label, selected: jump == nil ? chip.kind == .now : jump == chip.id) {
                     jump = chip.kind == .now ? nil : chip.id
                     turnAllRows(to: chip)
                 }

@@ -30,19 +30,19 @@ enum SessionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .credentialStorageFailed:
-            return "Could not save credentials securely. Please try signing in again."
+            return String(localized: "Could not save credentials securely. Please try signing in again.")
         case .duplicateServer:
-            return "That server and user are already added."
+            return String(localized: "That server and user are already added.")
         case .passwordRequiredForConnectionChange:
-            return "Enter the password to verify the updated server connection."
+            return String(localized: "Enter the password to verify the updated server connection.")
         case .serverNotFound:
-            return "That saved server is no longer available."
+            return String(localized: "That saved server is no longer available.")
         case .invalidServerURL:
-            return "Enter a valid http:// or https:// server address."
+            return String(localized: "Enter a valid http:// or https:// server address.")
         case .invalidUsername:
-            return "Enter a username."
+            return String(localized: "Enter a username.")
         case .serverNotEditable:
-            return "This Plex server can't be edited. Remove it and add it again from Plex."
+            return String(localized: "This Plex server can't be edited. Remove it and add it again from Plex.")
         }
     }
 }

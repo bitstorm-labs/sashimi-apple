@@ -17,9 +17,9 @@ enum VideoViewMode: String, CaseIterable, Identifiable, Sendable {
 
     var displayName: String {
         switch self {
-        case .normal: return "Normal"
-        case .zoom: return "Zoom"
-        case .stretch: return "Stretch"
+        case .normal: return String(localized: "Normal")
+        case .zoom: return String(localized: "Zoom")
+        case .stretch: return String(localized: "Stretch")
         }
     }
 

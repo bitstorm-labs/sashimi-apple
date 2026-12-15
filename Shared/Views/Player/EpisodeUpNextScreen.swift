@@ -227,7 +227,7 @@ struct EpisodeUpNextScreen: View {
                             .foregroundStyle(.white)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(String(format: "TMDB rating %.1f", rating))
+                    .accessibilityLabel(String(localized: "TMDB rating \(String(format: "%.1f", rating))"))
                 }
             }
         }
@@ -369,8 +369,8 @@ extension EpisodeUpNextScreen {
         guard action == .play else { return action.title }
         let episode = [upNext.episodeLabel, upNext.episode?.name].compactMap { $0 }.joined(separator: " ")
         if let seconds = upNext.displayedSeconds(at: Date()) {
-            return "Play \(episode), starts in \(seconds) seconds"
+            return String(localized: "Play \(episode), starts in \(seconds) seconds")
         }
-        return "Play \(episode)"
+        return String(localized: "Play \(episode)")
     }
 }

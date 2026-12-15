@@ -119,9 +119,9 @@ struct MobileContinueWatchingCard: View {
         let minutes = (seconds % 3600) / 60
 
         if hours > 0 {
-            return "\(hours)h \(minutes)m left"
+            return String(localized: "\(hours)h \(minutes)m left")
         }
-        return "\(minutes)m left"
+        return String(localized: "\(minutes)m left")
     }
 
     var body: some View {
@@ -263,7 +263,7 @@ struct MobileContinueWatchingRow<Destination: View>: View {
     let destination: (BaseItemDto) -> Destination
 
     init(
-        title: String = "Continue Watching",
+        title: String = String(localized: "Continue Watching"),
         items: [BaseItemDto],
         libraryNames: [String: String]? = nil,
         cardWidth: CGFloat = MobileSizing.homeContinueWatchingWidth,

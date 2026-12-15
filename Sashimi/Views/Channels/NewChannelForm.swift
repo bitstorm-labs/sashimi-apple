@@ -21,8 +21,8 @@ struct NewChannelForm: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 36) {
                 ChannelScreenHeader(
-                    title: "New Channel",
-                    subtitle: "Dayparts, seasons and genre rules can be added later in the Jellyfin dashboard."
+                    title: String(localized: "New Channel"),
+                    subtitle: String(localized: "Dayparts, seasons and genre rules can be added later in the Jellyfin dashboard.")
                 )
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -56,8 +56,8 @@ struct NewChannelForm: View {
                 }
 
                 HStack(spacing: 30) {
-                    ActionButton(title: "Cancel", icon: "xmark") { onFinish(nil) }
-                    ActionButton(title: model.isWorking ? "Creating…" : "Create", icon: "plus", isPrimary: true) {
+                    ActionButton(title: String(localized: "Cancel"), icon: "xmark") { onFinish(nil) }
+                    ActionButton(title: model.isWorking ? String(localized: "Creating…") : String(localized: "Create"), icon: "plus", isPrimary: true) {
                         create()
                     }
                     .disabled(!canCreate)
@@ -86,7 +86,7 @@ struct NewChannelForm: View {
     private func create() {
         Task {
             if let created = await model.createChannel(name: name, logo: logo, seedItemId: seed?.itemId) {
-                ToastManager.shared.show("Created \(created.name)", type: .success)
+                ToastManager.shared.show(String(localized: "Created \(created.name)"), type: .success)
                 onFinish(created)
             }
         }

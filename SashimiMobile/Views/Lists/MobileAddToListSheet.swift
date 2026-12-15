@@ -111,7 +111,7 @@ struct MobileAddToListSheet: View {
         Task {
             let result = await model.addToWatchlist()
             message = result
-            if result.hasPrefix("Added") {
+            if model.lastActionSucceeded {
                 try? await Task.sleep(for: .seconds(0.8))
                 dismiss()
             }
@@ -120,13 +120,13 @@ struct MobileAddToListSheet: View {
 
     private func add(to choice: AddToListViewModel.Choice) {
         guard !choice.alreadyOn else {
-            message = "Already on \(choice.list.name)"
+            message = String(localized: "Already on \(choice.list.name)")
             return
         }
         Task {
             let result = await model.add(to: choice.list)
             message = result
-            if result.hasPrefix("Added") {
+            if model.lastActionSucceeded {
                 try? await Task.sleep(for: .seconds(0.8))
                 dismiss()
             }
@@ -137,7 +137,7 @@ struct MobileAddToListSheet: View {
         Task {
             let result = await model.create(name: newName, isPublic: isPublic)
             message = result
-            if result.hasPrefix("Added") {
+            if model.lastActionSucceeded {
                 try? await Task.sleep(for: .seconds(0.8))
                 dismiss()
             }

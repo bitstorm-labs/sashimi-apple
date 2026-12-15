@@ -275,7 +275,7 @@ final class SeerrSession: ObservableObject {
             state = .awaitingPlex(code: pin.code)
             return pin
         } catch {
-            errorMessage = "Couldn't start Plex sign-in. \(error.localizedDescription)"
+            errorMessage = String(localized: "Couldn't start Plex sign-in. \(error.localizedDescription)")
             return nil
         }
     }
@@ -300,7 +300,7 @@ final class SeerrSession: ObservableObject {
         if Task.isCancelled { return }
         if state == .awaitingPlex(code: pin.code) {
             state = .notConfigured
-            errorMessage = "The Plex code expired. Try again."
+            errorMessage = String(localized: "The Plex code expired. Try again.")
         }
     }
 
@@ -363,7 +363,7 @@ final class SeerrSession: ObservableObject {
         } catch {
             state = .notConfigured
             errorMessage = (error as? SeerrError) == .invalidCredentials
-                ? "That Plex account doesn't have access to \(applicationTitle)."
+                ? String(localized: "That Plex account doesn't have access to \(applicationTitle).")
                 : error.localizedDescription
         }
     }

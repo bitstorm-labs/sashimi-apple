@@ -10,13 +10,13 @@ final class EpisodeNavigationViewController: UIViewController {
         didSet { settingsButton.menu = settingsMenu }
     }
 
-    private let settingsButton = EpisodeNavigationViewController.makeButton(title: "Settings", imageName: "gearshape")
+    private let settingsButton = EpisodeNavigationViewController.makeButton(title: String(localized: "Settings"), imageName: "gearshape")
 
-    private let previousButton = EpisodeNavigationViewController.makeTransportButton(title: "Previous Episode", imageName: "backward.fill")
-    private let skipBackwardButton = EpisodeNavigationViewController.makeTransportButton(title: "Skip Backward", imageName: "gobackward.10")
-    private let playPauseButton = EpisodeNavigationViewController.makeTransportButton(title: "Play/Pause", imageName: "pause.fill")
-    private let skipForwardButton = EpisodeNavigationViewController.makeTransportButton(title: "Skip Forward", imageName: "goforward.10")
-    private let nextButton = EpisodeNavigationViewController.makeTransportButton(title: "Next Episode", imageName: "forward.fill")
+    private let previousButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Previous Episode"), imageName: "backward.fill")
+    private let skipBackwardButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Skip Backward"), imageName: "gobackward.10")
+    private let playPauseButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Play/Pause"), imageName: "pause.fill")
+    private let skipForwardButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Skip Forward"), imageName: "goforward.10")
+    private let nextButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Next Episode"), imageName: "forward.fill")
     private let controls = UIStackView()
     private let settingsFocusGuide = UIFocusGuide()
     private weak var player: AVPlayer?

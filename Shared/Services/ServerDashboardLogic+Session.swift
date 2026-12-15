@@ -4,9 +4,9 @@ extension PlayMode {
     /// The mode in words, as Details shows it.
     var title: String {
         switch self {
-        case .directPlay: return "Direct play"
-        case .convertingAudio: return "Converting audio"
-        case .convertingVideo: return "Converting video"
+        case .directPlay: return String(localized: "Direct play")
+        case .convertingAudio: return String(localized: "Converting audio")
+        case .convertingVideo: return String(localized: "Converting video")
         }
     }
 }
@@ -31,24 +31,24 @@ extension ServerDashboardLogic {
         let item = session.nowPlayingItem
         let video = item?.mediaStreams.first { $0.type == "Video" }
         var rows: [(String, String?)] = [
-            ("Viewer", session.userName),
-            ("Device", session.deviceName),
-            ("App", [session.client, session.applicationVersion].compactMap { $0 }.joined(separator: " ")),
-            ("Playing", item?.displayTitle),
-            ("Progress", progressText(positionTicks: session.playState?.positionTicks, runTimeTicks: item?.runTimeTicks)),
-            ("Play mode", playMode(info).title),
-            ("Why", plainReasons(info?.transcodeReasons ?? []).joined(separator: ", ")),
-            ("Source video", video?.displayTitle ?? resolutionLabel(width: video?.width, height: video?.height)),
-            ("Source audio", selectedAudioTitle(session))
+            (String(localized: "Viewer", comment: "stream details label"), session.userName),
+            (String(localized: "Device", comment: "stream details label"), session.deviceName),
+            (String(localized: "App", comment: "stream details label"), [session.client, session.applicationVersion].compactMap { $0 }.joined(separator: " ")),
+            (String(localized: "Playing", comment: "stream details label"), item?.displayTitle),
+            (String(localized: "Progress", comment: "stream details label"), progressText(positionTicks: session.playState?.positionTicks, runTimeTicks: item?.runTimeTicks)),
+            (String(localized: "Play mode", comment: "stream details label"), playMode(info).title),
+            (String(localized: "Why", comment: "stream details label"), plainReasons(info?.transcodeReasons ?? []).joined(separator: ", ")),
+            (String(localized: "Source video", comment: "stream details label"), video?.displayTitle ?? resolutionLabel(width: video?.width, height: video?.height)),
+            (String(localized: "Source audio", comment: "stream details label"), selectedAudioTitle(session))
         ]
         if let info {
             let sent = [info.container, info.videoCodec, info.audioCodec].compactMap { $0?.uppercased() }
-            rows.append(("Sent as", sent.joined(separator: " · ")))
+            rows.append((String(localized: "Sent as", comment: "stream details label"), sent.joined(separator: " · ")))
             if playMode(info) == .convertingVideo, let type = info.hardwareAccelerationType, !type.isEmpty, type != "none" {
-                rows.append(("Hardware", accelerationName(type)))
+                rows.append((String(localized: "Hardware", comment: "stream details label"), accelerationName(type)))
             }
         }
-        rows.append(("Bitrate", bitrate(of: session).map(formatBitrate)))
+        rows.append((String(localized: "Bitrate", comment: "stream details label"), bitrate(of: session).map(formatBitrate)))
         return rows.compactMap { label, value in
             guard let value, !value.isEmpty else { return nil }
             return DashboardDetailRow(label: label, value: redactIPs(value))

@@ -353,10 +353,11 @@ final class DownloadManager: NSObject, ObservableObject {
             allowCellular: DownloadNetworkPolicy.allowsCellular,
             network: .current
         )
-        let subject = count == 1 ? "Will download" : "\(count) episodes will download"
         switch reason {
-        case .cellular: toastMessage = "\(subject) on Wi-Fi"
-        case .lowDataMode: toastMessage = "\(subject) when Low Data Mode is off"
+        case .cellular: toastMessage = count == 1 ? String(localized: "Will download on Wi-Fi")
+            : String(localized: "\(count) episodes will download on Wi-Fi")
+        case .lowDataMode: toastMessage = count == 1 ? String(localized: "Will download when Low Data Mode is off")
+            : String(localized: "\(count) episodes will download when Low Data Mode is off")
         case .offline, nil: break
         }
     }
@@ -538,7 +539,7 @@ final class DownloadManager: NSObject, ObservableObject {
                   accessToken: context.token
               ) else {
             // No server or token for it: retrying can't help until sign-in.
-            markFailed(itemId: itemId, serverID: serverID, message: "Could not build download URL", kind: .permanent)
+            markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Could not build download URL"), kind: .permanent)
             return
         }
         // Per task: each request carries the cellular / Low Data Mode rule
@@ -554,7 +555,7 @@ final class DownloadManager: NSObject, ObservableObject {
             markFailed(
                 itemId: itemId,
                 serverID: serverID,
-                message: "Could not create directory: \(error.localizedDescription)",
+                message: String(localized: "Could not create directory: \(error.localizedDescription)"),
                 kind: DownloadRetryPolicy.classify(error: error)
             )
             return
@@ -747,7 +748,7 @@ final class DownloadManager: NSObject, ObservableObject {
             retryStore.clear(itemId: item.itemId, serverID: item.serverID)
         }
         stateVersion += 1
-        toastMessage = "Deleted \(items.count) download\(items.count == 1 ? "" : "s")"
+        toastMessage = items.count == 1 ? String(localized: "Deleted 1 download") : String(localized: "Deleted \(items.count) downloads")
     }
 
     /// Called once the player is gone, for each downloaded item it played:
@@ -785,7 +786,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
         await cancelDownload(itemId: itemId, serverID: recordServerID)
         stateVersion += 1
-        toastMessage = "Deleted \(name) after watching"
+        toastMessage = String(localized: "Deleted \(name) after watching")
 
         if let report, let client = SessionManager.shared.makeClient(for: report.serverID) {
             Task { await PlaybackReportDelivery.shared.deliver(report, using: client) }
@@ -870,7 +871,7 @@ final class DownloadManager: NSObject, ObservableObject {
         for item in items {
             await retryDownload(itemId: item.itemId, serverID: item.serverID, userInitiated: true)
         }
-        toastMessage = items.count == 1 ? "Downloading again" : "Downloading \(items.count) items again"
+        toastMessage = items.count == 1 ? String(localized: "Downloading again") : String(localized: "Downloading \(items.count) items again")
     }
 
     // MARK: - Failure and automatic retry
@@ -1100,7 +1101,8 @@ final class DownloadManager: NSObject, ObservableObject {
         inserted.forEach { retryStore.clear(itemId: $0.id, serverID: serverID) }
 
         stateVersion += 1
-        toastMessage = "Downloading \(insertedCount) episode\(insertedCount == 1 ? "" : "s")..."
+        toastMessage = insertedCount == 1 ? String(localized: "Downloading 1 episode...")
+            : String(localized: "Downloading \(insertedCount) episodes...")
         announceIfWaitingForNetwork(count: insertedCount)
         handOffPending()
     }
@@ -1547,7 +1549,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 self.markFailed(
                     itemId: itemId,
                     serverID: serverID,
-                    message: "Server returned HTTP \(http.statusCode)",
+                    message: String(localized: "Server returned HTTP \(http.statusCode)"),
                     kind: DownloadRetryPolicy.classify(httpStatusCode: http.statusCode)
                 )
                 let key = self.downloadKey(itemId: itemId, serverID: serverID)
@@ -1576,7 +1578,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 self.markFailed(
                     itemId: itemId,
                     serverID: serverID,
-                    message: "File move failed: \(moveError.localizedDescription)",
+                    message: String(localized: "File move failed: \(moveError.localizedDescription)"),
                     kind: DownloadRetryPolicy.classify(error: moveError)
                 )
             } else {

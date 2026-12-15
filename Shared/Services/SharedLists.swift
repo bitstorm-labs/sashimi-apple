@@ -228,9 +228,9 @@ enum SharedLists {
 
     /// A subscribed list's home row title. Your own list never names you.
     static func rowTitle(listName: String, ownerName: String?, isOwn: Bool) -> String {
-        if isOwn { return "Your list: \(listName)" }
+        if isOwn { return String(localized: "Your list: \(listName)") }
         guard let ownerName, !ownerName.isEmpty else { return listName }
-        return "From \(ownerName): \(listName)"
+        return String(localized: "From \(ownerName): \(listName)")
     }
 
     /// The DisplayPreferences body to post back: what the server stored, with

@@ -94,8 +94,8 @@ extension MediaDetailView {
                 // Empty state when season has no episodes
                 EmptyStateView(
                     icon: "tv",
-                    title: "No Episodes",
-                    message: "This season has no episodes"
+                    title: String(localized: "No Episodes"),
+                    message: String(localized: "This season has no episodes")
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: 280)
@@ -209,7 +209,7 @@ extension MediaDetailView {
             episodes = loaded
         } catch {
             guard selectedSeason?.id == season.id else { return }
-            ToastManager.shared.show("Failed to load episodes")
+            ToastManager.shared.show(String(localized: "Failed to load episodes"))
         }
         guard selectedSeason?.id == season.id else { return }
         isLoadingEpisodes = false

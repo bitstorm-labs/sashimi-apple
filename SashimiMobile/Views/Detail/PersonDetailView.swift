@@ -57,7 +57,7 @@ struct PersonDetailView: View {
                     .font(.system(size: 30, weight: .bold))
                     .foregroundStyle(MobileColors.textPrimary)
 
-                Text(person.displayRole ?? "Cast & Crew")
+                Text(person.displayRole ?? String(localized: "Cast & Crew"))
                     .font(MobileTypography.body)
                     .foregroundStyle(MobileColors.textSecondary)
             }
@@ -208,7 +208,7 @@ private struct PersonFilmographyRow: View {
                         metadataText(String(year))
                     }
                     if let type = item.type {
-                        metadataText(type == .series ? "Show" : type.rawValue)
+                        metadataText(Self.typeLabel(type))
                     }
                     if let officialRating = item.officialRating {
                         metadataText(officialRating)
@@ -256,6 +256,19 @@ private struct PersonFilmographyRow: View {
         .accessibilityHint("Open title details")
     }
 
+    /// The type's name on screen; `rawValue` is the server's identifier, so it is
+    /// only the fallback for types this row never shows.
+    private static func typeLabel(_ type: ItemType) -> String {
+        switch type {
+        case .movie: return String(localized: "Movie")
+        case .series: return String(localized: "Show")
+        case .season: return String(localized: "Season")
+        case .episode: return String(localized: "Episode")
+        case .video: return String(localized: "Video")
+        default: return type.displayName
+        }
+    }
+
     private func metadataText(_ value: String) -> some View {
         Text(value)
             .font(MobileTypography.caption)
@@ -268,7 +281,7 @@ private struct PersonFilmographyRow: View {
             parts.append(String(year))
         }
         if let rating = item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) {
-            parts.append("rating \(String(format: "%.1f", rating))")
+            parts.append(String(localized: "rating \(String(format: "%.1f", rating))"))
         }
         if let quality = item.qualityBadge {
             parts.append(quality)

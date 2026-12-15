@@ -56,7 +56,7 @@ extension MainTabView {
         available: [RailOrder.Destination] = [],
         capabilities: ServerCapabilities = .jellyfin
     ) -> [NavRow] {
-        var rows: [NavRow] = [NavRow(id: .home, title: "Home", icon: "house")]
+        var rows: [NavRow] = [NavRow(id: .home, title: String(localized: "Home"), icon: "house")]
 
         let destinations = RailOrder.destinations(
             rowConfigs: rowConfigs,
@@ -75,22 +75,22 @@ extension MainTabView {
                 let icon = RailOrder.libraryIcon(name: lib.name, collectionType: lib.collectionType)
                 rows.append(NavRow(id: .library(lib.id), title: lib.name, icon: icon))
             case .lists:
-                rows.append(NavRow(id: .lists, title: "Lists", icon: "list.bullet.rectangle"))
+                rows.append(NavRow(id: .lists, title: String(localized: "Lists"), icon: "list.bullet.rectangle"))
             case .requests:
-                rows.append(NavRow(id: .requests, title: "Requests", icon: RailOrder.requestsIcon))
+                rows.append(NavRow(id: .requests, title: String(localized: "Requests"), icon: RailOrder.requestsIcon))
             case .dashboard:
-                rows.append(NavRow(id: .dashboard, title: "Dashboard", icon: RailOrder.dashboardIcon))
+                rows.append(NavRow(id: .dashboard, title: String(localized: "Dashboard"), icon: RailOrder.dashboardIcon))
             case .watchlist:
                 rows.append(NavRow(id: .watchlist, title: WatchlistText.name, icon: RailOrder.watchlistIcon))
             case .search:
-                rows.append(NavRow(id: .search, title: "Search", icon: RailOrder.searchIcon))
+                rows.append(NavRow(id: .search, title: String(localized: "Search"), icon: RailOrder.searchIcon))
             case .downloads:
                 // No Downloads on Apple TV.
                 continue
             }
         }
 
-        rows.append(NavRow(id: .settings, title: "Settings", icon: "gearshape"))
+        rows.append(NavRow(id: .settings, title: String(localized: "Settings"), icon: "gearshape"))
         return rows
     }
 }

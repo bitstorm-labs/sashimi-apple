@@ -62,13 +62,13 @@ struct MobileListDetailView: View {
         }
         .alert("Rename List", isPresented: $renaming) {
             TextField("Name", text: $newName)
-            Button("Rename") { Task { if await model.rename(to: newName) { message = "Renamed" } } }
+            Button("Rename") { Task { if await model.rename(to: newName) { message = String(localized: "Renamed") } } }
             Button("Cancel", role: .cancel) {}
         }
         .alert("Delete “\(model.list.name)”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
                 Task {
-                    if await model.delete() { dismiss() } else { message = "Couldn't delete the list" }
+                    if await model.delete() { dismiss() } else { message = String(localized: "Couldn't delete the list") }
                 }
             }
             Button("Cancel", role: .cancel) {}
@@ -131,7 +131,7 @@ struct MobileListDetailView: View {
             Button {
                 Task {
                     let ok = await model.togglePublic()
-                    message = ok ? (model.list.isPublic ? "Now public" : "Now private") : "Couldn't change it"
+                    message = ok ? (model.list.isPublic ? String(localized: "Now public") : String(localized: "Now private")) : String(localized: "Couldn't change it")
                 }
             } label: {
                 Label(model.list.isPublic ? "Make Private" : "Make Public", systemImage: model.list.isPublic ? "lock" : "person.2")
@@ -215,7 +215,7 @@ struct MobileListDetailView: View {
 
     private func run(_ change: @escaping () async -> Bool) {
         Task {
-            if !(await change()) { message = "Couldn't change the list" }
+            if !(await change()) { message = String(localized: "Couldn't change the list") }
         }
     }
 }

@@ -43,19 +43,19 @@ enum SashimiTitleDiscoveryIntentError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .emptySearchQuery:
-            return "Tell Sashimi which title to search for."
+            return String(localized: "Tell Sashimi which title to search for.")
         case .noSearchResults(let query):
-            return "No Sashimi titles matched \"\(query)\"."
+            return String(localized: "No Sashimi titles matched \"\(query)\".")
         case .noRecentlyAddedTitles:
-            return "Sashimi could not find any recently added titles."
+            return String(localized: "Sashimi could not find any recently added titles.")
         case .signedOut:
-            return "Sign in to a Sashimi server before using title discovery."
+            return String(localized: "Sign in to a Sashimi server before using title discovery.")
         case .defaultServerUnavailable:
-            return "Set up a default Sashimi server before requesting recently added titles."
+            return String(localized: "Set up a default Sashimi server before requesting recently added titles.")
         case .serverUnavailable:
-            return "Sashimi could not reach the requested server."
+            return String(localized: "Sashimi could not reach the requested server.")
         case .serverAuthenticationRequired:
-            return "Sign in to the requested Sashimi server before using it here."
+            return String(localized: "Sign in to the requested Sashimi server before using it here.")
         }
     }
 

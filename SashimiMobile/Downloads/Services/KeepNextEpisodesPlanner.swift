@@ -6,11 +6,11 @@ enum KeepNextEpisodesOption {
 
     /// "Keeping next 3" for the Downloads show header.
     static func keepingTitle(_ count: Int) -> String {
-        "Keeping next \(count)"
+        String(localized: "Keeping next \(count)")
     }
 
     static func countTitle(_ count: Int) -> String {
-        count == 1 ? "Next episode" : "Next \(count) episodes"
+        count == 1 ? String(localized: "Next episode") : String(localized: "Next \(count) episodes")
     }
 }
 

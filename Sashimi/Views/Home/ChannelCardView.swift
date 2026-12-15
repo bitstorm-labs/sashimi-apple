@@ -71,8 +71,8 @@ struct ChannelCard_View: View {
         .disabled(card.isOffAir || isTuning)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(card.isOffAir
-            ? "\(card.channel.name), off air"
-            : "\(card.channel.name), now airing \(title)")
+            ? String(localized: "\(card.channel.name), off air")
+            : String(localized: "\(card.channel.name), now airing \(title)"))
     }
 
     // MARK: - Artwork
@@ -185,7 +185,7 @@ struct ChannelCard_View: View {
                 .lineLimit(1)
 
             if card.isOffAir {
-                Text(card.channel.description ?? "Back later")
+                Text(card.channel.description ?? String(localized: "Back later"))
                     .font(.system(size: 20))
                     .foregroundStyle(SashimiTheme.textSecondary)
                     .lineLimit(2)

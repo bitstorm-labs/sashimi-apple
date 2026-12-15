@@ -17,14 +17,14 @@ enum SeerrError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidServerURL: return "That doesn't look like a server address."
-        case .unauthorized: return "Seerr didn't allow that."
-        case .invalidCredentials: return "That email and password didn't work."
-        case .noSession: return "The server signed in but didn't start a session. Check the server address."
-        case .nothingToRequest: return "Pick at least one season."
+        case .invalidServerURL: return String(localized: "That doesn't look like a server address.")
+        case .unauthorized: return String(localized: "Seerr didn't allow that.")
+        case .invalidCredentials: return String(localized: "That email and password didn't work.")
+        case .noSession: return String(localized: "The server signed in but didn't start a session. Check the server address.")
+        case .nothingToRequest: return String(localized: "Pick at least one season.")
         case .server(_, let message?) where !message.isEmpty: return message
-        case .server(let status, _): return "The request server answered with an error (\(status))."
-        case .decoding: return "The request server sent something unexpected."
+        case .server(let status, _): return String(localized: "The request server answered with an error (\(status)).")
+        case .decoding: return String(localized: "The request server sent something unexpected.")
         case .network(let message): return message
         }
     }
@@ -250,7 +250,7 @@ actor SeerrClient {
             throw CancellationError()
         } catch {
             logger.error("Seerr \(method, privacy: .public) \(path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-            throw SeerrError.network("Couldn't reach the request server.")
+            throw SeerrError.network(String(localized: "Couldn't reach the request server."))
         }
         guard let http = response as? HTTPURLResponse else { throw SeerrError.decoding }
         switch http.statusCode {
@@ -375,7 +375,7 @@ struct PlexPinClient: Sendable {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
-            throw SeerrError.network("Couldn't reach plex.tv.")
+            throw SeerrError.network(String(localized: "Couldn't reach plex.tv."))
         }
         guard let http = response as? HTTPURLResponse else { throw SeerrError.decoding }
         guard (200..<300).contains(http.statusCode) else {

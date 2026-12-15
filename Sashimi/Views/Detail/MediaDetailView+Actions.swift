@@ -22,14 +22,14 @@ extension MediaDetailView {
         guard capabilities.deleteItem else { return }
         do {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
-            ToastManager.shared.show("Item deleted", type: .success)
+            ToastManager.shared.show(String(localized: "Item deleted"), type: .success)
             // Small delay to let the toast appear before dismissing
             try? await Task.sleep(for: .milliseconds(500))
             await MainActor.run {
                 dismiss()
             }
         } catch {
-            ToastManager.shared.show("Failed to delete: \(error.localizedDescription)")
+            ToastManager.shared.show(String(localized: "Failed to delete: \(error.localizedDescription)"))
         }
     }
 
@@ -66,11 +66,11 @@ extension MediaDetailView {
                 try await JellyfinClient.shared.removeFavorite(itemId: item.id)
             }
             ToastManager.shared.show(
-                newState ? "Added to Favorites" : "Removed from Favorites", type: .success
+                newState ? String(localized: "Added to Favorites") : String(localized: "Removed from Favorites"), type: .success
             )
         } catch {
             isFavorite = !newState
-            ToastManager.shared.show("Failed to update favorite")
+            ToastManager.shared.show(String(localized: "Failed to update favorite"))
         }
     }
 
@@ -80,7 +80,7 @@ extension MediaDetailView {
         do {
             // Refresh metadata on server
             try await JellyfinClient.shared.refreshMetadata(itemId: item.id)
-            ToastManager.shared.show("Metadata refresh started", type: .info)
+            ToastManager.shared.show(String(localized: "Metadata refresh started"), type: .info)
 
             // Wait a moment for server to process
             try await Task.sleep(for: .seconds(2))
@@ -91,7 +91,7 @@ extension MediaDetailView {
             // Force image views to reload by changing the refresh ID
             refreshID = UUID()
         } catch {
-            ToastManager.shared.show("Failed to refresh metadata")
+            ToastManager.shared.show(String(localized: "Failed to refresh metadata"))
         }
         isRefreshing = false
     }
@@ -148,7 +148,7 @@ extension MediaDetailView {
         case .play:
             playButton
         case .startOver:
-            ActionButton(title: "Start Over", icon: "arrow.counterclockwise", isPrimary: false) {
+            ActionButton(title: String(localized: "Start Over"), icon: "arrow.counterclockwise", isPrimary: false) {
                 // A series starts its next episode over.
                 selectedEpisode = isSeries ? nextEpisodeToPlay : nil
                 startFromBeginning = true
@@ -156,18 +156,18 @@ extension MediaDetailView {
                 showingPlayer = true
             }
         case .shuffle:
-            ActionButton(title: "Shuffle", icon: "shuffle", isPrimary: false) {
+            ActionButton(title: String(localized: "Shuffle"), icon: "shuffle", isPrimary: false) {
                 Task { await shuffleEpisode() }
             }
         case .trailer:
             // Only when a local trailer exists (Trailarr), played inline. No
             // remote (YouTube) hand-off, matching Roku.
-            ActionButton(title: "Trailer", icon: "film", isPrimary: false) {
+            ActionButton(title: String(localized: "Trailer"), icon: "film", isPrimary: false) {
                 Task { await playLocalTrailer() }
             }
         case .watched:
             ActionButton(
-                title: "Watched",
+                title: String(localized: "Watched"),
                 icon: isWatched ? "checkmark.circle.fill" : "checkmark.circle",
                 isActive: isWatched
             ) {
@@ -176,7 +176,7 @@ extension MediaDetailView {
         case .download:
             EmptyView()
         case .addToList:
-            ActionButton(title: "Add to List", icon: "text.badge.plus", isPrimary: false) {
+            ActionButton(title: String(localized: "Add to List"), icon: "text.badge.plus", isPrimary: false) {
                 showingAddToList = true
             }
         case .more:
@@ -193,7 +193,8 @@ extension MediaDetailView {
                 let seasonNum = nextEp.parentIndexNumber ?? 1
                 let epNum = nextEp.indexNumber ?? 1
                 ActionButton(
-                    title: epHasProgress ? "Resume S\(seasonNum):E\(epNum)" : "Play S\(seasonNum):E\(epNum)",
+                    title: epHasProgress ? String(localized: "Resume S\(String(seasonNum)):E\(String(epNum))")
+                        : String(localized: "Play S\(String(seasonNum)):E\(String(epNum))"),
                     icon: "play.fill",
                     isPrimary: true
                 ) {
@@ -204,7 +205,7 @@ extension MediaDetailView {
                 }
             }
         } else {
-            ActionButton(title: hasProgress ? "Resume" : "Play", icon: "play.fill", isPrimary: true) {
+            ActionButton(title: hasProgress ? String(localized: "Resume") : String(localized: "Play"), icon: "play.fill", isPrimary: true) {
                 startFromBeginning = false
                 DetailAmbience.stopForPlayback()
                 showingPlayer = true
@@ -229,7 +230,7 @@ extension MediaDetailView {
         } catch {
             isWatched = !newState
             hasProgress = previousProgress
-            ToastManager.shared.show("Failed to update watched status")
+            ToastManager.shared.show(String(localized: "Failed to update watched status"))
         }
     }
 }

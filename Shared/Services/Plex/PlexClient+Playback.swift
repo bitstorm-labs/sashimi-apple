@@ -309,7 +309,7 @@ extension PlexClient {
         guard let decision else { throw PlexError.decoding }
         if let code = decision.generalDecisionCode, !(1000..<2000).contains(code) {
             logger.error("Plex declined playback with decision code \(code)")
-            throw PlexError.remotePlaybackRefused(message: text ?? "Plex won't play this title (decision \(code)).")
+            throw PlexError.remotePlaybackRefused(message: text ?? String(localized: "Plex won't play this title (decision \(code))."))
         }
         return decision
     }

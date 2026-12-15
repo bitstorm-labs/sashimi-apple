@@ -35,11 +35,11 @@ enum SeerrBadge: Equatable, Sendable {
 
     var label: String {
         switch self {
-        case .request: return "Request"
-        case .pending: return "Pending"
-        case .coming: return "Coming"
-        case .declined: return "Declined"
-        case .available: return "On server"
+        case .request: return String(localized: "Request", comment: "request status")
+        case .pending: return String(localized: "Pending", comment: "request status")
+        case .coming: return String(localized: "Coming", comment: "request status")
+        case .declined: return String(localized: "Declined", comment: "request status")
+        case .available: return String(localized: "On server", comment: "request status")
         }
     }
 }
@@ -71,11 +71,11 @@ enum SeerrRequestState: Equatable, Sendable {
 
     var label: String {
         switch self {
-        case .pending: return "Pending"
-        case .coming: return "Coming"
-        case .ready: return "Ready"
-        case .declined: return "Declined"
-        case .failed: return "Failed"
+        case .pending: return String(localized: "Pending", comment: "request status")
+        case .coming: return String(localized: "Coming", comment: "request status")
+        case .ready: return String(localized: "Ready", comment: "request status")
+        case .declined: return String(localized: "Declined", comment: "request status")
+        case .failed: return String(localized: "Failed", comment: "request status")
         }
     }
 
@@ -108,18 +108,18 @@ enum SeerrRequestState: Equatable, Sendable {
         let state = SeerrRequestState(request)
         switch state {
         case .pending:
-            return dated("Requested", SeerrDates.parse(request.createdAt), now: now, calendar: calendar)
+            return dated(String(localized: "Requested", comment: "request status, followed by a day"), SeerrDates.parse(request.createdAt), now: now, calendar: calendar)
         case .coming(let progress):
-            let approved = dated("Approved", SeerrDates.parse(request.updatedAt), now: now, calendar: calendar)
+            let approved = dated(String(localized: "Approved", comment: "request status, followed by a day"), SeerrDates.parse(request.updatedAt), now: now, calendar: calendar)
             guard let progress else { return approved }
-            return "\(approved) · \(Int((progress * 100).rounded()))% downloaded"
+            return String(localized: "\(approved) · \(Int((progress * 100).rounded()))% downloaded")
         case .ready:
-            return dated("Arrived", arrival(request), now: now, calendar: calendar)
+            return dated(String(localized: "Arrived", comment: "request status, followed by a day"), arrival(request), now: now, calendar: calendar)
         case .declined:
             // Seerr keeps no reason; the tag already says Declined.
-            return dated("Requested", SeerrDates.parse(request.createdAt), now: now, calendar: calendar)
+            return dated(String(localized: "Requested", comment: "request status, followed by a day"), SeerrDates.parse(request.createdAt), now: now, calendar: calendar)
         case .failed:
-            return "Approved, but it couldn't be sent for download"
+            return String(localized: "Approved, but it couldn't be sent for download")
         }
     }
 
@@ -150,8 +150,8 @@ enum SeerrRequestState: Equatable, Sendable {
         formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         switch days {
-        case ..<1: return "today"
-        case 1: return "yesterday"
+        case ..<1: return String(localized: "today")
+        case 1: return String(localized: "yesterday")
         case 2..<7:
             formatter.dateFormat = "EEE"
             return formatter.string(from: date)

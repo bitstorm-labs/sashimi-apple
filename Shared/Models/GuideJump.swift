@@ -15,12 +15,12 @@ struct GuideJump: Identifiable, Equatable {
     static let primeTimeHour = 18
 
     static func chips(now: Date, calendar: Calendar = .current) -> [GuideJump] {
-        var chips = [GuideJump(kind: .now, label: "Now", target: now)]
+        var chips = [GuideJump(kind: .now, label: String(localized: "Now", comment: "guide jump chip"), target: now)]
 
         let today = calendar.startOfDay(for: now)
         if let tonight = calendar.date(byAdding: .hour, value: primeTimeHour, to: today), tonight > now {
             // "Tonight" only while it is still ahead; after 18:00 it is "Now".
-            chips.append(GuideJump(kind: .tonight, label: "Tonight", target: tonight))
+            chips.append(GuideJump(kind: .tonight, label: String(localized: "Tonight", comment: "guide jump chip"), target: tonight))
         }
 
         let weekday = DateFormatter()

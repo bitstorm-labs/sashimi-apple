@@ -251,7 +251,7 @@ struct MobileSeerrSeasonSheet: View {
             ScrollView {
                 VStack(spacing: MobileSpacing.xs) {
                     if plan.partialRequestsEnabled, plan.missing.count > 1 {
-                        row(title: "All missing seasons", detail: "\(plan.missing.count)",
+                        row(title: String(localized: "All missing seasons"), detail: "\(plan.missing.count)",
                             isOn: plan.allMissingSelected, isPickable: true) {
                             plan.setAllMissing(!plan.allMissingSelected)
                         }
@@ -293,7 +293,7 @@ struct MobileSeerrSeasonSheet: View {
                     .font(MobileTypography.body)
                     .foregroundStyle(MobileColors.textPrimary)
                 Spacer()
-                if detail == "On server" {
+                if detail == String(localized: "On server") {
                     SeerrStatusTag(label: detail, color: SeerrBadge.available.color, fontSize: 11)
                 } else {
                     Text(detail)

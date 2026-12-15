@@ -180,8 +180,8 @@ struct OfflineHomeView: View {
             )
             .frame(maxWidth: .infinity, minHeight: 300)
         } else {
-            landscapeRow("Continue Watching", entries: library.continueWatching)
-            landscapeRow("Next Up", entries: library.nextUp)
+            landscapeRow(String(localized: "Continue Watching"), entries: library.continueWatching)
+            landscapeRow(String(localized: "Next Up"), entries: library.nextUp)
             moviesRow
             showsRow
         }
@@ -215,7 +215,7 @@ struct OfflineHomeView: View {
     private var moviesRow: some View {
         let movies = library.movies
         if !movies.isEmpty {
-            row("Movies") {
+            row(String(localized: "Movies")) {
                 LazyHStack(spacing: MobileSpacing.sm) {
                     ForEach(movies) { entry in
                         Button {
@@ -243,7 +243,7 @@ struct OfflineHomeView: View {
     private var showsRow: some View {
         let shows = library.shows
         if !shows.isEmpty {
-            row("TV Shows") {
+            row(String(localized: "TV Shows")) {
                 LazyHStack(spacing: MobileSpacing.sm) {
                     ForEach(shows) { show in
                         Button {

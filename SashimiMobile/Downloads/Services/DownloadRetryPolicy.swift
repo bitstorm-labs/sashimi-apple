@@ -70,14 +70,14 @@ enum DownloadRetryPolicy {
         let remaining = nextRetryAt.timeIntervalSince(now)
         guard remaining > 0 else {
             switch waitReason {
-            case .offline: return "Will retry when online"
-            case .cellular: return "Will retry on Wi-Fi"
-            case .lowDataMode: return "Will retry off Low Data Mode"
-            case nil: return "Retrying…"
+            case .offline: return String(localized: "Will retry when online")
+            case .cellular: return String(localized: "Will retry on Wi-Fi")
+            case .lowDataMode: return String(localized: "Will retry off Low Data Mode")
+            case nil: return String(localized: "Retrying…")
             }
         }
         let minutes = Int((remaining / 60).rounded(.up))
-        return "Retrying in \(minutes) min"
+        return String(localized: "Retrying in \(minutes) min")
     }
 }
 

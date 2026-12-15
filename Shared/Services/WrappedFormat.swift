@@ -5,22 +5,22 @@ import Foundation
 enum WrappedFormat {
     static func hours(_ seconds: Int, locale: Locale = .current) -> String {
         let hours = Int((Double(seconds) / 3600).rounded())
-        if seconds >= 3600 { return "\(number(hours, locale)) \(hours == 1 ? "hour" : "hours")" }
+        if seconds >= 3600 { return Self.unit(hours, locale, String(localized: "1 hour"), { String(localized: "\($0) hours") }) }
         let minutes = max(1, Int((Double(seconds) / 60).rounded()))
-        return "\(number(minutes, locale)) \(minutes == 1 ? "minute" : "minutes")"
+        return Self.unit(minutes, locale, String(localized: "1 minute"), { String(localized: "\($0) minutes") })
     }
 
     static func daysLine(_ seconds: Int) -> String? {
         guard seconds >= 86_400 else { return nil }
         let days = Int((Double(seconds) / 86_400).rounded())
-        return "That's \(days) \(days == 1 ? "day" : "days") of watching"
+        return days == 1 ? String(localized: "That's 1 day of watching") : String(localized: "That's \(days) days of watching")
     }
 
     static func counts(episodes: Int, movies: Int, locale: Locale = .current) -> String {
-        let eps = episodes > 0 ? "\(number(episodes, locale)) \(episodes == 1 ? "episode" : "episodes")" : nil
-        let flicks = movies > 0 ? "\(number(movies, locale)) \(movies == 1 ? "movie" : "movies")" : nil
+        let eps = episodes > 0 ? episodeCount(episodes, locale) : nil
+        let flicks = movies > 0 ? unit(movies, locale, String(localized: "1 movie"), { String(localized: "\($0) movies") }) : nil
         switch (eps, flicks) {
-        case let (eps?, flicks?): return "\(eps), plus \(flicks)"
+        case let (eps?, flicks?): return String(localized: "\(eps), plus \(flicks)")
         case let (eps?, nil): return eps
         case let (nil, flicks?): return flicks
         case (nil, nil): return ""
@@ -29,21 +29,21 @@ enum WrappedFormat {
 
     static func shortHours(_ seconds: Int, locale: Locale = .current) -> String {
         if seconds < 3600 {
-            return "\(number(max(1, Int((Double(seconds) / 60).rounded())), locale)) min"
+            return String(localized: "\(number(max(1, Int((Double(seconds) / 60).rounded())), locale)) min")
         }
-        return "\(number(Int((Double(seconds) / 3600).rounded()), locale)) h"
+        return String(localized: "\(number(Int((Double(seconds) / 3600).rounded()), locale)) h", comment: "hours, abbreviated")
     }
 
     static func showDetail(seconds: Int, episodes: Int, locale: Locale = .current) -> String {
-        "\(shortHours(seconds, locale: locale)) · \(number(episodes, locale)) \(episodes == 1 ? "episode" : "episodes")"
+        "\(shortHours(seconds, locale: locale)) · \(episodeCount(episodes, locale))"
     }
 
     static func plays(_ count: Int, locale: Locale = .current) -> String {
-        count == 1 ? "Watched once" : "Watched \(number(count, locale)) times"
+        count == 1 ? String(localized: "Watched once") : String(localized: "Watched \(number(count, locale)) times")
     }
 
     static func since(_ isoDate: String, locale: Locale = .current) -> String? {
-        monthDay(isoDate, locale: locale).map { "Since \($0)" }
+        monthDay(isoDate, locale: locale).map { String(localized: "Since \($0)") }
     }
 
     static func hourOfDay(_ hour: Int, locale: Locale = .current) -> String {
@@ -65,15 +65,15 @@ enum WrappedFormat {
     }
 
     static func streak(_ days: Int, locale: Locale = .current) -> String {
-        "\(number(days, locale)) \(days == 1 ? "day" : "days")"
+        unit(days, locale, String(localized: "1 day"), { String(localized: "\($0) days") })
     }
 
     static func introTitle(year: Int) -> String {
-        "Your \(String(year)), wrapped"
+        String(localized: "Your \(String(year)), wrapped")
     }
 
     static func entryTitle(year: Int) -> String {
-        "Your \(String(year)) Wrapped"
+        String(localized: "Your \(String(year)) Wrapped")
     }
 
     /// Home's Wrapped card (the row pinned above Continue Watching).
@@ -81,9 +81,18 @@ enum WrappedFormat {
         introTitle(year: year)
     }
 
-    static let homeCardCaption = "See your year on Sashimi"
+    static let homeCardCaption = String(localized: "See your year on Sashimi")
 
     // MARK: - Helpers
+
+    /// "1 episode" / "3 episodes", the count formatted for `locale`.
+    private static func unit(_ value: Int, _ locale: Locale, _ one: String, _ many: (String) -> String) -> String {
+        value == 1 ? one : many(number(value, locale))
+    }
+
+    private static func episodeCount(_ value: Int, _ locale: Locale) -> String {
+        unit(value, locale, String(localized: "1 episode"), { String(localized: "\($0) episodes") })
+    }
 
     private static func number(_ value: Int, _ locale: Locale) -> String {
         value.formatted(.number.locale(locale))

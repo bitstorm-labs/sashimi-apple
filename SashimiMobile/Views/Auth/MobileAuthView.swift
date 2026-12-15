@@ -83,8 +83,8 @@ struct MobileAuthView: View {
     }
 
     private var navigationTitle: String {
-        if !showLogin { return "Connect to Server" }
-        return quickConnect.isActive ? "Quick Connect" : "Sign In"
+        if !showLogin { return String(localized: "Connect to Server") }
+        return quickConnect.isActive ? String(localized: "Quick Connect") : String(localized: "Sign In")
     }
 
     private var serverEntrySection: some View {
@@ -202,7 +202,7 @@ struct MobileAuthView: View {
             guard let url = URL(string: urlString) else {
                 await MainActor.run {
                     isConnecting = false
-                    errorMessage = "Invalid server URL"
+                    errorMessage = String(localized: "Invalid server URL")
                 }
                 return
             }
@@ -219,7 +219,7 @@ struct MobileAuthView: View {
             } catch {
                 await MainActor.run {
                     isConnecting = false
-                    errorMessage = "Connection failed: \(error.localizedDescription)"
+                    errorMessage = String(localized: "Connection failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -244,7 +244,7 @@ struct MobileAuthView: View {
                 isConnecting = false
                 signInTask = nil
                 errorMessage = SignInFailure.message(for: error)
-                    ?? "Sign in failed: \(error.localizedDescription)"
+                    ?? String(localized: "Sign in failed: \(error.localizedDescription)")
             }
         }
     }

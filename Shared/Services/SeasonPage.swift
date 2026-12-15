@@ -27,9 +27,10 @@ struct SeasonPlayTarget: Equatable {
 
     /// "Play S2·E6" / "Resume S2·E6"; just the verb without episode numbers.
     var title: String {
-        let verb = isResume ? "Resume" : "Play"
-        guard let season = episode.parentIndexNumber, let number = episode.indexNumber else { return verb }
-        return "\(verb) S\(season)\u{00B7}E\(number)"
+        guard let season = episode.parentIndexNumber, let number = episode.indexNumber else {
+            return isResume ? String(localized: "Resume") : String(localized: "Play")
+        }
+        return isResume ? String(localized: "Resume S\(season)\u{00B7}E\(number)") : String(localized: "Play S\(season)\u{00B7}E\(number)")
     }
 }
 
@@ -39,8 +40,8 @@ enum SeasonPageText {
     static func subtitle(seasonName: String, episodes: [BaseItemDto]) -> String {
         let count = episodes.count
         let watched = episodes.filter { $0.userData?.played == true }.count
-        let episodesText = count == 1 ? "1 episode" : "\(count) episodes"
-        return [seasonName, episodesText, "\(watched) of \(count) watched"].joined(separator: " \u{00B7} ")
+        let episodesText = count == 1 ? String(localized: "1 episode") : String(localized: "\(count) episodes")
+        return [seasonName, episodesText, String(localized: "\(watched) of \(count) watched")].joined(separator: " \u{00B7} ")
     }
 
     /// Offline seasons built from downloads have no server item to show.

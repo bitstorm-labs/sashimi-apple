@@ -144,10 +144,10 @@ final class QuickConnectViewModel: ObservableObject {
         guard !Task.isCancelled, !(error is CancellationError) else { return }
         switch error {
         case QuickConnectError.disabled:
-            phase = .failed("Quick Connect is turned off on this server.")
+            phase = .failed(String(localized: "Quick Connect is turned off on this server."))
         case JellyfinError.invalidCredentials:
             // Not "wrong username or password": no password was involved.
-            phase = .failed("The server refused the Quick Connect sign-in. Get a new code and try again.")
+            phase = .failed(String(localized: "The server refused the Quick Connect sign-in. Get a new code and try again."))
         default:
             phase = .failed(SignInFailure.message(for: error) ?? error.localizedDescription)
         }

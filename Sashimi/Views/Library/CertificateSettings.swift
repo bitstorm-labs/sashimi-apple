@@ -25,9 +25,9 @@ struct CertificateSettingsView: View {
                     .padding(.bottom, 8)
 
                 // Certificate Validation Section
-                SettingsSection(title: "Certificate Validation") {
+                SettingsSection(title: String(localized: "Certificate Validation")) {
                     SettingsToggleRow(
-                        title: "Allow Self-Signed Certificates",
+                        title: String(localized: "Allow Self-Signed Certificates"),
                         isOn: Binding(
                             get: { certSettings.allowSelfSigned },
                             set: { newValue in
@@ -42,7 +42,7 @@ struct CertificateSettingsView: View {
                     )
 
                     SettingsToggleRow(
-                        title: "Allow Expired Certificates",
+                        title: String(localized: "Allow Expired Certificates"),
                         isOn: Binding(
                             get: { certSettings.allowExpiredCerts },
                             set: { newValue in
@@ -64,7 +64,7 @@ struct CertificateSettingsView: View {
 
                 // Trusted Hosts Section
                 if !certSettings.trustedHosts.isEmpty {
-                    SettingsSection(title: "Trusted Hosts") {
+                    SettingsSection(title: String(localized: "Trusted Hosts")) {
                         ForEach(Array(certSettings.trustedHosts).sorted(), id: \.self) { host in
                             TrustedHostRow(host: host) {
                                 certSettings.untrustHost(host)
@@ -79,7 +79,7 @@ struct CertificateSettingsView: View {
                 }
 
                 // Security Status Section
-                SettingsSection(title: "Security Status") {
+                SettingsSection(title: String(localized: "Security Status")) {
                     if hasValidCert {
                         SecurityStatusRow(
                             icon: "lock.shield.fill",
@@ -90,20 +90,20 @@ struct CertificateSettingsView: View {
                         SecurityStatusRow(
                             icon: "lock.trianglebadge.exclamationmark",
                             iconColor: .yellow,
-                            text: "HTTPS (certificate override)"
+                            text: String(localized: "HTTPS (certificate override)")
                         )
                     } else {
                         SecurityStatusRow(
                             icon: "lock.open",
                             iconColor: .red,
-                            text: "HTTP (not encrypted)"
+                            text: String(localized: "HTTP (not encrypted)")
                         )
                     }
 
                     SecurityStatusRow(
                         icon: certSettings.allowSelfSigned ? "exclamationmark.triangle" : "checkmark.shield",
                         iconColor: certSettings.allowSelfSigned ? .yellow : .green,
-                        text: certSettings.allowSelfSigned ? "Self-signed certificates accepted" : "Only trusted certificates accepted"
+                        text: certSettings.allowSelfSigned ? String(localized: "Self-signed certificates accepted") : String(localized: "Only trusted certificates accepted")
                     )
                 }
             }

@@ -84,7 +84,7 @@ struct MobilePlayerPillRow: View {
     private func subtitlesPill(_ showsTitle: Bool) -> some View {
         Menu {
             // Route through the view model so the overlay is cleared too.
-            checkButton("Off", isOn: !subtitlesOn) { viewModel.disableSubtitles() }
+            checkButton(String(localized: "Off"), isOn: !subtitlesOn) { viewModel.disableSubtitles() }
             ForEach(subtitleTracks) { track in
                 checkButton(track.displayName, isOn: viewModel.selectedSubtitleTrackId == track.id) {
                     viewModel.selectSubtitleTrack(track)
@@ -92,7 +92,7 @@ struct MobilePlayerPillRow: View {
             }
         } label: {
             PlayerPillLabel(
-                title: "Subtitles",
+                title: String(localized: "Subtitles"),
                 systemImage: subtitlesOn ? "captions.bubble.fill" : "captions.bubble",
                 showsTitle: showsTitle
             )
@@ -111,7 +111,7 @@ struct MobilePlayerPillRow: View {
                 }
             }
         } label: {
-            PlayerPillLabel(title: "Audio", systemImage: "speaker.wave.2", showsTitle: showsTitle)
+            PlayerPillLabel(title: String(localized: "Audio"), systemImage: "speaker.wave.2", showsTitle: showsTitle)
         }
         .accessibilityLabel("Audio")
     }
@@ -157,7 +157,7 @@ struct MobilePlayerPillRow: View {
             }
         } label: {
             PlayerPillLabel(
-                title: playbackSpeed == 1.0 ? "Speed" : Self.speedName(playbackSpeed),
+                title: playbackSpeed == 1.0 ? String(localized: "Speed") : Self.speedName(playbackSpeed),
                 systemImage: "speedometer",
                 showsTitle: showsTitle
             )
@@ -166,7 +166,7 @@ struct MobilePlayerPillRow: View {
     }
 
     static func speedName(_ speed: Float) -> String {
-        speed == 1.0 ? "Normal" : String(format: "%g×", speed)
+        speed == 1.0 ? String(localized: "Normal") : String(format: "%g×", speed)
     }
 
     // MARK: View Mode
@@ -183,12 +183,12 @@ struct MobilePlayerPillRow: View {
                 }
             }
             Section("Default: \(viewModes.defaultMode.displayName)") {
-                checkButton("Use for All Videos", isOn: viewModes.activeMode == viewModes.defaultMode) {
+                checkButton(String(localized: "Use for All Videos"), isOn: viewModes.activeMode == viewModes.defaultMode) {
                     viewModes.useActiveModeForAllVideos()
                 }
             }
         } label: {
-            PlayerPillLabel(title: "View", systemImage: "aspectratio", showsTitle: showsTitle)
+            PlayerPillLabel(title: String(localized: "View"), systemImage: "aspectratio", showsTitle: showsTitle)
         }
         .accessibilityLabel("View Mode")
     }
@@ -201,7 +201,7 @@ struct MobilePlayerPillRow: View {
             pictureInPicture.toggle()
         } label: {
             PlayerPillLabel(
-                title: "Picture in Picture",
+                title: String(localized: "Picture in Picture"),
                 systemImage: pictureInPicture.isActive ? "pip.exit" : "pip.enter",
                 showsTitle: false
             )
@@ -279,7 +279,7 @@ struct PlayerFullScreenControl {
     let isFullScreen: Bool
     let toggle: () -> Void
 
-    var title: String { isFullScreen ? "Exit Full Screen" : "Enter Full Screen" }
+    var title: String { isFullScreen ? String(localized: "Exit Full Screen") : String(localized: "Enter Full Screen") }
     var systemImage: String {
         isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
     }

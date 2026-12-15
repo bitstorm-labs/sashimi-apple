@@ -65,10 +65,10 @@ extension ManagedChannel {
     /// "12 titles added", or what makes a scheduled channel different.
     var managementSummary: String {
         let count = addedItemCount
-        let added = count == 1 ? "1 title added" : "\(count) titles added"
+        let added = count == 1 ? String(localized: "1 title added") : String(localized: "\(count) titles added")
         guard isScheduled else { return added }
-        let parts = dayparts.count == 1 ? "1 daypart" : "\(dayparts.count) dayparts"
-        return "Scheduled · \(parts) · \(added)"
+        let parts = dayparts.count == 1 ? String(localized: "1 daypart") : String(localized: "\(dayparts.count) dayparts")
+        return String(localized: "Scheduled · \(parts) · \(added)")
     }
 }
 
@@ -77,8 +77,8 @@ extension ChannelMenuEntry {
     var scheduledSummary: String {
         let added = dayparts.filter { $0.state == .added }.map(\.title)
         if !added.isEmpty { return "✓ " + added.joined(separator: ", ") }
-        if dayparts.contains(where: { $0.state == .viaRule }) { return "Airs through a rule" }
-        return "Scheduled · pick a daypart"
+        if dayparts.contains(where: { $0.state == .viaRule }) { return String(localized: "Airs through a rule") }
+        return String(localized: "Scheduled · pick a daypart")
     }
 }
 
@@ -92,13 +92,13 @@ extension ManagedItem {
 extension ManagedDaypart {
     /// "18:00–24:00 · Seasonal", or "All day".
     var scheduleLine: String {
-        [timeRangeLabel ?? "All day", isSeasonal ? "Seasonal" : nil].compactMap { $0 }.joined(separator: " · ")
+        [timeRangeLabel ?? String(localized: "All day"), isSeasonal ? String(localized: "Seasonal") : nil].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The rule summary ("Science Fiction, Library: Movies") as the read-only
     /// line on a channel. Rules stay in the dashboard in v1.
     var ruleSentence: String? {
         guard let ruleSummary, !ruleSummary.isEmpty else { return nil }
-        return "Also airs: \(ruleSummary) — edit rules in the Jellyfin dashboard."
+        return String(localized: "Also airs: \(ruleSummary) — edit rules in the Jellyfin dashboard.")
     }
 }

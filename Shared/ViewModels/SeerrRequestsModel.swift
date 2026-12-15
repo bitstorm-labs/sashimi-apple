@@ -23,7 +23,7 @@ struct SeerrRequestRow: Identifiable, Equatable {
             request: request,
             kind: target.kind,
             tmdbId: target.tmdbId,
-            title: known?.title ?? "Unknown title",
+            title: known?.title ?? String(localized: "Unknown title"),
             posterPath: known?.posterPath,
             state: SeerrRequestState(request),
             subtitle: SeerrRequestState.subtitle(for: request, now: now)
@@ -61,7 +61,7 @@ struct SeerrRequestRow: Identifiable, Equatable {
         if let first = seasons.first, let last = seasons.last, last - first + 1 == seasons.count {
             return "\(title) · S\(first)–\(last)"
         }
-        return "\(title) · \(seasons.count) seasons"
+        return String(localized: "\(title) · \(seasons.count) seasons")
     }
 }
 
@@ -85,7 +85,7 @@ final class SeerrRequestsModel: ObservableObject {
     /// Everyone's requests (MANAGE_REQUESTS or REQUEST_VIEW), not just mine.
     var showsEveryone: Bool { session.permissions.canViewAllRequests }
 
-    var title: String { showsEveryone ? "Recent Requests" : "Your Requests" }
+    var title: String { showsEveryone ? String(localized: "Recent Requests") : String(localized: "Your Requests") }
 
     /// Who asked, shown under the title; only on everyone's row, since on
     /// "Your Requests" it would always be the person themselves.

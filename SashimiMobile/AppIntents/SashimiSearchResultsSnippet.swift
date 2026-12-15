@@ -27,7 +27,7 @@ struct SashimiSearchResultsSnippetIntent: SnippetIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ShowsSnippetView {
-        .result(view: SashimiMediaResultsSnippet(heading: "Search Results", results: results))
+        .result(view: SashimiMediaResultsSnippet(heading: String(localized: "Search Results"), results: results))
     }
 }
 
@@ -36,7 +36,7 @@ struct SashimiSearchResultsSnippet: View {
     let results: [SashimiMediaEntity]
 
     var body: some View {
-        SashimiMediaResultsSnippet(heading: "Search Results", results: results)
+        SashimiMediaResultsSnippet(heading: String(localized: "Search Results"), results: results)
     }
 }
 
@@ -61,7 +61,7 @@ struct SashimiLatestAdditionsSnippetIntent: SnippetIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ShowsSnippetView {
-        .result(view: SashimiMediaResultsSnippet(heading: "Latest Additions", results: results))
+        .result(view: SashimiMediaResultsSnippet(heading: String(localized: "Latest Additions"), results: results))
     }
 }
 

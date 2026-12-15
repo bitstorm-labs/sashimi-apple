@@ -43,7 +43,7 @@ extension DownloadedItem {
         let seconds = ticks / 10_000_000
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes) min"
+        return hours > 0 ? String(localized: "\(hours)h \(minutes)m") : String(localized: "\(minutes) min")
     }
 }
 
@@ -401,7 +401,7 @@ struct FailedDownloadRow: View {
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
 
-                Text(item.errorMessage ?? "Download failed")
+                Text(item.errorMessage ?? String(localized: "Download failed"))
                     .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.error)
                     .lineLimit(1)

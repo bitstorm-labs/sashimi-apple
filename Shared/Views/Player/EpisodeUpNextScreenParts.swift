@@ -8,11 +8,11 @@ enum EpisodeUpNextAction: Hashable {
 
     var title: String {
         switch self {
-        case .play: return "Play"
-        case .skip: return "Skip"
-        case .cancel: return "Cancel"
-        case .replay: return "Replay"
-        case .done: return "Done"
+        case .play: return String(localized: "Play")
+        case .skip: return String(localized: "Skip")
+        case .cancel: return String(localized: "Cancel")
+        case .replay: return String(localized: "Replay")
+        case .done: return String(localized: "Done")
         }
     }
 

@@ -99,28 +99,28 @@ struct MediaPosterButton: View {
 
         // Type
         if let type = item.type {
-            parts.append(type.rawValue)
+            parts.append(type.displayName)
         }
 
         // Year
         if let year = item.productionYear {
-            parts.append("from \(year)")
+            parts.append(String(localized: "from \(String(year))", comment: "release year in a VoiceOver label"))
         }
 
         // Progress
         if item.progressPercent > 0 {
             let percent = Int(item.progressPercent * 100)
-            parts.append("\(percent)% watched")
+            parts.append(String(localized: "\(percent)% watched"))
         }
 
         // Watched status
         if item.userData?.played == true {
-            parts.append("watched")
+            parts.append(String(localized: "watched"))
         }
 
         // Favorite status
         if item.userData?.isFavorite == true {
-            parts.append("favorite")
+            parts.append(String(localized: "favorite"))
         }
 
         return parts.joined(separator: ", ")
@@ -340,22 +340,22 @@ struct MediaPosterButton: View {
         do {
             if item.userData?.played == true {
                 try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
-                ToastManager.shared.show("Marked as unwatched", type: .success)
+                ToastManager.shared.show(String(localized: "Marked as unwatched"), type: .success)
             } else {
                 try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
-                ToastManager.shared.show("Marked as watched", type: .success)
+                ToastManager.shared.show(String(localized: "Marked as watched"), type: .success)
             }
         } catch {
-            ToastManager.shared.show("Failed to update watch status")
+            ToastManager.shared.show(String(localized: "Failed to update watch status"))
         }
     }
 
     private func refreshMetadata() async {
         do {
             try await JellyfinClient.shared.refreshMetadata(itemId: item.id)
-            ToastManager.shared.show("Metadata refresh started", type: .info)
+            ToastManager.shared.show(String(localized: "Metadata refresh started"), type: .info)
         } catch {
-            ToastManager.shared.show("Failed to refresh metadata")
+            ToastManager.shared.show(String(localized: "Failed to refresh metadata"))
         }
     }
 }

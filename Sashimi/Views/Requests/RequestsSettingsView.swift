@@ -76,7 +76,7 @@ struct RequestsSettingsView: View {
             serverRow
 
             if let user = session.state.user {
-                SettingsInfoRow(label: "Signed in as", value: user.name)
+                SettingsInfoRow(label: String(localized: "Signed in as"), value: user.name)
                 if let notice = watchlist.notice {
                     Label(notice, systemImage: "checkmark")
                         .font(Typography.caption)
@@ -90,7 +90,7 @@ struct RequestsSettingsView: View {
                         .foregroundStyle(SashimiTheme.warning)
                         .padding(.horizontal, 24)
                 }
-                SettingsOptionRow(icon: "rectangle.portrait.and.arrow.right", title: "Sign Out", subtitle: "Stop requesting from this Apple TV") {
+                SettingsOptionRow(icon: "rectangle.portrait.and.arrow.right", title: String(localized: "Sign Out"), subtitle: String(localized: "Stop requesting from this Apple TV")) {
                     Task { await session.signOut() }
                 }
             } else {
@@ -100,14 +100,14 @@ struct RequestsSettingsView: View {
                         .font(Typography.caption)
                         .foregroundStyle(SashimiTheme.warning)
                 }
-                SettingsOptionRow(icon: "link", title: "Sign in with Plex", subtitle: "Enter a code at plex.tv/link") {
+                SettingsOptionRow(icon: "link", title: String(localized: "Sign in with Plex"), subtitle: String(localized: "Enter a code at plex.tv/link")) {
                     showingLocalForm = false
                     applyServer()
                     session.startPlexCodeSignIn()
                 }
                 .disabled(!canSignIn)
                 if session.localLoginEnabled {
-                    SettingsOptionRow(icon: "person.text.rectangle", title: "Use a Seerr username instead", subtitle: "For accounts made on \(session.applicationTitle)") {
+                    SettingsOptionRow(icon: "person.text.rectangle", title: String(localized: "Use a Seerr username instead"), subtitle: String(localized: "For accounts made on \(session.applicationTitle)")) {
                         session.cancelPlexSignIn()
                         applyServer()
                         showingLocalForm = true
@@ -131,7 +131,7 @@ struct RequestsSettingsView: View {
 
     private var serverRow: some View {
         HStack(spacing: 20) {
-            Text(session.isServerAddressManaged ? WatchlistV2Text.requestsServer : "Request server")
+            Text(session.isServerAddressManaged ? WatchlistV2Text.requestsServer : String(localized: "Request server"))
                 .font(Typography.bodySmall)
                 .foregroundStyle(SashimiTheme.textSecondary)
             if session.isServerAddressManaged {
@@ -209,7 +209,7 @@ struct RequestsSettingsView: View {
     private func plexCodePanel(_ code: String) -> some View {
         panel {
             PlexCodePanel(code: code)
-            ActionButton(title: "Cancel", icon: "xmark") {
+            ActionButton(title: String(localized: "Cancel"), icon: "xmark") {
                 session.cancelPlexSignIn()
             }
             .padding(.top, 10)
@@ -228,7 +228,7 @@ struct RequestsSettingsView: View {
                 .textInputAutocapitalization(.never)
             SecureField("Password", text: $password)
                 .textContentType(.password)
-            ActionButton(title: "Sign In", icon: "arrow.right", isPrimary: true) {
+            ActionButton(title: String(localized: "Sign In"), icon: "arrow.right", isPrimary: true) {
                 applyServer()
                 Task { await session.signInLocal(email: email, password: password) }
             }

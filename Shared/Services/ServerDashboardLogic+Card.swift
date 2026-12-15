@@ -182,9 +182,9 @@ extension ServerDashboardLogic {
     static func modeLabel(_ session: DashboardSession) -> String {
         switch playMode(session.transcodingInfo) {
         case .directPlay:
-            return "Direct Play"
+            return String(localized: "Direct Play")
         case .convertingAudio:
-            return joinNonEmpty(["Audio only", speed(session)], separator: " · ")
+            return joinNonEmpty([String(localized: "Audio only"), speed(session)], separator: " · ")
         case .convertingVideo:
             return joinNonEmpty(["TC", speed(session), isHardware(session) ? "HW" : ""], separator: " ")
         }
@@ -194,18 +194,18 @@ extension ServerDashboardLogic {
 
     /// Why, in words; the pills already show what changed.
     static func footerReason(_ session: DashboardSession) -> String {
-        guard let info = session.transcodingInfo else { return "Plays as-is" }
-        if playMode(info) == .directPlay { return "Remux" }
+        guard let info = session.transcodingInfo else { return String(localized: "Plays as-is") }
+        if playMode(info) == .directPlay { return String(localized: "Remux") }
         let words = plainReasons(info.transcodeReasons)
-        return words.isEmpty ? "Converting" : words.joined(separator: " · ")
+        return words.isEmpty ? String(localized: "Converting") : words.joined(separator: " · ")
     }
 
     /// "Local" or "Remote"; "" when the server gave no address. The address
     /// itself is never kept, shown or sent anywhere.
     static func whereLabel(_ session: DashboardSession) -> String {
         switch session.network {
-        case .local: return "Local"
-        case .remote: return "Remote"
+        case .local: return String(localized: "Local")
+        case .remote: return String(localized: "Remote")
         case nil: return ""
         }
     }

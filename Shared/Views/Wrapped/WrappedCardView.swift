@@ -19,13 +19,13 @@ enum WrappedCardText {
     static func habitLines(for wrapped: Wrapped, locale: Locale = .current) -> [String] {
         var lines: [String] = []
         if let hour = wrapped.peakHour {
-            lines.append("Most often at \(WrappedFormat.hourOfDay(hour, locale: locale))")
+            lines.append(String(localized: "Most often at \(WrappedFormat.hourOfDay(hour, locale: locale))"))
         }
         if let day = wrapped.biggestDay.flatMap({ WrappedFormat.biggestDay($0, locale: locale) }) {
-            lines.append("Biggest day: \(day)")
+            lines.append(String(localized: "Biggest day: \(day)"))
         }
         if WrappedPolicy.showsStreak(wrapped) {
-            lines.append("Longest streak: \(WrappedFormat.streak(wrapped.longestStreakDays, locale: locale))")
+            lines.append(String(localized: "Longest streak: \(WrappedFormat.streak(wrapped.longestStreakDays, locale: locale))"))
         }
         return lines
     }
@@ -35,13 +35,13 @@ enum WrappedCardText {
         func number(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
         var tiles: [Tile] = []
         if wrapped.totalSeconds > 0 {
-            tiles.append(Tile(title: "Hours", value: number(Int((Double(wrapped.totalSeconds) / 3600).rounded()))))
+            tiles.append(Tile(title: String(localized: "Hours"), value: number(Int((Double(wrapped.totalSeconds) / 3600).rounded()))))
         }
-        if wrapped.episodes > 0 { tiles.append(Tile(title: "Episodes", value: number(wrapped.episodes))) }
-        if wrapped.movies > 0 { tiles.append(Tile(title: "Movies", value: number(wrapped.movies))) }
-        if let show = wrapped.showOfYear { tiles.append(Tile(title: "Show of the year", value: show.name)) }
-        if let genre = wrapped.topGenre, !genre.isEmpty { tiles.append(Tile(title: "Top genre", value: genre)) }
-        if let viewer = wrapped.viewer { tiles.append(Tile(title: "Viewer type", value: viewer.label)) }
+        if wrapped.episodes > 0 { tiles.append(Tile(title: String(localized: "Episodes"), value: number(wrapped.episodes))) }
+        if wrapped.movies > 0 { tiles.append(Tile(title: String(localized: "Movies"), value: number(wrapped.movies))) }
+        if let show = wrapped.showOfYear { tiles.append(Tile(title: String(localized: "Show of the year"), value: show.name)) }
+        if let genre = wrapped.topGenre, !genre.isEmpty { tiles.append(Tile(title: String(localized: "Top genre"), value: genre)) }
+        if let viewer = wrapped.viewer { tiles.append(Tile(title: String(localized: "Viewer type"), value: viewer.label)) }
         return tiles
     }
 }
@@ -142,7 +142,7 @@ struct WrappedCardView: View {
 
     private var time: some View {
         column {
-            label("Time watched").wrappedEntrance(0)
+            label(String(localized: "Time watched")).wrappedEntrance(0)
             big(WrappedFormat.hours(wrapped.totalSeconds), size: 64).wrappedEntrance(1)
             if let days = WrappedFormat.daysLine(wrapped.totalSeconds) {
                 line(days).wrappedEntrance(2)
@@ -152,7 +152,7 @@ struct WrappedCardView: View {
 
     private var count: some View {
         column {
-            label("What you watched").wrappedEntrance(0)
+            label(String(localized: "What you watched")).wrappedEntrance(0)
             big(WrappedFormat.counts(episodes: wrapped.episodes, movies: wrapped.movies), size: 48).wrappedEntrance(1)
         }
     }
@@ -162,7 +162,7 @@ struct WrappedCardView: View {
     @ViewBuilder
     private var showOfYear: some View {
         if let show = wrapped.showOfYear {
-            posterCard(label: "Show of the year", id: show.id, name: show.name,
+            posterCard(label: String(localized: "Show of the year"), id: show.id, name: show.name,
                        lines: [WrappedFormat.showDetail(seconds: show.seconds, episodes: show.episodes)])
         }
     }
@@ -170,8 +170,8 @@ struct WrappedCardView: View {
     @ViewBuilder
     private var movieOfYear: some View {
         if let movie = wrapped.movieOfYear {
-            let genre = wrapped.topGenre.flatMap { $0.isEmpty ? nil : "Top genre: \($0)" }
-            posterCard(label: "Movie of the year", id: movie.id, name: movie.name,
+            let genre = wrapped.topGenre.flatMap { $0.isEmpty ? nil : String(localized: "Top genre: \($0)") }
+            posterCard(label: String(localized: "Movie of the year"), id: movie.id, name: movie.name,
                        lines: [WrappedFormat.plays(movie.plays)] + [genre].compactMap { $0 })
         }
     }
@@ -212,7 +212,7 @@ struct WrappedCardView: View {
 
     private var topShows: some View {
         column(spacing: 18) {
-            label("Your top shows").wrappedEntrance(0)
+            label(String(localized: "Your top shows")).wrappedEntrance(0)
             ForEach(Array(wrapped.topShows.prefix(5).enumerated()), id: \.offset) { rank, show in
                 HStack(spacing: isTV ? 28 : 14) {
                     Text("\(rank + 1)")
@@ -241,7 +241,7 @@ struct WrappedCardView: View {
 
     private var habits: some View {
         column {
-            label("Your viewing habits").wrappedEntrance(0)
+            label(String(localized: "Your viewing habits")).wrappedEntrance(0)
             if let viewer = wrapped.viewer {
                 big(viewer.label, size: 56).wrappedEntrance(1)
             }
@@ -256,7 +256,7 @@ struct WrappedCardView: View {
         let perRow = isTV ? 3 : 2
         let rows = stride(from: 0, to: tiles.count, by: perRow).map { Array(tiles[$0..<min($0 + perRow, tiles.count)]) }
         return column(spacing: 24) {
-            label("Your \(String(wrapped.year)) on Sashimi").wrappedEntrance(0)
+            label(String(localized: "Your \(String(wrapped.year)) on Sashimi")).wrappedEntrance(0)
             Grid(alignment: .topLeading, horizontalSpacing: isTV ? 64 : 20, verticalSpacing: isTV ? 40 : 22) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                     GridRow {

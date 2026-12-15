@@ -276,8 +276,8 @@ struct ChannelMenuOption: Identifiable, Equatable {
     /// "(via Science Fiction)" for a rule-sourced checkmark.
     var viaLabel: String? {
         guard state == .viaRule else { return nil }
-        guard let ruleSummary, !ruleSummary.isEmpty else { return "(via a rule)" }
-        return "(via \(ruleSummary))"
+        guard let ruleSummary, !ruleSummary.isEmpty else { return String(localized: "(via a rule)") }
+        return String(localized: "(via \(ruleSummary))", comment: "channel rule that adds this item")
     }
 
     var action: Action {

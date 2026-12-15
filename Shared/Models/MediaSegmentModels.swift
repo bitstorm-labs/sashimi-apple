@@ -20,11 +20,11 @@ enum MediaSegmentType: String {
 
     var displayName: String {
         switch self {
-        case .intro: return "Intro"
-        case .outro: return "Credits"
-        case .preview: return "Preview"
-        case .recap: return "Recap"
-        case .unknown: return "Segment"
+        case .intro: return String(localized: "Intro", comment: "skip segment name")
+        case .outro: return String(localized: "Credits", comment: "skip segment name")
+        case .preview: return String(localized: "Preview", comment: "skip segment name")
+        case .recap: return String(localized: "Recap", comment: "skip segment name")
+        case .unknown: return String(localized: "Segment", comment: "skip segment name")
         }
     }
 

@@ -94,7 +94,7 @@ final class SettingsSyncService {
     static let shared = SettingsSyncService()
 
     static let enabledKey = "settingsSyncEnabled"
-    static let toggleFooter = "Playback, display and Home row choices follow you to every Sashimi app signed in as you on this server. Turn off to keep this device's settings to itself."
+    static let toggleFooter = String(localized: "Playback, display and Home row choices follow you to every Sashimi app signed in as you on this server. Turn off to keep this device's settings to itself.")
     static let stampsKey = "settingsSyncStamps"
     static let snapshotKey = "settingsSyncSnapshot"
     static let layoutCacheKey = "settingsSyncLayoutCache"

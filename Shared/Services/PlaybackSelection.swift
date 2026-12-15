@@ -449,10 +449,10 @@ enum PlaybackSelection {
     /// DisplayTitle (or one titled in a way that hides it) gets the marker
     /// added, so a forced track is never mistaken for the full one.
     static func subtitleDisplayName(for stream: MediaStream) -> String {
-        let base = stream.displayTitle ?? stream.language ?? "Unknown"
+        let base = stream.displayTitle ?? stream.language ?? String(localized: "Unknown")
         guard stream.isForced == true,
               base.range(of: "forced", options: .caseInsensitive) == nil else { return base }
-        return "\(base) (Forced)"
+        return String(localized: "\(base) (Forced)", comment: "forced subtitle track")
     }
 
     /// Finds the stream in a (possibly new) media source that corresponds to

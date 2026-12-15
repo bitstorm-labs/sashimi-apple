@@ -23,10 +23,10 @@ struct HeroSlide: Identifiable, Equatable {
             guard let endsAt else { return nil }
             let seconds = max(0, Int(endsAt.timeIntervalSince(date)))
             if seconds >= 3600 {
-                return "\(seconds / 3600)h \((seconds % 3600) / 60)m left"
+                return String(localized: "\(seconds / 3600)h \((seconds % 3600) / 60)m left")
             }
-            if seconds >= 60 { return "\(seconds / 60)m left" }
-            return "\(seconds)s left"
+            if seconds >= 60 { return String(localized: "\(seconds / 60)m left") }
+            return String(localized: "\(seconds)s left")
         }
     }
 

@@ -177,11 +177,11 @@ struct SashimiProgressBar: View {
     var height: CGFloat = 4
     var showBackground: Bool = true
     var useGradient: Bool = false
-    var accessibilityLabelPrefix: String = "Progress"
+    var accessibilityLabelPrefix: String = String(localized: "Progress")
 
     private var accessibilityText: String {
         let percent = Int(min(max(progress, 0), 1) * 100)
-        return "\(accessibilityLabelPrefix): \(percent) percent"
+        return String(localized: "\(accessibilityLabelPrefix): \(percent) percent")
     }
 
     var body: some View {

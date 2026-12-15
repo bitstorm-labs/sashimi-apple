@@ -52,7 +52,7 @@ enum ClockTime {
     /// "Sep 25, 2026 at 15:51" — the guide's header clock.
     static func dateTime(_ date: Date, style: Style = preference()) -> String {
         guard style != .system else { return date.formatted(date: .abbreviated, time: .shortened) }
-        return "\(date.formatted(date: .abbreviated, time: .omitted)) at \(time(date, style: style))"
+        return String(localized: "\(date.formatted(date: .abbreviated, time: .omitted)) at \(time(date, style: style))", comment: "date at time, e.g. Sep 25, 2026 at 15:51")
     }
 
     // Guide cells format on every render; build each pattern's formatter once.

@@ -26,11 +26,11 @@ enum LibrarySortOption: String, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .name: return "Name"
-        case .dateAdded: return "Date Added"
-        case .releaseDate: return "Release Date"
-        case .rating: return "Rating"
-        case .runtime: return "Runtime"
+        case .name: return String(localized: "Name")
+        case .dateAdded: return String(localized: "Date Added")
+        case .releaseDate: return String(localized: "Release Date")
+        case .rating: return String(localized: "Rating")
+        case .runtime: return String(localized: "Runtime")
         }
     }
 
@@ -51,8 +51,8 @@ enum SortOrder: String, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .ascending: return "Ascending"
-        case .descending: return "Descending"
+        case .ascending: return String(localized: "Ascending")
+        case .descending: return String(localized: "Descending")
         }
     }
 
@@ -73,7 +73,12 @@ enum LibraryFilterOption: String, CaseIterable {
     case favorites = "Favorites"
 
     var displayName: String {
-        rawValue
+        switch self {
+        case .all: return String(localized: "All")
+        case .unwatched: return String(localized: "Unwatched")
+        case .watched: return String(localized: "Watched")
+        case .favorites: return String(localized: "Favorites")
+        }
     }
 
     /// The filters a server can answer: Plex has no favorites.
@@ -201,9 +206,9 @@ struct LibraryDetailView: View {
                         } else if items.isEmpty {
                             EmptyStateView(
                                 icon: "film",
-                                title: "No Items",
-                                message: filterOption == .all ? "This library is empty" : "No items match this filter",
-                                actionTitle: filterOption == .all ? nil : "Clear Filter",
+                                title: String(localized: "No Items"),
+                                message: filterOption == .all ? String(localized: "This library is empty") : String(localized: "No items match this filter"),
+                                actionTitle: filterOption == .all ? nil : String(localized: "Clear Filter"),
                                 action: filterOption == .all ? nil : {
                                     filterOption = .all
                                     Task { await reloadWithNewSort() }
@@ -480,7 +485,7 @@ struct LibraryDetailView: View {
         } catch is CancellationError {
             // Ignore
         } catch {
-            ToastManager.shared.show("Failed to load library items")
+            ToastManager.shared.show(String(localized: "Failed to load library items"))
         }
         isLoading = false
     }
@@ -520,7 +525,7 @@ struct LibraryDetailView: View {
         } catch is CancellationError {
             // Ignore
         } catch {
-            ToastManager.shared.show("Failed to load more items")
+            ToastManager.shared.show(String(localized: "Failed to load more items"))
         }
         isLoadingMore = false
     }

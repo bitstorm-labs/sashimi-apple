@@ -16,17 +16,17 @@ enum BulkDownloadScope: Equatable {
 
     var title: String {
         switch self {
-        case .series: return "Download Series"
-        case .seriesUnwatched: return "Download Unwatched"
-        case .season: return "Download Season"
-        case .seasonUnwatched: return "Download Unwatched in Season"
-        case .nextUnwatched: return "Custom..."
+        case .series: return String(localized: "Download Series")
+        case .seriesUnwatched: return String(localized: "Download Unwatched")
+        case .season: return String(localized: "Download Season")
+        case .seasonUnwatched: return String(localized: "Download Unwatched in Season")
+        case .nextUnwatched: return String(localized: "Custom...")
         }
     }
 
     /// The scope as the quality dialog names it ("Custom..." is only a menu label).
     var dialogTitle: String {
-        if case .nextUnwatched(let count) = self { return "Next \(count) Unwatched" }
+        if case .nextUnwatched(let count) = self { return String(localized: "Next \(count) Unwatched") }
         return title
     }
 
@@ -106,7 +106,7 @@ enum BulkDownloadPlanner {
 
     /// The quality dialog's line: "Download Series · 15 episodes".
     static func qualityMessage(title: String, count: Int) -> String {
-        let episodes = "\(count) episode\(count == 1 ? "" : "s")"
+        let episodes = count == 1 ? String(localized: "1 episode") : String(localized: "\(count) episodes")
         return title.isEmpty ? episodes : "\(title) \u{00B7} \(episodes)"
     }
 
@@ -126,12 +126,12 @@ enum BulkDownloadPlanner {
 
     /// "Download 24 episodes (~18 GB)?", or without the size when unknown.
     static func confirmationTitle(count: Int, estimatedBytes: Int64?) -> String {
-        let noun = count == 1 ? "episode" : "episodes"
         guard let estimatedBytes, estimatedBytes > 0 else {
-            return "Download \(count) \(noun)?"
+            return count == 1 ? String(localized: "Download 1 episode?") : String(localized: "Download \(count) episodes?")
         }
         let size = ByteCountFormatter.string(fromByteCount: estimatedBytes, countStyle: .file)
-        return "Download \(count) \(noun) (~\(size))?"
+        return count == 1 ? String(localized: "Download 1 episode (~\(size))?")
+            : String(localized: "Download \(count) episodes (~\(size))?")
     }
 }
 

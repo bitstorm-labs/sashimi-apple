@@ -215,7 +215,7 @@ struct MobileSeasonView: View {
                     seasonEpisodes: model.episodes,
                     seasonName: model.season.name,
                     serverID: serverID,
-                    title: "Download Season"
+                    title: String(localized: "Download Season")
                 )
             }
 

@@ -30,10 +30,10 @@ struct SkipSegmentCountdown: Equatable {
     var remainingText: String { Self.clockText(seconds: secondsRemaining) }
 
     /// "Skip Intro, 24 seconds left".
-    var accessibilityLabel: String { "\(label), \(Self.spokenDuration(seconds: secondsRemaining)) left" }
+    var accessibilityLabel: String { String(localized: "\(label), \(Self.spokenDuration(seconds: secondsRemaining)) left") }
 
     static func label(for type: MediaSegmentType) -> String {
-        "Skip \(type.displayName)"
+        String(localized: "Skip \(type.displayName)", comment: "skip button, e.g. Skip Intro")
     }
 
     static func fraction(start: Double, end: Double, current: Double) -> Double {
@@ -59,9 +59,10 @@ struct SkipSegmentCountdown: Equatable {
 
     static func spokenDuration(seconds: Int) -> String {
         let seconds = max(seconds, 0)
-        func unit(_ count: Int, _ name: String) -> String { "\(count) \(name)\(count == 1 ? "" : "s")" }
+        func secs(_ n: Int) -> String { n == 1 ? String(localized: "1 second") : String(localized: "\(n) seconds") }
+        func mins(_ n: Int) -> String { n == 1 ? String(localized: "1 minute") : String(localized: "\(n) minutes") }
         let minutes = seconds / 60, rest = seconds % 60
-        guard minutes > 0 else { return unit(rest, "second") }
-        return rest == 0 ? unit(minutes, "minute") : "\(unit(minutes, "minute")) \(unit(rest, "second"))"
+        guard minutes > 0 else { return secs(rest) }
+        return rest == 0 ? mins(minutes) : "\(mins(minutes)) \(secs(rest))"
     }
 }

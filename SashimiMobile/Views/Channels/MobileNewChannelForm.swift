@@ -86,7 +86,7 @@ struct MobileChannelLogoGrid: View {
 
     private func tile(_ key: String?) -> some View {
         let isSelected = selected == key
-        let label = key.map(ChannelLogoKeyView.displayName(for:)) ?? "No logo"
+        let label = key.map(ChannelLogoKeyView.displayName(for:)) ?? String(localized: "No logo")
         return Button { onSelect(key) } label: {
             VStack(spacing: 6) {
                 if let key {

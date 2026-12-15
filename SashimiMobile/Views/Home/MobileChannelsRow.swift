@@ -203,7 +203,7 @@ struct MobileChannelCard: View {
                 .lineLimit(1)
 
             if card.isOffAir {
-                Text(card.channel.description ?? "Back later")
+                Text(card.channel.description ?? String(localized: "Back later"))
                     .font(.caption)
                     .foregroundStyle(MobileColors.textSecondary)
                     .lineLimit(2)
