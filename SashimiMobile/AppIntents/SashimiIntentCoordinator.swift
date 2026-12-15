@@ -122,6 +122,13 @@ final class SashimiIntentCoordinator: ObservableObject {
         clearPersistedRoute()
     }
 
+    /// Signed out: a request aimed at the last account's servers must not
+    /// replay after the next sign-in.
+    func discardPendingRoute() {
+        route = nil
+        clearPersistedRoute()
+    }
+
     /// Playback routes remain persisted until the destination has created a
     /// player. This avoids losing a cold-launch request while the player is
     /// still resolving the server-local item or while SwiftUI is presenting

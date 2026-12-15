@@ -232,6 +232,9 @@ enum SashimiMediaEntityQueryError: LocalizedError, Equatable, Sendable {
     case unavailableServer
     case authenticationRequired
     case itemUnavailable
+    /// The server answered that the item no longer exists (404): unlike
+    /// `itemUnavailable`, which also covers an unreachable server.
+    case itemDeleted
 
     var errorDescription: String? {
         switch self {
@@ -241,14 +244,14 @@ enum SashimiMediaEntityQueryError: LocalizedError, Equatable, Sendable {
             return "The Sashimi server for that title is no longer available."
         case .authenticationRequired:
             return "Sign in to Sashimi to use that title."
-        case .itemUnavailable:
+        case .itemUnavailable, .itemDeleted:
             return "That Sashimi title is no longer available."
         }
     }
 }
 
 struct SashimiMediaEntityQuery: EntityStringQuery {
-    private let entityResolver: @Sendable (SashimiMediaEntityIdentifier) async throws -> SashimiMediaEntity?
+    let entityResolver: @Sendable (SashimiMediaEntityIdentifier) async throws -> SashimiMediaEntity?
 
     init() {
         entityResolver = { identifier in
@@ -282,6 +285,7 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
             } catch SashimiMediaEntityQueryError.itemUnavailable {
                 // A deleted or otherwise unavailable item should not discard
                 // entities that resolve successfully later in the batch.
+            } catch SashimiMediaEntityQueryError.itemDeleted {
             }
             try Task.checkCancellation()
         }
@@ -374,6 +378,8 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
             )
         } catch is CancellationError {
             throw CancellationError()
+        } catch JellyfinError.httpError(statusCode: 404) {
+            throw SashimiMediaEntityQueryError.itemDeleted
         } catch {
             throw SashimiMediaEntityQueryError.itemUnavailable
         }
@@ -508,11 +514,14 @@ extension SashimiMediaEntityQuery: IndexedEntityQuery {
         for identifiers: [SashimiMediaEntity.ID],
         indexDescription _: CSSearchableIndexDescription
     ) async throws {
-        let entities = try await entities(for: identifiers)
-        guard !entities.isEmpty else { return }
-
-        try await CSSearchableIndex(name: "com.mondominator.sashimi.media")
-            .indexAppEntities(entities, priority: 1)
+        let plan = try await reindexPlan(for: identifiers)
+        let index = CSSearchableIndex(name: "com.mondominator.sashimi.media")
+        if !plan.staleIDs.isEmpty {
+            // Deleted items and removed servers must not stay tappable (#411).
+            try await index.deleteAppEntities(identifiedBy: plan.staleIDs, ofType: SashimiMediaEntity.self)
+        }
+        guard !plan.entities.isEmpty else { return }
+        try await index.indexAppEntities(plan.entities, priority: 1)
     }
 
     func reindexAllEntities(indexDescription _: CSSearchableIndexDescription) async throws {
