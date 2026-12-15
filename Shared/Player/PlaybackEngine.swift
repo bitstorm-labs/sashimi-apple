@@ -1,0 +1,84 @@
+import Combine
+import UIKit
+
+/// The surface a non-AVPlayer playback engine (mpv now, VLC later) implements.
+/// `PlayerViewModel` keeps owning reporting, segments, Up Next and recovery and
+/// reads everything an engine knows through one `PlaybackEngineState` value.
+@MainActor protocol PlaybackEngine: AnyObject {
+    var kind: PlaybackEngineKind { get }
+    var state: PlaybackEngineState { get }
+    /// Emits the current value on subscribe.
+    var statePublisher: AnyPublisher<PlaybackEngineState, Never> { get }
+    var rate: Float { get set }
+    /// Unused on tvOS, kept for iOS.
+    var volume: Float { get set }
+    func attach(to container: UIView)
+    func load(url: URL, startPosition: Double, headers: [String: String])
+    func play()
+    func pause()
+    func seek(to seconds: Double)
+    func select(audioTrackID: Int?)
+    /// `nil` turns subtitles off.
+    func select(subtitleTrackID: Int?)
+    func addExternalSubtitle(url: URL, title: String?, language: String?, select: Bool)
+    /// Idempotent; releases the decoder off the main thread.
+    func stop()
+}
+
+struct PlaybackEngineState: Equatable {
+    /// `nil` before the first frame and while seeking.
+    var time: Double?
+    var duration: Double?
+    /// Wants to play and is not paused.
+    var isPlaying = false
+    /// mpv paused-for-cache.
+    var isBuffering = false
+    var isSeeking = false
+    var hasRenderedFirstFrame = false
+    var didEnd = false
+    var failure: PlaybackEngineFailure?
+    var audioTracks: [EngineTrack] = []
+    var subtitleTracks: [EngineTrack] = []
+    var selectedAudioTrackID: Int?
+    var selectedSubtitleTrackID: Int?
+    var videoInfo: EngineVideoInfo?
+    var chapters: [EngineChapter] = []
+    /// mpv `hwdec-current`.
+    var decodePath: String?
+    var droppedFrames = 0
+
+    var isPaused: Bool { !isPlaying }
+}
+
+struct EngineTrack: Equatable, Identifiable {
+    enum Kind: String { case video, audio, subtitle }
+    let id: Int
+    let kind: Kind
+    let language: String?
+    let title: String?
+    let codec: String?
+    let channels: Int?
+    let isDefault: Bool
+    let isForced: Bool
+    let isExternal: Bool
+    /// mpv `ff-index`.
+    let containerIndex: Int?
+}
+
+struct EngineVideoInfo: Equatable {
+    let width: Int
+    let height: Int
+    let transfer: String?
+    let primaries: String?
+    let fps: Double?
+}
+
+struct EngineChapter: Equatable {
+    let title: String?
+    let startSeconds: Double
+}
+
+enum PlaybackEngineFailure: Equatable {
+    case loadFailed(String)
+    case playbackError(String)
+}
