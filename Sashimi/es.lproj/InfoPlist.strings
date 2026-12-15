@@ -1,0 +1,9 @@
+/* Bundle display name */
+"CFBundleDisplayName" = "Sashimi";
+
+/* Bundle name */
+"CFBundleName" = "Sashimi";
+
+/* Privacy - Local Network Usage Description */
+"NSLocalNetworkUsageDescription" = "Sashimi busca servidores de Jellyfin y Plex en tu red local.";
+
