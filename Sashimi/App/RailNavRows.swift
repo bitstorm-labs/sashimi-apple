@@ -101,7 +101,7 @@ extension MainTabView {
 /// unreadable from the couch, so instead the label alone reaches out into the
 /// side padding and gets the rail's width less a small inset.
 enum RailVersionLabel {
-    static let fontSize: CGFloat = 15
+    static let fontSize: CGFloat = 20
     /// Headroom only; the label should normally draw at full size.
     static let minimumScale: CGFloat = 0.9
     /// How far the collapsed label extends into each side's 32pt padding.
