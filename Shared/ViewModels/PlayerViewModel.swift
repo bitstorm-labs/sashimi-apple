@@ -240,9 +240,9 @@ final class PlayerViewModel: ObservableObject {
             // plumbing — both deliver the identical video bits, so both read
             // "Original". Only a transcode changes the picture: "Converted".
             switch method {
-            case .directPlay: return "Original"
-            case .directStream: return "Original"
-            case .transcode: return "Converted"
+            case .directPlay: return String(localized: "Original")
+            case .directStream: return String(localized: "Original")
+            case .transcode: return String(localized: "Converted")
             }
         }
     }
@@ -521,16 +521,16 @@ enum PlayerError: LocalizedError {
         switch self {
         case .loadTimedOut(let serverReachable):
             return serverReachable
-                ? "The server is taking too long to respond. Try again in a moment."
-                : "Can't reach the server. Check your connection and try again."
+                ? String(localized: "The server is taking too long to respond. Try again in a moment.")
+                : String(localized: "Can't reach the server. Check your connection and try again.")
         case .noMediaSource:
-            return "No playable media source found"
+            return String(localized: "No playable media source found")
         case .noStreamURL:
-            return "Could not generate stream URL"
+            return String(localized: "Could not generate stream URL")
         case .noPlayableEpisode(let name):
-            return "Couldn't find an episode of \"\(name)\" to play"
+            return String(localized: "Couldn't find an episode of \"\(name)\" to play")
         case .sourceNotPlayable:
-            return "This video can't be played on this device with the current playback settings"
+            return String(localized: "This video can't be played on this device with the current playback settings")
         }
     }
 }

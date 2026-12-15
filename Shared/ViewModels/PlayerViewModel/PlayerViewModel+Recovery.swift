@@ -73,7 +73,7 @@ extension PlayerViewModel {
         let recoveryNumber = recoveryAttempts + qualityStepDowns
         if case .stepDown(let lower) = decision {
             selectedQuality = lower
-            showPlaybackNotice("Lowering quality for your connection", duration: nil)
+            showPlaybackNotice(String(localized: "Lowering quality for your connection"), duration: nil)
         }
         stallWatchdogTask?.cancel()
         stallWatchdogTask = nil
@@ -175,7 +175,7 @@ extension PlayerViewModel {
             setupSegmentTracking()
             logAndPlay(positionTicks: positionTicks)
             if case .stepDown = decision {
-                showPlaybackNotice("Lowering quality for your connection · \(recoveryQuality.menuTitle)")
+                showPlaybackNotice(String(localized: "Lowering quality for your connection · \(recoveryQuality.menuTitle)"))
             }
             scheduleStreamInfoRefresh(for: recoveryGeneration)
         } catch {

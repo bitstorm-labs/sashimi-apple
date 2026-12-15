@@ -15,7 +15,7 @@ struct RequestsPageView: View {
         case requests
 
         var id: String { rawValue }
-        var title: String { self == .discover ? "Discover" : "Requests" }
+        var title: String { self == .discover ? String(localized: "Discover") : String(localized: "Requests") }
         var icon: String { self == .discover ? "sparkles" : "tray.full" }
     }
 
@@ -99,7 +99,7 @@ struct RequestsPageView: View {
                         .foregroundStyle(SashimiTheme.textTertiary)
                         .padding(.horizontal, 60)
                 } else {
-                    SeerrSearchRow(title: "Results for \u{201C}\(searchedQuery)\u{201D}", items: search.items) { item in
+                    SeerrSearchRow(title: String(localized: "Results for \u{201C}\(searchedQuery)\u{201D}"), items: search.items) { item in
                         openTarget = item.target
                     }
                 }
@@ -113,7 +113,7 @@ struct RequestsPageView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.top, 60)
                 } else if let error = discover.errorMessage {
-                    ErrorStateView(title: "Couldn't load Discover", message: error) {
+                    ErrorStateView(title: String(localized: "Couldn't load Discover"), message: error) {
                         Task { await discover.load() }
                     }
                 }

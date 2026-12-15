@@ -27,7 +27,7 @@ struct QuickConnectPanel: View {
     private var content: some View {
         switch viewModel.phase {
         case .idle, .requesting:
-            status("Getting a code…")
+            status(String(localized: "Getting a code…"))
         case .waiting(let code):
             VStack(spacing: 32) {
                 Text(QuickConnectViewModel.spaced(code))
@@ -37,14 +37,14 @@ struct QuickConnectPanel: View {
                     .font(.callout)
                     .foregroundStyle(SashimiTheme.textSecondary)
                     .multilineTextAlignment(.center)
-                status("Waiting for approval…")
+                status(String(localized: "Waiting for approval…"))
             }
         case .signingIn, .signedIn:
-            status("Signing in…")
+            status(String(localized: "Signing in…"))
         case .expired:
-            ended(message: "Code expired", color: .yellow, action: "Get New Code")
+            ended(message: String(localized: "Code expired"), color: .yellow, action: String(localized: "Get New Code"))
         case .failed(let message):
-            ended(message: message, color: .red, action: "Try Again")
+            ended(message: message, color: .red, action: String(localized: "Try Again"))
         }
     }
 

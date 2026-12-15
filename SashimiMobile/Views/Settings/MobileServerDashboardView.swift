@@ -25,7 +25,7 @@ struct MobileServerDashboardView: View {
                 model.setSceneActive(phase == .active)
             }
             .confirmationDialog(
-                "Stop \(stopping?.userName ?? "this")'s stream?",
+                "Stop \(stopping?.userName ?? String(localized: "this"))'s stream?",
                 isPresented: isPresent($stopping),
                 titleVisibility: .visible,
                 presenting: stopping
@@ -34,7 +34,7 @@ struct MobileServerDashboardView: View {
                     Task { await model.stop(session) }
                 }
             } message: { session in
-                Text("\(session.nowPlayingItem?.displayTitle ?? "It") stops playing on \(session.deviceName ?? "their screen").")
+                Text("\(session.nowPlayingItem?.displayTitle ?? String(localized: "It")) stops playing on \(session.deviceName ?? String(localized: "their screen")).")
             }
             .alert("Send a message", isPresented: isPresent($messaging), presenting: messaging) { session in
                 TextField("Message", text: $messageText)
@@ -45,7 +45,7 @@ struct MobileServerDashboardView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { session in
-                Text("Shown on \(session.deviceName ?? "their screen") for ten seconds.")
+                Text("Shown on \(session.deviceName ?? String(localized: "their screen")) for ten seconds.")
             }
             .sheet(item: $details) { session in
                 NavigationStack { MobileStreamDetailsView(session: session) }
@@ -84,9 +84,9 @@ struct MobileServerDashboardView: View {
     }
 
     private var summary: String {
-        var parts = ["\(model.sessions.count) streaming", "\(model.convertingCount) converting"]
+        var parts = [String(localized: "\(model.sessions.count) streaming"), String(localized: "\(model.convertingCount) converting")]
         let out = ServerDashboardLogic.formatBitrate(model.totalBitrate)
-        if !out.isEmpty { parts.append("\(out) out") }
+        if !out.isEmpty { parts.append(String(localized: "\(out) out", comment: "server dashboard outgoing bitrate")) }
         return parts.joined(separator: " · ")
     }
 

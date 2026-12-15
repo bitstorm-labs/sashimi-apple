@@ -121,7 +121,7 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
     var displayRepresentation: DisplayRepresentation {
         var details: [String] = []
         if let mediaType {
-            details.append(mediaType)
+            details.append(ItemType(rawValue: mediaType)?.displayName ?? mediaType)
         }
         if let year {
             details.append(String(year))
@@ -239,13 +239,13 @@ enum SashimiMediaEntityQueryError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .invalidIdentifier:
-            return "That Sashimi title reference is invalid."
+            return String(localized: "That Sashimi title reference is invalid.")
         case .unavailableServer:
-            return "The Sashimi server for that title is no longer available."
+            return String(localized: "The Sashimi server for that title is no longer available.")
         case .authenticationRequired:
-            return "Sign in to Sashimi to use that title."
+            return String(localized: "Sign in to Sashimi to use that title.")
         case .itemUnavailable, .itemDeleted:
-            return "That Sashimi title is no longer available."
+            return String(localized: "That Sashimi title is no longer available.")
         }
     }
 }

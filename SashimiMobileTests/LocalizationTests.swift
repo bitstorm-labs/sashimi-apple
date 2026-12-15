@@ -16,7 +16,12 @@ final class LocalizationTests: XCTestCase {
         // "Cast" is the cast list on a title page; "Play" the main button.
         let expected: [String: [String: String]] = [
             "Cast": ["es": "Reparto", "de": "Besetzung", "fr": "Distribution", "pt-BR": "Elenco", "ja": "出演者"],
-            "Play": ["es": "Reproducir", "de": "Abspielen", "fr": "Lire", "pt-BR": "Reproduzir", "ja": "再生"]
+            "Play": ["es": "Reproducir", "de": "Abspielen", "fr": "Lire", "pt-BR": "Reproduzir", "ja": "再生"],
+            // Built in code with String(localized:), not a SwiftUI literal (part 2).
+            "Movie": ["es": "Película", "de": "Film", "fr": "Film", "pt-BR": "Filme", "ja": "映画"],
+            "Couldn't delete the list": ["es": "No se pudo eliminar la lista", "de": "Liste konnte nicht gelöscht werden",
+                                         "fr": "Impossible de supprimer la liste", "pt-BR": "Não foi possível excluir a lista",
+                                         "ja": "リストを削除できませんでした"]
         ]
         for (key, byLanguage) in expected {
             for (language, value) in byLanguage {
@@ -25,5 +30,10 @@ final class LocalizationTests: XCTestCase {
                 XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: nil), value, "\(language): \(key)")
             }
         }
+    }
+
+    func testCodeBuiltTextIsLocalized() {
+        // ItemType.displayName goes through String(localized:), so it follows the app language.
+        XCTAssertEqual(ItemType.movie.displayName, String(localized: "Movie"))
     }
 }

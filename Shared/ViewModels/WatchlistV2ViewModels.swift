@@ -228,9 +228,9 @@ final class WatchlistTitleModel: ObservableObject {
         if let minutes = details?.runtimeMinutes, minutes > 0 {
             parts.append(DateFormatting.formatRuntime(Int64(minutes) * 600_000_000) ?? "")
         }
-        if let seasons = details?.seasonCount, seasons > 0 { parts.append(seasons == 1 ? "1 season" : "\(seasons) seasons") }
+        if let seasons = details?.seasonCount, seasons > 0 { parts.append(seasons == 1 ? String(localized: "1 season") : String(localized: "\(seasons) seasons")) }
         if let rating = details?.officialRating, !rating.isEmpty { parts.append(rating) }
-        if parts.isEmpty { parts.append(seed.kind == .movie ? "Movie" : "Show") }
+        if parts.isEmpty { parts.append(seed.kind == .movie ? String(localized: "Movie") : String(localized: "Show")) }
         return parts.joined(separator: " · ")
     }
 
@@ -325,23 +325,23 @@ final class WatchlistTitleModel: ObservableObject {
 }
 
 enum WatchlistV2Text {
-    static let add = "Add"
-    static let addTitle = "Add to Watchlist"
-    static let added = "Added"
-    static let onWatchlist = "On Watchlist"
-    static let onYourServer = "On your server"
-    static let notOnServer = "Not on server"
-    static let notOnYourServer = "Not on your server"
-    static let searchPrompt = "Search movies and shows"
-    static let noResults = "No results"
-    static let couldntSearch = "Couldn't search. Try again."
-    static let searchUnavailable = "This server can't search for titles to add yet."
-    static let typeToSearch = "Type at least two letters."
-    static let requested = "Requested"
-    static let detailsUnavailable = "Details aren't available"
-    static let couldntChange = "Couldn't change the Watchlist"
-    static let setByYourServer = "Set by your server"
-    static let requestsServer = "Requests server"
+    static let add = String(localized: "Add")
+    static let addTitle = String(localized: "Add to Watchlist")
+    static let added = String(localized: "Added")
+    static let onWatchlist = String(localized: "On Watchlist")
+    static let onYourServer = String(localized: "On your server")
+    static let notOnServer = String(localized: "Not on server")
+    static let notOnYourServer = String(localized: "Not on your server")
+    static let searchPrompt = String(localized: "Search movies and shows")
+    static let noResults = String(localized: "No results")
+    static let couldntSearch = String(localized: "Couldn't search. Try again.")
+    static let searchUnavailable = String(localized: "This server can't search for titles to add yet.")
+    static let typeToSearch = String(localized: "Type at least two letters.")
+    static let requested = String(localized: "Requested")
+    static let detailsUnavailable = String(localized: "Details aren't available")
+    static let couldntChange = String(localized: "Couldn't change the Watchlist")
+    static let setByYourServer = String(localized: "Set by your server")
+    static let requestsServer = String(localized: "Requests server")
 
-    static func detailsFrom(_ source: String) -> String { "Details from \(source)" }
+    static func detailsFrom(_ source: String) -> String { String(localized: "Details from \(source)") }
 }

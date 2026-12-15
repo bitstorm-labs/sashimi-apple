@@ -32,10 +32,10 @@ private func searchResultSubtitle(_ item: BaseItemDto) -> String {
     if let year = item.displayYear { parts.append(String(year)) }
     if let type = item.type {
         switch type {
-        case .movie: parts.append("Movie")
-        case .series: parts.append("Series")
-        case .episode: parts.append("Episode")
-        case .boxSet: parts.append("Collection")
+        case .movie: parts.append(String(localized: "Movie"))
+        case .series: parts.append(String(localized: "Series"))
+        case .episode: parts.append(String(localized: "Episode"))
+        case .boxSet: parts.append(String(localized: "Collection"))
         default: break
         }
     }
@@ -318,7 +318,7 @@ struct MobileSearchView: View {
 
             if seerr.isVisible {
                 MobileSeerrSearchRow(
-                    title: sizeClass == .compact ? "Not in your library" : seerr.sectionTitle,
+                    title: sizeClass == .compact ? String(localized: "Not in your library") : seerr.sectionTitle,
                     items: seerr.items,
                     cardWidth: sizeClass == .compact ? PhoneSizing.posterWidth : MobileSizing.posterWidth
                 ) { item in
@@ -359,7 +359,7 @@ struct MobileSearchView: View {
             preferredServerID: activeServerID
         )
         searchServerWarning = search.hasServerFailures
-            ? "Some saved servers could not be reached. Results may be incomplete."
+            ? String(localized: "Some saved servers could not be reached. Results may be incomplete.")
             : nil
         // After the library results are up: Seerr's row leaves out anything
         // they already show.

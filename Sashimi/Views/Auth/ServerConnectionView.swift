@@ -385,19 +385,19 @@ struct ServerConnectionView: View {
 
         // Check for basic URL format
         guard let url = URL(string: address) else {
-            serverAddressValidation = .invalid("Invalid URL format")
+            serverAddressValidation = .invalid(String(localized: "Invalid URL format"))
             return
         }
 
         // Check for http or https scheme
         guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
-            serverAddressValidation = .invalid("URL must start with http:// or https://")
+            serverAddressValidation = .invalid(String(localized: "URL must start with http:// or https://"))
             return
         }
 
         // Check for host
         guard let host = url.host, !host.isEmpty else {
-            serverAddressValidation = .invalid("URL must include a server address")
+            serverAddressValidation = .invalid(String(localized: "URL must include a server address"))
             return
         }
 
@@ -407,7 +407,7 @@ struct ServerConnectionView: View {
 
     private func validateUsername(_ name: String) {
         if name.isEmpty {
-            usernameValidation = hasAttemptedSubmit ? .invalid("Username is required") : .idle
+            usernameValidation = hasAttemptedSubmit ? .invalid(String(localized: "Username is required")) : .idle
             return
         }
 
@@ -466,7 +466,7 @@ struct ServerConnectionView: View {
         }
 
         guard let url = URL(string: serverAddress) else {
-            errorMessage = "Invalid server address"
+            errorMessage = String(localized: "Invalid server address")
             return
         }
 

@@ -47,7 +47,7 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
                 if items.count > 6 {
                     NavigationLink {
                         MobileRecentlyAddedGridView(
-                            title: "Recently Added \(libraryName)",
+                            title: String(localized: "Recently Added \(libraryName)"),
                             items: items,
                             libraryName: libraryName,
                             episodeCounts: episodeCounts,

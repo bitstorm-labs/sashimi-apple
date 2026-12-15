@@ -107,7 +107,7 @@ enum DestructiveConfirmationAlert {
     ) -> UIAlertController {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         let confirm = UIAlertAction(title: confirmTitle, style: .destructive) { _ in onConfirm() }
-        let cancel = UIAlertAction(title: "Cancel", style: .cancel) { _ in onCancel() }
+        let cancel = UIAlertAction(title: String(localized: "Cancel"), style: .cancel) { _ in onCancel() }
         alert.addAction(confirm)
         alert.addAction(cancel)
         // What decides where the remote starts: without it focus follows

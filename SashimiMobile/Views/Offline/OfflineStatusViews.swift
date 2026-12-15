@@ -9,9 +9,9 @@ struct OfflineStatusText {
     var title: String {
         switch status {
         case .serverUnreachable:
-            return serverName.map { "Can't reach \($0)" } ?? "Can't reach your server"
+            return serverName.map { String(localized: "Can't reach \($0)") } ?? String(localized: "Can't reach your server")
         case .noNetwork, .online:
-            return "You're offline"
+            return String(localized: "You're offline")
         }
     }
 

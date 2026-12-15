@@ -56,7 +56,7 @@ final class PersonFilmographyViewModel: ObservableObject {
             personFilmographyLogger.error(
                 "Filmography load failed: \(error.localizedDescription, privacy: .private)"
             )
-            state = .failed("Check your server connection and try again.")
+            state = .failed(String(localized: "Check your server connection and try again."))
         }
     }
 

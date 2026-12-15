@@ -60,7 +60,7 @@ struct PersonDetailView: View {
                     .font(.system(size: 42, weight: .bold))
                     .foregroundStyle(SashimiTheme.textPrimary)
 
-                Text(person.displayRole ?? "Cast & Crew")
+                Text(person.displayRole ?? String(localized: "Cast & Crew"))
                     .font(.title3)
                     .foregroundStyle(SashimiTheme.textSecondary)
             }
@@ -119,7 +119,7 @@ struct PersonDetailView: View {
 
             switch viewModel.state {
             case .idle, .loading:
-                LoadingStateView(message: "Loading filmography...")
+                LoadingStateView(message: String(localized: "Loading filmography..."))
                     .frame(minHeight: 320)
             case .unavailable:
                 OfflineStateView {
@@ -127,7 +127,7 @@ struct PersonDetailView: View {
                 }
                 .frame(minHeight: 320)
             case .failed(let message):
-                ErrorStateView(title: "Couldn't Load Filmography", message: message) {
+                ErrorStateView(title: String(localized: "Couldn't Load Filmography"), message: message) {
                     Task { await loadFilmography() }
                 }
                 .frame(minHeight: 320)
@@ -135,8 +135,8 @@ struct PersonDetailView: View {
                 if viewModel.items.isEmpty {
                     EmptyStateView(
                         icon: "film.stack",
-                        title: "No Other Movies or Shows",
-                        message: "No other accessible media was found for this person."
+                        title: String(localized: "No Other Movies or Shows"),
+                        message: String(localized: "No other accessible media was found for this person.")
                     )
                     .frame(minHeight: 320)
                 } else {
@@ -198,7 +198,7 @@ private struct PersonFilmographyRow: View {
                             metadataText(String(year))
                         }
                         if let type = item.type {
-                            metadataText(type == .series ? "Show" : type.rawValue)
+                            metadataText(type == .series ? String(localized: "Show") : type.displayName)
                         }
                         if let officialRating = item.officialRating {
                             metadataText(officialRating)

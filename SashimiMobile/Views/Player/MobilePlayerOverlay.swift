@@ -171,20 +171,20 @@ struct MobilePlayerOverlay: View {
             let snapshot = fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player)
             HStack(spacing: layout.transportSpacing) {
                 if showsEpisodeNavigation {
-                    transportButton("Previous Episode", "backward.end.fill", enabled: viewModel.transitionState.canPlayPrevious) {
+                    transportButton(String(localized: "Previous Episode"), "backward.end.fill", enabled: viewModel.transitionState.canPlayPrevious) {
                         Task { await viewModel.playPreviousEpisode() }
                     }
                 }
-                transportButton("Skip Backward 10 Seconds", "gobackward.10") { seek(by: -10) }
+                transportButton(String(localized: "Skip Backward 10 Seconds"), "gobackward.10") { seek(by: -10) }
                 transportButton(
-                    snapshot.isPlaying ? "Pause" : "Play",
+                    snapshot.isPlaying ? String(localized: "Pause") : String(localized: "Play"),
                     snapshot.isPlaying ? "pause.fill" : "play.fill",
                     isPrimary: true,
                     action: togglePlayPause
                 )
-                transportButton("Skip Forward 10 Seconds", "goforward.10") { seek(by: 10) }
+                transportButton(String(localized: "Skip Forward 10 Seconds"), "goforward.10") { seek(by: 10) }
                 if showsEpisodeNavigation {
-                    transportButton("Next Episode", "forward.end.fill", enabled: viewModel.transitionState.canPlayNext) {
+                    transportButton(String(localized: "Next Episode"), "forward.end.fill", enabled: viewModel.transitionState.canPlayNext) {
                         Task { await viewModel.playNextEpisode() }
                     }
                 }

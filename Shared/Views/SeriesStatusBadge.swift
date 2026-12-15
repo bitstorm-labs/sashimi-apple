@@ -29,9 +29,9 @@ enum SeriesStatus: Equatable {
 
     var label: String {
         switch self {
-        case .continuing: return "Continuing"
-        case .ended: return "Ended"
-        case .upcoming: return "Upcoming"
+        case .continuing: return String(localized: "Continuing", comment: "a TV series still airing")
+        case .ended: return String(localized: "Ended", comment: "a TV series that finished airing")
+        case .upcoming: return String(localized: "Upcoming", comment: "a TV series not yet released")
         }
     }
 

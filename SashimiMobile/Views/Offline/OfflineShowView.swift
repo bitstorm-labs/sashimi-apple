@@ -206,9 +206,9 @@ struct OfflineShowView: View {
         }
         let seasons = show.seasons.count
         if seasons > 0 {
-            parts.append(seasons == 1 ? "1 Season" : "\(seasons) Seasons")
+            parts.append(seasons == 1 ? String(localized: "1 Season") : String(localized: "\(seasons) Seasons"))
         }
-        parts.append(show.episodes.count == 1 ? "1 Episode Downloaded" : "\(show.episodes.count) Episodes Downloaded")
+        parts.append(show.episodes.count == 1 ? String(localized: "1 Episode Downloaded") : String(localized: "\(show.episodes.count) Episodes Downloaded"))
         return Text(parts.joined(separator: " • "))
             .font(MobileTypography.caption)
             .foregroundStyle(MobileColors.textSecondary)
@@ -223,9 +223,10 @@ struct OfflineShowView: View {
                 let resumes = target.isInProgress
                 let label: String = {
                     if let season = target.seasonNumber, let number = target.episodeNumber {
-                        return "\(resumes ? "Resume" : "Play") S\(season):E\(number)"
+                        return resumes ? String(localized: "Resume S\(String(season)):E\(String(number))")
+                            : String(localized: "Play S\(String(season)):E\(String(number))")
                     }
-                    return resumes ? "Resume" : "Play"
+                    return resumes ? String(localized: "Resume") : String(localized: "Play")
                 }()
                 Button {
                     play(target.item)
@@ -441,6 +442,6 @@ private struct OfflinePhoneEpisodeRow: View {
         let seconds = ticks / 10_000_000
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes) min"
+        return hours > 0 ? String(localized: "\(hours)h \(minutes)m") : String(localized: "\(minutes) min")
     }
 }

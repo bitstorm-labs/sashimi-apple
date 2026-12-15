@@ -16,7 +16,7 @@ struct MobileGuideView: View {
     /// (from now, for Now and Tonight) and the grid scrolls within it.
     @State private var windowStart = Date()
     @State private var windowHours: Double = 24
-    @State private var jump = "Now"
+    @State private var jump = String(localized: "Now", comment: "guide jump chip")
     /// Where the timeline scrolls to after a jump: 18:00 for a day, now for Now.
     @State private var scrollTarget: Date?
     @State private var minute = Date()
@@ -58,7 +58,7 @@ struct MobileGuideView: View {
                 try? await Task.sleep(nanoseconds: 60 * NSEC_PER_SEC)
                 guard !Task.isCancelled else { break }
                 minute = Date()
-                if jump == "Now" { windowStart = minute }
+                if jump == String(localized: "Now", comment: "guide jump chip") { windowStart = minute }
                 ticks += 1
                 if ticks % 15 == 0 { await viewModel.load() }
             }
@@ -447,8 +447,9 @@ struct MobileGuideBlock: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.channel.name), \(row.title(for: entry)), "
-            + (isNow ? "now airing" : "at \(ClockTime.time(entry.startUtc))"))
+        .accessibilityLabel(isNow
+            ? String(localized: "\(row.channel.name), \(row.title(for: entry)), now airing")
+            : String(localized: "\(row.channel.name), \(row.title(for: entry)), at \(ClockTime.time(entry.startUtc))"))
     }
 
     private var rowContentHeight: CGFloat { 64 }

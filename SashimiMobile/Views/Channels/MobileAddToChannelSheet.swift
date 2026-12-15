@@ -83,7 +83,7 @@ struct MobileAddToChannelSheet: View {
         }
         .disabled(model.isWorking)
         .channelScreenStyle()
-        .navigationTitle(entry?.channel.name ?? "Channel")
+        .navigationTitle(entry?.channel.name ?? String(localized: "Channel"))
     }
 
     private func optionRow(_ option: ChannelMenuOption, logoKey: String?, showsLogo: Bool, detail: String? = nil) -> some View {
@@ -155,7 +155,7 @@ struct MobileChannelLoadState: View {
             .listRowBackground(Color.clear)
         } else {
             VStack(alignment: .leading, spacing: 12) {
-                Text(message ?? "Couldn't load channels.")
+                Text(message ?? String(localized: "Couldn't load channels."))
                     .foregroundStyle(Color.secondary)
                 Button("Try Again", action: retry)
             }
@@ -179,7 +179,7 @@ extension View {
         model: ChannelManagementViewModel,
         perform: @escaping (ChannelMenuOption) -> Void
     ) -> some View {
-        let channelName = pending.wrappedValue.flatMap { model.channel(id: $0.channelId)?.name } ?? "this channel"
+        let channelName = pending.wrappedValue.flatMap { model.channel(id: $0.channelId)?.name } ?? String(localized: "this channel")
         return confirmationDialog(
             "Take \(channelName) off air?",
             isPresented: Binding(get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }),

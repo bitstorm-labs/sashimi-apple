@@ -1,0 +1,360 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Open ${target} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Öffne ${target} in ${applicationName}",
+              "Zeige ${target} in ${applicationName}",
+              "Geh zu ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Open ${target} in ${applicationName}",
+              "Show ${target} in ${applicationName}",
+              "Go to ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Abre ${target} en ${applicationName}",
+              "Muestra ${target} en ${applicationName}",
+              "Ve a ${target} en ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Ouvrir ${target} dans ${applicationName}",
+              "Afficher ${target} dans ${applicationName}",
+              "Aller à ${target} dans ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}で${target}を開いて",
+              "${applicationName}で${target}を表示して"
+            ]
+          }
+        },
+        "pt-BR" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Abrir ${target} no ${applicationName}",
+              "Mostrar ${target} no ${applicationName}",
+              "Ir para ${target} no ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Play ${target} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Spiele ${target} in ${applicationName} ab",
+              "Schau ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Play ${target} in ${applicationName}",
+              "Watch ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reproduce ${target} en ${applicationName}",
+              "Ver ${target} en ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Lire ${target} dans ${applicationName}",
+              "Regarder ${target} dans ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}で${target}を再生して",
+              "${applicationName}で${target}を見る"
+            ]
+          }
+        },
+        "pt-BR" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reproduzir ${target} no ${applicationName}",
+              "Assistir ${target} no ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Play the newest episode of ${target} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Spiele die neueste Folge von ${target} in ${applicationName} ab",
+              "Spiele die letzte Folge von ${target} in ${applicationName} ab"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Play the newest episode of ${target} in ${applicationName}",
+              "Play the latest episode of ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reproduce el episodio más reciente de ${target} en ${applicationName}",
+              "Reproduce el último episodio de ${target} en ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Lire le dernier épisode de ${target} dans ${applicationName}",
+              "Lire l’épisode le plus récent de ${target} dans ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}で${target}の最新エピソードを再生して"
+            ]
+          }
+        },
+        "pt-BR" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reproduzir o episódio mais recente de ${target} no ${applicationName}",
+              "Reproduzir o último episódio de ${target} no ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Play Up Next for ${target} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Spiele die nächste Folge von ${target} in ${applicationName} ab"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Play Up Next for ${target} in ${applicationName}",
+              "Play the next episode of ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reproduce el siguiente episodio de ${target} en ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Lire l’épisode suivant de ${target} dans ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}で${target}の次のエピソードを再生して"
+            ]
+          }
+        },
+        "pt-BR" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reproduzir o próximo episódio de ${target} no ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Resume ${target} in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Setze ${target} in ${applicationName} fort",
+              "Schau ${target} in ${applicationName} weiter"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Resume ${target} in ${applicationName}",
+              "Continue watching ${target} in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reanuda ${target} en ${applicationName}",
+              "Sigue viendo ${target} en ${applicationName}"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Reprendre ${target} dans ${applicationName}",
+              "Continuer à regarder ${target} dans ${applicationName}"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}で${target}を再開して",
+              "${applicationName}で${target}の続きを見る"
+            ]
+          }
+        },
+        "pt-BR" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Retomar ${target} no ${applicationName}",
+              "Continuar assistindo ${target} no ${applicationName}"
+            ]
+          }
+        }
+      }
+    },
+    "Show the latest additions in ${applicationName}" : {
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Zeige die neuesten Titel in ${applicationName}",
+              "Was ist neu in ${applicationName}?"
+            ]
+          }
+        },
+        "en" : {
+          "stringSet" : {
+            "state" : "new",
+            "values" : [
+              "Show the latest additions in ${applicationName}",
+              "Show me what's new in ${applicationName}",
+              "What's new in ${applicationName}"
+            ]
+          }
+        },
+        "es" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Muestra lo último en ${applicationName}",
+              "¿Qué hay de nuevo en ${applicationName}?"
+            ]
+          }
+        },
+        "fr" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Afficher les nouveautés dans ${applicationName}",
+              "Quoi de neuf dans ${applicationName} ?"
+            ]
+          }
+        },
+        "ja" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "${applicationName}の新着を表示して",
+              "${applicationName}の新着は？"
+            ]
+          }
+        },
+        "pt-BR" : {
+          "stringSet" : {
+            "state" : "translated",
+            "values" : [
+              "Mostrar as novidades no ${applicationName}",
+              "O que há de novo no ${applicationName}?"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.3"
+}

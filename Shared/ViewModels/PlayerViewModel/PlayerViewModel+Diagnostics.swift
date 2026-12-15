@@ -94,14 +94,14 @@ extension PlayerViewModel {
 
     private static func humanTranscodeReason(_ reason: String) -> String {
         switch reason {
-        case "ContainerNotSupported": return "container"
-        case "ContainerBitrateExceedsLimit": return "bitrate limit"
-        case "VideoCodecNotSupported": return "video codec"
-        case "AudioCodecNotSupported": return "audio codec"
-        case "SubtitleCodecNotSupported": return "subtitles"
-        case "VideoResolutionNotSupported": return "resolution"
-        case "AudioChannelsNotSupported": return "audio channels"
-        case "UnknownVideoStreamInfo", "UnknownAudioStreamInfo": return "stream info"
+        case "ContainerNotSupported": return String(localized: "container", comment: "why the server is transcoding")
+        case "ContainerBitrateExceedsLimit": return String(localized: "bitrate limit", comment: "why the server is transcoding")
+        case "VideoCodecNotSupported": return String(localized: "video codec", comment: "why the server is transcoding")
+        case "AudioCodecNotSupported": return String(localized: "audio codec", comment: "why the server is transcoding")
+        case "SubtitleCodecNotSupported": return String(localized: "subtitles", comment: "why the server is transcoding")
+        case "VideoResolutionNotSupported": return String(localized: "resolution", comment: "why the server is transcoding")
+        case "AudioChannelsNotSupported": return String(localized: "audio channels", comment: "why the server is transcoding")
+        case "UnknownVideoStreamInfo", "UnknownAudioStreamInfo": return String(localized: "stream info", comment: "why the server is transcoding")
         default: return reason
         }
     }

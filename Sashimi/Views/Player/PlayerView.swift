@@ -253,7 +253,7 @@ struct PlayerView: View {
         VStack(spacing: 20) {
             Image(systemName: "exclamationmark.triangle").font(.system(size: 60)).foregroundStyle(.red)
             Text("Playback Error").font(.title2)
-            Text(viewModel.errorMessage ?? "Unknown error")
+            Text(viewModel.errorMessage ?? String(localized: "Unknown error"))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             HStack(spacing: 40) {

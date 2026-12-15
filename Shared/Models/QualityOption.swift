@@ -21,7 +21,7 @@ enum QualityOption: String, CaseIterable, Identifiable {
     /// menu uses `menuTitle`, which adds the bitrate.
     var displayName: String {
         switch self {
-        case .auto: return "Auto"
+        case .auto: return String(localized: "Auto")
         case .quality1080p: return "1080p"
         case .quality720p, .quality720pLow: return "720p"
         case .quality480p, .quality480pLow: return "480p"

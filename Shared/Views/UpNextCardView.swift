@@ -61,7 +61,7 @@ struct UpNextCardView: View {
 
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = max(0, Int(card.startsAt.timeIntervalSince(context.date).rounded(.up)))
-                    Text(String(format: "starts in %d:%02d", left / 60, left % 60))
+                    Text("starts in \(String(format: "%d:%02d", left / 60, left % 60))")
                         .font(.system(size: 30 * scale, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .monospacedDigit()

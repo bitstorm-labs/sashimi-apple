@@ -76,15 +76,15 @@ struct ManageChannelsView: View {
             removalTitle,
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             message: removalMessage,
-            confirmTitle: "Remove"
+            confirmTitle: String(localized: "Remove")
         ) {
             if let removal = pendingRemoval { remove(removal) }
         }
         .destructiveConfirmation(
-            "Delete \(currentChannel?.name ?? "this channel")?",
+            String(localized: "Delete \(currentChannel?.name ?? String(localized: "this channel"))?"),
             isPresented: $confirmingDelete,
-            message: "The channel and its guide are removed from every device. The titles stay in your library.",
-            confirmTitle: "Delete Channel",
+            message: String(localized: "The channel and its guide are removed from every device. The titles stay in your library."),
+            confirmTitle: String(localized: "Delete Channel"),
             onConfirm: deleteCurrent
         )
         .alert("Couldn't update the channel", isPresented: errorBinding) {
@@ -100,8 +100,8 @@ struct ManageChannelsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ChannelScreenHeader(
-                    title: "Manage Channels",
-                    subtitle: "Name, logo and the titles you added. Dayparts, seasons and rules live in the Jellyfin dashboard."
+                    title: String(localized: "Manage Channels"),
+                    subtitle: String(localized: "Name, logo and the titles you added. Dayparts, seasons and rules live in the Jellyfin dashboard.")
                 )
                 .padding(.bottom, 30)
 
@@ -198,12 +198,12 @@ struct ManageChannelsView: View {
     }
 
     private var removalTitle: String {
-        "Take \(pendingRemoval?.channel.name ?? "this channel") off air?"
+        String(localized: "Take \(pendingRemoval?.channel.name ?? String(localized: "this channel")) off air?")
     }
 
     private var removalMessage: String {
         guard let removal = pendingRemoval else { return "" }
-        return "\(removal.item.name) is the last title on \(removal.channel.name) and nothing else feeds it, so the channel will go off air."
+        return String(localized: "\(removal.item.name) is the last title on \(removal.channel.name) and nothing else feeds it, so the channel will go off air.")
     }
 
     private var errorBinding: Binding<Bool> {
@@ -237,7 +237,7 @@ private struct ChannelDetail: View {
                     }
                 }
 
-                section("Name") {
+                section(String(localized: "Name")) {
                     TextField("Channel name", text: $draftName)
                         .font(.system(size: 28))
                         .frame(maxWidth: 900)
@@ -249,13 +249,13 @@ private struct ChannelDetail: View {
                 }
                 .focusSection()
 
-                section("Logo") {
+                section(String(localized: "Logo")) {
                     ChannelLogoGrid(keys: model.logoKeys, selected: channel.logo, isEnabled: !model.isWorking) { key in
                         Task { await model.setLogo(channelId: channel.id, logo: key) }
                     }
                 }
 
-                section("Shows added here") {
+                section(String(localized: "Shows added here")) {
                     VStack(alignment: .leading, spacing: 30) {
                         ForEach(channel.dayparts) { daypart in
                             daypartBlock(daypart)
@@ -263,7 +263,7 @@ private struct ChannelDetail: View {
                     }
                 }
 
-                ActionButton(title: "Delete Channel", icon: "trash", action: onDelete)
+                ActionButton(title: String(localized: "Delete Channel"), icon: "trash", action: onDelete)
                     .disabled(model.isWorking)
                     .focusSection()
             }

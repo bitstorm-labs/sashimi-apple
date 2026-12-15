@@ -3241,7 +3241,7 @@ enum MultiServerPeopleError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .noAvailableServerSessions, .allServersFailed:
-            return "No connected server could load this person's filmography."
+            return String(localized: "No connected server could load this person's filmography.")
         }
     }
 }
@@ -3420,34 +3420,34 @@ enum JellyfinError: LocalizedError {
         case .serverMessage(_, let message):
             return message
         case .notConfigured:
-            return "Not connected to a server. Please sign in."
+            return String(localized: "Not connected to a server. Please sign in.")
         case .nonPlayableItem(let type):
-            return "This \(type.rawValue.lowercased()) can't be played directly. Pick an episode to play."
+            return String(localized: "This \(type.rawValue.lowercased()) can't be played directly. Pick an episode to play.")
         case .invalidResponse:
-            return "The server returned an unexpected response. Try again."
+            return String(localized: "The server returned an unexpected response. Try again.")
         case .invalidURL:
-            return "Could not connect to the server. Check server address."
+            return String(localized: "Could not connect to the server. Check server address.")
         case .httpError(let code):
             switch code {
             case 401:
-                return "Session expired. Please sign in again."
+                return String(localized: "Session expired. Please sign in again.")
             case 403:
-                return "The server denied access to this request."
+                return String(localized: "The server denied access to this request.")
             case 404:
-                return "Content not found. It may have been removed."
+                return String(localized: "Content not found. It may have been removed.")
             case 500...599:
-                return "Server is having issues. Try again later."
+                return String(localized: "Server is having issues. Try again later.")
             default:
-                return "Something went wrong. Please try again."
+                return String(localized: "Something went wrong. Please try again.")
             }
         case .decodingError:
-            return "Could not load content. Try again."
+            return String(localized: "Could not load content. Try again.")
         case .invalidCredentials:
-            return "Incorrect username or password."
+            return String(localized: "Incorrect username or password.")
         case .sessionExpired:
-            return "Session expired. Please sign in again."
+            return String(localized: "Session expired. Please sign in again.")
         case .networkError:
-            return "No internet connection. Check your network."
+            return String(localized: "No internet connection. Check your network.")
         }
     }
 }

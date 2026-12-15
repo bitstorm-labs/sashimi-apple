@@ -36,7 +36,7 @@ struct PhoneTabView: View {
                 if networkMonitor.isOnline {
                     PhoneLibrariesTab()
                 } else {
-                    OfflineUnavailableView(title: "Libraries")
+                    OfflineUnavailableView(title: String(localized: "Libraries"))
                 }
             }
             .tabItem {
@@ -55,7 +55,7 @@ struct PhoneTabView: View {
                         }
                     )
                 } else {
-                    OfflineUnavailableView(title: "Search")
+                    OfflineUnavailableView(title: String(localized: "Search"))
                 }
             }
             .tabItem {

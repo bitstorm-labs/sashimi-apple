@@ -33,6 +33,10 @@ struct SeerrSeasonPlan: Equatable {
         let detail: String
         let seasons: [Int]
         let isPickable: Bool
+
+        /// The collapsed run of seasons the server already has. UI checks
+        /// this, never the (localized) detail text.
+        var isOnServer: Bool { id.hasPrefix("server-") }
     }
 
     let seasons: [Season]
@@ -89,7 +93,7 @@ struct SeerrSeasonPlan: Equatable {
 
     var buttonTitle: String {
         let count = requestSeasons.count
-        return count == 1 ? "Request 1 season" : "Request \(count) seasons"
+        return count == 1 ? String(localized: "Request 1 season") : String(localized: "Request \(count) seasons")
     }
 
     var rows: [Row] {
@@ -97,8 +101,8 @@ struct SeerrSeasonPlan: Equatable {
         var run: [Season] = []
         func flushRun() {
             guard let first = run.first, let last = run.last else { return }
-            let title = run.count == 1 ? "Season \(first.number)" : "Seasons \(first.number)–\(last.number)"
-            rows.append(Row(id: "server-\(first.number)", title: title, detail: "On server",
+            let title = run.count == 1 ? String(localized: "Season \(first.number)") : String(localized: "Seasons \(first.number)–\(last.number)")
+            rows.append(Row(id: "server-\(first.number)", title: title, detail: String(localized: "On server"),
                             seasons: run.map(\.number), isPickable: false))
             run = []
         }
@@ -110,7 +114,7 @@ struct SeerrSeasonPlan: Equatable {
             flushRun()
             rows.append(Row(
                 id: "season-\(season.number)",
-                title: "Season \(season.number)",
+                title: String(localized: "Season \(season.number)"),
                 detail: Self.detail(for: season),
                 seasons: [season.number],
                 isPickable: partialRequestsEnabled && season.state.isPickable
@@ -141,11 +145,11 @@ struct SeerrSeasonPlan: Equatable {
         switch season.state {
         case .requestable:
             guard let count = season.episodeCount, count > 0 else { return "" }
-            return count == 1 ? "1 episode" : "\(count) episodes"
-        case .notAired: return "Not aired"
-        case .requested: return "Requested"
-        case .partiallyAvailable: return "Partly on server"
-        case .onServer: return "On server"
+            return count == 1 ? String(localized: "1 episode") : String(localized: "\(count) episodes")
+        case .notAired: return String(localized: "Not aired")
+        case .requested: return String(localized: "Requested")
+        case .partiallyAvailable: return String(localized: "Partly on server")
+        case .onServer: return String(localized: "On server")
         }
     }
 }

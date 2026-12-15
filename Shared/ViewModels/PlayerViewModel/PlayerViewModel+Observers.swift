@@ -40,7 +40,7 @@ extension PlayerViewModel {
                             attempt: generation.attempt
                         )
                     } else {
-                        self.errorMessage = observed.error?.localizedDescription ?? "Unknown playback error"
+                        self.errorMessage = observed.error?.localizedDescription ?? String(localized: "Unknown playback error")
                         self.error = observed.error
                     }
                 } else if observed.status == .readyToPlay {
@@ -80,7 +80,7 @@ extension PlayerViewModel {
                     self.diagFailure(.playerStatus, [
                         PlayerDiagnostics.field("status", "failed")
                     ] + PlayerDiagnostics.fields(for: observed.error))
-                    self.errorMessage = observed.error?.localizedDescription ?? "Player failed"
+                    self.errorMessage = observed.error?.localizedDescription ?? String(localized: "Player failed")
                     self.error = observed.error
                 }
             }

@@ -88,33 +88,33 @@ enum ServerDashboardLogic {
     /// `AdminDash.reasonText` table letter for letter (Android's
     /// `TranscodeReasonWords` too). Keyed lower-case because Roku's lookup is.
     private static let reasonWords: [String: String] = [
-        "ContainerNotSupported": "Container not supported",
-        "VideoCodecNotSupported": "Video format not supported",
-        "AudioCodecNotSupported": "Audio format not supported",
-        "SubtitleCodecNotSupported": "Subtitles burned in",
-        "AudioIsExternal": "External audio track",
-        "SecondaryAudioNotSupported": "Extra audio track not supported",
-        "VideoProfileNotSupported": "Video profile not supported",
-        "VideoLevelNotSupported": "Video level not supported",
-        "VideoResolutionNotSupported": "Resolution too high",
-        "VideoBitDepthNotSupported": "Bit depth not supported",
-        "VideoFramerateNotSupported": "Frame rate not supported",
-        "RefFramesNotSupported": "Too many reference frames",
-        "AnamorphicVideoNotSupported": "Anamorphic video not supported",
-        "InterlacedVideoNotSupported": "Interlaced video",
-        "AudioChannelsNotSupported": "Too many audio channels",
-        "AudioProfileNotSupported": "Audio profile not supported",
-        "AudioSampleRateNotSupported": "Sample rate not supported",
-        "AudioBitDepthNotSupported": "Audio bit depth not supported",
-        "ContainerBitrateExceedsLimit": "Bitrate cap",
-        "VideoBitrateNotSupported": "Video bitrate too high",
-        "AudioBitrateNotSupported": "Audio bitrate too high",
-        "UnknownVideoStreamInfo": "Unknown video stream",
-        "UnknownAudioStreamInfo": "Unknown audio stream",
-        "DirectPlayError": "Direct play failed",
-        "VideoRangeTypeNotSupported": "HDR → SDR",
-        "VideoCodecTagNotSupported": "Video codec tag not supported",
-        "StreamCountExceedsLimit": "Too many streams"
+        "ContainerNotSupported": String(localized: "Container not supported"),
+        "VideoCodecNotSupported": String(localized: "Video format not supported"),
+        "AudioCodecNotSupported": String(localized: "Audio format not supported"),
+        "SubtitleCodecNotSupported": String(localized: "Subtitles burned in"),
+        "AudioIsExternal": String(localized: "External audio track"),
+        "SecondaryAudioNotSupported": String(localized: "Extra audio track not supported"),
+        "VideoProfileNotSupported": String(localized: "Video profile not supported"),
+        "VideoLevelNotSupported": String(localized: "Video level not supported"),
+        "VideoResolutionNotSupported": String(localized: "Resolution too high"),
+        "VideoBitDepthNotSupported": String(localized: "Bit depth not supported"),
+        "VideoFramerateNotSupported": String(localized: "Frame rate not supported"),
+        "RefFramesNotSupported": String(localized: "Too many reference frames"),
+        "AnamorphicVideoNotSupported": String(localized: "Anamorphic video not supported"),
+        "InterlacedVideoNotSupported": String(localized: "Interlaced video"),
+        "AudioChannelsNotSupported": String(localized: "Too many audio channels"),
+        "AudioProfileNotSupported": String(localized: "Audio profile not supported"),
+        "AudioSampleRateNotSupported": String(localized: "Sample rate not supported"),
+        "AudioBitDepthNotSupported": String(localized: "Audio bit depth not supported"),
+        "ContainerBitrateExceedsLimit": String(localized: "Bitrate cap"),
+        "VideoBitrateNotSupported": String(localized: "Video bitrate too high"),
+        "AudioBitrateNotSupported": String(localized: "Audio bitrate too high"),
+        "UnknownVideoStreamInfo": String(localized: "Unknown video stream"),
+        "UnknownAudioStreamInfo": String(localized: "Unknown audio stream"),
+        "DirectPlayError": String(localized: "Direct play failed"),
+        "VideoRangeTypeNotSupported": String(localized: "HDR → SDR"),
+        "VideoCodecTagNotSupported": String(localized: "Video codec tag not supported"),
+        "StreamCountExceedsLimit": String(localized: "Too many streams")
     ].reduce(into: [:]) { $0[$1.key.lowercased()] = $1.value }
 
     /// One reason in plain words. A name this table doesn't know (a newer
@@ -250,10 +250,10 @@ enum ServerDashboardLogic {
     static func relativeTime(_ date: Date, now: Date) -> String {
         let seconds = now.timeIntervalSince(date)
         switch seconds {
-        case ..<60: return "now"
-        case ..<3_600: return "\(Int(seconds / 60)) min"
-        case ..<86_400: return "\(Int(seconds / 3_600)) h"
-        default: return "\(Int(seconds / 86_400)) d"
+        case ..<60: return String(localized: "now", comment: "relative time")
+        case ..<3_600: return String(localized: "\(Int(seconds / 60)) min")
+        case ..<86_400: return String(localized: "\(Int(seconds / 3_600)) h", comment: "hours ago, abbreviated")
+        default: return String(localized: "\(Int(seconds / 86_400)) d", comment: "days ago, abbreviated")
         }
     }
 }

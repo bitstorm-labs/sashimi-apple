@@ -10,13 +10,13 @@ struct MobileSettingsView: View {
 
     /// Same list as the tvOS LanguagePickerView.
     private static let languages: [(code: String, name: String)] = [
-        ("", "System Default"), ("en", "English"), ("es", "Spanish"),
-        ("fr", "French"), ("de", "German"), ("it", "Italian"),
-        ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"),
-        ("zh", "Chinese"), ("ru", "Russian"), ("ar", "Arabic"),
-        ("hi", "Hindi"), ("nl", "Dutch"), ("pl", "Polish"),
-        ("sv", "Swedish"), ("da", "Danish"), ("no", "Norwegian"),
-        ("fi", "Finnish")
+        ("", String(localized: "System Default")), ("en", String(localized: "English")), ("es", String(localized: "Spanish")),
+        ("fr", String(localized: "French")), ("de", String(localized: "German")), ("it", String(localized: "Italian")),
+        ("pt", String(localized: "Portuguese")), ("ja", String(localized: "Japanese")), ("ko", String(localized: "Korean")),
+        ("zh", String(localized: "Chinese")), ("ru", String(localized: "Russian")), ("ar", String(localized: "Arabic")),
+        ("hi", String(localized: "Hindi")), ("nl", String(localized: "Dutch")), ("pl", String(localized: "Polish")),
+        ("sv", String(localized: "Swedish")), ("da", String(localized: "Danish")), ("no", String(localized: "Norwegian")),
+        ("fi", String(localized: "Finnish"))
     ]
     @State private var showingDeleteAllDownloads = false
     @AppStorage(SettingsSyncService.enabledKey) private var settingsSyncEnabled = true
@@ -53,8 +53,8 @@ struct MobileSettingsView: View {
                     NavigationLink {
                         MobileQuickConnectApprovalView(
                             model: quickConnectApproval,
-                            userName: sessionManager.currentUser?.name ?? "you",
-                            serverName: sessionManager.activeServer?.displayName ?? "this server"
+                            userName: sessionManager.currentUser?.name ?? String(localized: "you"),
+                            serverName: sessionManager.activeServer?.displayName ?? String(localized: "this server")
                         )
                     } label: {
                         Label("Sign In a TV", systemImage: "tv")
@@ -70,8 +70,8 @@ struct MobileSettingsView: View {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Requests")
-                            Text(seerr.state.user.map { "Signed in as \($0.name)" }
-                                 ?? "Request movies and shows through \(seerr.applicationTitle)")
+                            Text(seerr.state.user.map { String(localized: "Signed in as \($0.name)") }
+                                 ?? String(localized: "Request movies and shows through \(seerr.applicationTitle)"))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -239,12 +239,12 @@ struct MobileSettingsView: View {
             } header: {
                 Text("Downloads")
             } footer: {
-                Text(
-                    "With Download over Cellular off, downloads wait for Wi-Fi that isn't a hotspot or in Low Data Mode. "
-                        + "Delete After Watching removes a download once you've watched it: "
-                        + "played to the end, or stopped past the point the server marks it watched (about 90%). "
-                        + "Its watched state still reaches the server, even if you were offline."
-                )
+                Text("""
+                    With Download over Cellular off, downloads wait for Wi-Fi that isn't a hotspot or in Low Data Mode. \
+                    Delete After Watching removes a download once you've watched it: \
+                    played to the end, or stopped past the point the server marks it watched (about 90%). \
+                    Its watched state still reaches the server, even if you were offline.
+                    """)
             }
 
             // About Section
@@ -324,14 +324,14 @@ struct HomeRowOrderView: View {
 
     private func name(of destination: RailOrder.Destination) -> String {
         switch destination {
-        case .lists: return "Lists"
-        case .requests: return "Requests"
-        case .dashboard: return "Dashboard"
+        case .lists: return String(localized: "Lists")
+        case .requests: return String(localized: "Requests")
+        case .dashboard: return String(localized: "Dashboard")
         case .watchlist: return WatchlistText.name
-        case .search: return "Search"
-        case .downloads: return "Downloads"
+        case .search: return String(localized: "Search")
+        case .downloads: return String(localized: "Downloads")
         case .finTV: return HomeRowType.channels.displayName
-        case .library(let id): return railLibraries.first { $0.id == id }?.name ?? "Library"
+        case .library(let id): return railLibraries.first { $0.id == id }?.name ?? String(localized: "Library")
         }
     }
 

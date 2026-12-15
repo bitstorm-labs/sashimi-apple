@@ -60,10 +60,10 @@ struct RailDownloadActivity: Equatable {
     var accessibilityValue: String? {
         var parts: [String] = []
         if snapshot.isActive {
-            parts.append("\(snapshot.activeCount) in progress")
+            parts.append(String(localized: "\(snapshot.activeCount) in progress"))
         }
         if failedCount > 0 {
-            parts.append("\(failedCount) failed")
+            parts.append(String(localized: "\(failedCount) failed"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }

@@ -13,11 +13,11 @@ private enum LibrarySort: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .name: return "Name"
-        case .dateAdded: return "Date Added"
-        case .releaseDate: return "Release Date"
-        case .rating: return "Rating"
-        case .runtime: return "Runtime"
+        case .name: return String(localized: "Name")
+        case .dateAdded: return String(localized: "Date Added")
+        case .releaseDate: return String(localized: "Release Date")
+        case .rating: return String(localized: "Rating")
+        case .runtime: return String(localized: "Runtime")
         }
     }
 }
@@ -33,10 +33,10 @@ private enum LibraryFilter: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .all: return "All"
-        case .unwatched: return "Unwatched"
-        case .watched: return "Watched"
-        case .favorites: return "Favorites"
+        case .all: return String(localized: "All")
+        case .unwatched: return String(localized: "Unwatched")
+        case .watched: return String(localized: "Watched")
+        case .favorites: return String(localized: "Favorites")
         }
     }
 
@@ -189,9 +189,9 @@ struct MobileLibraryBrowseView: View {
 
     private var countText: String {
         if !searchText.isEmpty {
-            return "\(displayedItems.count) of \(totalCount) items"
+            return String(localized: "\(displayedItems.count) of \(totalCount) items")
         }
-        return "\(totalCount) item\(totalCount == 1 ? "" : "s")"
+        return totalCount == 1 ? String(localized: "1 item") : String(localized: "\(totalCount) items")
     }
 
     @ViewBuilder

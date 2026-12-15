@@ -151,22 +151,22 @@ final class PlexSettingsModel: ObservableObject {
 
 /// Copy for the shared Plex account (Task 18 owns the wording).
 enum PlexAccountText {
-    static func signedInAs(_ username: String) -> String { "Signed in as \(username)" }
-    static let signOut = "Sign Out of Plex"
-    static let footer = "Signs you in to your Plex servers and Requests."
+    static func signedInAs(_ username: String) -> String { String(localized: "Signed in as \(username)") }
+    static let signOut = String(localized: "Sign Out of Plex")
+    static let footer = String(localized: "Signs you in to your Plex servers and Requests.")
     static let footerWithWatchlist =
-        "Signs you in to your Plex servers and Requests, and keeps your Watchlist in sync with your Plex watchlist."
-    static let signOutQuestion = "Sign out of Plex?"
+        String(localized: "Signs you in to your Plex servers and Requests, and keeps your Watchlist in sync with your Plex watchlist.")
+    static let signOutQuestion = String(localized: "Sign out of Plex?")
     /// The confirmation's line when signing out removes nothing else.
-    static let signOutOnlyHere = "Signs you out of Plex on this Apple TV."
+    static let signOutOnlyHere = String(localized: "Signs you out of Plex on this Apple TV.")
 
     /// One line per thing signing out removes.
     static func impactLines(_ impact: SignOutImpact) -> [String] {
         var lines: [String] = []
         let count = impact.plexServerNames.count
-        if count > 0 { lines.append("Removes \(count) Plex server\(count == 1 ? "" : "s")") }
-        if impact.unlinksWatchlist { lines.append("Disconnects your Watchlist from Plex") }
-        if impact.signsOutOfRequests { lines.append("Signs you out of Requests") }
+        if count > 0 { lines.append(count == 1 ? String(localized: "Removes 1 Plex server") : String(localized: "Removes \(count) Plex servers")) }
+        if impact.unlinksWatchlist { lines.append(String(localized: "Disconnects your Watchlist from Plex")) }
+        if impact.signsOutOfRequests { lines.append(String(localized: "Signs you out of Requests")) }
         return lines
     }
 }

@@ -253,7 +253,7 @@ private struct WatchlistSearchRow: View {
                             .font(.system(size: 30, weight: .semibold))
                             .foregroundStyle(SashimiTheme.textPrimary)
                             .lineLimit(1)
-                        Text([hit.year.map(String.init), hit.kind == .movie ? "Movie" : "Show"].compactMap { $0 }
+                        Text([hit.year.map(String.init), hit.kind == .movie ? String(localized: "Movie") : String(localized: "Show")].compactMap { $0 }
                                 .joined(separator: " · "))
                             .font(.system(size: 22))
                             .foregroundStyle(SashimiTheme.textSecondary)

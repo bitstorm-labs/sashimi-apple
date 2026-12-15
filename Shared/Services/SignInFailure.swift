@@ -17,15 +17,15 @@ enum SignInFailure: Equatable, Sendable {
     var message: String {
         switch self {
         case .unreachable:
-            return "Can't reach a server at that address. Check the address and that you're on the same network."
+            return String(localized: "Can't reach a server at that address. Check the address and that you're on the same network.")
         case .connectionRefused:
-            return "The server refused the connection. Check the port, and that Jellyfin is running."
+            return String(localized: "The server refused the connection. Check the port, and that Jellyfin is running.")
         case .certificateRejected:
-            return "The server's security certificate was rejected. Check whether the address should start with http:// or https://."
+            return String(localized: "The server's security certificate was rejected. Check whether the address should start with http:// or https://.")
         case .timedOut:
-            return "The server didn't answer within 12 seconds. It may be down or busy. Try again."
+            return String(localized: "The server didn't answer within 12 seconds. It may be down or busy. Try again.")
         case .wrongCredentials:
-            return "Wrong username or password."
+            return String(localized: "Wrong username or password.")
         }
     }
 

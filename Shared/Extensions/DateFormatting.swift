@@ -76,9 +76,9 @@ enum DateFormatting {
         let minutes = totalMinutes % 60
 
         if hours > 0 {
-            return "\(hours)h \(minutes)m"
+            return String(localized: "\(hours)h \(minutes)m", comment: "runtime: hours and minutes")
         }
-        return "\(minutes)m"
+        return String(localized: "\(minutes)m", comment: "runtime: minutes")
     }
 
     /// Format remaining ticks as "Xh Ym left" or "Xm left".
@@ -89,8 +89,8 @@ enum DateFormatting {
         let minutes = totalMinutes % 60
 
         if hours > 0 {
-            return "\(hours)h \(minutes)m left"
+            return String(localized: "\(hours)h \(minutes)m left", comment: "time remaining: hours and minutes")
         }
-        return "\(minutes)m left"
+        return String(localized: "\(minutes)m left", comment: "time remaining: minutes")
     }
 }

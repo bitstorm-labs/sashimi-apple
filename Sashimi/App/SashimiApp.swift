@@ -207,7 +207,7 @@ struct ContentView: View {
                 // The user explicitly tapped this item, so a silent failure
                 // reads as a dead button — tell them.
                 logger.error("Failed to load deep-linked item \(link.itemId, privacy: .public): \(error.localizedDescription)")
-                ToastManager.shared.show("Couldn't open item")
+                ToastManager.shared.show(String(localized: "Couldn't open item"))
             }
         }
     }
@@ -575,7 +575,7 @@ struct MainTabView: View {
                 .frame(width: 44)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sessionManager.currentUser?.name ?? "Account")
+                        Text(sessionManager.currentUser?.name ?? String(localized: "Account"))
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")

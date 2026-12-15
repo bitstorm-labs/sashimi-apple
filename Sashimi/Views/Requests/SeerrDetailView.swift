@@ -166,12 +166,12 @@ struct SeerrDetailView: View {
             case .loading:
                 ProgressView().tint(SashimiTheme.accent)
             case .request:
-                ActionButton(title: model.isSubmitting ? "Requesting…" : "Request", icon: "plus", isPrimary: true) {
+                ActionButton(title: model.isSubmitting ? String(localized: "Requesting…") : String(localized: "Request"), icon: "plus", isPrimary: true) {
                     Task { await model.requestMovie() }
                 }
                 .disabled(model.isSubmitting)
             case .chooseSeasons:
-                ActionButton(title: model.isSubmitting ? "Requesting…" : "Request", icon: "plus", isPrimary: true) {
+                ActionButton(title: model.isSubmitting ? String(localized: "Requesting…") : String(localized: "Request"), icon: "plus", isPrimary: true) {
                     seasonPlan = model.seasonPlan()
                 }
                 .disabled(model.isSubmitting)
@@ -181,15 +181,15 @@ struct SeerrDetailView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(Typography.bodySmall)
                     .foregroundStyle(SashimiTheme.warning)
-                ActionButton(title: "Close", icon: "xmark") { dismiss() }
+                ActionButton(title: String(localized: "Close"), icon: "xmark") { dismiss() }
             }
 
             if let key = model.details?.trailerKey, let url = SeerrTrailer.url(key: key) {
-                ActionButton(title: "Trailer", icon: "play.fill") {
+                ActionButton(title: String(localized: "Trailer"), icon: "play.fill") {
                     openURL(url) { accepted in
                         guard !accepted else { return }
                         Task { @MainActor in
-                            ToastManager.shared.show("Install the YouTube app to watch trailers.", type: .info)
+                            ToastManager.shared.show(String(localized: "Install the YouTube app to watch trailers."), type: .info)
                         }
                     }
                 }

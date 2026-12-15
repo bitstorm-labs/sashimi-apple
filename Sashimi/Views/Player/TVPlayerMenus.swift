@@ -9,7 +9,7 @@ extension TVPlayerView {
 
         // Speed menu
         let speeds: [(String, Float)] = [
-            ("0.5×", 0.5), ("0.75×", 0.75), ("1× Normal", 1.0),
+            ("0.5×", 0.5), ("0.75×", 0.75), (String(localized: "1× Normal"), 1.0),
             ("1.25×", 1.25), ("1.5×", 1.5), ("2×", 2.0)
         ]
         let currentRate = PlaybackSpeed.current(of: player)
@@ -22,7 +22,7 @@ extension TVPlayerView {
             }
         }
         let speedMenu = UIMenu(
-            title: "Speed",
+            title: String(localized: "Speed"),
             image: UIImage(systemName: "speedometer"),
             children: speedActions
         )
@@ -41,7 +41,7 @@ extension TVPlayerView {
         }
         if !subtitleActions.isEmpty {
             let subtitleMenu = UIMenu(
-                title: "Subtitles",
+                title: String(localized: "Subtitles"),
                 image: UIImage(systemName: "captions.bubble"),
                 children: subtitleActions
             )
@@ -61,12 +61,12 @@ extension TVPlayerView {
             }
         }
         let qualityMenu = UIMenu(
-            title: "Quality",
+            title: String(localized: "Quality"),
             subtitle: viewModel.qualityStatusLabel,
             image: UIImage(systemName: "gearshape"),
             children: [
                 UIMenu(options: .displayInline, children: qualityActions(QualityOption.standardTiers)),
-                UIMenu(title: "Low bandwidth", options: .displayInline, children: qualityActions(QualityOption.lowBandwidthTiers))
+                UIMenu(title: String(localized: "Low bandwidth"), options: .displayInline, children: qualityActions(QualityOption.lowBandwidthTiers))
             ]
         )
         menus.append(qualityMenu)
@@ -93,14 +93,14 @@ extension TVPlayerView {
         // Checked once the active mode already is the default, so the menu
         // answers "is this saved?" without a second screen.
         let useForAll = UIAction(
-            title: "Use for All Videos",
-            subtitle: "Default: \(store.defaultMode.displayName)",
+            title: String(localized: "Use for All Videos"),
+            subtitle: String(localized: "Default: \(store.defaultMode.displayName)"),
             state: active == store.defaultMode ? .on : .off
         ) { _ in
             store.useActiveModeForAllVideos()
         }
         return UIMenu(
-            title: "View Mode",
+            title: String(localized: "View Mode"),
             subtitle: active.displayName,
             image: UIImage(systemName: "aspectratio"),
             children: [
@@ -119,7 +119,7 @@ extension TVPlayerView {
                 viewModel.selectAudioTrack(track)
             }
         }
-        return UIMenu(title: "Audio", image: UIImage(systemName: "speaker.wave.2"), children: actions)
+        return UIMenu(title: String(localized: "Audio"), image: UIImage(systemName: "speaker.wave.2"), children: actions)
     }
 }
 

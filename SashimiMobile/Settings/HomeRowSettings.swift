@@ -19,8 +19,8 @@ enum HomeRowType: String, Codable, Identifiable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .continueWatching: return "Continue Watching"
-        case .requests: return "Requests"
+        case .continueWatching: return String(localized: "Continue Watching")
+        case .requests: return String(localized: "Requests")
         case .channels: return "SashimiTV"
         }
     }
@@ -41,7 +41,7 @@ struct HomeRowConfig: Codable, Identifiable, Equatable {
     var displayName: String {
         switch type {
         case .builtIn(let rowType): return rowType.displayName
-        case .library(_, let name): return "Recently Added \(name)"
+        case .library(_, let name): return String(localized: "Recently Added \(name)")
         case .list(_, let title): return title
         }
     }

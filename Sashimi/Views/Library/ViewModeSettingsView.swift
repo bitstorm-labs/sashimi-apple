@@ -35,9 +35,9 @@ struct ViewModeSettingsView: View {
 
     private static func summary(for mode: VideoViewMode) -> String {
         switch mode {
-        case .normal: return "The whole picture at its own shape"
-        case .zoom: return "Fills the screen; crops the edges"
-        case .stretch: return "Fills the screen; distorts the picture"
+        case .normal: return String(localized: "The whole picture at its own shape")
+        case .zoom: return String(localized: "Fills the screen; crops the edges")
+        case .stretch: return String(localized: "Fills the screen; distorts the picture")
         }
     }
 }

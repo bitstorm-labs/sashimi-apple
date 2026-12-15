@@ -23,15 +23,15 @@ struct AddToListView: View {
             SashimiTheme.background.ignoresSafeArea()
             if creating {
                 NewListForm(
-                    title: "New List",
-                    subtitle: "Starts with \(model.titleName)",
-                    confirmTitle: "Create and Add",
+                    title: String(localized: "New List"),
+                    subtitle: String(localized: "Starts with \(model.titleName)"),
+                    confirmTitle: String(localized: "Create and Add"),
                     isWorking: model.isWorking
                 ) { name, isPublic in
                     Task {
                         let message = await model.create(name: name, isPublic: isPublic)
-                        ToastManager.shared.show(message, type: message.hasPrefix("Added") ? .success : .error)
-                        if message.hasPrefix("Added") { dismiss() }
+                        ToastManager.shared.show(message, type: model.lastActionSucceeded ? .success : .error)
+                        if model.lastActionSucceeded { dismiss() }
                     }
                 } onCancel: {
                     creating = false
@@ -109,7 +109,7 @@ struct AddToListView: View {
 
         ChannelChoiceRow(
             logoKey: nil,
-            title: "New List…",
+            title: String(localized: "New List…"),
             systemImage: "plus",
             isEnabled: !model.isWorking
         ) { creating = true }
@@ -123,21 +123,21 @@ struct AddToListView: View {
         }
         Task {
             let message = await model.addToWatchlist()
-            ToastManager.shared.show(message, type: message.hasPrefix("Added") ? .success : .info)
+            ToastManager.shared.show(message, type: model.lastActionSucceeded ? .success : .info)
             // A failure stays here to try again, as on iPhone.
-            if message.hasPrefix("Added") { dismiss() }
+            if model.lastActionSucceeded { dismiss() }
         }
     }
 
     private func add(to choice: AddToListViewModel.Choice) {
         guard !choice.alreadyOn else {
-            ToastManager.shared.show("Already on \(choice.list.name)", type: .info)
+            ToastManager.shared.show(String(localized: "Already on \(choice.list.name)"), type: .info)
             return
         }
         Task {
             let message = await model.add(to: choice.list)
-            ToastManager.shared.show(message, type: message.hasPrefix("Added") ? .success : .info)
-            if message.hasPrefix("Added") { dismiss() }
+            ToastManager.shared.show(message, type: model.lastActionSucceeded ? .success : .info)
+            if model.lastActionSucceeded { dismiss() }
         }
     }
 }
@@ -175,8 +175,8 @@ struct NewListForm: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ChannelChoiceRow(
                         logoKey: nil,
-                        title: "Public",
-                        detail: isPublic ? ListText.publicFootnote : "Only you can see it.",
+                        title: String(localized: "Public"),
+                        detail: isPublic ? ListText.publicFootnote : String(localized: "Only you can see it."),
                         systemImage: isPublic ? "person.2.fill" : "lock.fill",
                         trailing: isPublic ? .checkmark : .none
                     ) { isPublic.toggle() }
@@ -184,8 +184,8 @@ struct NewListForm: View {
                 .frame(maxWidth: 900)
 
                 HStack(spacing: 30) {
-                    ActionButton(title: "Cancel", icon: "xmark") { onCancel() }
-                    ActionButton(title: isWorking ? "Creating…" : confirmTitle, icon: "plus", isPrimary: true) {
+                    ActionButton(title: String(localized: "Cancel"), icon: "xmark") { onCancel() }
+                    ActionButton(title: isWorking ? String(localized: "Creating…") : confirmTitle, icon: "plus", isPrimary: true) {
                         onCreate(name, isPublic)
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isWorking)

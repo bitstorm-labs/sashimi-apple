@@ -4,7 +4,7 @@ import SwiftUI
 /// bar so the tab has one chrome bar like every other tab (#126). Styled after
 /// the system search field: magnifying glass, placeholder, clear button.
 struct HeaderSearchField: View {
-    static let placeholder = "Movies, shows, people…"
+    static let placeholder = String(localized: "Movies, shows, people…")
     /// Matches the header's avatar so the bar keeps its height.
     static let height: CGFloat = 40
 

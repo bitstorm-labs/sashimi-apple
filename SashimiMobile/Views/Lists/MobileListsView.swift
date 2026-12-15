@@ -17,7 +17,7 @@ struct MobileListsView: View {
                     ProgressView()
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
-                    section("Your lists") {
+                    section(String(localized: "Your lists")) {
                         LazyVGrid(columns: columns, alignment: .leading, spacing: MobileSpacing.md) {
                             if let card = watchlist.card {
                                 NavigationLink {
@@ -45,7 +45,7 @@ struct MobileListsView: View {
                             .buttonStyle(.plain)
                         }
                     }
-                    section("From others") {
+                    section(String(localized: "From others")) {
                         if model.others.isEmpty {
                             Text(model.failed ? "Couldn't load lists." : "No one has shared a list yet.")
                                 .font(MobileTypography.body)
@@ -72,7 +72,7 @@ struct MobileListsView: View {
         .task { await model.load() }
         .task { await watchlist.refresh() }
         .sheet(isPresented: $creating) {
-            MobileNewListSheet(title: "New List", confirmTitle: "Create") { name, isPublic in
+            MobileNewListSheet(title: String(localized: "New List"), confirmTitle: String(localized: "Create")) { name, isPublic in
                 Task {
                     _ = await model.create(name: name, isPublic: isPublic)
                     creating = false

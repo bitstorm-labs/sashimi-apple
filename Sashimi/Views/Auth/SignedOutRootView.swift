@@ -82,7 +82,7 @@ private struct PlexServerUnavailableAlert: ViewModifier {
     func body(content: Content) -> some View {
         content
             .alert(
-                PlexPickerText.noLongerShared(sessionManager.plexServerUnavailable?.displayName ?? "This server"),
+                PlexPickerText.noLongerShared(sessionManager.plexServerUnavailable?.displayName ?? String(localized: "This server")),
                 isPresented: Binding(
                     get: { sessionManager.plexServerUnavailable != nil },
                     set: { if !$0 { sessionManager.dismissPlexServerUnavailable() } }

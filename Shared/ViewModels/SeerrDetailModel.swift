@@ -48,7 +48,7 @@ final class SeerrDetailModel: ObservableObject {
 
     func load() async {
         guard let client = session.client else {
-            action = .failed("Sign in to \(session.applicationTitle) in Settings › Requests.")
+            action = .failed(String(localized: "Sign in to \(session.applicationTitle) in Settings › Requests."))
             return
         }
         do {
@@ -111,12 +111,12 @@ final class SeerrDetailModel: ObservableObject {
     static func action(for details: SeerrTitleDetails, plan: SeerrSeasonPlan?, userId: Int?) -> Action {
         if let plan, plan.hasMissingSeasons { return .chooseSeasons }
         switch SeerrBadge(mediaInfo: details.mediaInfo, userId: userId) {
-        case .available: return .status("On your server")
-        case .coming: return .status("Coming soon")
-        case .pending: return .status("Requested · waiting for approval")
+        case .available: return .status(String(localized: "On your server"))
+        case .coming: return .status(String(localized: "Coming soon"))
+        case .pending: return .status(String(localized: "Requested · waiting for approval"))
         case .request, .declined:
             if let plan {
-                return plan.seasons.contains { $0.state.isPickable } ? .chooseSeasons : .status("Every season is on the server or requested")
+                return plan.seasons.contains { $0.state.isPickable } ? .chooseSeasons : .status(String(localized: "Every season is on the server or requested"))
             }
             return .request
         }

@@ -196,16 +196,16 @@ struct DownloadButton: View {
 
     private var accessibilityText: String {
         switch downloadState {
-        case .notDownloaded: return "Download"
-        case .queued: return "Download queued. Cancel"
-        case .preparing: return "Preparing download. Cancel"
+        case .notDownloaded: return String(localized: "Download")
+        case .queued: return String(localized: "Download queued. Cancel")
+        case .preparing: return String(localized: "Preparing download. Cancel")
         case .downloading:
             guard let detail = downloadManager.progressDetails[downloadRecordID] else {
-                return "Downloading. Cancel"
+                return String(localized: "Downloading. Cancel")
             }
-            return "Downloading, \(DownloadProgressText.accessibilityLabel(for: detail)). Cancel"
-        case .completed: return "Downloaded. Remove download"
-        case .failed: return "Download failed. Retry"
+            return String(localized: "Downloading, \(DownloadProgressText.accessibilityLabel(for: detail)). Cancel")
+        case .completed: return String(localized: "Downloaded. Remove download")
+        case .failed: return String(localized: "Download failed. Retry")
         }
     }
 

@@ -49,12 +49,12 @@ enum SeerrRequestFilter: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .all: return "All"
-        case .pending: return "Pending"
-        case .approved: return "Approved"
-        case .processing: return "Processing"
-        case .available: return "Available"
-        case .failed: return "Failed"
+        case .all: return String(localized: "All")
+        case .pending: return String(localized: "Pending")
+        case .approved: return String(localized: "Approved")
+        case .processing: return String(localized: "Processing")
+        case .available: return String(localized: "Available")
+        case .failed: return String(localized: "Failed")
         }
     }
 }
@@ -67,7 +67,7 @@ enum SeerrRequestScope: String, CaseIterable, Identifiable, Sendable {
     case mine
 
     var id: String { rawValue }
-    var title: String { self == .mine ? "Mine" : "Everyone" }
+    var title: String { self == .mine ? String(localized: "Mine") : String(localized: "Everyone") }
 }
 
 /// `GET /request/count`: every request on the server, whoever asked.
@@ -84,10 +84,10 @@ struct SeerrRequestCount: Decodable, Equatable, Sendable {
 
     /// "493 requests · 0 pending · 78 processing · 56 available".
     var summary: String {
-        var parts = ["\(total ?? 0) requests"]
-        parts.append("\(pending ?? 0) pending")
-        if let processing { parts.append("\(processing) processing") }
-        if let available { parts.append("\(available) available") }
+        var parts = [String(localized: "\(total ?? 0) requests")]
+        parts.append(String(localized: "\(pending ?? 0) pending"))
+        if let processing { parts.append(String(localized: "\(processing) processing")) }
+        if let available { parts.append(String(localized: "\(available) available")) }
         return parts.joined(separator: " \u{00B7} ")
     }
 }
@@ -110,13 +110,18 @@ struct SeerrQuota: Decodable, Equatable, Sendable {
     /// "2 of 5 movie requests left · resets over 7 days".
     func summary(for kind: SeerrMediaKind) -> String? {
         guard let status = kind == .movie ? movie : tv, let limit = status.limit, limit > 0 else { return nil }
-        let noun = kind == .movie ? "movie" : "season"
         let left = max(0, status.remaining ?? (limit - (status.used ?? 0)))
-        let window = status.days.map { $0 > 0 ? " \u{00B7} resets over \($0) day\($0 == 1 ? "" : "s")" : "" } ?? ""
+        let window = status.days.map { $0 > 0 ? " \u{00B7} " + Self.resets(days: $0) : "" } ?? ""
         if status.restricted == true || left == 0 {
-            return "You've used all \(limit) of your \(noun) requests\(window)"
+            return (kind == .movie ? String(localized: "You've used all \(limit) of your movie requests")
+                : String(localized: "You've used all \(limit) of your season requests")) + window
         }
-        return "\(left) of \(limit) \(noun) requests left\(window)"
+        return (kind == .movie ? String(localized: "\(left) of \(limit) movie requests left")
+            : String(localized: "\(left) of \(limit) season requests left")) + window
+    }
+
+    private static func resets(days: Int) -> String {
+        days == 1 ? String(localized: "resets over 1 day") : String(localized: "resets over \(days) days")
     }
 }
 
@@ -135,13 +140,13 @@ enum SeerrDiscoverSlider: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .recentRequests: return "Recent Requests"
-        case .trending: return "Trending"
-        case .popularMovies: return "Popular Movies"
-        case .upcomingMovies: return "Upcoming Movies"
-        case .popularSeries: return "Popular Series"
-        case .upcomingSeries: return "Upcoming Series"
-        case .watchlist: return "Your Watchlist"
+        case .recentRequests: return String(localized: "Recent Requests")
+        case .trending: return String(localized: "Trending")
+        case .popularMovies: return String(localized: "Popular Movies")
+        case .upcomingMovies: return String(localized: "Upcoming Movies")
+        case .popularSeries: return String(localized: "Popular Series")
+        case .upcomingSeries: return String(localized: "Upcoming Series")
+        case .watchlist: return String(localized: "Your Watchlist")
         }
     }
 

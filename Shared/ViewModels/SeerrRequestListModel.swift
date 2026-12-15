@@ -19,10 +19,10 @@ enum SeerrRequestAction: String, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .approve: return "Approve"
-        case .decline: return "Decline"
-        case .cancel: return "Cancel Request"
-        case .delete: return "Delete Request"
+        case .approve: return String(localized: "Approve")
+        case .decline: return String(localized: "Decline")
+        case .cancel: return String(localized: "Cancel Request")
+        case .delete: return String(localized: "Delete Request")
         }
     }
 
@@ -39,27 +39,27 @@ enum SeerrRequestAction: String, Identifiable, Sendable {
 
 extension SeerrRequestRow {
     /// Who asked: their Seerr display name.
-    var requesterName: String { request.requestedBy?.name ?? "Unknown" }
+    var requesterName: String { request.requestedBy?.name ?? String(localized: "Unknown") }
 
     /// "Movie", "Series · S1–3".
     var kindLabel: String {
-        guard kind == .tv else { return "Movie" }
+        guard kind == .tv else { return String(localized: "Movie") }
         let seasons = (request.seasons ?? []).map(\.seasonNumber).sorted()
-        guard let first = seasons.first, let last = seasons.last else { return "Series" }
-        if seasons.count == 1 { return "Series \u{00B7} S\(first)" }
-        if last - first + 1 == seasons.count { return "Series \u{00B7} S\(first)\u{2013}\(last)" }
-        return "Series \u{00B7} \(seasons.count) seasons"
+        guard let first = seasons.first, let last = seasons.last else { return String(localized: "Series") }
+        if seasons.count == 1 { return String(localized: "Series \u{00B7} S\(first)") }
+        if last - first + 1 == seasons.count { return String(localized: "Series \u{00B7} S\(first)\u{2013}\(last)") }
+        return String(localized: "Series \u{00B7} \(seasons.count) seasons")
     }
 
     /// The request's own state, as Seerr's request list words it.
     var requestStatus: SeerrStatusLabel {
         switch request.requestStatus {
-        case .pending: return SeerrStatusLabel(label: "Pending", tone: .pending)
-        case .approved: return SeerrStatusLabel(label: "Approved", tone: .coming)
-        case .declined: return SeerrStatusLabel(label: "Declined", tone: .declined)
-        case .failed: return SeerrStatusLabel(label: "Failed", tone: .declined)
-        case .completed: return SeerrStatusLabel(label: "Completed", tone: .available)
-        case .none: return SeerrStatusLabel(label: "Unknown", tone: .request)
+        case .pending: return SeerrStatusLabel(label: String(localized: "Pending"), tone: .pending)
+        case .approved: return SeerrStatusLabel(label: String(localized: "Approved"), tone: .coming)
+        case .declined: return SeerrStatusLabel(label: String(localized: "Declined"), tone: .declined)
+        case .failed: return SeerrStatusLabel(label: String(localized: "Failed"), tone: .declined)
+        case .completed: return SeerrStatusLabel(label: String(localized: "Completed"), tone: .available)
+        case .none: return SeerrStatusLabel(label: String(localized: "Unknown"), tone: .request)
         }
     }
 
@@ -67,11 +67,11 @@ extension SeerrRequestRow {
     /// has it yet, or it's waiting on this same request).
     var mediaStatus: SeerrStatusLabel? {
         switch request.media?.mediaStatus {
-        case .available: return SeerrStatusLabel(label: "Available", tone: .available)
-        case .partiallyAvailable: return SeerrStatusLabel(label: "Partially Available", tone: .coming)
-        case .processing: return SeerrStatusLabel(label: "Processing", tone: .coming)
-        case .deleted: return SeerrStatusLabel(label: "Deleted", tone: .declined)
-        case .blocklisted: return SeerrStatusLabel(label: "Blocklisted", tone: .declined)
+        case .available: return SeerrStatusLabel(label: String(localized: "Available"), tone: .available)
+        case .partiallyAvailable: return SeerrStatusLabel(label: String(localized: "Partially Available"), tone: .coming)
+        case .processing: return SeerrStatusLabel(label: String(localized: "Processing"), tone: .coming)
+        case .deleted: return SeerrStatusLabel(label: String(localized: "Deleted"), tone: .declined)
+        case .blocklisted: return SeerrStatusLabel(label: String(localized: "Blocklisted"), tone: .declined)
         case .pending, .unknown, .none: return nil
         }
     }
@@ -81,8 +81,8 @@ extension SeerrRequestRow {
 
     /// "Requested Tue" / "Requested Nov 2".
     func requestedLabel(now: Date = Date(), calendar: Calendar = .current) -> String {
-        guard let date = SeerrDates.parse(request.createdAt) else { return "Requested" }
-        return "Requested \(SeerrRequestState.dayLabel(date, now: now, calendar: calendar))"
+        guard let date = SeerrDates.parse(request.createdAt) else { return String(localized: "Requested") }
+        return String(localized: "Requested \(SeerrRequestState.dayLabel(date, now: now, calendar: calendar))")
     }
 }
 

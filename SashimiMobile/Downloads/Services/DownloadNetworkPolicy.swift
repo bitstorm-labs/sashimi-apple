@@ -30,9 +30,9 @@ enum DownloadWaitReason: Equatable {
 
     var activeLabel: String {
         switch self {
-        case .offline: return "Waiting for network"
-        case .cellular: return "Waiting for Wi-Fi"
-        case .lowDataMode: return "Waiting (Low Data Mode)"
+        case .offline: return String(localized: "Waiting for network")
+        case .cellular: return String(localized: "Waiting for Wi-Fi")
+        case .lowDataMode: return String(localized: "Waiting (Low Data Mode)")
         }
     }
 }

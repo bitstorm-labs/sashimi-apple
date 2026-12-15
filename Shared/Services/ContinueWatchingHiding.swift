@@ -191,8 +191,8 @@ enum ContinueWatchingRemovalNotice: Equatable {
 
     var message: String {
         switch self {
-        case .removed: return "Removed from Continue Watching"
-        case .failed: return "Couldn't remove from Continue Watching"
+        case .removed: return String(localized: "Removed from Continue Watching")
+        case .failed: return String(localized: "Couldn't remove from Continue Watching")
         }
     }
 

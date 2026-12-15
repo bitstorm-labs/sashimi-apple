@@ -50,17 +50,17 @@ struct ListDetailView: View {
             Button("Cancel", role: .cancel) {}
         }
         .destructiveConfirmation(
-            "Delete “\(model.list.name)”?",
+            String(localized: "Delete “\(model.list.name)”?"),
             isPresented: $confirmDelete,
-            message: "Everyone subscribed to it loses it too. The titles stay in the library.",
-            confirmTitle: "Delete"
+            message: String(localized: "Everyone subscribed to it loses it too. The titles stay in the library."),
+            confirmTitle: String(localized: "Delete")
         ) {
             Task {
                 if await model.delete() {
-                    ToastManager.shared.show("Deleted \(model.list.name)", type: .success)
+                    ToastManager.shared.show(String(localized: "Deleted \(model.list.name)"), type: .success)
                     dismiss()
                 } else {
-                    ToastManager.shared.show("Couldn't delete the list")
+                    ToastManager.shared.show(String(localized: "Couldn't delete the list"))
                 }
             }
         }
@@ -70,7 +70,7 @@ struct ListDetailView: View {
         .task { await model.load() }
         .onChange(of: model.isGone) { _, gone in
             if gone {
-                ToastManager.shared.show("This list is no longer available", type: .info)
+                ToastManager.shared.show(String(localized: "This list is no longer available"), type: .info)
                 dismiss()
             }
         }
@@ -89,16 +89,16 @@ struct ListDetailView: View {
             ListSpotlightActionButton(action: .play(item), onPlay: { playing = $0 }, onRequest: { _ in }, onSignIn: {})
         }
         ActionButton(
-            title: model.isSubscribed ? "Subscribed" : "Subscribe",
+            title: model.isSubscribed ? String(localized: "Subscribed") : String(localized: "Subscribe"),
             icon: model.isSubscribed ? "checkmark" : "plus",
             isPrimary: spotlightItem == nil
         ) {
             Task {
                 let message = await model.toggleSubscription()
-                ToastManager.shared.show(message, type: message.hasPrefix("Couldn't") ? .error : .success)
+                ToastManager.shared.show(message, type: model.lastToggleFailed ? .error : .success)
             }
         }
-        ActionButton(title: "Shuffle", icon: "shuffle") { Task { await shuffle() } }
+        ActionButton(title: String(localized: "Shuffle"), icon: "shuffle") { Task { await shuffle() } }
             .disabled(model.contents.items.isEmpty)
         if model.isOwner { editMenu }
     }
@@ -121,7 +121,7 @@ struct ListDetailView: View {
             Button {
                 Task {
                     let ok = await model.togglePublic()
-                    ToastManager.shared.show(ok ? (model.list.isPublic ? "Now public" : "Now private") : "Couldn't change it",
+                    ToastManager.shared.show(ok ? (model.list.isPublic ? String(localized: "Now public") : String(localized: "Now private")) : String(localized: "Couldn't change it"),
                                              type: ok ? .success : .error)
                 }
             } label: {
@@ -200,13 +200,13 @@ struct ListDetailView: View {
 
     private func run(_ change: @escaping () async -> Bool) {
         Task {
-            if !(await change()) { ToastManager.shared.show("Couldn't change the list") }
+            if !(await change()) { ToastManager.shared.show(String(localized: "Couldn't change the list")) }
         }
     }
 
     private func rename() async {
         if await model.rename(to: newName) {
-            ToastManager.shared.show("Renamed", type: .success)
+            ToastManager.shared.show(String(localized: "Renamed"), type: .success)
         }
     }
 

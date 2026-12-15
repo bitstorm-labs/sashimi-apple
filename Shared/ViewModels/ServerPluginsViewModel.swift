@@ -96,8 +96,8 @@ final class ServerPluginsViewModel: ObservableObject {
     /// The Settings row subtitle.
     func subtitle(fallbackServerName: String) -> String {
         switch state {
-        case .idle, .loading: return "Checking \(fallbackServerName)…"
-        case .failed: return "Couldn't check \(fallbackServerName)"
+        case .idle, .loading: return String(localized: "Checking \(fallbackServerName)…")
+        case .failed: return String(localized: "Couldn't check \(fallbackServerName)")
         case .loaded(let report): return ServerPluginCatalog.summary(for: report)
         }
     }
@@ -129,7 +129,7 @@ extension ServerPluginsViewModel {
     }
 
     static func serverName(for session: SessionManager) -> String {
-        session.activeServer?.displayName ?? "your server"
+        session.activeServer?.displayName ?? String(localized: "your server")
     }
 
     /// Server, user and admin flag: a change in any of them changes the answer.

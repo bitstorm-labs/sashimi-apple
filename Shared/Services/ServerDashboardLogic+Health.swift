@@ -5,7 +5,7 @@ extension ServerDashboardLogic {
     private static func ago(_ date: Date?, now: Date) -> String {
         guard let date else { return "" }
         let relative = relativeTime(date, now: now)
-        return relative == "now" ? "now" : "\(relative) ago"
+        return now.timeIntervalSince(date) < 60 ? relative : String(localized: "\(relative) ago")
     }
 
     // MARK: - Storage
@@ -29,17 +29,17 @@ extension ServerDashboardLogic {
             let used = drives.values.map(\.usedSpace).reduce(0, +)
             let warn = isStorageWarning(free: free, used: used)
             rows.append(DashboardHealthRow(
-                title: "Media storage",
-                value: "\(formatBytes(free)) free of \(formatBytes(free + used))",
+                title: String(localized: "Media storage"),
+                value: String(localized: "\(formatBytes(free)) free of \(formatBytes(free + used))"),
                 tone: warn ? .warning : .ok,
-                attentionText: "Media storage \(percentUsed(free: free, used: used))% full"
+                attentionText: String(localized: "Media storage \(percentUsed(free: free, used: used))% full")
             ))
         }
         if let cache = storage.transcodingTempFolder, cache.freeSpace + cache.usedSpace > 0 {
             let warn = isStorageWarning(free: cache.freeSpace, used: cache.usedSpace)
             rows.append(DashboardHealthRow(
-                title: "Cache drive",
-                value: "\(percentUsed(free: cache.freeSpace, used: cache.usedSpace))% full",
+                title: String(localized: "Cache drive"),
+                value: String(localized: "\(percentUsed(free: cache.freeSpace, used: cache.usedSpace))% full"),
                 tone: warn ? .warning : .ok
             ))
         }
@@ -84,9 +84,9 @@ extension ServerDashboardLogic {
             guard let result = task.lastExecutionResult, failedStatuses.contains(result.status ?? "") else { continue }
             rows.append(DashboardHealthRow(
                 title: task.name,
-                value: "Failed · \(ago(result.endTimeUtc, now: now))",
+                value: String(localized: "Failed · \(ago(result.endTimeUtc, now: now))"),
                 tone: .failure,
-                attentionText: "\(task.name) failed",
+                attentionText: String(localized: "\(task.name) failed"),
                 when: result.endTimeUtc.map { relativeTime($0, now: now) }
             ))
         }
@@ -96,22 +96,22 @@ extension ServerDashboardLogic {
     }
 
     private static func libraryScanRow(_ scan: ScheduledTaskInfo, now: Date) -> DashboardHealthRow {
-        let title = "Library scan"
-        if scan.state == "Running" { return DashboardHealthRow(title: title, value: "Running", tone: .ok) }
+        let title = String(localized: "Library scan")
+        if scan.state == "Running" { return DashboardHealthRow(title: title, value: String(localized: "Running"), tone: .ok) }
         guard let result = scan.lastExecutionResult else {
-            return DashboardHealthRow(title: title, value: "Never run", tone: .neutral)
+            return DashboardHealthRow(title: title, value: String(localized: "Never run"), tone: .neutral)
         }
         let when = ago(result.endTimeUtc, now: now)
         switch result.status {
         case "Completed":
-            return DashboardHealthRow(title: title, value: "OK · \(when)", tone: .ok)
+            return DashboardHealthRow(title: title, value: String(localized: "OK · \(when)"), tone: .ok)
         case let status? where failedStatuses.contains(status):
             return DashboardHealthRow(
-                title: title, value: "Failed · \(when)", tone: .failure,
-                attentionText: "Library scan failed", when: result.endTimeUtc.map { relativeTime($0, now: now) }
+                title: title, value: String(localized: "Failed · \(when)"), tone: .failure,
+                attentionText: String(localized: "Library scan failed"), when: result.endTimeUtc.map { relativeTime($0, now: now) }
             )
         default:
-            return DashboardHealthRow(title: title, value: "Cancelled · \(when)", tone: .neutral)
+            return DashboardHealthRow(title: title, value: String(localized: "Cancelled · \(when)"), tone: .neutral)
         }
     }
 
@@ -128,17 +128,17 @@ extension ServerDashboardLogic {
     private static func hardwareRow(_ encoding: EncodingOptionsSummary, sessions: [DashboardSession]) -> DashboardHealthRow {
         let type = (encoding.hardwareAccelerationType ?? "").lowercased()
         guard !type.isEmpty, type != "none" else {
-            return DashboardHealthRow(title: "Hardware transcoding", value: "Off", tone: .neutral)
+            return DashboardHealthRow(title: String(localized: "Hardware transcoding"), value: String(localized: "Off"), tone: .neutral)
         }
         let name = accelerationName(type)
         let inUse = sessions.filter(isHardware).count
         let value: String
         switch inUse {
-        case 0: value = "Ready"
-        case 1: value = "In use · 1 stream"
-        default: value = "In use · \(inUse) streams"
+        case 0: value = String(localized: "Ready")
+        case 1: value = String(localized: "In use · 1 stream")
+        default: value = String(localized: "In use · \(inUse) streams")
         }
-        return DashboardHealthRow(title: "Hardware transcoding (\(name))", value: value, tone: .ok)
+        return DashboardHealthRow(title: String(localized: "Hardware transcoding (\(name))"), value: value, tone: .ok)
     }
 
     // MARK: - Needs attention (phone)
@@ -151,7 +151,7 @@ extension ServerDashboardLogic {
             DashboardAttentionRow(
                 id: "health-\($0.title)",
                 text: $0.attentionText ?? "\($0.title) \($0.value)",
-                when: $0.when ?? "now",
+                when: $0.when ?? String(localized: "now", comment: "relative time"),
                 tone: $0.tone
             )
         }

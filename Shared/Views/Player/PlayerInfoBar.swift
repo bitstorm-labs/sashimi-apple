@@ -99,7 +99,7 @@ enum PlayerInfoText {
     static func finishesAt(remaining: Double, rate: Float, now: Date) -> String? {
         guard remaining > 0 else { return nil }
         let speed = rate > 0 ? Double(rate) : 1.0
-        return "Finishes at " + ClockTime.time(now.addingTimeInterval(remaining / speed))
+        return String(localized: "Finishes at \(ClockTime.time(now.addingTimeInterval(remaining / speed)))")
     }
 
     static func chipText(for info: PlayerViewModel.StreamInfo) -> String {

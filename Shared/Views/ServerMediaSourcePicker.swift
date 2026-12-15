@@ -103,7 +103,7 @@ struct ServerSourcePill: View {
 enum ServerAvailabilityBadge {
     static func title(for serverCount: Int) -> String? {
         guard serverCount > 1 else { return nil }
-        return "\(serverCount) servers"
+        return String(localized: "\(serverCount) servers")
     }
 }
 
@@ -386,8 +386,8 @@ private struct AudioQualityBadge: View {
 
     private static func formatChannels(_ channels: Int) -> String {
         switch channels {
-        case 1: return "Mono"
-        case 2: return "Stereo"
+        case 1: return String(localized: "Mono")
+        case 2: return String(localized: "Stereo")
         case 6: return "5.1"
         case 8: return "7.1"
         default: return "\(channels)ch"
@@ -500,7 +500,7 @@ struct ServerScopedMediaDetailView: View {
             return
         case .unavailable:
             guard !Task.isCancelled else { return }
-            scopeError = "The saved session for \(serverName) is unavailable. Reconnect this server in Settings, then try again."
+            scopeError = String(localized: "The saved session for \(serverName) is unavailable. Reconnect this server in Settings, then try again.")
             return
         case .scoped(let token):
             scope = token

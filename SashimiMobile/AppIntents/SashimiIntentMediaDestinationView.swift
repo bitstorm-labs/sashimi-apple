@@ -48,12 +48,12 @@ struct SashimiIntentMediaDestinationView: View {
     @MainActor
     private func resolveEntity() async {
         guard let server = SessionManager.shared.servers.first(where: { $0.id == entity.serverID }) else {
-            errorMessage = "The saved server for this title is no longer available."
+            errorMessage = String(localized: "The saved server for this title is no longer available.")
             return
         }
 
         guard let scope = await SessionManager.shared.beginServerScope(for: entity.serverID) else {
-            errorMessage = "Reconnect \(server.displayName) in Sashimi, then try again."
+            errorMessage = String(localized: "Reconnect \(server.displayName) in Sashimi, then try again.")
             return
         }
 
@@ -83,7 +83,7 @@ struct SashimiIntentMediaDestinationView: View {
         } catch {
             await SessionManager.shared.endServerScope(scope)
             guard !Task.isCancelled else { return }
-            errorMessage = "\(entity.title) is no longer available on \(server.displayName)."
+            errorMessage = String(localized: "\(entity.title) is no longer available on \(server.displayName).")
         }
     }
 
@@ -140,12 +140,12 @@ struct SashimiIntentPlaybackDestinationView: View {
     private func resolvePlaybackItem() async {
         await SessionManager.shared.restoreSessionForIntent()
         guard let server = SessionManager.shared.servers.first(where: { $0.id == entity.serverID }) else {
-            failHandoff("The saved server for this title is no longer available.")
+            failHandoff(String(localized: "The saved server for this title is no longer available."))
             return
         }
 
         guard let client = SessionManager.shared.makeClient(for: entity.serverID) else {
-            failHandoff("Reconnect \(server.displayName) in Sashimi, then try again.")
+            failHandoff(String(localized: "Reconnect \(server.displayName) in Sashimi, then try again."))
             return
         }
 
@@ -161,7 +161,7 @@ struct SashimiIntentPlaybackDestinationView: View {
             guard !Task.isCancelled else {
                 return
             }
-            failHandoff("\(entity.title) is no longer available on \(server.displayName).")
+            failHandoff(String(localized: "\(entity.title) is no longer available on \(server.displayName)."))
         }
     }
 

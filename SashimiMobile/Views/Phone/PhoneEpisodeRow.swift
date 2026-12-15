@@ -113,6 +113,6 @@ struct PhoneEpisodeRow: View {
         let seconds = ticks / 10_000_000
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
-        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes) min"
+        return hours > 0 ? String(localized: "\(hours)h \(minutes)m") : String(localized: "\(minutes) min")
     }
 }

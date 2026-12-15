@@ -139,7 +139,7 @@ struct ChannelLogoGrid: View {
                                 .offset(x: 14, y: -10)
                         }
                     }
-                    Text(key.map(ChannelLogoKeyView.displayName(for:)) ?? "No logo")
+                    Text(key.map(ChannelLogoKeyView.displayName(for:)) ?? String(localized: "No logo"))
                         .font(.system(size: 17, weight: .medium))
                         .foregroundStyle(isSelected ? SashimiTheme.textPrimary : SashimiTheme.textSecondary)
                         .lineLimit(1)
@@ -156,7 +156,7 @@ struct ChannelLogoGrid: View {
             .buttonStyle(PlainNoHighlightButtonStyle())
             .focused($isFocused)
             .disabled(!isEnabled)
-            .accessibilityLabel(key.map(ChannelLogoKeyView.displayName(for:)) ?? "No logo")
+            .accessibilityLabel(key.map(ChannelLogoKeyView.displayName(for:)) ?? String(localized: "No logo"))
             .accessibilityAddTraits(isSelected ? .isSelected : [])
         }
     }
@@ -196,10 +196,10 @@ struct ChannelLoadState: View {
                 .focusEffectDisabled()
         } else {
             VStack(alignment: .leading, spacing: 24) {
-                Text(message ?? "Couldn't load channels.")
+                Text(message ?? String(localized: "Couldn't load channels."))
                     .font(.system(size: 26))
                     .foregroundStyle(SashimiTheme.textSecondary)
-                ActionButton(title: "Try Again", icon: "arrow.clockwise", action: retry)
+                ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", action: retry)
             }
             .padding(.top, 40)
         }

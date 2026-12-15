@@ -4,7 +4,7 @@ enum WatchlistError: LocalizedError {
     case notEligible
 
     var errorDescription: String? {
-        "Only movies and shows with a known TMDB, TVDB or IMDb id can go on the Watchlist."
+        String(localized: "Only movies and shows with a known TMDB, TVDB or IMDb id can go on the Watchlist.")
     }
 }
 

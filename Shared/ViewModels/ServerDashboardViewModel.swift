@@ -223,7 +223,7 @@ final class ServerDashboardViewModel: ObservableObject {
             try await client.stopPlayback(sessionId: session.id)
             await refreshSessions()
         } catch {
-            if ServerDashboardLogic.isAccessDenied(error) { deny() } else { actionError = "Couldn't stop the stream." }
+            if ServerDashboardLogic.isAccessDenied(error) { deny() } else { actionError = String(localized: "Couldn't stop the stream.") }
         }
     }
 
@@ -236,7 +236,7 @@ final class ServerDashboardViewModel: ObservableObject {
             try await client.sendMessage(sessionId: session.id, text: String(trimmed.prefix(Self.messageLimit)))
             return true
         } catch {
-            if ServerDashboardLogic.isAccessDenied(error) { deny() } else { actionError = "Couldn't send the message." }
+            if ServerDashboardLogic.isAccessDenied(error) { deny() } else { actionError = String(localized: "Couldn't send the message.") }
             return false
         }
     }

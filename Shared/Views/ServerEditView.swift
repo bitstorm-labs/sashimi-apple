@@ -74,7 +74,7 @@ struct ServerEditView: View {
                 )) {
                     Button("OK") { errorMessage = nil }
                 } message: {
-                    Text(errorMessage ?? "Please check the server details and try again.")
+                    Text(errorMessage ?? String(localized: "Please check the server details and try again."))
                 }
             }
         }
@@ -184,7 +184,7 @@ struct ServerEditView: View {
         if let sessionError = error as? SessionError {
             return sessionError.localizedDescription
         }
-        return "Couldn’t connect to the server. Check the server details and try again."
+        return String(localized: "Couldn’t connect to the server. Check the server details and try again.")
     }
 }
 

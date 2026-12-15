@@ -95,12 +95,12 @@ extension MediaDetailView {
     private func open(_ entry: DetailMenuEntry) {
         switch entry {
         case .goToSeries(let seriesId):
-            present(itemId: seriesId, failure: "Failed to load series") { showingSeriesDetail = $0 }
+            present(itemId: seriesId, failure: String(localized: "Failed to load series")) { showingSeriesDetail = $0 }
         case .goToSeason(let seasonId, _):
             if let season = selectedSeason, season.id == seasonId {
                 showingSeasonDetail = season
             } else {
-                present(itemId: seasonId, failure: "Failed to load season") { showingSeasonDetail = $0 }
+                present(itemId: seasonId, failure: String(localized: "Failed to load season")) { showingSeasonDetail = $0 }
             }
         case .addToChannel(let target):
             channelTarget = target

@@ -16,7 +16,7 @@ extension PlayerViewModel {
             let titleItem = AVMutableMetadataItem()
             titleItem.key = AVMetadataKey.commonKeyTitle as NSString
             titleItem.keySpace = .common
-            titleItem.value = (chapter.name ?? "Chapter \(index + 1)") as NSString
+            titleItem.value = (chapter.name ?? String(localized: "Chapter \(index + 1)")) as NSString
 
             // Calculate time range (from this chapter to next, or to end)
             let startTime = CMTime(seconds: chapter.startSeconds, preferredTimescale: 600)

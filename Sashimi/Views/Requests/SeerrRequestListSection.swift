@@ -60,7 +60,7 @@ struct SeerrRequestListSection: View {
             "\(confirming?.action.title ?? "")?",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
             message: confirming.map { "\($0.row.displayTitle), requested by \($0.row.requesterName)." } ?? "",
-            confirmTitle: confirming?.action.title ?? "OK"
+            confirmTitle: confirming?.action.title ?? String(localized: "OK")
         ) {
             guard let confirming else { return }
             Task { await model.perform(confirming.action, on: confirming.row) }
@@ -99,7 +99,7 @@ struct SeerrRequestListSection: View {
                     ProgressView().tint(SashimiTheme.accent).scaleEffect(1.5)
                         .frame(maxWidth: .infinity)
                 } else if let error = model.errorMessage {
-                    ErrorStateView(title: "Couldn't load requests", message: error) {
+                    ErrorStateView(title: String(localized: "Couldn't load requests"), message: error) {
                         Task { await model.reload() }
                     }
                 } else {

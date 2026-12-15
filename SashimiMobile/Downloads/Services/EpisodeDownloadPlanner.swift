@@ -14,9 +14,11 @@ enum EpisodeDownloadScope: Equatable {
     /// Named in the quality dialog.
     var title: String {
         switch self {
-        case .thisAndNext(let count): return "This and the \(EpisodeDownloadPlanner.nextCountTitle(count).lowercased())"
-        case .unwatchedInSeason: return "Unwatched in Season"
-        case .unwatchedInSeries: return "Unwatched in Series"
+        case .thisAndNext(let count):
+            return count == 1 ? String(localized: "This and the next episode")
+                : String(localized: "This and the next \(count) episodes")
+        case .unwatchedInSeason: return String(localized: "Unwatched in Season")
+        case .unwatchedInSeries: return String(localized: "Unwatched in Series")
         }
     }
 }
@@ -71,8 +73,8 @@ enum EpisodeDownloadPlanner {
     static func seasonLabel(_ episode: BaseItemDto) -> String? {
         switch episode.parentIndexNumber {
         case nil: return nil
-        case 0: return "Specials"
-        case let number?: return "Season \(number)"
+        case 0: return String(localized: "Specials")
+        case let number?: return String(localized: "Season \(String(number))")
         }
     }
 
@@ -84,7 +86,7 @@ enum EpisodeDownloadPlanner {
 
     /// "Unwatched in Season 2" (or "Unwatched in Specials").
     static func seasonTitle(_ episode: BaseItemDto) -> String {
-        seasonLabel(episode).map { "Unwatched in \($0)" } ?? "Unwatched in Season"
+        seasonLabel(episode).map { String(localized: "Unwatched in \($0)") } ?? String(localized: "Unwatched in Season")
     }
 
     /// "Next episode" / "Next 3 episodes", the Keep Next picker's wording.

@@ -56,7 +56,7 @@ struct SeerrPosterButton: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(([title, tag?.label, subtitle.map { "requested by \($0)" }] as [String?]).compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(([title, tag?.label, subtitle.map { String(localized: "requested by \($0)") }] as [String?]).compactMap { $0 }.joined(separator: ", "))
     }
 }
 

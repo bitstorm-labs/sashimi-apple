@@ -220,7 +220,7 @@ struct MobileWatchlistSearchView: View {
                                     .font(MobileTypography.body.weight(.semibold))
                                     .foregroundStyle(MobileColors.textPrimary)
                                     .lineLimit(1)
-                                Text([hit.year.map(String.init), hit.kind == .movie ? "Movie" : "Show"].compactMap { $0 }
+                                Text([hit.year.map(String.init), hit.kind == .movie ? String(localized: "Movie") : String(localized: "Show")].compactMap { $0 }
                                         .joined(separator: " · "))
                                     .font(MobileTypography.caption)
                                     .foregroundStyle(MobileColors.textSecondary)

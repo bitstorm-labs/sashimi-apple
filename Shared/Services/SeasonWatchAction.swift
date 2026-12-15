@@ -31,8 +31,8 @@ enum SeasonWatchAction: Equatable {
 
     var title: String {
         switch self {
-        case .markWatched: return "Mark Season Watched"
-        case .markUnwatched: return "Mark Season Unwatched"
+        case .markWatched: return String(localized: "Mark Season Watched")
+        case .markUnwatched: return String(localized: "Mark Season Unwatched")
         }
     }
 
@@ -45,15 +45,15 @@ enum SeasonWatchAction: Equatable {
 
     func confirmationMessage(seasonName: String) -> String {
         switch self {
-        case .markWatched: return "Mark every episode of \(seasonName) as watched?"
-        case .markUnwatched: return "Mark every episode of \(seasonName) as unwatched?"
+        case .markWatched: return String(localized: "Mark every episode of \(seasonName) as watched?")
+        case .markUnwatched: return String(localized: "Mark every episode of \(seasonName) as unwatched?")
         }
     }
 
     var successMessage: String {
         switch self {
-        case .markWatched: return "Season marked as watched"
-        case .markUnwatched: return "Season marked as unwatched"
+        case .markWatched: return String(localized: "Season marked as watched")
+        case .markUnwatched: return String(localized: "Season marked as unwatched")
         }
     }
 
@@ -63,7 +63,7 @@ enum SeasonWatchAction: Equatable {
         isConnected && !season.id.hasPrefix("offline-season-")
     }
 
-    static let failureMessage = "Failed to update season watched status"
+    static let failureMessage = String(localized: "Failed to update season watched status")
 
     /// One request for the whole season; safe to repeat (the server call is idempotent).
     /// - Parameters:

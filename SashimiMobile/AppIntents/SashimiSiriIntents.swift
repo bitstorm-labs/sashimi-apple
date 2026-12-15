@@ -19,19 +19,19 @@ enum SashimiSiriIntentError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .emptySearchQuery:
-            return "Tell Sashimi which title to search for."
+            return String(localized: "Tell Sashimi which title to search for.")
         case .authenticationRequired:
-            return "Sign in to Sashimi before using Siri search."
+            return String(localized: "Sign in to Sashimi before using Siri search.")
         case .unavailableServer:
-            return "Sashimi cannot reach the server for that title right now."
+            return String(localized: "Sashimi cannot reach the server for that title right now.")
         case .noResults:
-            return "Sashimi could not find a matching title."
+            return String(localized: "Sashimi could not find a matching title.")
         case .resumeNotFound:
-            return "Sashimi could not find that title in Continue Watching."
+            return String(localized: "Sashimi could not find that title in Continue Watching.")
         case .playbackNotFound:
-            return "Sashimi could not find a playable episode for that title."
+            return String(localized: "Sashimi could not find a playable episode for that title.")
         case .seasonNotFound:
-            return "Sashimi could not find that season for the requested show."
+            return String(localized: "Sashimi could not find that season for the requested show.")
         }
     }
 }
@@ -219,7 +219,9 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
                 supporting: "Try another movie, show, or video title."
             )
             : IntentDialog(
-                full: "Sashimi found \(entities.count) title\(entities.count == 1 ? "" : "s") for \(query).",
+                full: entities.count == 1
+                    ? "Sashimi found 1 title for \(query)."
+                    : "Sashimi found \(entities.count) titles for \(query).",
                 supporting: "Choose a title to open it in Sashimi."
             )
         return .result(

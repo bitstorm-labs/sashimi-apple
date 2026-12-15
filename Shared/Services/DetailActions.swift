@@ -48,9 +48,9 @@ enum DetailMenuEntry: Equatable {
 
     var title: String {
         switch self {
-        case .goToSeries: return "Go to Series"
-        case .goToSeason(_, let number): return number.map { "Go to Season \($0)" } ?? "Go to Season"
-        case .addToChannel: return "Add to Channel"
+        case .goToSeries: return String(localized: "Go to Series")
+        case .goToSeason(_, let number): return number.map { String(localized: "Go to Season \($0)") } ?? String(localized: "Go to Season")
+        case .addToChannel: return String(localized: "Add to Channel")
         }
     }
 

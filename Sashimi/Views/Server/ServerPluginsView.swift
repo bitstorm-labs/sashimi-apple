@@ -23,7 +23,7 @@ struct ServerPluginsView: View {
 
                 switch model.state {
                 case .idle, .loading:
-                    ServerFocusableMessage(icon: "puzzlepiece.extension", title: "Asking the server…")
+                    ServerFocusableMessage(icon: "puzzlepiece.extension", title: String(localized: "Asking the server…"))
                         .prefersDefaultFocus(in: focusNamespace)
                 case .failed:
                     ServerPluginsErrorRow(serverName: ServerPluginsViewModel.serverName(for: sessionManager)) {

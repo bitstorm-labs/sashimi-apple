@@ -11,7 +11,7 @@ struct RecentlyAddedLibraryRow: View {
     @State private var loadError = false
 
     private var sectionTitle: String {
-        "Recently Added \(library.name)".cleanedYouTubeTitle
+        String(localized: "Recently Added \(library.name)").cleanedYouTubeTitle
     }
 
     // Detect YouTube library by name

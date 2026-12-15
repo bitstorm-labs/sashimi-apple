@@ -11,7 +11,7 @@ struct MobileRequestsPage: View {
         case requests
 
         var id: String { rawValue }
-        var title: String { self == .discover ? "Discover" : "Requests" }
+        var title: String { self == .discover ? String(localized: "Discover") : String(localized: "Requests") }
     }
 
     @ObservedObject private var session = SeerrSession.shared
@@ -76,7 +76,7 @@ struct MobileSeerrDiscoverView: View {
                             .foregroundStyle(MobileColors.textTertiary)
                             .padding(.horizontal, MobileSpacing.md)
                     } else {
-                        MobileSeerrSearchRow(title: "Results", items: search.items, cardWidth: cardWidth) { onOpen($0.target) }
+                        MobileSeerrSearchRow(title: String(localized: "Results"), items: search.items, cardWidth: cardWidth) { onOpen($0.target) }
                     }
                 }
 

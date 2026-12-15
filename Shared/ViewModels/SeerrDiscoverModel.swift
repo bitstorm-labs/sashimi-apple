@@ -113,7 +113,7 @@ final class SeerrDiscoverModel: ObservableObject {
                 return SeerrSearchResult(
                     tmdbId: target.tmdbId,
                     kind: target.kind,
-                    title: known?.title ?? "Unknown title",
+                    title: known?.title ?? String(localized: "Unknown title"),
                     posterPath: known?.posterPath,
                     mediaInfo: request.media ?? known?.mediaInfo
                 )
@@ -160,12 +160,12 @@ extension SeerrSearchItem {
     /// title nobody has asked for.
     var discoverTag: SeerrStatusLabel? {
         switch result.mediaInfo?.mediaStatus {
-        case .available: return SeerrStatusLabel(label: "Available", tone: .available)
-        case .partiallyAvailable: return SeerrStatusLabel(label: "Partially Available", tone: .coming)
-        case .processing: return SeerrStatusLabel(label: "Processing", tone: .coming)
-        case .pending: return SeerrStatusLabel(label: "Requested", tone: .pending)
+        case .available: return SeerrStatusLabel(label: String(localized: "Available"), tone: .available)
+        case .partiallyAvailable: return SeerrStatusLabel(label: String(localized: "Partially Available"), tone: .coming)
+        case .processing: return SeerrStatusLabel(label: String(localized: "Processing"), tone: .coming)
+        case .pending: return SeerrStatusLabel(label: String(localized: "Requested"), tone: .pending)
         case .unknown, .blocklisted, .deleted, .none:
-            return badge == .declined ? SeerrStatusLabel(label: "Declined", tone: .declined) : nil
+            return badge == .declined ? SeerrStatusLabel(label: String(localized: "Declined"), tone: .declined) : nil
         }
     }
 }

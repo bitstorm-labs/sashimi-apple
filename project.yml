@@ -10,6 +10,12 @@ options:
   # bundled by both apps. English is the source language.
   developmentLanguage: en
 
+settings:
+  base:
+    # Extract String(localized:) and SwiftUI text into the String Catalog (#944).
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+
 schemes:
   Sashimi:
     build:

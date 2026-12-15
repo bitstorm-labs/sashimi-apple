@@ -149,7 +149,7 @@ final class ChannelManagementViewModel: ObservableObject {
     /// Create a channel, optionally starting it with a title.
     func createChannel(name: String, logo: String?, seedItemId: String?) async -> ManagedChannel? {
         guard let name = Self.validatedName(name) else {
-            errorMessage = "Give the channel a name."
+            errorMessage = String(localized: "Give the channel a name.")
             return nil
         }
         var created: ManagedChannel?
@@ -165,7 +165,7 @@ final class ChannelManagementViewModel: ObservableObject {
     @discardableResult
     func rename(channelId: String, to name: String) async -> Bool {
         guard let name = Self.validatedName(name) else {
-            errorMessage = "A channel needs a name."
+            errorMessage = String(localized: "A channel needs a name.")
             return false
         }
         guard channel(id: channelId)?.name != name else { return true }
@@ -276,15 +276,15 @@ final class ChannelManagementViewModel: ObservableObject {
         if case JellyfinError.httpError(let code) = error {
             switch code {
             case 400:
-                return "The server didn't accept that change."
+                return String(localized: "The server didn't accept that change.")
             case 403:
-                return "Only server administrators can manage channels."
+                return String(localized: "Only server administrators can manage channels.")
             case 404 where loading:
-                return "This server's Channels plugin can't manage channels yet. Update the plugin and try again."
+                return String(localized: "This server's Channels plugin can't manage channels yet. Update the plugin and try again.")
             case 404:
-                return "That channel or title no longer exists, or it comes from a rule set in the dashboard."
+                return String(localized: "That channel or title no longer exists, or it comes from a rule set in the dashboard.")
             case 503:
-                return "The Channels plugin isn't running on the server."
+                return String(localized: "The Channels plugin isn't running on the server.")
             default:
                 break
             }

@@ -28,15 +28,15 @@ enum MultiServerTitleDiscoveryError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .noAvailableServerSessions:
-            return "No signed-in Sashimi servers are available."
+            return String(localized: "No signed-in Sashimi servers are available.")
         case .allServersUnavailable:
-            return "Sashimi could not reach any signed-in server."
+            return String(localized: "Sashimi could not reach any signed-in server.")
         case .serverNotFound:
-            return "That Sashimi server is no longer configured."
+            return String(localized: "That Sashimi server is no longer configured.")
         case .serverAuthenticationRequired:
-            return "Sign in to that Sashimi server before using it."
+            return String(localized: "Sign in to that Sashimi server before using it.")
         case .defaultServerUnavailable:
-            return "Sashimi's default server is no longer available."
+            return String(localized: "Sashimi's default server is no longer available.")
         }
     }
 }

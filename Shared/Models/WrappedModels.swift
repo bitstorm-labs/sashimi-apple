@@ -96,10 +96,10 @@ enum WrappedViewerType: String, Sendable {
 
     var label: String {
         switch self {
-        case .earlyBird: "Early bird"
-        case .daytime: "Daytime viewer"
-        case .primeTime: "Prime-time viewer"
-        case .nightOwl: "Night owl"
+        case .earlyBird: String(localized: "Early bird")
+        case .daytime: String(localized: "Daytime viewer")
+        case .primeTime: String(localized: "Prime-time viewer")
+        case .nightOwl: String(localized: "Night owl")
         }
     }
 }

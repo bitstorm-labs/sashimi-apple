@@ -67,14 +67,15 @@ final class BulkDownloadFlow: ObservableObject {
             isLoading = true
             defer { isLoading = false }
             guard let source = await load() else {
-                notice = "Couldn't load this series' episodes. Try again."
+                notice = String(localized: "Couldn't load this series' episodes. Try again.")
                 return
             }
             let (selected, pending) = choose(source)
             guard !pending.isEmpty else {
                 notice = selected.isEmpty
-                    ? "There are no \(unwatchedOnly ? "unwatched " : "")episodes to download."
-                    : "Every episode is already downloaded or queued."
+                    ? (unwatchedOnly ? String(localized: "There are no unwatched episodes to download.")
+                        : String(localized: "There are no episodes to download."))
+                    : String(localized: "Every episode is already downloaded or queued.")
                 return
             }
             candidates = pending
@@ -158,7 +159,7 @@ final class BulkDownloadFlow: ObservableObject {
 
     func keepNextMenuTitle(seriesId: String) -> String {
         let count = keepNextCount(seriesId: seriesId)
-        return count > 0 ? "Keep Next Episodes Downloaded: \(count)" : "Keep Next Episodes Downloaded"
+        return count > 0 ? String(localized: "Keep Next Episodes Downloaded: \(count)") : String(localized: "Keep Next Episodes Downloaded")
     }
 
     /// Changing the count or turning it off needs no quality. Turning it on
@@ -187,8 +188,12 @@ final class BulkDownloadFlow: ObservableObject {
                 allowCellular: DownloadNetworkPolicy.allowsCellular,
                 network: .current
             ) == .cellular
-            downloadManager.toastMessage = "Keeping the next \(count == 1 ? "episode" : "\(count) episodes") downloaded"
-                + (waitsForWiFi ? " on Wi-Fi" : "")
+            downloadManager.toastMessage = switch (count == 1, waitsForWiFi) {
+            case (true, false): String(localized: "Keeping the next episode downloaded")
+            case (true, true): String(localized: "Keeping the next episode downloaded on Wi-Fi")
+            case (false, false): String(localized: "Keeping the next \(count) episodes downloaded")
+            case (false, true): String(localized: "Keeping the next \(count) episodes downloaded on Wi-Fi")
+            }
             KeepNextEpisodesService.shared.scheduleSync(after: .zero)
         }
     }
@@ -289,7 +294,7 @@ struct BulkDownloadMenu: View {
     /// Icon-only label (iPhone) instead of an icon and `title` (iPad).
     var compact = false
     /// The label's text: "Download", or "Download Season" on a season page.
-    var title = "Download"
+    var title = String(localized: "Download")
 
     @StateObject private var flow = BulkDownloadFlow()
     @State private var showingNextN = false
@@ -334,7 +339,7 @@ struct BulkDownloadMenu: View {
             }
         }
         if !seasonEpisodes.isEmpty {
-            Section(seasonName ?? "Season") {
+            Section(seasonName ?? String(localized: "Season")) {
                 Button(BulkDownloadScope.season.title) { begin(.season) }
                 Button(BulkDownloadScope.seasonUnwatched.title) { begin(.seasonUnwatched) }
                 Button(BulkDownloadScope.nextUnwatched(0).title) {

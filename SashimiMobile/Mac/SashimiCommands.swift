@@ -12,7 +12,7 @@ struct SashimiCommands: Commands {
         CommandGroup(replacing: .importExport) {}
 
         CommandGroup(replacing: .appSettings) {
-            CommandButton(title: "Settings…", command: .settings, center: center)
+            CommandButton(title: String(localized: "Settings…"), command: .settings, center: center)
         }
 
         // Rail sections sit in View, above the system's Enter Full Screen,
@@ -22,7 +22,7 @@ struct SashimiCommands: Commands {
         }
 
         CommandMenu("Go") {
-            CommandButton(title: "Search", command: .search, center: center)
+            CommandButton(title: String(localized: "Search"), command: .search, center: center)
         }
 
         CommandMenu("Playback") {
@@ -111,33 +111,33 @@ private struct PlaybackMenuItems: View {
     let state: PlaybackMenuState
 
     var body: some View {
-        CommandButton(title: "Play/Pause", command: .playPause, center: center)
+        CommandButton(title: String(localized: "Play/Pause"), command: .playPause, center: center)
         CommandButton(
-            title: "Skip Back 10 Seconds",
+            title: String(localized: "Skip Back 10 Seconds"),
             command: .skip(seconds: -AppCommand.skipInterval),
             center: center
         )
         CommandButton(
-            title: "Skip Forward 10 Seconds",
+            title: String(localized: "Skip Forward 10 Seconds"),
             command: .skip(seconds: AppCommand.skipInterval),
             center: center
         )
         Divider()
         CommandButton(
-            title: "Previous Episode",
+            title: String(localized: "Previous Episode"),
             command: .previousEpisode,
             center: center,
             isEnabled: state.canPlayPrevious
         )
-        CommandButton(title: "Next Episode", command: .nextEpisode, center: center, isEnabled: state.canPlayNext)
+        CommandButton(title: String(localized: "Next Episode"), command: .nextEpisode, center: center, isEnabled: state.canPlayNext)
         Divider()
         CommandButton(
-            title: "Toggle Subtitles",
+            title: String(localized: "Toggle Subtitles"),
             command: .toggleSubtitles,
             center: center,
             isEnabled: state.hasSubtitles
         )
-        CommandButton(title: "Mute", command: .toggleMute, center: center)
+        CommandButton(title: String(localized: "Mute"), command: .toggleMute, center: center)
         // A disabled Menu does not disable its items in the menu bar, so
         // each item carries the state itself.
         Menu("Quality") {
@@ -155,8 +155,8 @@ private struct PlaybackMenuItems: View {
             }
         }
         Divider()
-        CommandButton(title: "Full Screen", command: .toggleFullScreen, center: center)
-        CommandButton(title: "Exit Full Screen or Close Player", command: .escape, center: center)
+        CommandButton(title: String(localized: "Full Screen"), command: .toggleFullScreen, center: center)
+        CommandButton(title: String(localized: "Exit Full Screen or Close Player"), command: .escape, center: center)
     }
 }
 

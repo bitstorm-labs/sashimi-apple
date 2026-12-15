@@ -39,8 +39,8 @@ struct SettingsView: View {
                         VStack(spacing: 24) {
                             SettingsOptionRow(
                                 icon: "server.rack",
-                                title: "Servers",
-                                subtitle: "Add or switch Jellyfin and Plex servers"
+                                title: String(localized: "Servers"),
+                                subtitle: String(localized: "Add or switch Jellyfin and Plex servers")
                             ) {
                                 navigationPath.append(SettingsDestination.servers)
                             }
@@ -55,7 +55,7 @@ struct SettingsView: View {
                             if sessionManager.activeCapabilities.dashboard {
                                 SettingsOptionRow(
                                     icon: "puzzlepiece.extension",
-                                    title: "Server Plugins",
+                                    title: String(localized: "Server Plugins"),
                                     subtitle: serverPlugins.subtitle(for: sessionManager)
                                 ) {
                                     navigationPath.append(SettingsDestination.serverPlugins)
@@ -66,9 +66,9 @@ struct SettingsView: View {
                             // are the side menu's Requests page (#845).
                             SettingsOptionRow(
                                 icon: "tray.and.arrow.down",
-                                title: "Requests",
-                                subtitle: seerr.state.user.map { "Signed in as \($0.name)" }
-                                    ?? "Request movies and shows through \(seerr.applicationTitle)"
+                                title: String(localized: "Requests"),
+                                subtitle: seerr.state.user.map { String(localized: "Signed in as \($0.name)") }
+                                    ?? String(localized: "Request movies and shows through \(seerr.applicationTitle)")
                             ) {
                                 navigationPath.append(SettingsDestination.requests)
                             }
@@ -81,8 +81,8 @@ struct SettingsView: View {
 
                             // Settings sync is stored on a Jellyfin server.
                             if sessionManager.activeCapabilities.settingsSync {
-                                SettingsSection(title: "General") {
-                                    SettingsToggleRow(title: "Sync Settings Across Devices", isOn: $settingsSyncEnabled)
+                                SettingsSection(title: String(localized: "General")) {
+                                    SettingsToggleRow(title: String(localized: "Sync Settings Across Devices"), isOn: $settingsSyncEnabled)
                                     Text(SettingsSyncService.toggleFooter)
                                         .font(Typography.captionSmall)
                                         .foregroundStyle(SashimiTheme.textTertiary)
@@ -92,24 +92,24 @@ struct SettingsView: View {
 
                             SettingsOptionRow(
                                 icon: "house",
-                                title: "Home & Side Menu",
-                                subtitle: "Row order, and what the side menu lists"
+                                title: String(localized: "Home & Side Menu"),
+                                subtitle: String(localized: "Row order, and what the side menu lists")
                             ) {
                                 navigationPath.append(SettingsDestination.homeScreen)
                             }
 
                             SettingsOptionRow(
                                 icon: "play.circle",
-                                title: "Playback",
-                                subtitle: "Quality and behavior"
+                                title: String(localized: "Playback"),
+                                subtitle: String(localized: "Quality and behavior")
                             ) {
                                 navigationPath.append(SettingsDestination.playback)
                             }
 
                             SettingsOptionRow(
                                 icon: "checkmark.shield",
-                                title: "Security",
-                                subtitle: "Certificate settings"
+                                title: String(localized: "Security"),
+                                subtitle: String(localized: "Certificate settings")
                             ) {
                                 navigationPath.append(SettingsDestination.certificates)
                             }
@@ -117,8 +117,8 @@ struct SettingsView: View {
                             if Self.appIconPickerEnabled {
                                 SettingsOptionRow(
                                     icon: "app.badge",
-                                    title: "App Icon",
-                                    subtitle: "Change app icon"
+                                    title: String(localized: "App Icon"),
+                                    subtitle: String(localized: "Change app icon")
                                 ) {
                                     navigationPath.append(SettingsDestination.appIcon)
                                 }
@@ -126,8 +126,8 @@ struct SettingsView: View {
 
                             // About section
                             VStack(spacing: 12) {
-                                SettingsInfoRow(label: "Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")
-                                SettingsInfoRow(label: "Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown")
+                                SettingsInfoRow(label: String(localized: "Version"), value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? String(localized: "Unknown"))
+                                SettingsInfoRow(label: String(localized: "Build"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? String(localized: "Unknown"))
                             }
                             .padding(.top, 20)
 
@@ -315,9 +315,9 @@ enum HomeRowType: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .hero: return "Featured"
-        case .continueWatching: return "Continue Watching"
-        case .requests: return "Requests"
+        case .hero: return String(localized: "Featured")
+        case .continueWatching: return String(localized: "Continue Watching")
+        case .requests: return String(localized: "Requests")
         case .channels: return "SashimiTV"
         }
     }
@@ -338,8 +338,8 @@ struct HomeRowConfig: Codable, Identifiable, Equatable {
         if let type = type {
             return type.displayName
         }
-        if listId != nil { return listTitle ?? "Shared list" }
-        return libraryName ?? "Unknown Library"
+        if listId != nil { return listTitle ?? String(localized: "Shared list") }
+        return libraryName ?? String(localized: "Unknown Library")
     }
 
     static func list(id: String, title: String, visible: Bool = true) -> HomeRowConfig {
@@ -649,14 +649,14 @@ struct HomeScreenSettingsView: View {
 
     private func name(of destination: RailOrder.Destination) -> String {
         switch destination {
-        case .lists: return "Lists"
-        case .requests: return "Requests"
-        case .dashboard: return "Dashboard"
+        case .lists: return String(localized: "Lists")
+        case .requests: return String(localized: "Requests")
+        case .dashboard: return String(localized: "Dashboard")
         case .watchlist: return WatchlistText.name
-        case .search: return "Search"
-        case .downloads: return "Downloads"
+        case .search: return String(localized: "Search")
+        case .downloads: return String(localized: "Downloads")
         case .finTV: return HomeRowType.channels.displayName
-        case .library(let id): return railLibraries.first { $0.id == id }?.name ?? "Library"
+        case .library(let id): return railLibraries.first { $0.id == id }?.name ?? String(localized: "Library")
         }
     }
 
@@ -797,7 +797,7 @@ struct HomeRowSideMenuButton: View {
         .focusHighlight(isFocused, cornerRadius: 14)
         .focused($isFocused)
         .accessibilityLabel("Side menu")
-        .accessibilityValue(isOn ? "Shown" : "Hidden")
+        .accessibilityValue(isOn ? String(localized: "Shown") : String(localized: "Hidden"))
     }
 }
 
@@ -938,16 +938,16 @@ struct PlaybackSettingsView: View {
                     .padding(.bottom, 8)
 
                 // Video Quality Section
-                SettingsSection(title: "Video Quality") {
-                    SettingsNavigationRow(title: "Maximum Bitrate", subtitle: bitrateLabel) {
+                SettingsSection(title: String(localized: "Video Quality")) {
+                    SettingsNavigationRow(title: String(localized: "Maximum Bitrate"), subtitle: bitrateLabel) {
                         VideoQualitySettingsView()
                     }
-                    SettingsToggleRow(title: "Always Play Original", isOn: $settings.forceDirectPlay)
+                    SettingsToggleRow(title: String(localized: "Always Play Original"), isOn: $settings.forceDirectPlay)
                     // Auto's real ceiling was invisible: a stream capped by a
                     // failed bandwidth probe looked like a struggling server.
                     // Adaptive Auto, and so its measurement, is Jellyfin's.
                     if settings.maxBitrate == 0 && Self.showsAutoLimit {
-                        SettingsInfoRow(label: "Auto Limit", value: autoLimitLabel)
+                        SettingsInfoRow(label: String(localized: "Auto Limit"), value: autoLimitLabel)
                     }
                 }
 
@@ -957,21 +957,21 @@ struct PlaybackSettingsView: View {
                     .padding(.horizontal, 8)
 
                 // Video Player Section
-                SettingsSection(title: "Video Player") {
-                    SettingsToggleRow(title: "Show Episode Navigation Controls", isOn: $settings.showEpisodeNavigationControls)
-                    SettingsNavigationRow(title: "Default View Mode", subtitle: viewModes.defaultMode.displayName) {
+                SettingsSection(title: String(localized: "Video Player")) {
+                    SettingsToggleRow(title: String(localized: "Show Episode Navigation Controls"), isOn: $settings.showEpisodeNavigationControls)
+                    SettingsNavigationRow(title: String(localized: "Default View Mode"), subtitle: viewModes.defaultMode.displayName) {
                         ViewModeSettingsView()
                     }
                 }
 
                 // Playback Behavior Section
-                SettingsSection(title: "Playback Behavior") {
-                    SettingsToggleRow(title: "Auto-Play Next Episode", isOn: $settings.autoPlayNextEpisode)
-                    SettingsToggleRow(title: "Auto-Skip Intro", isOn: $settings.autoSkipIntro)
-                    SettingsToggleRow(title: "Auto-Skip Credits", isOn: $settings.autoSkipCredits)
-                    SettingsToggleRow(title: "Play Theme Songs", isOn: $settings.playThemeSongs)
-                    SettingsToggleRow(title: "Play Trailers on Detail Pages", isOn: $settings.playHeroTrailers)
-                    SettingsNavigationRow(title: "TV Shuffle", subtitle: settings.tvShuffleMode.title) {
+                SettingsSection(title: String(localized: "Playback Behavior")) {
+                    SettingsToggleRow(title: String(localized: "Auto-Play Next Episode"), isOn: $settings.autoPlayNextEpisode)
+                    SettingsToggleRow(title: String(localized: "Auto-Skip Intro"), isOn: $settings.autoSkipIntro)
+                    SettingsToggleRow(title: String(localized: "Auto-Skip Credits"), isOn: $settings.autoSkipCredits)
+                    SettingsToggleRow(title: String(localized: "Play Theme Songs"), isOn: $settings.playThemeSongs)
+                    SettingsToggleRow(title: String(localized: "Play Trailers on Detail Pages"), isOn: $settings.playHeroTrailers)
+                    SettingsNavigationRow(title: String(localized: "TV Shuffle"), subtitle: settings.tvShuffleMode.title) {
                         TVShuffleSettingsView()
                     }
                 }
@@ -982,35 +982,35 @@ struct PlaybackSettingsView: View {
                     .padding(.horizontal, 8)
 
                 // Resume Section
-                SettingsSection(title: "Resume Playback") {
-                    SettingsNavigationRow(title: "Resume Threshold", subtitle: resumeLabel) {
+                SettingsSection(title: String(localized: "Resume Playback")) {
+                    SettingsNavigationRow(title: String(localized: "Resume Threshold"), subtitle: resumeLabel) {
                         ResumeThresholdSettingsView()
                     }
                 }
 
                 // Audio Section
-                SettingsSection(title: "Audio") {
-                    SettingsNavigationRow(title: "Preferred Language", subtitle: audioLanguageLabel) {
-                        LanguagePickerView(title: "Audio Language", selection: $settings.preferredAudioLanguage)
+                SettingsSection(title: String(localized: "Audio")) {
+                    SettingsNavigationRow(title: String(localized: "Preferred Language"), subtitle: audioLanguageLabel) {
+                        LanguagePickerView(title: String(localized: "Audio Language"), selection: $settings.preferredAudioLanguage)
                     }
                 }
 
                 // Subtitles Section
-                SettingsSection(title: "Subtitles") {
-                    SettingsToggleRow(title: "Enable Subtitles", isOn: $settings.subtitlesEnabled)
+                SettingsSection(title: String(localized: "Subtitles")) {
+                    SettingsToggleRow(title: String(localized: "Enable Subtitles"), isOn: $settings.subtitlesEnabled)
                     if settings.subtitlesEnabled {
-                        SettingsNavigationRow(title: "Preferred Language", subtitle: subtitleLanguageLabel) {
-                            LanguagePickerView(title: "Subtitle Language", selection: $settings.preferredSubtitleLanguage)
+                        SettingsNavigationRow(title: String(localized: "Preferred Language"), subtitle: subtitleLanguageLabel) {
+                            LanguagePickerView(title: String(localized: "Subtitle Language"), selection: $settings.preferredSubtitleLanguage)
                         }
                     }
                 }
 
                 // Display Section
-                SettingsSection(title: "Display") {
-                    SettingsToggleRow(title: "24-Hour Time", isOn: $settings.use24HourTime)
-                    SettingsToggleRow(title: "Show Quality Badges", isOn: $settings.showQualityBadges)
-                    SettingsToggleRow(title: "Show Review Ratings", isOn: $settings.showReviewRatings)
-                    SettingsToggleRow(title: "Use Episode Ratings", isOn: $settings.useEpisodeRatings)
+                SettingsSection(title: String(localized: "Display")) {
+                    SettingsToggleRow(title: String(localized: "24-Hour Time"), isOn: $settings.use24HourTime)
+                    SettingsToggleRow(title: String(localized: "Show Quality Badges"), isOn: $settings.showQualityBadges)
+                    SettingsToggleRow(title: String(localized: "Show Review Ratings"), isOn: $settings.showReviewRatings)
+                    SettingsToggleRow(title: String(localized: "Use Episode Ratings"), isOn: $settings.useEpisodeRatings)
                 }
             }
             .padding(.horizontal, 60)
@@ -1031,34 +1031,35 @@ struct PlaybackSettingsView: View {
     /// The cap Auto is actually sending, and whether it came from a real
     /// measurement or the fallback default.
     private var autoLimitLabel: String {
-        guard let bandwidthStatus else { return "Checking…" }
+        guard let bandwidthStatus else { return String(localized: "Checking…") }
         let mbps = Int(round(Double(bandwidthStatus.cap) / 1_000_000))
-        if bandwidthStatus.isMeasured { return "\(mbps) Mbps measured" }
+        if bandwidthStatus.isMeasured { return String(localized: "\(mbps) Mbps measured") }
         return bandwidthStatus.skippedOnMeteredNetwork
-            ? "\(mbps) Mbps (not measured: metered network)"
-            : "\(mbps) Mbps (not measured)"
+            ? String(localized: "\(mbps) Mbps (not measured: metered network)")
+            : String(localized: "\(mbps) Mbps (not measured)")
     }
 
     private var bitrateLabel: String {
         let bitrate = settings.maxBitrate
-        if bitrate == 0 { return "Auto" }
-        if bitrate >= 1_000_000 { return "\(bitrate / 1_000_000) Mbps" }
-        return "\(bitrate / 1000) Kbps"
+        if bitrate == 0 { return String(localized: "Auto") }
+        if bitrate >= 1_000_000 { return String(localized: "\(bitrate / 1_000_000) Mbps") }
+        return String(localized: "\(bitrate / 1000) Kbps")
     }
 
     private var resumeLabel: String {
         let seconds = settings.resumeThresholdSeconds
-        if seconds == 0 { return "Always ask" }
-        if seconds >= 60 { return "\(seconds / 60) minute\(seconds >= 120 ? "s" : "")" }
-        return "\(seconds) seconds"
+        if seconds == 0 { return String(localized: "Always ask") }
+        if seconds >= 120 { return String(localized: "\(seconds / 60) minutes") }
+        if seconds >= 60 { return String(localized: "1 minute") }
+        return String(localized: "\(seconds) seconds")
     }
 
     private var audioLanguageLabel: String {
-        settings.preferredAudioLanguage.isEmpty ? "System Default" : languageName(for: settings.preferredAudioLanguage)
+        settings.preferredAudioLanguage.isEmpty ? String(localized: "System Default") : languageName(for: settings.preferredAudioLanguage)
     }
 
     private var subtitleLanguageLabel: String {
-        settings.preferredSubtitleLanguage.isEmpty ? "System Default" : languageName(for: settings.preferredSubtitleLanguage)
+        settings.preferredSubtitleLanguage.isEmpty ? String(localized: "System Default") : languageName(for: settings.preferredSubtitleLanguage)
     }
 
     private func languageName(for code: String) -> String {
@@ -1127,7 +1128,7 @@ struct VideoQualitySettingsView: View {
     @AppStorage("maxBitrate") private var maxBitrate = 0
 
     let bitrateOptions = [
-        (label: "Auto", value: 0),
+        (label: String(localized: "Auto"), value: 0),
         (label: "4K - 120 Mbps", value: 120_000_000),
         (label: "4K - 80 Mbps", value: 80_000_000),
         (label: "1080p - 40 Mbps", value: 40_000_000),
@@ -1208,13 +1209,13 @@ struct ResumeThresholdSettingsView: View {
     @AppStorage("resumeThresholdSeconds") private var resumeThresholdSeconds = 30
 
     let thresholdOptions = [
-        (label: "Always ask", value: 0),
-        (label: "10 seconds", value: 10),
-        (label: "30 seconds", value: 30),
-        (label: "1 minute", value: 60),
-        (label: "2 minutes", value: 120),
-        (label: "5 minutes", value: 300),
-        (label: "10 minutes", value: 600),
+        (label: String(localized: "Always ask"), value: 0),
+        (label: String(localized: "10 seconds"), value: 10),
+        (label: String(localized: "30 seconds"), value: 30),
+        (label: String(localized: "1 minute"), value: 60),
+        (label: String(localized: "2 minutes"), value: 120),
+        (label: String(localized: "5 minutes"), value: 300),
+        (label: String(localized: "10 minutes"), value: 600),
     ]
 
     var body: some View {
@@ -1282,25 +1283,25 @@ struct LanguagePickerView: View {
     @Binding var selection: String
 
     let languages = [
-        (code: "", name: "System Default"),
-        (code: "en", name: "English"),
-        (code: "es", name: "Spanish"),
-        (code: "fr", name: "French"),
-        (code: "de", name: "German"),
-        (code: "it", name: "Italian"),
-        (code: "pt", name: "Portuguese"),
-        (code: "ja", name: "Japanese"),
-        (code: "ko", name: "Korean"),
-        (code: "zh", name: "Chinese"),
-        (code: "ru", name: "Russian"),
-        (code: "ar", name: "Arabic"),
-        (code: "hi", name: "Hindi"),
-        (code: "nl", name: "Dutch"),
-        (code: "pl", name: "Polish"),
-        (code: "sv", name: "Swedish"),
-        (code: "da", name: "Danish"),
-        (code: "no", name: "Norwegian"),
-        (code: "fi", name: "Finnish"),
+        (code: "", name: String(localized: "System Default")),
+        (code: "en", name: String(localized: "English")),
+        (code: "es", name: String(localized: "Spanish")),
+        (code: "fr", name: String(localized: "French")),
+        (code: "de", name: String(localized: "German")),
+        (code: "it", name: String(localized: "Italian")),
+        (code: "pt", name: String(localized: "Portuguese")),
+        (code: "ja", name: String(localized: "Japanese")),
+        (code: "ko", name: String(localized: "Korean")),
+        (code: "zh", name: String(localized: "Chinese")),
+        (code: "ru", name: String(localized: "Russian")),
+        (code: "ar", name: String(localized: "Arabic")),
+        (code: "hi", name: String(localized: "Hindi")),
+        (code: "nl", name: String(localized: "Dutch")),
+        (code: "pl", name: String(localized: "Polish")),
+        (code: "sv", name: String(localized: "Swedish")),
+        (code: "da", name: String(localized: "Danish")),
+        (code: "no", name: String(localized: "Norwegian")),
+        (code: "fi", name: String(localized: "Finnish")),
     ]
 
     var body: some View {
@@ -1348,15 +1349,15 @@ struct AppIconSettingsView: View {
     @State private var successIconName = ""
 
     private let icons: [AppIconOption] = [
-        AppIconOption(id: nil, name: "Default", previewImage: "AppIconPreviewDefault"),
-        AppIconOption(id: "CatIcon", name: "Cat", previewImage: "AppIconPreviewCat"),
-        AppIconOption(id: "ChopsticksIcon", name: "Chopsticks", previewImage: "AppIconPreviewChopsticks"),
-        AppIconOption(id: "WhitefishIcon", name: "Whitefish", previewImage: "AppIconPreviewWhitefish"),
-        AppIconOption(id: "FoxIcon", name: "Fox", previewImage: "AppIconPreviewFoxIcon"),
-        AppIconOption(id: "PandaIcon", name: "Panda", previewImage: "AppIconPreviewPandaIcon"),
-        AppIconOption(id: "RacoonIcon", name: "Racoon", previewImage: "AppIconPreviewRacoonIcon"),
-        AppIconOption(id: "ShrimpIcon", name: "Shrimp", previewImage: "AppIconPreviewShrimpIcon"),
-        AppIconOption(id: "TunaIcon", name: "Tuna", previewImage: "AppIconPreviewTunaIcon")
+        AppIconOption(id: nil, name: String(localized: "Default", comment: "app icon name"), previewImage: "AppIconPreviewDefault"),
+        AppIconOption(id: "CatIcon", name: String(localized: "Cat", comment: "app icon name"), previewImage: "AppIconPreviewCat"),
+        AppIconOption(id: "ChopsticksIcon", name: String(localized: "Chopsticks", comment: "app icon name"), previewImage: "AppIconPreviewChopsticks"),
+        AppIconOption(id: "WhitefishIcon", name: String(localized: "Whitefish", comment: "app icon name"), previewImage: "AppIconPreviewWhitefish"),
+        AppIconOption(id: "FoxIcon", name: String(localized: "Fox", comment: "app icon name"), previewImage: "AppIconPreviewFoxIcon"),
+        AppIconOption(id: "PandaIcon", name: String(localized: "Panda", comment: "app icon name"), previewImage: "AppIconPreviewPandaIcon"),
+        AppIconOption(id: "RacoonIcon", name: String(localized: "Racoon", comment: "app icon name"), previewImage: "AppIconPreviewRacoonIcon"),
+        AppIconOption(id: "ShrimpIcon", name: String(localized: "Shrimp", comment: "app icon name"), previewImage: "AppIconPreviewShrimpIcon"),
+        AppIconOption(id: "TunaIcon", name: String(localized: "Tuna", comment: "app icon name"), previewImage: "AppIconPreviewTunaIcon")
     ]
 
     private let columns = [
@@ -1566,9 +1567,9 @@ struct ServerListRow: View {
     static func subtitle(for server: ServerConfig) -> String {
         guard server.kind == .plex else { return "\(server.username) • \(server.url.absoluteString)" }
         if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
-            return "Plex · Shared by \(owner)"
+            return String(localized: "Plex · Shared by \(owner)")
         }
-        return "Plex"
+        return String(localized: "Plex")
     }
 
     var body: some View {

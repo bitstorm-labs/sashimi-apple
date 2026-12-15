@@ -110,7 +110,7 @@ final class PlexServerPickerModel: ObservableObject {
 
     static func label(for choice: PlexServerChoice) -> String {
         guard !choice.isOwned, let owner = choice.sourceTitle, !owner.isEmpty else { return choice.name }
-        return "\(choice.name) · Shared by \(owner)"
+        return String(localized: "\(choice.name) · Shared by \(owner)")
     }
 
     // MARK: Flow
@@ -231,26 +231,26 @@ final class PlexServerPickerModel: ObservableObject {
 
 /// Copy for Sign in with Plex and the server picker.
 enum PlexPickerText {
-    static let signInWithJellyfin = "Sign in with Jellyfin"
-    static let signInWithPlex = "Sign in with Plex"
-    static let title = "Choose your Plex servers"
-    static let noServers = "This Plex account has no servers you can use."
-    static let allAdded = "Every server on this Plex account is already added."
-    static let couldntReachPlex = "Couldn't reach Plex. Check your connection and try again."
-    static let codeExpired = "That code expired. Try again for a new one."
-    static let rejected = "Plex didn't accept that sign-in. Try again."
-    static let notSaved = "Sashimi couldn't save your Plex sign-in. Try again."
-    static let yourServer = "Your server"
-    static let shared = "Shared"
+    static let signInWithJellyfin = String(localized: "Sign in with Jellyfin")
+    static let signInWithPlex = String(localized: "Sign in with Plex")
+    static let title = String(localized: "Choose your Plex servers")
+    static let noServers = String(localized: "This Plex account has no servers you can use.")
+    static let allAdded = String(localized: "Every server on this Plex account is already added.")
+    static let couldntReachPlex = String(localized: "Couldn't reach Plex. Check your connection and try again.")
+    static let codeExpired = String(localized: "That code expired. Try again for a new one.")
+    static let rejected = String(localized: "Plex didn't accept that sign-in. Try again.")
+    static let notSaved = String(localized: "Sashimi couldn't save your Plex sign-in. Try again.")
+    static let yourServer = String(localized: "Your server")
+    static let shared = String(localized: "Shared")
 
-    static func addTitle(count: Int) -> String { count > 1 ? "Add \(count) servers" : "Add" }
+    static func addTitle(count: Int) -> String { count > 1 ? String(localized: "Add \(count) servers") : String(localized: "Add") }
 
     static func couldntReach(_ choices: [PlexServerChoice]) -> String {
         if choices.count == 1, let only = choices.first {
-            return "Couldn't reach \(only.name). Check that it's on and try again."
+            return String(localized: "Couldn't reach \(only.name). Check that it's on and try again.")
         }
-        return "Couldn't reach those Plex servers. Check that they're on and try again."
+        return String(localized: "Couldn't reach those Plex servers. Check that they're on and try again.")
     }
 
-    static func noLongerShared(_ name: String) -> String { "\(name) is no longer shared with you." }
+    static func noLongerShared(_ name: String) -> String { String(localized: "\(name) is no longer shared with you.") }
 }

@@ -14,22 +14,22 @@ enum SashimiPlugin: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .lists: return "Sashimi Lists"
-        case .channels: return "Channels"
-        case .continueWatching: return "Continue Watching"
-        case .themeSongs: return "Theme Songs"
-        case .skipSegments: return "Skip segments"
+        case .lists: return String(localized: "Sashimi Lists")
+        case .channels: return String(localized: "Channels")
+        case .continueWatching: return String(localized: "Continue Watching")
+        case .themeSongs: return String(localized: "Theme Songs")
+        case .skipSegments: return String(localized: "Skip segments")
         }
     }
 
     /// The Sashimi feature it powers, shown while it works.
     var purpose: String {
         switch self {
-        case .lists: return "Shared lists, list owners, the Watchlist and Wrapped"
-        case .channels: return "SashimiTV channels and the guide"
-        case .continueWatching: return "Server-ranked Continue Watching, Remove from row"
-        case .themeSongs: return "Theme music on show and movie pages"
-        case .skipSegments: return "Skip Intro / Skip Credits buttons"
+        case .lists: return String(localized: "Shared lists, list owners, the Watchlist and Wrapped")
+        case .channels: return String(localized: "SashimiTV channels and the guide")
+        case .continueWatching: return String(localized: "Server-ranked Continue Watching, Remove from row")
+        case .themeSongs: return String(localized: "Theme music on show and movie pages")
+        case .skipSegments: return String(localized: "Skip Intro / Skip Credits buttons")
         }
     }
 
@@ -37,11 +37,11 @@ enum SashimiPlugin: String, CaseIterable, Identifiable, Sendable {
     /// sentence with why ("until this is installed").
     var lossWithout: String {
         switch self {
-        case .lists: return "Shared lists won't show who owns them, and there's no Watchlist or Wrapped"
-        case .channels: return "SashimiTV channels won't appear"
-        case .continueWatching: return "Continue Watching falls back to the app's own order"
-        case .themeSongs: return "Show and movie pages stay silent"
-        case .skipSegments: return "Skip Intro and Skip Credits won't appear"
+        case .lists: return String(localized: "Shared lists won't show who owns them, and there's no Watchlist or Wrapped")
+        case .channels: return String(localized: "SashimiTV channels won't appear")
+        case .continueWatching: return String(localized: "Continue Watching falls back to the app's own order")
+        case .themeSongs: return String(localized: "Show and movie pages stay silent")
+        case .skipSegments: return String(localized: "Skip Intro and Skip Credits won't appear")
         }
     }
 
@@ -101,20 +101,20 @@ enum PluginRowBadge: Equatable, Sendable {
         switch self {
         case .status(let status):
             switch status {
-            case .active: return "Active"
-            case .restart: return "Restart needed"
-            case .deleted: return "Removed on restart"
-            case .disabled: return "Disabled"
-            case .notSupported: return "Not supported"
-            case .malfunctioned: return "Failed to load"
-            case .superseded: return "Superseded"
-            case .unknown(let raw): return raw.isEmpty ? "Unknown" : raw
+            case .active: return String(localized: "Active")
+            case .restart: return String(localized: "Restart needed")
+            case .deleted: return String(localized: "Removed on restart")
+            case .disabled: return String(localized: "Disabled")
+            case .notSupported: return String(localized: "Not supported")
+            case .malfunctioned: return String(localized: "Failed to load")
+            case .superseded: return String(localized: "Superseded")
+            case .unknown(let raw): return raw.isEmpty ? String(localized: "Unknown") : raw
             }
-        case .providers(let count): return count == 1 ? "1 provider" : "\(count) providers"
-        case .notInstalled: return "Not installed"
-        case .detected: return "Detected"
-        case .notDetected: return "Not detected"
-        case .adminOnly: return "Only an admin can check this"
+        case .providers(let count): return count == 1 ? String(localized: "1 provider") : String(localized: "\(count) providers")
+        case .notInstalled: return String(localized: "Not installed")
+        case .detected: return String(localized: "Detected")
+        case .notDetected: return String(localized: "Not detected")
+        case .adminOnly: return String(localized: "Only an admin can check this")
         }
     }
 
@@ -239,12 +239,12 @@ enum ServerPluginCatalog {
     static func detail(for plugin: SashimiPlugin, badge: PluginRowBadge) -> String {
         let loss = plugin.lossWithout
         switch badge {
-        case .notInstalled, .notDetected: return "\(loss) until this is installed"
-        case .status(.restart): return "\(loss) until Jellyfin restarts"
-        case .status(.malfunctioned): return "\(loss): Jellyfin couldn't load it"
-        case .status(.notSupported): return "\(loss): it doesn't support this Jellyfin version"
-        case .status(.disabled): return "\(loss) while it's disabled"
-        case .status(.deleted): return "\(loss) after the next restart"
+        case .notInstalled, .notDetected: return String(localized: "\(loss) until this is installed")
+        case .status(.restart): return String(localized: "\(loss) until Jellyfin restarts")
+        case .status(.malfunctioned): return String(localized: "\(loss): Jellyfin couldn't load it")
+        case .status(.notSupported): return String(localized: "\(loss): it doesn't support this Jellyfin version")
+        case .status(.disabled): return String(localized: "\(loss) while it's disabled")
+        case .status(.deleted): return String(localized: "\(loss) after the next restart")
         default: return plugin.purpose
         }
     }
@@ -315,11 +315,12 @@ enum ServerPluginCatalog {
     static func summary(for report: ServerPluginsReport) -> String {
         let checkable = report.rows.filter { $0.badge != .adminOnly }
         let found = checkable.filter { $0.badge.isPresent }.count
-        let verb = report.isAdministrator ? "found" : "detected"
-        var text = "\(found) of \(checkable.count) \(verb) on \(report.serverName)"
+        var text = report.isAdministrator
+            ? String(localized: "\(found) of \(checkable.count) found on \(report.serverName)")
+            : String(localized: "\(found) of \(checkable.count) detected on \(report.serverName)")
         let attention = report.rows.filter { $0.badge.needsAttention }.count
         if attention > 0 {
-            text += attention == 1 ? " · 1 needs attention" : " · \(attention) need attention"
+            text += " · " + (attention == 1 ? String(localized: "1 needs attention") : String(localized: "\(attention) need attention"))
         }
         return text
     }

@@ -119,7 +119,7 @@ struct MobileChannelDetailView: View {
             }
         }
         .channelScreenStyle()
-        .navigationTitle(channel?.name ?? "Channel")
+        .navigationTitle(channel?.name ?? String(localized: "Channel"))
         .navigationBarTitleDisplayMode(.inline)
         .task {
             draftName = channel?.name ?? ""
@@ -128,7 +128,7 @@ struct MobileChannelDetailView: View {
         // Leaving with an edited name that was never submitted still saves it.
         .onDisappear(perform: commitName)
         .confirmationDialog(
-            "Take \(channel?.name ?? "this channel") off air?",
+            "Take \(channel?.name ?? String(localized: "this channel")) off air?",
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             titleVisibility: .visible,
             presenting: pendingRemoval
@@ -138,7 +138,7 @@ struct MobileChannelDetailView: View {
         } message: { removal in
             Text("\(removal.item.name) is the last title on \(channel?.name ?? "the channel") and nothing else feeds it, so the channel will go off air.")
         }
-        .confirmationDialog("Delete \(channel?.name ?? "this channel")?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .confirmationDialog("Delete \(channel?.name ?? String(localized: "this channel"))?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete Channel", role: .destructive) {
                 Task {
                     if await model.deleteChannel(channelId: channelId) { dismiss() }
