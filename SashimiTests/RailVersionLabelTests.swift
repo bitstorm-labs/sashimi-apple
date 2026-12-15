@@ -4,7 +4,7 @@ import XCTest
 
 /// The collapsed tvOS rail's content column is 56pt. The version first
 /// ellipsised there ("v1.6…"), then (#936) shrank to ~9pt to fit. It must now
-/// draw at full size: the label gets the rail width less a small inset.
+/// draw at full size (20pt): the label gets the rail width less a small inset.
 final class RailVersionLabelTests: XCTestCase {
     private func width(_ text: String, scale: CGFloat) -> CGFloat {
         let font = UIFont.systemFont(ofSize: RailVersionLabel.fontSize * scale, weight: .medium)
@@ -24,8 +24,13 @@ final class RailVersionLabelTests: XCTestCase {
         XCTAssertLessThan(RailVersionLabel.collapsedOutset, 32)
     }
 
+    func testLabelIsReadableFromTheCouch() {
+        // 15pt read as tiny on a real TV; 20pt is the agreed size.
+        XCTAssertGreaterThanOrEqual(RailVersionLabel.fontSize, 20)
+    }
+
     func testLabelIsNotShrunkToUnreadable() {
-        // 15pt scaled by the floor must stay above 13pt on a TV.
-        XCTAssertGreaterThanOrEqual(RailVersionLabel.fontSize * RailVersionLabel.minimumScale, 13)
+        // The size scaled by the floor must stay at 18pt or more on a TV.
+        XCTAssertGreaterThanOrEqual(RailVersionLabel.fontSize * RailVersionLabel.minimumScale, 18)
     }
 }
