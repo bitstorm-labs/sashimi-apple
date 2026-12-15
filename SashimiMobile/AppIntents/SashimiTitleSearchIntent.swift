@@ -148,11 +148,12 @@ struct SashimiTitleSearchIntent: AppIntent {
             }
         }
 
-        guard !search.results.isEmpty || !search.hasServerFailures else {
-            throw SashimiSiriIntentError.unavailableServer
-        }
+        try SashimiSearchCards.checkReachable(search)
 
-        let entities = search.results.map(SashimiMediaEntity.init(result:))
+        // One card per title (a title on two servers used to show twice, so
+        // "Open X" listed cards instead of opening it), active server first.
+        let preferredServerID = await MainActor.run { SessionManager.shared.activeServerId }
+        let entities = SashimiSearchCards.entities(from: search.results, preferredServerID: preferredServerID)
         guard !entities.isEmpty else {
             throw SashimiSiriIntentError.noResults
         }
@@ -190,3 +191,25 @@ struct SashimiTitleSearchIntent: AppIntent {
     }
 }
 #endif
+
+/// The title cards a Siri search shows (#409).
+enum SashimiSearchCards {
+    /// One card per title, the preferred server's copy, in saved-server order.
+    static func entities(
+        from results: [ServerMediaResult],
+        preferredServerID: String?,
+        limit: Int? = nil
+    ) -> [SashimiMediaEntity] {
+        let groups = ServerMediaResultGrouping.groups(from: results, preferredServerID: preferredServerID)
+        let kept = limit.map { Array(groups.prefix($0)) } ?? groups
+        return kept.map { SashimiMediaEntity(result: $0.primary) }
+    }
+
+    /// No titles because servers didn't answer is "can't reach the server",
+    /// not "no titles" (#409).
+    static func checkReachable(_ search: MultiServerSearchService.SearchResult) throws {
+        if search.results.isEmpty, search.hasServerFailures {
+            throw SashimiSiriIntentError.unavailableServer
+        }
+    }
+}

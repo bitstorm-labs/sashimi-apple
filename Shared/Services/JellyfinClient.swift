@@ -3157,7 +3157,7 @@ enum MultiServerSearchService {
         let servers = saved.filter { $0.kind == .jellyfin }
 
         let responses = await withTaskGroup(of: ServerSearchResponse.self, returning: [ServerSearchResponse].self) { group in
-            for server in servers {
+            for (position, server) in servers.enumerated() {
                 let token: String?
                 if let tokenProvider {
                     token = await tokenProvider(server)
@@ -3180,6 +3180,7 @@ enum MultiServerSearchService {
                     do {
                         let items = try await client.search(query: query, limit: limit)
                         return ServerSearchResponse(
+                            position: position,
                             results: items.map {
                                 ServerMediaResult(
                                     item: $0,
@@ -3191,12 +3192,12 @@ enum MultiServerSearchService {
                             succeeded: true
                         )
                     } catch is CancellationError {
-                        return ServerSearchResponse(results: [], succeeded: false)
+                        return ServerSearchResponse(position: position, results: [], succeeded: false)
                     } catch {
                         multiServerMediaLogger.error(
                             "Search failed on \(server.url.host ?? "unknown", privacy: .private(mask: .hash)): \(error.localizedDescription, privacy: .private)"
                         )
-                        return ServerSearchResponse(results: [], succeeded: false)
+                        return ServerSearchResponse(position: position, results: [], succeeded: false)
                     }
                 }
             }
@@ -3205,7 +3206,9 @@ enum MultiServerSearchService {
             for await response in group {
                 responses.append(response)
             }
-            return responses
+            // Saved-server order, not whichever server answered first: search
+            // cards and the first copy of a title must not change between runs.
+            return responses.sorted { $0.position < $1.position }
         }
 
         return SearchResult(
@@ -3215,6 +3218,7 @@ enum MultiServerSearchService {
     }
 
     private struct ServerSearchResponse: Sendable {
+        let position: Int
         let results: [ServerMediaResult]
         let succeeded: Bool
     }

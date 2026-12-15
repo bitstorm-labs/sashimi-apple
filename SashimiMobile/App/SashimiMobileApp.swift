@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 import SwiftData
 import UIKit
@@ -222,6 +223,15 @@ struct ContentView: View {
         .onOpenURL { url in
             handleDeepLink(url)
         }
+        // Before iOS 27 a Spotlight tap arrives as a user activity, not through
+        // SashimiOpenMediaIntent, and used to just open Home (#411).
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let entityID = SashimiSpotlightActivity.entityID(from: activity.userInfo) else { return }
+            Task {
+                guard let entity = try? await SashimiMediaEntityQuery().entities(for: [entityID]).first else { return }
+                intentCoordinator.requestOpen(entity: entity)
+            }
+        }
         .onChange(of: sessionManager.isAuthenticated) { _, isAuthenticated in
             if isAuthenticated {
                 if #available(iOS 18.0, *) {
@@ -233,6 +243,7 @@ struct ContentView: View {
                 if #available(iOS 18.0, *) {
                     SashimiMediaSpotlightIndexer.shared.clear()
                 }
+                intentCoordinator.discardPendingRoute()
                 pendingDeepLink = nil
                 deepLinkTask?.cancel()
                 deepLinkDestination = nil

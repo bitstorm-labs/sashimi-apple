@@ -179,7 +179,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
 #endif
 
 #if compiler(>=6.4)
-        let entities = await searchEntities(for: query)
+        let (entities, search) = await searchEntities(for: query)
 #endif
 
 #if compiler(>=6.4)
@@ -198,6 +198,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
 #endif
 
 #if compiler(>=6.4)
+        try SashimiSearchCards.checkReachable(search)
         if SashimiMediaSearchQuery.isExplicitOpenRequest(criteria.term), entities.count == 1,
            let entity = entities.first {
             let dialog = IntentDialog(
@@ -304,15 +305,17 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
     }
 
     @available(iOS 27.0, *)
-    private func searchEntities(for query: String) async -> [SashimiMediaEntity] {
+    private func searchEntities(
+        for query: String
+    ) async -> ([SashimiMediaEntity], MultiServerSearchService.SearchResult) {
         let search = await MultiServerSearchService.searchWithStatus(query: query, limit: 50)
         let preferredServerID = await MainActor.run { SessionManager.shared.activeServerId }
-        return ServerMediaResultGrouping.groups(
+        let entities = SashimiSearchCards.entities(
             from: search.results,
-            preferredServerID: preferredServerID
+            preferredServerID: preferredServerID,
+            limit: 6
         )
-        .prefix(6)
-        .map { SashimiMediaEntity(result: $0.primary) }
+        return (entities, search)
     }
 #endif
 }
@@ -632,10 +635,13 @@ struct SashimiEntityPlaybackIntent: AppIntent {
             rawTerm: target.title,
             defaultSelection: mode.selection
         )
-        let resolution = await SashimiMediaPlaybackResolver.resolve(
-            request: request,
-            serverID: target.serverID
-        )
+        // Resume searches Continue Watching by name; every other mode starts
+        // from the exact item that was picked (#409).
+        let resolution = mode == .resume
+            ? await SashimiMediaPlaybackResolver.resolve(request: request, serverID: target.serverID)
+            : await SashimiMediaPlaybackResolver.resolve(
+                request: request, serverID: target.serverID, itemID: target.itemID
+            )
         guard let entity = resolution.matches.first else {
             if resolution.queriedServerCount == 0
                 || resolution.failedServerCount == resolution.queriedServerCount {

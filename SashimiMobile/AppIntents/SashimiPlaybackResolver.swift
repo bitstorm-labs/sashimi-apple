@@ -402,6 +402,77 @@ enum SashimiMediaPlaybackResolver {
         }
     }
 
+    /// Up Next, newest episode or automatic playback for the exact item a
+    /// shortcut picked (#409). Searching by its title again could land on
+    /// another show with the same name, and an episode's title is the
+    /// episode's own name, so Up Next/Newest from an episode found nothing.
+    static func resolve(
+        request: SashimiPlaybackRequest,
+        serverID: String,
+        itemID: String
+    ) async -> Resolution {
+        guard let connection = await serverConnections().first(where: { $0.id == serverID }) else {
+            return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
+        }
+        let client = JellyfinClient()
+        await client.configure(
+            serverURL: connection.url,
+            accessToken: connection.accessToken,
+            userId: connection.userID
+        )
+        do {
+            let matches = try await exactTargets(
+                client: client,
+                connection: connection,
+                itemID: itemID,
+                selection: request.selection
+            )
+            return Resolution(matches: matches, queriedServerCount: 1, failedServerCount: 0)
+        } catch {
+            return Resolution(matches: [], queriedServerCount: 1, failedServerCount: 1)
+        }
+    }
+
+    /// The test seam for `resolve(request:serverID:itemID:)`.
+    static func exactTargets(
+        client: JellyfinClient,
+        serverID: String,
+        serverName: String,
+        itemID: String,
+        selection: SashimiPlaybackSelection
+    ) async throws -> [SashimiMediaEntity] {
+        // Only id, name and rank reach a candidate; the client is already configured.
+        let connection = ServerConnection(
+            id: serverID, name: serverName, url: URL(fileURLWithPath: "/"),
+            accessToken: "", userID: "", rank: 0
+        )
+        return try await exactTargets(client: client, connection: connection, itemID: itemID, selection: selection)
+    }
+
+    private static func exactTargets(
+        client: JellyfinClient,
+        connection: ServerConnection,
+        itemID: String,
+        selection: SashimiPlaybackSelection
+    ) async throws -> [SashimiMediaEntity] {
+        let item = try await client.getItem(itemId: itemID)
+        let show: BaseItemDto
+        if item.type == .series {
+            show = item
+        } else if let seriesID = item.seriesId {
+            show = try await client.getItem(itemId: seriesID)
+        } else {
+            return []      // a movie has no next or newest episode
+        }
+        return await resolveSeriesTargets(
+            client: client,
+            connection: connection,
+            title: show.name,
+            selection: selection,
+            matchingSeries: [show]
+        ).map(\.entity)
+    }
+
     private static func fetchCandidates(
         from connection: ServerConnection,
         request: SashimiPlaybackRequest

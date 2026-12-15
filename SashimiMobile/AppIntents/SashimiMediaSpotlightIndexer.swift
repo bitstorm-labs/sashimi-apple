@@ -3,6 +3,49 @@ import CoreSpotlight
 import Foundation
 import os
 
+/// Reads the indexed entity a Spotlight tap refers to (#411).
+enum SashimiSpotlightActivity {
+    static func entityID(from userInfo: [AnyHashable: Any]?) -> SashimiMediaEntity.ID? {
+        guard let raw = userInfo?[CSSearchableItemActivityIdentifier] as? String,
+              SashimiMediaEntityIdentifier(rawValue: raw) != nil else {
+            return nil
+        }
+        return raw
+    }
+}
+
+/// One saved server's part of a Spotlight refresh.
+struct SashimiSpotlightServerFetch: Sendable {
+    let entities: [SashimiMediaEntity]
+    let succeeded: Bool
+}
+
+/// What a Spotlight refresh does with the index (#411).
+///
+/// - Signed out: nothing stays searchable. Sign-out removes the active server,
+///   and that server change used to re-index every other saved server.
+/// - A server that didn't answer keeps its previous entries: one network blip
+///   used to delete them all and leave Spotlight empty.
+enum SashimiSpotlightRefreshPlan: Equatable, Sendable {
+    /// Delete every indexed entity.
+    case clear
+    /// Change nothing: no server answered.
+    case keep
+    /// Delete everything, then index these (every server answered).
+    case replace([SashimiMediaEntity])
+    /// Index these on top of what is there (some servers didn't answer).
+    case upsert([SashimiMediaEntity])
+
+    static func make(isAuthenticated: Bool, fetches: [SashimiSpotlightServerFetch]) -> Self {
+        guard isAuthenticated, !fetches.isEmpty else { return .clear }
+        let answered = fetches.filter(\.succeeded)
+        guard !answered.isEmpty else { return .keep }
+        var seenIDs = Set<String>()
+        let entities = answered.flatMap(\.entities).filter { seenIDs.insert($0.id).inserted }
+        return answered.count == fetches.count ? .replace(entities) : .upsert(entities)
+    }
+}
+
 /// Keeps a bounded set of server-scoped media entities available to Spotlight
 /// and Apple Intelligence. The live search intent still searches every saved
 /// server; this index supplies title context for discovery and entity
@@ -41,12 +84,14 @@ final class SashimiMediaSpotlightIndexer {
     /// Siri or Shortcuts first presents a title parameter. This intentionally
     /// mirrors the Spotlight snapshot: recent titles plus Continue Watching.
     func fetchSuggestedEntities() async -> [SashimiMediaEntity] {
+        guard SessionManager.shared.isAuthenticated else { return [] }
         let connections = savedConnections()
         guard !connections.isEmpty else { return [] }
 
-        let entities = await fetchEntities(from: connections)
         var seenIDs = Set<String>()
-        return entities.filter { seenIDs.insert($0.id).inserted }
+        return await fetchServers(connections)
+            .flatMap(\.entities)
+            .filter { seenIDs.insert($0.id).inserted }
     }
 
     func clear() {
@@ -59,36 +104,37 @@ final class SashimiMediaSpotlightIndexer {
 
     private func refreshIndex() async {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
+        // A refresh can run before launch restore finished, or from a background
+        // re-index request: "not signed in yet" must not read as "signed out".
+        await SessionManager.shared.restoreSessionForIntent()
+        guard !Task.isCancelled else { return }
 
-        let connections = savedConnections()
-        guard !connections.isEmpty else {
-            await clearIndexedEntities()
-            return
-        }
-
-        let entities = await fetchEntities(from: connections)
+        let isAuthenticated = SessionManager.shared.isAuthenticated
+        let connections = isAuthenticated ? savedConnections() : []
+        let fetches = connections.isEmpty ? [] : await fetchServers(connections)
         guard !Task.isCancelled else { return }
 
         let index = CSSearchableIndex(name: Self.indexName)
         do {
-            // Replacing the bounded snapshot removes titles deleted from a
-            // server while keeping stale entries from being offered to Siri.
-            try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
-            guard !entities.isEmpty else { return }
-            try await index.indexAppEntities(entities, priority: 1)
+            switch SashimiSpotlightRefreshPlan.make(isAuthenticated: isAuthenticated, fetches: fetches) {
+            case .clear:
+                try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
+            case .keep:
+                return
+            case .replace(let entities):
+                // Replacing the bounded snapshot removes titles deleted from a
+                // server while keeping stale entries from being offered to Siri.
+                try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
+                guard !entities.isEmpty else { return }
+                try await index.indexAppEntities(entities, priority: 1)
+            case .upsert(let entities):
+                guard !entities.isEmpty else { return }
+                try await index.indexAppEntities(entities, priority: 1)
+            }
         } catch is CancellationError {
             return
         } catch {
             Self.logger.error("Could not refresh the media search index: \(error.localizedDescription, privacy: .private)")
-        }
-    }
-
-    private func clearIndexedEntities() async {
-        let index = CSSearchableIndex(name: Self.indexName)
-        do {
-            try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
-        } catch {
-            Self.logger.error("Could not clear the media search index: \(error.localizedDescription, privacy: .private)")
         }
     }
 
@@ -110,26 +156,27 @@ final class SashimiMediaSpotlightIndexer {
         }
     }
 
-    private func fetchEntities(from connections: [ServerConnection]) async -> [SashimiMediaEntity] {
-        await withTaskGroup(of: [SashimiMediaEntity].self, returning: [SashimiMediaEntity].self) { group in
-            for connection in connections {
+    /// One fetch per saved server, in saved-server order.
+    private func fetchServers(_ connections: [ServerConnection]) async -> [SashimiSpotlightServerFetch] {
+        await withTaskGroup(
+            of: (Int, SashimiSpotlightServerFetch).self,
+            returning: [SashimiSpotlightServerFetch].self
+        ) { group in
+            for (position, connection) in connections.enumerated() {
                 group.addTask {
-                    await Self.fetchEntities(from: connection)
+                    (position, await Self.fetchServer(connection))
                 }
             }
 
-            var entities: [SashimiMediaEntity] = []
-            var seenIDs = Set<String>()
-            for await batch in group {
-                for entity in batch where seenIDs.insert(entity.id).inserted {
-                    entities.append(entity)
-                }
+            var fetches: [(Int, SashimiSpotlightServerFetch)] = []
+            for await fetch in group {
+                fetches.append(fetch)
             }
-            return entities
+            return fetches.sorted { $0.0 < $1.0 }.map(\.1)
         }
     }
 
-    private static func fetchEntities(from connection: ServerConnection) async -> [SashimiMediaEntity] {
+    private static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
         let client = JellyfinClient()
         await client.configure(
             serverURL: connection.url,
@@ -144,13 +191,18 @@ final class SashimiMediaSpotlightIndexer {
         )
         async let resumeItems = client.getResumeItems(limit: resumeLimit)
 
-        let items = ((try? await latestItems) ?? []) + ((try? await resumeItems) ?? [])
-        return items.map {
-            SashimiMediaEntity(
-                item: $0,
-                serverID: connection.id,
-                serverName: connection.name
+        do {
+            let latest = try await latestItems
+            let resume = try await resumeItems
+            let items = latest + resume
+            return SashimiSpotlightServerFetch(
+                entities: items.map {
+                    SashimiMediaEntity(item: $0, serverID: connection.id, serverName: connection.name)
+                },
+                succeeded: true
             )
+        } catch {
+            return SashimiSpotlightServerFetch(entities: [], succeeded: false)
         }
     }
 
