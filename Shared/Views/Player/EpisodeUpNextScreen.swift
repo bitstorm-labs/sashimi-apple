@@ -219,7 +219,7 @@ struct EpisodeUpNextScreen: View {
                             .foregroundStyle(.white.opacity(0.5))
                     }
                     HStack(spacing: metrics.metaSize * 0.3) {
-                        Image("TMDBLogo")
+                        Image("TMDBLogo", label: Text("TMDb rating"))
                             .resizable().scaledToFit()
                             .frame(height: metrics.metaSize * 0.95)
                         Text(String(format: "%.1f", rating))

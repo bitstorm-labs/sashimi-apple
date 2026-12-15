@@ -174,7 +174,7 @@ private struct MobileSessionRow: View {
                     if !title.ep.isEmpty {
                         Text(title.ep)
                             .fontWeight(.heavy)
-                            .foregroundStyle(MobileColors.accent)
+                            .foregroundStyle(MobileColors.accentText)
                             .padding(.horizontal, 5)
                             .background(MobileColors.accent.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
                     }

@@ -33,6 +33,9 @@ enum HeroTrailerPolicy {
         var isConstrained: Bool
         var screenServerId: String?
         var activeServerId: String?
+        /// Reduce Motion: a background video that starts by itself is exactly
+        /// the motion that setting asks to avoid (#943).
+        var reduceMotion = false
 
         /// Offline there's nothing to stream; on a metered or Low Data network
         /// a 20 MB background video nobody asked for is the wrong trade; and a
@@ -40,7 +43,7 @@ enum HeroTrailerPolicy {
         /// streamed through `JellyfinClient`, which only talks to the active
         /// server.
         var isEligible: Bool {
-            guard settingOn, isOnline, !isExpensive, !isConstrained else { return false }
+            guard settingOn, isOnline, !isExpensive, !isConstrained, !reduceMotion else { return false }
             if let screenServerId, screenServerId != activeServerId { return false }
             return true
         }

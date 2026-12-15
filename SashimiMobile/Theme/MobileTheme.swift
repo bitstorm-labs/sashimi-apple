@@ -9,6 +9,9 @@ enum MobileColors {
     // scrubber. On-brand with the logo/badges but calmer than the full-
     // saturation #BD3EED, which stays reserved for the quality badges.
     static let accent = Color(red: 140 / 255, green: 92 / 255, blue: 199 / 255)
+    // The accent for text: #8C5CC7 is 3.98:1 on the background, under WCAG
+    // AA's 4.5:1; the lifted purple is 6.95:1 (#943).
+    static let accentText = ServerAccent.lifted(for: .jellyfin)
     // Interactive links / action glyphs (See All, Show More, the Continue
     // Watching play symbol) — the original sky-blue accent, distinct from the
     // purple brand accent so tappable affordances read as links.

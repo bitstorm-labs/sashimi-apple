@@ -235,7 +235,7 @@ struct MobileChannelCard: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(card.timeRemaining(at: context.date))
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(MobileColors.accent)
+                    .foregroundStyle(MobileColors.accentText)
                     .monospacedDigit()
             }
 

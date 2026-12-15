@@ -471,7 +471,7 @@ struct MobileGuideDetailSheet: View {
                     Text(row.channel.name.uppercased())
                         .font(.caption.bold())
                         .tracking(1)
-                        .foregroundStyle(MobileColors.accent)
+                        .foregroundStyle(MobileColors.accentText)
 
                     Text(row.title(for: entry))
                         .font(.title.bold())

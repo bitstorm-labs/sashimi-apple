@@ -579,7 +579,7 @@ struct PhoneDetailView: View {
                 if !parts.isEmpty {
                     Text("\u{2022}").foregroundStyle(MobileColors.textSecondary)
                 }
-                Text(ends).foregroundStyle(MobileColors.accent)
+                Text(ends).foregroundStyle(MobileColors.accentText)
             }
         }
         .font(MobileTypography.caption)
@@ -646,7 +646,7 @@ struct PhoneDetailView: View {
             HStack(spacing: MobileSpacing.md) {
                 if let rating = communityRating, rating > 0 {
                     HStack(spacing: 4) {
-                        Image("TMDBLogo")
+                        Image("TMDBLogo", label: Text("TMDb rating"))
                             .resizable().scaledToFit()
                             .frame(height: 16)
                         Text(String(format: "%.1f", rating))

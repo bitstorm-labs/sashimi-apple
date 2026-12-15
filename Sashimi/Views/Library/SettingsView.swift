@@ -829,6 +829,7 @@ struct HomeRowMoveButton: View {
         .buttonStyle(.card)
         .focused($isFocused)
         .disabled(!isEnabled)
+        .accessibilityLabel(direction == .up ? "Move Up" : "Move Down")
     }
 }
 
@@ -1446,6 +1447,8 @@ struct AppIconButton: View {
             .animation(.spring(response: 0.3), value: isFocused)
         }
         .buttonStyle(.card)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

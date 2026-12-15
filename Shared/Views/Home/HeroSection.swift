@@ -19,6 +19,8 @@ struct HeroSection: View {
     var localBackdrop: ((BaseItemDto) -> Image?)?
 
     @State private var autoAdvanceTimer: Timer?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
 
     /// Seconds each hero item stays on screen before auto-advancing
     private let slideDuration: Double = 6
@@ -222,7 +224,7 @@ struct HeroSection: View {
                         HStack(spacing: 20 * scale) {
                             if let rating = currentItem.communityRating {
                                 HStack(spacing: 8 * scale) {
-                                    Image("TMDBLogo")
+                                    Image("TMDBLogo", label: Text("TMDb rating"))
                                         .resizable().scaledToFit()
                                         .frame(height: 24 * scale)
                                     Text(String(format: "%.1f", rating))
@@ -335,6 +337,8 @@ struct HeroSection: View {
                 startAutoAdvance()
             }
         }
+        .onChange(of: reduceMotion) { _, _ in restartAutoAdvance() }
+        .onChange(of: voiceOverOn) { _, _ in restartAutoAdvance() }
     }
 
     /// LIVE, then the station the way every other channel label reads:
@@ -369,8 +373,16 @@ struct HeroSection: View {
         .shadow(color: .black.opacity(0.6), radius: 6 * scale, x: 0, y: 2 * scale)
     }
 
+    /// Whether the hero rotates by itself (#943). Not under Reduce Motion, and
+    /// not under VoiceOver: the hero is one element, so its label used to
+    /// change under the cursor every few seconds. Swiping still moves it.
+    static func autoAdvances(slideCount: Int, isPaused: Bool, reduceMotion: Bool, voiceOver: Bool) -> Bool {
+        slideCount > 1 && !isPaused && !reduceMotion && !voiceOver
+    }
+
     private func startAutoAdvance() {
-        guard slides.count > 1, !isPaused else { return }
+        guard Self.autoAdvances(slideCount: slides.count, isPaused: isPaused,
+                                reduceMotion: reduceMotion, voiceOver: voiceOverOn) else { return }
         // A second onAppear without an intervening onDisappear (tab switch,
         // navigation pop) would otherwise orphan the previous timer, which
         // keeps mutating currentIndex — the hero then advances at a multiple
@@ -384,6 +396,11 @@ struct HeroSection: View {
                 }
             }
         }
+    }
+
+    private func restartAutoAdvance() {
+        stopAutoAdvance()
+        startAutoAdvance()
     }
 
     private func stopAutoAdvance() {
