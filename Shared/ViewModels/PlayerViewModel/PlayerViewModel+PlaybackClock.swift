@@ -1,0 +1,76 @@
+import AVFoundation
+import Combine
+import Foundation
+import MediaPlayer
+
+/// The one place position, duration and pause state are read, and pause and
+/// resume are sent. With a `PlaybackEngine` attached (mpv) they go to the
+/// engine; with none, each runs the AVPlayer expression the call sites used
+/// before the seam, unchanged.
+extension PlayerViewModel {
+    /// Something is loaded to play: an engine or an AVPlayer.
+    var hasActivePlayback: Bool { engine != nil || player != nil }
+
+    /// Seconds into the item. Nil before the engine's first frame and while
+    /// it seeks; the pending resume point covers that window (#593).
+    func currentPlaybackSeconds() -> Double? {
+        if let engine { return engine.state.time }
+        return player?.currentItem?.currentTime().seconds
+    }
+
+    func playbackDurationSeconds() -> Double? {
+        if let engine { return engine.state.duration }
+        return player?.currentItem?.duration.seconds
+    }
+
+    // swiftlint:disable discouraged_optional_boolean
+    /// Nil when nothing is loaded, so a report is skipped rather than sent
+    /// as playing or paused.
+    func playbackIsPaused() -> Bool? {
+        if let engine { return engine.state.isPaused }
+        return player.map { $0.timeControlStatus == .paused }
+    }
+    // swiftlint:enable discouraged_optional_boolean
+
+    func pausePlayback() {
+        if let engine {
+            engine.pause()
+        } else {
+            player?.pause()
+        }
+    }
+
+    func resumePlayback() {
+        if let engine {
+            engine.play()
+        } else {
+            player?.play()
+        }
+    }
+
+    /// Remote play/pause toggle on an engine.
+    func toggleEnginePlayback(_ engine: any PlaybackEngine) -> MPRemoteCommandHandlerStatus {
+        if engine.state.isPaused {
+            engine.play()
+        } else {
+            engine.pause()
+        }
+        return .success
+    }
+
+    /// Remote skip on an engine, from its clock. Fails while it has none
+    /// (before the first frame, mid-seek).
+    func skipEngine(_ engine: any PlaybackEngine, by delta: Double) -> MPRemoteCommandHandlerStatus {
+        guard let time = engine.state.time else { return .commandFailed }
+        engine.seek(to: max(0, time + delta))
+        return .success
+    }
+
+    /// Stops and drops the engine. A no-op on the AVPlayer path.
+    func retireEngine() {
+        engineTickCancellable = nil
+        guard let outgoing = engine else { return }
+        engine = nil
+        outgoing.stop()
+    }
+}

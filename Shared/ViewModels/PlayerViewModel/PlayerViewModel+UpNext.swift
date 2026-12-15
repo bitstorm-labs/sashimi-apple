@@ -12,7 +12,7 @@ extension PlayerViewModel {
         clearEpisodeUpNext()
         // A credits skip ends the episode early; the card is not shown over
         // credits still playing behind it.
-        player?.pause()
+        pausePlayback()
         transitionState.endCard = upNext.kind
         episodeUpNext = upNext
         diag(.nextEpisode, [

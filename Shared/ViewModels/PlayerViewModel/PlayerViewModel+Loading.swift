@@ -47,7 +47,7 @@ extension PlayerViewModel {
         // a channel change during the card — supersedes this one.
         if let until = channelContext?.breakUntil, until > Date(), let context = channelContext {
             let attempt = playbackAttempt
-            player?.pause()
+            pausePlayback()
             stationBanner = nil
             upNext = await upNextCard(for: item, channelID: context.channelID, startsAt: until)
             let wait = until.timeIntervalSinceNow
@@ -88,7 +88,7 @@ extension PlayerViewModel {
                 PlayerDiagnostics.field("incomingItem", item.id)
             ])
         }
-        player?.pause()
+        pausePlayback()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         navigationTask?.cancel()

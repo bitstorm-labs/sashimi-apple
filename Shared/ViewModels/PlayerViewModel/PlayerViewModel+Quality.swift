@@ -102,7 +102,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("change", change.diagnosticName),
             PlayerDiagnostics.field("item", item.id)
         ])
-        player?.pause()
+        pausePlayback()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         // Episode ordering belongs to the item, not the stream. Leave its

@@ -33,10 +33,9 @@ extension PlayerViewModel {
     func reportProgress() async {
         guard !isOfflinePlayback,
               let item = currentItem,
-              let player,
+              let isPaused = playbackIsPaused(),
               let positionTicks = livePositionTicks() else { return }
 
-        let isPaused = player.timeControlStatus == .paused
         await playbackReporter.progress(
             itemID: item.id,
             positionTicks: positionTicks,
@@ -109,7 +108,7 @@ extension PlayerViewModel {
     /// rebuilt item loads, the item's clock otherwise.
     func livePositionTicks() -> Int64? {
         PlaybackPosition.ticks(
-            currentSeconds: player?.currentItem?.currentTime().seconds,
+            currentSeconds: currentPlaybackSeconds(),
             pendingResumeTicks: pendingResumeTicks
         )
     }
@@ -118,7 +117,7 @@ extension PlayerViewModel {
     /// the original resume point.
     func reportablePositionTicks() -> Int64? {
         PlaybackPosition.ticks(
-            currentSeconds: player?.currentItem?.currentTime().seconds,
+            currentSeconds: currentPlaybackSeconds(),
             pendingResumeTicks: pendingResumeTicks,
             resumePositionTicks: resumePositionTicks,
             secondsSinceStart: playbackStartDate.map { Date().timeIntervalSince($0) } ?? 0
@@ -129,7 +128,7 @@ extension PlayerViewModel {
     /// report is only sent when a rebuild left a pending position behind:
     /// that is the one case where the position is known without a clock.
     func stoppedReportPositionTicks() -> Int64? {
-        guard player != nil || pendingResumeTicks > 0 else { return nil }
+        guard hasActivePlayback || pendingResumeTicks > 0 else { return nil }
         return reportablePositionTicks()
     }
 }

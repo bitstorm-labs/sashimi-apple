@@ -149,12 +149,12 @@ struct PlayerView: View {
                 PlayerDiagnostics.field("view", viewTag),
                 PlayerDiagnostics.field("item", item.id)
             ])
-            viewModel.player?.pause()
+            viewModel.pausePlayback()
             viewModel.beginStop(reason: .viewDisappeared)
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .background else { return }
-            viewModel.player?.pause()
+            viewModel.pausePlayback()
             viewModel.beginStop(reason: .sceneBackground)
             dismiss()
         }
@@ -165,7 +165,7 @@ struct PlayerView: View {
                 PlayerDiagnostics.field("view", viewTag),
                 PlayerDiagnostics.field("trigger", "remote-stop")
             ])
-            viewModel.player?.pause()
+            viewModel.pausePlayback()
             viewModel.beginStop(reason: .remoteStop)
             dismiss()
         }

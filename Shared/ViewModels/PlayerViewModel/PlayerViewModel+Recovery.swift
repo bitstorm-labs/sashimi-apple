@@ -121,7 +121,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("reason", PlayerDiagnostics.TeardownReason.recovery.rawValue),
             PlayerDiagnostics.field("item", item.id)
         ])
-        player?.pause()
+        pausePlayback()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         cleanupSegmentTracking()

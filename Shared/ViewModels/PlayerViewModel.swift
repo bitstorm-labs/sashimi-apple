@@ -121,6 +121,11 @@ final class PlayerViewModel: ObservableObject {
     }
 
     @Published var player: AVPlayer?
+    /// The non-AVPlayer engine playing the item (mpv). Nil = the AVPlayer
+    /// path. Every clock read goes through `+PlaybackClock`.
+    @Published var engine: (any PlaybackEngine)?
+    /// The engine's clock feeding segment detection (`setupSegmentTracking`).
+    var engineTickCancellable: AnyCancellable?
     @Published var isPlayerReady = false
     @Published var isLoading = true
     @Published var error: Error?

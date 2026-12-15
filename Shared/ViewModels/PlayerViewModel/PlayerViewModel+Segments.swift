@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 
 extension PlayerViewModel {
     // MARK: - Skip Intro/Credits
@@ -17,6 +18,13 @@ extension PlayerViewModel {
     }
 
     func setupSegmentTracking() {
+        if let engine {
+            engineTickCancellable = engine.statePublisher
+                .compactMap(\.time)
+                .removeDuplicates()
+                .sink { [weak self] seconds in self?.checkCurrentSegment(at: seconds) }
+            return
+        }
         guard let player else { return }
 
         // Check position every 0.5 seconds for segment detection
@@ -71,7 +79,7 @@ extension PlayerViewModel {
     }
 
     func skipCurrentSegment() {
-        guard let segment = currentSegment, let player else { return }
+        guard let segment = currentSegment, hasActivePlayback else { return }
         showingSkipButton = false
         currentSegment = nil
 
@@ -79,7 +87,7 @@ extension PlayerViewModel {
         // credits/outro segment — run the end-of-playback flow directly.
         // Seeking to the exact end does NOT post AVPlayerItemDidPlayToEndTime,
         // so auto-play-next would otherwise never fire (issue #241).
-        let duration = player.currentItem?.duration.seconds ?? 0
+        let duration = playbackDurationSeconds() ?? 0
         if duration.isFinite, duration > 0, segment.endSeconds >= duration - 2.0 {
             guard let itemID = currentItem?.id else { return }
             let attempt = playbackAttempt
@@ -93,7 +101,11 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("segmentType", segment.type.rawValue),
             PlayerDiagnostics.field("targetSeconds", segment.endSeconds)
         ])
-        player.seek(to: targetTime)
+        if let engine {
+            engine.seek(to: segment.endSeconds)
+        } else {
+            player?.seek(to: targetTime)
+        }
     }
 
     func cleanupSegmentTracking() {
@@ -101,6 +113,7 @@ extension PlayerViewModel {
             player.removeTimeObserver(segmentObserver)
         }
         segmentObserver = nil
+        engineTickCancellable = nil
         segments = []
         currentSegment = nil
         showingSkipButton = false

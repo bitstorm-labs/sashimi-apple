@@ -72,13 +72,14 @@ extension PlayerViewModel {
     /// banner then says; the next programme boundary (or a channel change)
     /// rejoins live, because both tune at the channel's current offset.
     func toggleStationPause() {
-        guard isWatchingStation, let player else { return }
-        if player.rate == 0 {
+        guard isWatchingStation, hasActivePlayback else { return }
+        let isPaused = if let engine { engine.state.isPaused } else { player?.rate == 0 }
+        if isPaused {
             if let since = stationPausedAt { secondsBehindLive += Date().timeIntervalSince(since) }
             stationPausedAt = nil
-            player.play()
+            resumePlayback()
         } else {
-            player.pause()
+            pausePlayback()
             stationPausedAt = Date()
         }
         Task { await announceStation() }
