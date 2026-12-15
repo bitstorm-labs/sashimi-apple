@@ -6,6 +6,9 @@ options:
     iOS: "17.0"
   xcodeVersion: "15.0"
   defaultConfig: Release
+  # Localisation (#944): one String Catalog, Shared/Localizable.xcstrings,
+  # bundled by both apps. English is the source language.
+  developmentLanguage: en
 
 schemes:
   Sashimi:

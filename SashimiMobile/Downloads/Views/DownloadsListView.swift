@@ -302,6 +302,7 @@ struct DownloadsListView: View {
 
     private func storageSection(allWatched: [DownloadedItem]) -> some View {
         let completedCount = completedItems.count
+        let totalSize = DownloadFileManager.formattedTotalSize()
 
         return HStack(alignment: .center) {
             if !allWatched.isEmpty && !isEditing {
@@ -332,7 +333,7 @@ struct DownloadsListView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
                 if completedCount > 0 {
-                    Text("\(completedCount) item\(completedCount == 1 ? "" : "s") · \(DownloadFileManager.formattedTotalSize())")
+                    (completedCount == 1 ? Text("1 item · \(totalSize)") : Text("\(completedCount) items · \(totalSize)"))
                         .font(.system(size: 12))
                         .foregroundStyle(MobileColors.textTertiary)
                 }
@@ -437,7 +438,7 @@ struct DownloadsListView: View {
                 .font(.system(size: 22))
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(items.count) download\(items.count == 1 ? " was" : "s were") saved at very low quality")
+                (items.count == 1 ? Text("1 download was saved at very low quality") : Text("\(items.count) downloads were saved at very low quality"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                 Text("An earlier version requested the wrong bitrate. Re-download to get a watchable file.")
