@@ -139,7 +139,7 @@ struct MobileContinueWatchingCard: View {
                             .foregroundStyle(MobileColors.link)
 
                         Text(remainingTimeText)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(MobileTypography.scaled(11, weight: .medium))
                             .foregroundStyle(MobileColors.textSecondary)
                     }
 
@@ -174,14 +174,14 @@ struct MobileContinueWatchingCard: View {
                     .font(MobileTypography.title)
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
-                    .frame(height: 20)
+                    .frame(minHeight: 20)     // grows with Dynamic Type (#943)
 
                 if let episodeInfo = episodeInfoText {
                     Text(episodeInfo)
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.textSecondary)
                         .lineLimit(1)
-                        .frame(height: 16)
+                        .frame(minHeight: 16)
                 } else if let year = yearText {
                     Text(year)
                         .font(MobileTypography.caption)

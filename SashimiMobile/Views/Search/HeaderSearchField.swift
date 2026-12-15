@@ -15,7 +15,7 @@ struct HeaderSearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 16, weight: .medium))
+                .font(MobileTypography.scaled(16, weight: .medium))
                 .foregroundStyle(MobileColors.textTertiary)
                 .accessibilityHidden(true)
 
@@ -24,7 +24,7 @@ struct HeaderSearchField: View {
                 text: $text,
                 prompt: Text(Self.placeholder).foregroundStyle(MobileColors.textTertiary)
             )
-            .font(.system(size: 17))
+            .font(MobileTypography.scaled(17))
             .foregroundStyle(MobileColors.textPrimary)
             .tint(MobileColors.accent)
             .textInputAutocapitalization(.never)
@@ -39,7 +39,7 @@ struct HeaderSearchField: View {
                     isFocused.wrappedValue = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
+                        .font(MobileTypography.scaled(16))
                         .foregroundStyle(MobileColors.textTertiary)
                 }
                 .buttonStyle(.plain)

@@ -158,7 +158,7 @@ struct MobileSeerrDetailView: View {
                     }
                 } label: {
                     Label(model.isSubmitting ? "Requesting…" : "Request", systemImage: "plus")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(MobileTypography.scaled(16, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                 }
@@ -182,7 +182,7 @@ struct MobileSeerrDetailView: View {
                     openURL(url)
                 } label: {
                     Label("Trailer", systemImage: "play.fill")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(MobileTypography.scaled(15, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -196,7 +196,7 @@ struct MobileSeerrDetailView: View {
                     addingToList = true
                 } label: {
                     Label(WatchlistText.addToList, systemImage: "text.badge.plus")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(MobileTypography.scaled(15, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -270,7 +270,7 @@ struct MobileSeerrSeasonSheet: View {
                 onRequest(plan)
             } label: {
                 Text(plan.buttonTitle)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(MobileTypography.scaled(16, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
             }

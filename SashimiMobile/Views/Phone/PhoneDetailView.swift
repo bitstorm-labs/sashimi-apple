@@ -283,7 +283,7 @@ struct PhoneDetailView: View {
             adminMenuItems
         } label: {
             Image(systemName: "ellipsis.circle")
-                .font(.system(size: 16))
+                .font(MobileTypography.scaled(16))
         }
         .buttonStyle(.bordered)
         .tint(.white)
@@ -496,13 +496,13 @@ struct PhoneDetailView: View {
                 .foregroundStyle(MobileColors.textPrimary)
                 .lineLimit(3)
         }
-        .font(.system(size: 22, weight: .bold))
+        .font(MobileTypography.scaled(22, weight: .bold))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var seriesTitleText: some View {
         Text(isYouTubeSeriesStyle ? item.name.cleanedYouTubeTitle : item.name)
-            .font(.system(size: 22, weight: .bold))
+            .font(MobileTypography.scaled(22, weight: .bold))
             .foregroundStyle(MobileColors.textPrimary)
             .lineLimit(3)
             .frame(maxWidth: .infinity, alignment: isYouTubeSeriesStyle ? .center : .leading)
@@ -602,7 +602,7 @@ struct PhoneDetailView: View {
             HStack(spacing: MobileSpacing.sm) {
                 if let rating = item.officialRating {
                     Text(rating)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(MobileTypography.scaled(11, weight: .bold))
                         .foregroundStyle(MobileColors.textSecondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -650,16 +650,16 @@ struct PhoneDetailView: View {
                             .resizable().scaledToFit()
                             .frame(height: 16)
                         Text(String(format: "%.1f", rating))
-                            .font(.system(size: 14, weight: .bold))
+                            .font(MobileTypography.scaled(14, weight: .bold))
                     }
                 }
 
                 if let critic = criticRating {
                     HStack(spacing: 4) {
                         Text("\u{1F345}")
-                            .font(.system(size: 14))
+                            .font(MobileTypography.scaled(14))
                         Text("\(critic)%")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(MobileTypography.scaled(14, weight: .bold))
                     }
                 }
             }
@@ -701,7 +701,7 @@ struct PhoneDetailView: View {
                     .resizable().scaledToFit()
                     .frame(height: 10)
                 Text(formatChannels(channels))
-                    .font(.system(size: 11, weight: .bold))
+                    .font(MobileTypography.scaled(11, weight: .bold))
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
@@ -725,7 +725,7 @@ struct PhoneDetailView: View {
 
     private func mediaInfoBadge(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .bold))
+            .font(MobileTypography.scaled(11, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -811,7 +811,7 @@ struct PhoneDetailView: View {
                     playingItem = playItem
                 } label: {
                     Label(playLabel(for: playItem), systemImage: "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
@@ -831,7 +831,7 @@ struct PhoneDetailView: View {
                 Task { await toggleWatched() }
             } label: {
                 Image(systemName: isWatched ? "checkmark.circle.fill" : "checkmark.circle")
-                    .font(.system(size: 20))
+                    .font(MobileTypography.scaled(20))
                     .foregroundStyle(isWatched ? MobileColors.accent : MobileColors.textSecondary)
             }
             .buttonStyle(.bordered)
@@ -872,7 +872,7 @@ struct PhoneDetailView: View {
     private func iconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 16))
+                .font(MobileTypography.scaled(16))
         }
         .buttonStyle(.bordered)
         .tint(.white)

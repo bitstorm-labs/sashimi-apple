@@ -352,10 +352,10 @@ struct BulkDownloadMenu: View {
                 .scaleEffect(0.7)
         } else if compact {
             Image(systemName: "arrow.down.circle")
-                .font(.system(size: 20))
+                .font(MobileTypography.scaled(20))
         } else {
             Label(title, systemImage: "arrow.down.circle")
-                .font(.system(size: 14, weight: .semibold))
+                .font(MobileTypography.scaled(14, weight: .semibold))
         }
     }
 

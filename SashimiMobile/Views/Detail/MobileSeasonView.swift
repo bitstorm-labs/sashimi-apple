@@ -164,7 +164,7 @@ struct MobileSeasonView: View {
             }
             if let rating = model.officialRating {
                 Text(rating)
-                    .font(.system(size: 11, weight: .bold))
+                    .font(MobileTypography.scaled(11, weight: .bold))
                     .foregroundStyle(MobileColors.textSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -190,7 +190,7 @@ struct MobileSeasonView: View {
                     }
                 } label: {
                     Label(target.title, systemImage: "play.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
@@ -203,7 +203,7 @@ struct MobileSeasonView: View {
                     seasonWatchRequest = SeasonWatchRequest(season: model.season, action: action)
                 } label: {
                     Label(action.title, systemImage: action == .markWatched ? "checkmark.circle" : "checkmark.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
                 }
                 .buttonStyle(.bordered)
@@ -226,7 +226,7 @@ struct MobileSeasonView: View {
                     AdaptiveDetailView(item: series, libraryName: libraryName, serverID: serverID)
                 } label: {
                     Label("Series", systemImage: "tv")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
                 }
                 .buttonStyle(.bordered)

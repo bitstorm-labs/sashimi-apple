@@ -38,7 +38,7 @@ struct MobileWatchlistTitleView: View {
                 hero
                 VStack(alignment: .leading, spacing: MobileSpacing.sm) {
                     Text(WatchlistV2Text.notOnYourServer)
-                        .font(.system(size: 11, weight: .bold))
+                        .font(MobileTypography.scaled(11, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -157,7 +157,7 @@ struct MobileWatchlistTitleView: View {
                     .foregroundStyle(MobileColors.textSecondary)
             }
         }
-        .font(.system(size: 15, weight: .semibold))
+        .font(MobileTypography.scaled(15, weight: .semibold))
     }
 }
 
@@ -237,7 +237,7 @@ struct MobileWatchlistSearchView: View {
                         }
                     }
                     .labelStyle(.titleAndIcon)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(MobileTypography.scaled(13, weight: .semibold))
                     .buttonStyle(.bordered)
                     .tint(model.isAdded(hit) ? MobileColors.syncedText : MobileColors.accent)
                     .disabled(model.isAdded(hit) || model.isAdding(hit))

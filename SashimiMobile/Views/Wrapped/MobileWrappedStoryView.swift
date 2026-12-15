@@ -167,7 +167,7 @@ struct MobileWrappedStoryView: View {
             ShareLink(item: image,
                       preview: SharePreview("My \(String(wrapped.year)) on Sashimi", image: image)) {
                 Label("Share", systemImage: "square.and.arrow.up")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(MobileTypography.scaled(17, weight: .semibold))
                     .foregroundStyle(Color(theme.background))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 15)

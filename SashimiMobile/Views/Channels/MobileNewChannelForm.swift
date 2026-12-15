@@ -93,7 +93,7 @@ struct MobileChannelLogoGrid: View {
                     ChannelLogoKeyView(key: key, name: key, size: 44)
                 } else {
                     Image(systemName: "nosign")
-                        .font(.system(size: 22))
+                        .font(MobileTypography.scaled(22))
                         .foregroundStyle(Color.secondary)
                         .frame(width: 44, height: 44)
                 }

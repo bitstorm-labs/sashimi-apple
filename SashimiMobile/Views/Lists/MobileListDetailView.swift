@@ -255,7 +255,7 @@ extension View {
         overlay(alignment: .bottom) {
             if let text = message.wrappedValue {
                 Text(text)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                     .background(.ultraThinMaterial, in: Capsule())

@@ -204,13 +204,13 @@ struct SidebarRail<Footer: View>: View {
                     .frame(width: SidebarRailMetrics.iconWidth)
                 if isExpanded {
                     Text(item.displayName)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(MobileTypography.scaled(17, weight: .semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .transition(.opacity)
                     if item == .downloads, downloadActivity.snapshot.isActive, !downloadActivity.speed.isEmpty {
                         Text(downloadActivity.speed)
-                            .font(.system(size: 12))
+                            .font(MobileTypography.scaled(12))
                             .monospacedDigit()
                             .foregroundStyle(MobileColors.accent.opacity(0.8))
                             .lineLimit(1)
@@ -255,13 +255,13 @@ struct SidebarRail<Footer: View>: View {
                     DownloadActivityRing(snapshot: downloadActivity.snapshot, diameter: 28, lineWidth: 3)
                 } else {
                     Image(systemName: item.icon)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(MobileTypography.scaled(22, weight: .semibold))
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if downloadActivity.failedCount > 0 {
                     Text("\(downloadActivity.failedCount)")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(MobileTypography.scaled(11, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
@@ -272,14 +272,14 @@ struct SidebarRail<Footer: View>: View {
             }
         } else {
             Image(systemName: item.icon)
-                .font(.system(size: 22, weight: .semibold))
+                .font(MobileTypography.scaled(22, weight: .semibold))
         }
     }
 
     /// "v1.6.18", as the tvOS rail shows it: under the avatar in both states.
     private var versionLabel: some View {
         Text("v" + ((Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? ""))
-            .font(.system(size: 12, weight: .medium))
+            .font(MobileTypography.scaled(12, weight: .medium))
             .foregroundStyle(.white.opacity(0.4))
             .lineLimit(1)
             .minimumScaleFactor(0.5)

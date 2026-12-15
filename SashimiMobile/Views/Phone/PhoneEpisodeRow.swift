@@ -69,7 +69,7 @@ struct PhoneEpisodeRow: View {
             // Watched checkmark (tvOS parity)
             if episode.userData?.played == true {
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14))
+                    .font(MobileTypography.scaled(14))
                     .foregroundStyle(.white, Color(red: 0.29, green: 0.73, blue: 0.47))
                     .padding(3)
             }

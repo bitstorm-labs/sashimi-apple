@@ -40,7 +40,7 @@ struct KeepNextEpisodesHeaderControl: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                 }
-                .font(.system(size: 13, weight: .medium))
+                .font(MobileTypography.scaled(13, weight: .medium))
                 .foregroundStyle(MobileColors.accent)
             }
             .buttonStyle(.plain)

@@ -11,7 +11,7 @@ struct MobilePlayerLoadingView: View {
             Color.black
             Button(action: onClose) {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(MobileTypography.scaled(16, weight: .semibold))
                     .foregroundStyle(.white)
                     .frame(width: 36, height: 36)
                     .background(.white.opacity(0.15))

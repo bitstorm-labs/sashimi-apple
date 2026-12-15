@@ -234,10 +234,10 @@ struct PlayerPillLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
+                .font(MobileTypography.scaled(15, weight: .semibold))
             if showsTitle {
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(MobileTypography.scaled(14, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
             }

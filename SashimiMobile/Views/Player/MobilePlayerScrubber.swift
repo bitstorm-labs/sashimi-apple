@@ -83,7 +83,7 @@ struct PlayerScrubber: View {
                 Spacer()
                 Text("-" + PlaybackSnapshot.format(max(0, snapshot.duration - shownTime)))
             }
-            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+            .font(MobileTypography.scaled(12, weight: .semibold, design: .monospaced))
             .foregroundStyle(.white.opacity(0.85))
         }
         .disabled(snapshot.duration <= 0)

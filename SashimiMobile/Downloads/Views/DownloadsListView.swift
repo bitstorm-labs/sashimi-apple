@@ -214,7 +214,7 @@ struct DownloadsListView: View {
                                 }
                             }
                         }
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(MobileTypography.scaled(15, weight: .semibold))
                         .foregroundStyle(MobileColors.accent)
                     }
                 }
@@ -247,7 +247,7 @@ struct DownloadsListView: View {
                         Button("Retry All") {
                             Task { await downloadManager.restartAllFailed() }
                         }
-                        .font(.system(size: 14, weight: .medium))
+                        .font(MobileTypography.scaled(14, weight: .medium))
                         .foregroundStyle(MobileColors.accent)
                     }
                 }
@@ -317,7 +317,7 @@ struct DownloadsListView: View {
                         Image(systemName: "trash")
                         Text("Remove all watched (\(Self.bytesText(allWatched)))")
                     }
-                    .font(.system(size: 14, weight: .medium))
+                    .font(MobileTypography.scaled(14, weight: .medium))
                     .foregroundStyle(MobileColors.error.opacity(0.9))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -330,11 +330,11 @@ struct DownloadsListView: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text("\(ByteCountFormatter.string(fromByteCount: DownloadFileManager.availableDiskSpace(), countStyle: .file)) available")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(MobileTypography.scaled(14, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
                 if completedCount > 0 {
                     (completedCount == 1 ? Text("1 item · \(totalSize)") : Text("\(completedCount) items · \(totalSize)"))
-                        .font(.system(size: 12))
+                        .font(MobileTypography.scaled(12))
                         .foregroundStyle(MobileColors.textTertiary)
                 }
             }
@@ -435,11 +435,11 @@ struct DownloadsListView: View {
     private func lowQualityBanner(_ items: [DownloadedItem]) -> some View {
         HStack(alignment: .center, spacing: MobileSpacing.md) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 22))
+                .font(MobileTypography.scaled(22))
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 (items.count == 1 ? Text("1 download was saved at very low quality") : Text("\(items.count) downloads were saved at very low quality"))
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(MobileTypography.scaled(15, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                 Text("An earlier version requested the wrong bitrate. Re-download to get a watchable file.")
                     .font(MobileTypography.caption)
@@ -450,7 +450,7 @@ struct DownloadsListView: View {
                 let targets = items.map { (itemId: $0.itemId, serverID: $0.serverID) }
                 Task { await downloadManager.redownload(targets) }
             }
-            .font(.system(size: 14, weight: .semibold))
+            .font(MobileTypography.scaled(14, weight: .semibold))
             .foregroundStyle(MobileColors.accent)
             .buttonStyle(.plain)
         }
@@ -467,7 +467,7 @@ struct DownloadsListView: View {
             Button(allSelected ? "Deselect All" : "Select All") {
                 selection = allSelected ? [] : Set(completed.map(\.recordID))
             }
-            .font(.system(size: 15, weight: .medium))
+            .font(MobileTypography.scaled(15, weight: .medium))
             .foregroundStyle(MobileColors.accent)
 
             Spacer()
@@ -476,7 +476,7 @@ struct DownloadsListView: View {
                 requestRemoval(of: selected, title: "Delete selected downloads?", what: "download")
             } label: {
                 Text(selected.isEmpty ? "Delete" : "Delete \(selected.count) (\(Self.bytesText(selected)))")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(MobileTypography.scaled(15, weight: .semibold))
                     .foregroundStyle(selected.isEmpty ? MobileColors.textTertiary : .white)
                     .padding(.horizontal, MobileSpacing.md)
                     .padding(.vertical, 10)

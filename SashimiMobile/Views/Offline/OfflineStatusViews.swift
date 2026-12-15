@@ -36,10 +36,10 @@ struct OfflineStatusBanner: View {
         let text = OfflineStatusText.current(networkMonitor, session: session)
         HStack(spacing: MobileSpacing.sm) {
             Image(systemName: text.icon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(MobileTypography.scaled(15, weight: .semibold))
             VStack(alignment: .leading, spacing: 2) {
                 Text(text.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(MobileTypography.scaled(15, weight: .semibold))
                 Text("Showing your downloads")
                     .font(MobileTypography.caption)
                     .foregroundStyle(MobileColors.textSecondary)
@@ -49,7 +49,7 @@ struct OfflineStatusBanner: View {
                 Button("Retry") {
                     networkMonitor.requestProbe()
                 }
-                .font(.system(size: 14, weight: .semibold))
+                .font(MobileTypography.scaled(14, weight: .semibold))
                 .buttonStyle(.bordered)
                 .tint(.white)
             }
