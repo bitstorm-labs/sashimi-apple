@@ -454,9 +454,11 @@ struct MainTabView: View {
             Text(Self.appVersion)
                 .font(.system(size: RailVersionLabel.fontSize, weight: .medium))
                 .foregroundStyle(.white.opacity(0.4))
-                // One line, shrunk (never ellipsised) to the 56pt a collapsed rail leaves.
+                // One line at full size: collapsed, the label reaches into the
+                // side padding instead of shrinking to the 56pt content column.
                 .lineLimit(1).minimumScaleFactor(RailVersionLabel.minimumScale)
                 .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                .padding(.horizontal, expanded ? 0 : -RailVersionLabel.collapsedOutset)
                 .padding(.top, 4)
         }
         .padding(.vertical, 50)

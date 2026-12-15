@@ -95,11 +95,17 @@ extension MainTabView {
     }
 }
 
-/// Type metrics for the version under the avatar. The collapsed rail leaves
-/// only 56pt (120 less 32 padding a side) and "v1.6.105" at 15pt is wider, so
-/// the label scales down rather than truncating to "v1.6…".
+/// Type metrics for the version under the avatar. The collapsed rail's
+/// content column is only 56pt (120 less 32 padding a side), too narrow for
+/// "v1.6.105" at a readable size. Shrinking it to fit (#936) left it at ~9pt,
+/// unreadable from the couch, so instead the label alone reaches out into the
+/// side padding and gets the rail's width less a small inset.
 enum RailVersionLabel {
     static let fontSize: CGFloat = 15
-    static let minimumScale: CGFloat = 0.6
+    /// Headroom only; the label should normally draw at full size.
+    static let minimumScale: CGFloat = 0.9
+    /// How far the collapsed label extends into each side's 32pt padding.
+    static let collapsedOutset: CGFloat = 24
     static let collapsedContentWidth: CGFloat = 56
+    static var collapsedLabelWidth: CGFloat { collapsedContentWidth + 2 * collapsedOutset }
 }
