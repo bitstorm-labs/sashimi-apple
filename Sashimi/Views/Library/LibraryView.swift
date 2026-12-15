@@ -101,6 +101,8 @@ struct LibraryDetailView: View {
     @State private var sortOption: LibrarySortOption = .name
     @State private var sortOrder: SortOrder = .ascending
     @State private var filterOption: LibraryFilterOption = .all
+    /// This library's layout (#497), remembered per library on this device.
+    @State private var viewMode: LibraryViewMode = .poster
     @State private var committedLetter: String?
     /// Programmatic grid focus target. On tvOS a ScrollView's position is
     /// driven by the focus engine, so a `proxy.scrollTo` issued while focus
@@ -126,6 +128,9 @@ struct LibraryDetailView: View {
     }
 
     private var gridColumns: [GridItem] {
+        if viewMode == .thumbnails {
+            return [GridItem(.adaptive(minimum: 320, maximum: 360), spacing: 50)]
+        }
         if isYouTubeLibrary {
             // Circular covers for YouTube channels
             return [GridItem(.adaptive(minimum: 200, maximum: 240), spacing: 50)]
@@ -135,6 +140,32 @@ struct LibraryDetailView: View {
 
     @Namespace private var namespace
 
+    /// A grid for Poster and Thumbnails, a column of rows for the list modes.
+    @ViewBuilder
+    private func itemsLayout<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        if viewMode.isList {
+            LazyVStack(spacing: viewMode == .list ? 10 : 18, content: content)
+        } else {
+            LazyVGrid(columns: gridColumns, spacing: isYouTubeLibrary ? 40 : 60, content: content)
+        }
+    }
+
+    @ViewBuilder
+    private func itemCell(_ item: BaseItemDto) -> some View {
+        let open = {
+            selectedItemIsYouTube = isYouTubeLibrary
+            selectedItem = item
+        }
+        switch viewMode {
+        case .poster:
+            MediaPosterButton(item: item, libraryName: library.name, isCircular: isYouTubeLibrary, onSelect: open)
+        case .thumbnails:
+            MediaPosterButton(item: item, libraryName: library.name, isLandscape: true, onSelect: open)
+        case .infoList, .list:
+            TVLibraryRowButton(item: item, mode: viewMode, onSelect: open)
+        }
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             // Main content
@@ -143,6 +174,11 @@ struct LibraryDetailView: View {
                     LazyVStack(alignment: .leading, spacing: 30) {
                         // Header with sort, filter options and count
                         HStack(spacing: 16) {
+                            ViewModeMenuButton(current: viewMode) { mode in
+                                viewMode = mode
+                                LibraryViewModeStore.set(mode, for: library.id)
+                            }
+
                             SortMenuButton(
                                 currentOption: sortOption,
                                 onSelect: { option in
@@ -212,21 +248,18 @@ struct LibraryDetailView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.top, 100)
                         } else {
-                            LazyVGrid(columns: gridColumns, spacing: isYouTubeLibrary ? 40 : 60) {
+                            itemsLayout {
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                                    MediaPosterButton(item: item, libraryName: library.name, isCircular: isYouTubeLibrary) {
-                                        selectedItemIsYouTube = isYouTubeLibrary
-                                        selectedItem = item
-                                    }
-                                    .id(item.id)
-                                    .focused($focusedGridItem, equals: item.id)
-                                    .prefersDefaultFocus(index == 0, in: namespace)
-                                    .onAppear {
-                                        // Load more when approaching the end
-                                        if item.id == items.last?.id && hasMore && !isLoadingMore {
-                                            Task { await loadMoreItems() }
+                                    itemCell(item)
+                                        .id(item.id)
+                                        .focused($focusedGridItem, equals: item.id)
+                                        .prefersDefaultFocus(index == 0, in: namespace)
+                                        .onAppear {
+                                            // Load more when approaching the end
+                                            if item.id == items.last?.id && hasMore && !isLoadingMore {
+                                                Task { await loadMoreItems() }
+                                            }
                                         }
-                                    }
                                 }
                             }
                             .padding(.horizontal, 60)
@@ -308,6 +341,7 @@ struct LibraryDetailView: View {
         .focusScope(namespace)
         .ignoresSafeArea(edges: .bottom)
         .task {
+            viewMode = LibraryViewModeStore.mode(for: library.id)
             await loadItems()
         }
         .fullScreenCover(item: $selectedItem) { item in

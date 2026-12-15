@@ -67,6 +67,8 @@ struct MobileLibraryBrowseView: View {
     @State private var sort: LibrarySort = .name
     @State private var sortAscending = true
     @State private var filter: LibraryFilter = .all
+    /// This library's layout (#497), remembered per library on this device.
+    @State private var viewMode: LibraryViewMode = .poster
     @State private var searchText = ""
     /// Invalidates the in-flight load loop when sort/filter changes mid-fetch.
     @State private var loadGeneration = 0
@@ -113,7 +115,9 @@ struct MobileLibraryBrowseView: View {
     private func gridMetrics(availableWidth: CGFloat) -> (columns: [GridItem], cardWidth: CGFloat) {
         let spacing = MobileSpacing.md
         let avail = availableWidth - spacing * 2   // matches the grid's horizontal padding
-        let target: CGFloat = sizeClass == .compact ? 118 : 165
+        let target: CGFloat = viewMode == .thumbnails
+            ? (sizeClass == .compact ? 170 : 260)
+            : (sizeClass == .compact ? 118 : 165)
         let count = max(2, Int((avail + spacing) / (target + spacing)))
         let cardWidth = floor((avail - spacing * CGFloat(count - 1)) / CGFloat(count))
         let cols = Array(repeating: GridItem(.fixed(cardWidth), spacing: spacing), count: count)
@@ -136,27 +140,46 @@ struct MobileLibraryBrowseView: View {
                         .foregroundStyle(MobileColors.textTertiary)
                         .padding(.horizontal, MobileSpacing.md)
 
-                    LazyVGrid(columns: metrics.columns, spacing: MobileSpacing.md) {
-                        ForEach(displayedItems, id: \.id) { item in
-                            NavigationLink {
-                                AdaptiveDetailView(item: item, libraryName: libraryName)
-                            } label: {
-                                MobileRecentlyAddedCard(
-                                    item: item,
-                                    width: metrics.cardWidth,
-                                    libraryName: libraryName,
-                                    isCircular: isYouTubeLibrary && item.type == .series,
-                                    isLandscape: false,
-                                    badgeCount: nil
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                ItemContextMenu(item: item)
+                    if viewMode.isList {
+                        LazyVStack(spacing: 0) {
+                            ForEach(displayedItems, id: \.id) { item in
+                                NavigationLink {
+                                    AdaptiveDetailView(item: item, libraryName: libraryName)
+                                } label: {
+                                    LibraryItemRow(item: item, mode: viewMode,
+                                                   titleColor: MobileColors.textPrimary,
+                                                   detailColor: MobileColors.textSecondary)
+                                        .padding(.vertical, viewMode == .list ? MobileSpacing.sm : MobileSpacing.md)
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu { ItemContextMenu(item: item) }
+                                Divider().overlay(MobileColors.progressBackground)
                             }
                         }
+                        .padding(.horizontal, MobileSpacing.md)
+                    } else {
+                        LazyVGrid(columns: metrics.columns, spacing: MobileSpacing.md) {
+                            ForEach(displayedItems, id: \.id) { item in
+                                NavigationLink {
+                                    AdaptiveDetailView(item: item, libraryName: libraryName)
+                                } label: {
+                                    MobileRecentlyAddedCard(
+                                        item: item,
+                                        width: metrics.cardWidth,
+                                        libraryName: libraryName,
+                                        isCircular: viewMode == .poster && isYouTubeLibrary && item.type == .series,
+                                        isLandscape: viewMode == .thumbnails,
+                                        badgeCount: nil
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    ItemContextMenu(item: item)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, MobileSpacing.md)
                     }
-                    .padding(.horizontal, MobileSpacing.md)
                 }
                 .padding(.vertical, MobileSpacing.md)
             }
@@ -173,12 +196,14 @@ struct MobileLibraryBrowseView: View {
                     }
                     .accessibilityLabel("Shuffle")
                 }
+                viewMenu
                 sortMenu
                 filterMenu
             }
         }
         .fullScreenPlayer(item: $shuffleItem)
         .task {
+            viewMode = LibraryViewModeStore.mode(for: libraryId)
             await loadItems()
         }
         .onChange(of: sort) { _, _ in reload() }
@@ -238,6 +263,26 @@ struct MobileLibraryBrowseView: View {
             Image(systemName: "arrow.up.arrow.down")
         }
         .accessibilityLabel("Sort")
+    }
+
+    private var viewMenu: some View {
+        Menu {
+            Picker("View", selection: Binding(
+                get: { viewMode },
+                set: { mode in
+                    viewMode = mode
+                    LibraryViewModeStore.set(mode, for: libraryId)
+                }
+            )) {
+                ForEach(LibraryViewMode.allCases) { mode in
+                    Label(mode.displayName, systemImage: mode.systemImage).tag(mode)
+                }
+            }
+        } label: {
+            Image(systemName: viewMode.systemImage)
+        }
+        .accessibilityLabel("View")
+        .accessibilityValue(viewMode.displayName)
     }
 
     private var filterMenu: some View {
