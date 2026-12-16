@@ -57,7 +57,22 @@ final class FakePlexAccount: PlexAccountProviding {
             storedToken = nil
             storedAccount = nil
         }
-        return try serversResult.get()
+        // The answer is the one asked for; the hook runs while plex.tv "answers".
+        let result = serversResult
+        if let hook = whileAnswering {
+            whileAnswering = nil
+            await hook()
+        }
+        return try result.get()
+    }
+
+    /// Runs once inside the next `servers()`, before it answers.
+    var whileAnswering: (@MainActor () async -> Void)?
+
+    /// Signs in as another Plex account (a different uuid).
+    @MainActor func switchAccount(uuid: String, token: String = "other-token") {
+        storedToken = token
+        storedAccount = PlexAccount(uuid: uuid, username: "other", thumb: nil)
     }
 }
 

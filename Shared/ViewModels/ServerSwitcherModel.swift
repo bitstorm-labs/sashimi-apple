@@ -3,7 +3,9 @@ import Foundation
 /// Copy for Switch Server: the tvOS dialog, the iPhone/iPad account menu and
 /// the mobile Settings › Servers list (#958).
 enum ServerSwitcherText {
-    static let sharedOnPlex = String(localized: "Shared with you on Plex")
+    /// The heading over the Plex account's servers that aren't saved yet:
+    /// shared ones and the account's own, so it stays neutral.
+    static let morePlexServers = String(localized: "More Plex servers")
 
     /// "Server · account" for a saved server: the Jellyfin username, or the
     /// Plex account's username saved with a Plex server.
@@ -52,9 +54,11 @@ extension PlexServerChoice {
 }
 
 /// The Plex servers Switch Server offers beyond the saved ones: what plex.tv
-/// lists for the signed-in Plex account, less those already saved. Asked
-/// again each time the switcher opens; the last answer stays in memory so
-/// the menu isn't empty while plex.tv answers. No Plex account, no call.
+/// lists for the signed-in Plex account, less those already saved. Warmed
+/// once after launch and when the switcher's button comes into reach, asked
+/// again each time it opens; the last answer stays in memory so the menu
+/// isn't empty while plex.tv answers (an open dialog or menu isn't reliably
+/// rebuilt when it arrives). No Plex account, no call.
 @MainActor
 final class ServerSwitcherModel: ObservableObject {
     static let shared = ServerSwitcherModel()
@@ -65,7 +69,14 @@ final class ServerSwitcherModel: ObservableObject {
     @Published private var plexChoices: [PlexServerChoice] = []
     /// Whose servers `plexChoices` are, so another account never sees them.
     private var choicesAccountUUID: String?
-    private var isRefreshing = false
+    /// When `plexChoices` was last answered, for `warm()`.
+    private var answeredAt: Date?
+    /// The account a refresh is asking for; another account's refresh
+    /// arriving meanwhile runs once this one returns.
+    private var refreshingAccountUUID: String?
+    private var rerunAfterRefresh = false
+    /// Clock for `warm()`; tests move it.
+    var now: () -> Date = Date.init
 
     private let accountOverride: PlexAccountProviding?
     private let session: SessionManager
@@ -84,29 +95,60 @@ final class ServerSwitcherModel: ObservableObject {
         return PlexServerChoice.unsaved(plexChoices, saved: session.servers, accountUUID: uuid)
     }
 
+    /// Once the launch session is restored: the first open already has rows.
+    func warmAfterLaunch() async {
+        await session.restoreSession()
+        await refresh()
+    }
+
+    /// The switcher's button came into reach (focus, a sidebar appearing):
+    /// asks plex.tv unless the last answer is under a minute old.
+    func warm() async {
+        if let answeredAt, now().timeIntervalSince(answeredAt) < 60,
+           choicesAccountUUID == account.account?.uuid { return }
+        await refresh()
+    }
+
     /// Asks plex.tv again. A failure shows no extra rows.
     func refresh() async {
         guard account.token() != nil, let uuid = account.account?.uuid else {
             plexChoices = []
             choicesAccountUUID = nil
+            answeredAt = nil
             return
         }
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
+        if let refreshingAccountUUID {
+            if refreshingAccountUUID != uuid { rerunAfterRefresh = true }
+            return
+        }
+        refreshingAccountUUID = uuid
         do {
             let fresh = try await account.servers()
-            guard account.account?.uuid == uuid else { return }
-            plexChoices = fresh
-            choicesAccountUUID = uuid
+            if account.account?.uuid == uuid {
+                plexChoices = fresh
+                choicesAccountUUID = uuid
+                answeredAt = now()
+            } else {
+                // Signed out or another account meanwhile: not theirs to show.
+                plexChoices = []
+                choicesAccountUUID = nil
+                answeredAt = nil
+            }
         } catch {
             plexChoices = []
             choicesAccountUUID = nil
+            answeredAt = nil
+        }
+        refreshingAccountUUID = nil
+        if rerunAfterRefresh {
+            rerunAfterRefresh = false
+            await refresh()
         }
     }
 
     /// Adds the picked server and switches to it (`addPlexServers` activates
-    /// what it adds). False, with `failure` set, when it couldn't be added.
+    /// what it adds). One already saved (added elsewhere meanwhile) is just
+    /// switched to. False, with `failure` set, when it couldn't be added.
     @discardableResult
     func add(_ choice: PlexServerChoice) async -> Bool {
         guard !isAdding, let owner = account.account else { return false }
@@ -118,6 +160,12 @@ final class ServerSwitcherModel: ObservableObject {
             return added > 0
         } catch is CancellationError {
             return false
+        } catch SessionError.duplicateServer {
+            guard let saved = session.servers.first(where: {
+                $0.kind == .plex && $0.plex?.machineIdentifier == choice.id && $0.plex?.accountUUID == owner.uuid
+            }) else { return false }
+            await session.switchServer(to: saved.id)
+            return true
         } catch {
             failure = error.localizedDescription
             return false

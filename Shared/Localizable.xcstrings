@@ -103,36 +103,36 @@
         }
       }
     },
-    "Shared with you on Plex" : {
+    "More Plex servers" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit dir auf Plex geteilt"
+            "value" : "Weitere Plex-Server"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartido contigo en Plex"
+            "value" : "Más servidores de Plex"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Partagé avec vous sur Plex"
+            "value" : "Autres serveurs Plex"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plexで共有されたサーバ"
+            "value" : "その他のPlexサーバ"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartilhado com você no Plex"
+            "value" : "Mais servidores Plex"
           }
         }
       }

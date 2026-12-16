@@ -55,6 +55,7 @@ final class ServerSwitcherTests: XCTestCase {
 
         let plex = savedPlex(id: "p1", machine: "m1", username: "plex-account")
         XCTAssertEqual(ServerSwitcherText.label(for: plex), "Library · plex-account")
+        XCTAssertEqual(ServerSwitcherText.morePlexServers, "More Plex servers", "neutral: owned ones sit there too")
 
         let nameless = ServerConfig(id: "jf2", name: "Media", url: url("https://media.example"),
                                     username: "  ", userId: "u2")
@@ -120,8 +121,12 @@ final class ServerSwitcherTests: XCTestCase {
         XCTAssertEqual(model.sharedPlexChoices.map(\.id), ["m2"])
 
         // The next open shows the last answer while plex.tv is asked again.
-        let reopened = model.sharedPlexChoices
-        XCTAssertEqual(reopened.map(\.id), ["m2"])
+        account.serversResult = .success([choice("m2", name: "New", owner: "friend"), choice("m3", name: "Newer")])
+        var whileLoading: [String] = []
+        account.whileAnswering = { whileLoading = model.sharedPlexChoices.map(\.id) }
+        await model.refresh()
+        XCTAssertEqual(whileLoading, ["m2"], "the last answer stays up while plex.tv answers")
+        XCTAssertEqual(model.sharedPlexChoices.map(\.id), ["m2", "m3"])
     }
 
     func testRefreshFailureShowsNoExtraRows() async {
@@ -150,6 +155,7 @@ final class ServerSwitcherTests: XCTestCase {
     func testPickingASharedServerAddsItAndSwitchesToIt() async {
         let jellyfin = ServerConfig(id: "jf", name: "Media", url: url("https://media.example"),
                                     username: "viewer", userId: "u1")
+        XCTAssertTrue(KeychainHelper.save("jellyfin-token", forKey: "accessToken.jf"))
         let session = manager(servers: [jellyfin])
         let account = FakePlexAccount(token: "account-token")
         let shared = choice("m2", name: "New", owner: "friend")
@@ -166,6 +172,9 @@ final class ServerSwitcherTests: XCTestCase {
         XCTAssertEqual(saved?.username, "owner", "saved under the Plex account's name")
         XCTAssertTrue(model.sharedPlexChoices.isEmpty, "a saved server leaves the shared list")
         XCTAssertNil(model.failure)
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved?.id ?? "")"), "REDACTED-m2",
+                       "saved with the choice's own server token")
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.jf"), "jellyfin-token", "other servers untouched")
     }
 
     func testPickingAnUnreachableServerSaysSo() async {
@@ -228,5 +237,110 @@ extension ServerSwitcherTests {
                                  sourceTitle: "friend", connections: [], lastGoodURI: nil)
         )
         XCTAssertEqual(ServerSwitcherText.detail(for: shared), "Plex · Shared by friend")
+    }
+}
+
+// #958 review fixes.
+extension ServerSwitcherTests {
+    func testWarmAfterLaunchAsksPlexOnceTheSessionIsRestored() async {
+        let account = FakePlexAccount(token: "account-token")
+        account.serversResult = .success([choice("m2", name: "New", owner: "friend")])
+        let model = ServerSwitcherModel(account: account, session: manager())
+
+        await model.warmAfterLaunch()
+
+        XCTAssertEqual(account.serverLookups, 1)
+        XCTAssertEqual(model.sharedPlexChoices.map(\.id), ["m2"], "ready before the switcher first opens")
+    }
+
+    func testWarmAfterLaunchWithoutPlexAccountMakesNoCall() async {
+        let account = FakePlexAccount(token: nil)
+        let model = ServerSwitcherModel(account: account, session: manager())
+
+        await model.warmAfterLaunch()
+
+        XCTAssertEqual(account.serverLookups, 0)
+    }
+
+    func testWarmSkipsPlexWhileTheLastAnswerIsFresh() async {
+        let account = FakePlexAccount(token: "account-token")
+        account.serversResult = .success([choice("m2", name: "New", owner: "friend")])
+        let model = ServerSwitcherModel(account: account, session: manager())
+        var now = Date(timeIntervalSince1970: 1_000)
+        model.now = { now }
+
+        await model.warm()
+        await model.warm()
+        XCTAssertEqual(account.serverLookups, 1, "focus moving over the avatar doesn't hammer plex.tv")
+        now = now.addingTimeInterval(61)
+        await model.warm()
+        XCTAssertEqual(account.serverLookups, 2)
+    }
+
+    func testAccountChangeMidRefreshDropsTheOldAnswer() async {
+        let account = FakePlexAccount(token: "account-token")
+        account.serversResult = .success([choice("m2", name: "New", owner: "friend")])
+        let model = ServerSwitcherModel(account: account, session: manager())
+        account.whileAnswering = { account.signOutLocally() }
+
+        await model.refresh()
+        account.switchAccount(uuid: "account-uuid", token: "account-token")
+
+        XCTAssertTrue(model.sharedPlexChoices.isEmpty, "an answer for a signed-out account is not kept")
+    }
+
+    func testRefreshDuringAnotherAccountsRefreshRunsForTheNewAccount() async {
+        let account = FakePlexAccount(token: "account-token")
+        account.serversResult = .success([choice("m2", name: "First", owner: "friend")])
+        let model = ServerSwitcherModel(account: account, session: manager())
+        let second = choice("m3", name: "Second", owner: "friend")
+        account.whileAnswering = {
+            account.switchAccount(uuid: "second-account")
+            account.serversResult = .success([second])
+            await model.refresh()
+        }
+
+        await model.refresh()
+
+        XCTAssertEqual(account.serverLookups, 2)
+        XCTAssertEqual(model.sharedPlexChoices.map(\.id), ["m3"])
+    }
+
+    func testSecondAddWhileOneIsUnderWayIsRefused() async {
+        let session = manager()
+        session.plexConnectionPicker = PlexConnectionPicker(budget: .seconds(5)) { _ in
+            try? await Task.sleep(for: .milliseconds(300))
+            return true
+        }
+        let account = FakePlexAccount(token: "account-token")
+        let first = choice("m2", name: "First", owner: "friend")
+        let second = choice("m3", name: "Second", owner: "friend")
+        let model = ServerSwitcherModel(account: account, session: session)
+
+        let firstAdd = Task { await model.add(first) }
+        while !model.isAdding { await Task.yield() }
+        let secondAdded = await model.add(second)
+        let firstAdded = await firstAdd.value
+
+        XCTAssertFalse(secondAdded)
+        XCTAssertTrue(firstAdded)
+        XCTAssertEqual(session.servers.compactMap(\.plex?.machineIdentifier), ["m2"])
+    }
+
+    func testPickingAnAlreadySavedServerSwitchesToItWithoutAnAlert() async {
+        let jellyfin = ServerConfig(id: "jf", name: "Media", url: url("https://media.example"),
+                                    username: "viewer", userId: "u1")
+        let saved = savedPlex(id: "p2", machine: "m2")
+        XCTAssertTrue(KeychainHelper.save("plex-server-token", forKey: "accessToken.p2"))
+        let session = manager(servers: [jellyfin, saved])
+        let account = FakePlexAccount(token: "account-token")
+        let model = ServerSwitcherModel(account: account, session: session)
+
+        let added = await model.add(choice("m2", name: "Library", owner: "friend"))
+
+        XCTAssertTrue(added)
+        XCTAssertEqual(session.activeServerId, "p2")
+        XCTAssertNil(model.failure)
+        XCTAssertEqual(session.servers.count, 2)
     }
 }

@@ -255,7 +255,14 @@ final class SessionManager: ObservableObject {
     @Published private(set) var serverDashboardDenied = false
     @Published private(set) var serverURL: URL?
     @Published private(set) var servers: [ServerConfig] = []
-    @Published private(set) var activeServerId: String?
+    @Published private(set) var activeServerId: String? {
+        // Any activation after launch is the user's (or an intent's own,
+        // which re-marks below): the launch-only bookkeeping no longer holds.
+        didSet {
+            reopenedLastActiveAtLaunch = false
+            intentHeldLastActiveServerId = nil
+        }
+    }
     @Published private(set) var defaultServerId: String?
     /// Changes only when the active server's connection identity changes, so
     /// the app can rebuild content view models without refreshing for aliases.
@@ -288,6 +295,15 @@ final class SessionManager: ObservableObject {
     /// same operation instead of inspecting partially loaded state.
     private var sessionRestoreTask: Task<Void, Never>?
     private var hasCompletedInitialRestore = false
+    /// The app's own UI has shown this session (`restoreSessionForApp`).
+    /// Until then an App Intent may move it to the default server (#958).
+    private var sessionShownInApp = false
+    /// The launch restore reopened the last active server, not the default.
+    private var reopenedLastActiveAtLaunch = false
+    /// An intent put the session on the default server in a process the app
+    /// never showed: the server the app reopens next is still this one, so
+    /// it is what gets saved as active.
+    private var intentHeldLastActiveServerId: String?
     /// The server currently configured in JellyfinClient.shared. This is
     /// deliberately separate from activeServerId because a detail route can
     /// temporarily use another saved server without changing app chrome.
@@ -430,7 +446,7 @@ final class SessionManager: ObservableObject {
             return false
         }
         UserDefaults.standard.set(data, forKey: serversKey)
-        UserDefaults.standard.set(activeServerId, forKey: activeServerIdKey)
+        UserDefaults.standard.set(intentHeldLastActiveServerId ?? activeServerId, forKey: activeServerIdKey)
         UserDefaults.standard.set(defaultServerId, forKey: defaultServerIdKey)
         return true
     }
@@ -553,32 +569,59 @@ final class SessionManager: ObservableObject {
         await sessionRestoreTask?.value
     }
 
-    /// App Intents may run before SwiftUI's root view exists. Wait for the
-    /// in-flight launch restore when necessary, while leaving an already warm
-    /// session alone so a Siri request cannot switch the user's server. The
-    /// intents themselves still resolve the default server explicitly.
+    /// The app's root view: restores the launch session (the last active
+    /// server) and claims it, so a later App Intent leaves it alone. A
+    /// session an intent cold-started on the default server goes back to the
+    /// last active server now that the app shows it.
+    func restoreSessionForApp() async {
+        sessionShownInApp = true
+        await restoreSession()
+        guard let heldID = intentHeldLastActiveServerId,
+              let held = servers.first(where: { $0.id == heldID }), token(for: held) != nil else {
+            intentHeldLastActiveServerId = nil
+            return
+        }
+        await switchServer(to: heldID)
+    }
+
+    /// App Intents may run before SwiftUI's root view exists. Siri and
+    /// Shortcuts use the default server (#958): a cold start restores it, and
+    /// a launch restore found in flight (the singleton starts one as it is
+    /// created) is moved onto it, without changing which server the app
+    /// reopens. A session the app is showing is left alone.
     func restoreSessionForIntent() async {
         if let sessionRestoreTask {
             await sessionRestoreTask.value
-            return
+        } else if !hasCompletedInitialRestore {
+            beginSessionRestore(forIntent: true)
+            await sessionRestoreTask?.value
         }
-        guard !hasCompletedInitialRestore else { return }
-
-        beginSessionRestore()
-        await sessionRestoreTask?.value
+        await moveIntentSessionToDefaultServer()
     }
 
-    private func beginSessionRestore() {
+    /// Only for a session no one has seen yet that launch put on the last
+    /// active server; the default server must have a credential.
+    private func moveIntentSessionToDefaultServer() async {
+        guard !sessionShownInApp, reopenedLastActiveAtLaunch, let lastActiveID = activeServerId,
+              let server = defaultServer, server.id != lastActiveID,
+              let token = token(for: server) else { return }
+        await activateSaved(server, token: token)
+        activeServerId = server.id
+        intentHeldLastActiveServerId = lastActiveID
+        if server.kind == .plex { startPlexLaunchReresolve(serverID: server.id) }
+    }
+
+    private func beginSessionRestore(forIntent: Bool = false) {
         guard sessionRestoreTask == nil else { return }
 
         sessionRestoreTask = Task { @MainActor [weak self] in
-            await self?.performRestoreSession()
+            await self?.performRestoreSession(forIntent: forIntent)
             self?.hasCompletedInitialRestore = true
             self?.sessionRestoreTask = nil
         }
     }
 
-    private func performRestoreSession() async {
+    private func performRestoreSession(forIntent: Bool = false) async {
         loadServers()
 
         // Migrate the legacy single-server session into the list once.
@@ -588,7 +631,8 @@ final class SessionManager: ObservableObject {
 
         var persistenceChanged = ensureDefaultServer()
 
-        guard let server = launchServer() else {
+        let lastActiveID = activeServerId
+        guard let server = forIntent ? defaultServer : launchServer() else {
             if activeServerId != nil {
                 activeServerId = nil
                 persistenceChanged = true
@@ -602,6 +646,10 @@ final class SessionManager: ObservableObject {
         if activeServerId != server.id {
             activeServerId = server.id
             persistenceChanged = true
+        }
+        if forIntent, let lastActiveID, lastActiveID != server.id,
+           servers.contains(where: { $0.id == lastActiveID }) {
+            intentHeldLastActiveServerId = lastActiveID
         }
         if persistenceChanged {
             saveServers()
@@ -628,10 +676,18 @@ final class SessionManager: ObservableObject {
             return
         }
         reauthServer = nil
+        reopenedLastActiveAtLaunch = !forIntent && server.id != defaultServerId
+        await activateSaved(server, token: token)
+        if server.kind == .plex { startPlexLaunchReresolve(serverID: server.id) }
+    }
+
+    /// Activates a saved server the way launch does: a Plex server at its
+    /// last good address (the caller starts its re-resolve).
+    private func activateSaved(_ server: ServerConfig, token: String) async {
         if server.kind == .plex {
             await activate(plexServerAtLastGoodAddress(server), token: token)
-            startPlexLaunchReresolve(serverID: server.id)
         } else {
+            plexLaunchResolveTask?.cancel()
             await activate(server, token: token)
         }
     }

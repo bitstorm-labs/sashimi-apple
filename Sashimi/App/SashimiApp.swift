@@ -600,6 +600,12 @@ struct MainTabView: View {
             // The Plex account's unsaved servers, asked for as it opens.
             if isOpen { Task { await serverSwitcher.refresh() } }
         }
+        // An open dialog isn't reliably rebuilt when plex.tv answers, so the
+        // rows are fetched before it opens: after launch, and on focus.
+        .task { await serverSwitcher.warmAfterLaunch() }
+        .onChange(of: focusedNav) { _, nav in
+            if nav == .avatar { Task { await serverSwitcher.warm() } }
+        }
         .serverSwitcherFailureAlert(serverSwitcher)
         .fullScreenCover(isPresented: $showAddServer) {
             AddServerSheet()

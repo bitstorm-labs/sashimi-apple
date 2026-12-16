@@ -336,7 +336,9 @@ struct MainNavigationView: View {
         }
         .accessibilityLabel("Account and servers")
         .help(SidebarSelection.accountHelpLabel(userName: sessionManager.currentUser?.name))
-        .serverSwitcherFailureAlert(ServerSwitcherModel.shared)
+        // The open menu isn't reliably rebuilt when plex.tv answers: warm
+        // its Plex rows while the rail is on screen.
+        .task { await ServerSwitcherModel.shared.warm() }
     }
 
     /// The Search section's field (#126), the one screen with a header strip.
@@ -491,7 +493,7 @@ struct AccountMenuItems: View {
         .onAppear { Task { await switcher.refresh() } }
         let shared = switcher.sharedPlexChoices
         if !shared.isEmpty {
-            Section(ServerSwitcherText.sharedOnPlex) {
+            Section(ServerSwitcherText.morePlexServers) {
                 ForEach(shared) { choice in
                     Button(ServerSwitcherText.label(for: choice)) {
                         Task { await switcher.add(choice) }

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The rows of the rail's Switch Server dialog (#958): each saved server as
 /// "Server · account" (✓ on the active one), then the signed-in Plex
-/// account's servers that aren't saved yet under "Shared with you on Plex".
+/// account's servers that aren't saved yet under "More Plex servers".
 /// Picking one of those adds it and switches to it.
 struct ServerSwitcherActions: View {
     @EnvironmentObject private var sessionManager: SessionManager
@@ -19,7 +19,7 @@ struct ServerSwitcherActions: View {
         let shared = switcher.sharedPlexChoices
         if !shared.isEmpty {
             // A dialog has no section headers: a disabled row stands in.
-            Button("─ " + ServerSwitcherText.sharedOnPlex + " ─") {}
+            Button("─ " + ServerSwitcherText.morePlexServers + " ─") {}
                 .disabled(true)
             ForEach(shared) { choice in
                 Button(ServerSwitcherText.label(for: choice)) {

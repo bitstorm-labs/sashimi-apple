@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Settings › Servers: switch on tap, pencil to edit (Jellyfin only), swipe to
 /// remove, long-press for Set as Default on a server with no edit form (Plex).
-/// The Plex account's servers that aren't saved yet follow under "Shared with
-/// you on Plex"; tapping one adds it and switches to it (#958).
+/// The Plex account's servers that aren't saved yet follow under "More Plex
+/// servers"; tapping one adds it and switches to it (#958).
 struct MobileServersSection: View {
     @Binding var showAddServer: Bool
     @Binding var serverBeingEdited: ServerConfig?
@@ -27,11 +27,10 @@ struct MobileServersSection: View {
             }
         }
         .onAppear { Task { await switcher.refresh() } }
-        .serverSwitcherFailureAlert(switcher)
 
         let shared = switcher.sharedPlexChoices
         if !shared.isEmpty {
-            Section(ServerSwitcherText.sharedOnPlex) {
+            Section(ServerSwitcherText.morePlexServers) {
                 ForEach(shared) { choice in
                     Button(ServerSwitcherText.label(for: choice)) {
                         Task { await switcher.add(choice) }

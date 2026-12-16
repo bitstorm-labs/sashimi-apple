@@ -172,6 +172,9 @@ struct ContentView: View {
                     }
                 )
                 .id(sessionManager.activeSessionIdentity)
+                // The one owner of Switch Server's "couldn't add" alert: the
+                // account menus and Settings › Servers all pick from here.
+                .serverSwitcherFailureAlert(ServerSwitcherModel.shared)
                 .task {
                     // Re-runs on a server switch (the id above), which starts
                     // the verdict over for the new server.
@@ -218,7 +221,11 @@ struct ContentView: View {
                 SeerrSession.shared.plexTokenObserver = { token in await WatchlistStore.shared.autoLink(token: token) }
                 await SeerrSession.shared.restore()
             }
-            await sessionManager.restoreSession()
+            // The app's own launch: the last active server, and an App
+            // Intent that runs later leaves this session alone (#958).
+            await sessionManager.restoreSessionForApp()
+            // Switch Server's Plex rows, ready before the menu first opens.
+            Task { await ServerSwitcherModel.shared.warmAfterLaunch() }
             if #available(iOS 18.0, *) {
                 SashimiMediaSpotlightIndexer.shared.refresh()
             }
