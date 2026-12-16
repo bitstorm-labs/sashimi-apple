@@ -10,6 +10,7 @@ extension PlayerViewModel {
     }
 
     func diag(_ stage: PlayerDiagnostics.Stage, _ fields: [String] = []) {
+        diagObserver?(stage, fields)
         PlayerDiagnostics.event(stage, diagContext + fields)
     }
 

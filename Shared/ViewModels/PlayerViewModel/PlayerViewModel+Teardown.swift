@@ -114,8 +114,8 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("reason", reason.rawValue),
             PlayerDiagnostics.field("item", currentItem?.id),
             PlayerDiagnostics.field("playSession", playSessionId),
-            PlayerDiagnostics.field("positionSeconds", player?.currentItem?.currentTime().seconds),
-            PlayerDiagnostics.field("hadPlayer", player != nil)
+            PlayerDiagnostics.field("positionSeconds", currentPlaybackSeconds()),
+            PlayerDiagnostics.field("hadPlayer", hasActivePlayback)
         ])
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
@@ -153,7 +153,7 @@ extension PlayerViewModel {
         }
         playSessionId = nil
 
-        player?.pause()
+        pausePlayback()
         invalidatePlayerObservers()
         retirePlayer()
         isPlayerReady = false
@@ -181,6 +181,7 @@ extension PlayerViewModel {
     /// its status and time-control state, which the observers would otherwise
     /// report as the viewer pausing.
     func retirePlayer() {
+        retireEngine()
         guard let outgoing = player else { return }
         player = nil
         outgoing.pause()

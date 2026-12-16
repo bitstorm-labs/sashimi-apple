@@ -84,7 +84,7 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
             ${{ runner.os }}-spm-
 
@@ -183,7 +183,7 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
             ${{ runner.os }}-spm-
 
@@ -277,7 +277,7 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved') }}
+          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
             ${{ runner.os }}-spm-
 

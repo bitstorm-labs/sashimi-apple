@@ -1,0 +1,160 @@
+import Foundation
+
+/// Engine choice and the mpv side of a play: which engine a title is
+/// negotiated for, building and wiring the engine once `setupPlayer` has a
+/// URL, and turning its state into readiness, resume and end of item.
+/// The AVPlayer path never comes through here past `chooseEngine`.
+extension PlayerViewModel {
+    /// The engine this title plays on, from the Player setting (Apple while
+    /// the hidden row is not offered), the title's video range and the display.
+    func chooseEngine(for item: BaseItemDto, videoRangeType: String?) -> PlaybackEngineKind {
+        PlaybackEngineSelection.engine(
+            setting: playbackSettings.effectivePlayerEngine,
+            videoRangeType: videoRangeType,
+            displaySupportsDolbyVision: displaySupportsDolbyVision(),
+            mpvAvailable: mpvAvailable,
+            // After a fallback, mpv is refused for the rest of this play.
+            mpvRefusedThisPlay: engineFallback.fellBack,
+            isOffline: isOfflinePlayback
+        )
+    }
+
+    /// An item handed over without streams (Continue Watching, Top Shelf,
+    /// Plex) chose mpv under Automatic on no range at all. The response
+    /// knows the source: re-decide from it. Non-nil only when the answer
+    /// changes, so the caller asks again with that engine's profile.
+    func redecidedEngine(for item: BaseItemDto, chosen: PlaybackEngineKind, response: PlaybackInfoResponse) -> PlaybackEngineKind? {
+        guard chosen == .mpv, playbackSettings.effectivePlayerEngine == .automatic,
+              !PlaybackEngineSelection.hasVideoStream(in: item.mediaStreams),
+              let streams = response.mediaSources?.first?.mediaStreams,
+              PlaybackEngineSelection.hasVideoStream(in: streams) else { return nil }
+        let decided = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: streams))
+        return decided == chosen ? nil : decided
+    }
+
+    /// mpv loads subtitles itself, so its requests never put one in the
+    /// stream: a subtitle must not force a transcode.
+    func engineTrackRequest(_ request: StreamTrackRequest, engine kind: PlaybackEngineKind) -> StreamTrackRequest {
+        guard kind.demuxesEverything else { return request }
+        var request = request
+        request.subtitleStreamIndex = StreamTrackRequest.noSubtitle
+        return request
+    }
+
+    /// Builds the engine `setupPlayer` chose and parks the URL for
+    /// `logAndPlay`. Nothing AVPlayer-specific is built.
+    func prepareEngine(_ kind: PlaybackEngineKind, url: URL, generation: PlaybackGeneration) throws {
+        guard let made = makePlaybackEngine(kind) else {
+            diagFailure(.streamSelected, [
+                PlayerDiagnostics.field("engine", kind.rawValue),
+                PlayerDiagnostics.field("outcome", "engine-unavailable")
+            ])
+            throw PlayerError.sourceNotPlayable
+        }
+        hlsPlaylistLoader = nil
+        // Headers stay empty: the stream URL carries its own token, as it
+        // does for AVPlayer.
+        startEngine(made, url: url, headers: [:], generation: generation)
+    }
+
+    /// Attaches `engine` as the item's player and subscribes to its state.
+    /// The load itself waits for `logAndPlay`, which knows the start point.
+    func startEngine(_ engine: any PlaybackEngine, url: URL, headers: [String: String], generation: PlaybackGeneration) {
+        engineDidEnd = false
+        engineMediaLogged = false
+        engineAttemptClock = EngineAttemptClock()
+        self.engine = engine
+        pendingEngineURL = (url, headers)
+        engineStateCancellable = engine.statePublisher
+            .sink { [weak self] state in self?.engineStateChanged(state, generation: generation) }
+    }
+
+    /// This play's subtitle choice is off: no pick this session and
+    /// subtitles off in Settings (where "Off" in the menu also lands). A
+    /// chosen subtitle leaves the engine's own default until plan 2 wires the
+    /// track menus.
+    var engineSubtitlesOff: Bool {
+        sessionSubtitlePreference == nil && !playbackSettings.subtitlesEnabled
+    }
+
+    /// Hands the engine its stream at the pending resume point. Returns
+    /// false on the AVPlayer path.
+    func loadEngineIfActive() -> Bool {
+        guard let engine, let pending = pendingEngineURL else { return false }
+        engine.load(
+            url: pending.url,
+            startPosition: Double(pendingResumeTicks) / 10_000_000,
+            headers: pending.headers,
+            subtitlesOff: engineSubtitlesOff
+        )
+        engine.play()
+        return true
+    }
+
+    func engineStateChanged(_ state: PlaybackEngineState, generation: PlaybackGeneration) {
+        guard isCurrentPlaybackGeneration(generation) else { return }
+        noteEngineProgress(state)
+        logEngineMedia(state)
+        if let failure = state.failure {
+            engineIsPlaying = false
+            handleEngineTrigger(EngineFallbackPolicy.Trigger(failure), generation: generation)
+            return
+        }
+        engineIsPlaying = state.isPlaying && !state.didEnd
+        if state.hasRenderedFirstFrame, !isPlayerReady {
+            isPlayerReady = true
+        }
+        clearPendingResumeOnFirstFrame(state)
+        // `keep-open=yes` holds the last frame, and a seek back clears
+        // `eof-reached`: only a rising edge ends the item.
+        let endedNow = state.didEnd && !engineDidEnd
+        engineDidEnd = state.didEnd
+        if endedNow {
+            Task { await handlePlaybackEnded(itemID: generation.itemID, attempt: generation.attempt) }
+        }
+    }
+
+    /// One line per load of what mpv parsed from the file, written the first
+    /// time the state has both video info and tracks. Counts and ids only:
+    /// no titles, file names or URLs.
+    func logEngineMedia(_ state: PlaybackEngineState) {
+        guard !engineMediaLogged, let video = state.videoInfo,
+              !(state.audioTracks.isEmpty && state.subtitleTracks.isEmpty) else { return }
+        engineMediaLogged = true
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "engine-media"),
+            "video=\(video.width)x\(video.height)",
+            PlayerDiagnostics.field("fps", video.fps ?? state.reportedFPS),
+            PlayerDiagnostics.field("transfer", video.transfer),
+            PlayerDiagnostics.field("primaries", video.primaries),
+            PlayerDiagnostics.field("hwdec", state.decodePath),
+            PlayerDiagnostics.field("audioTracks", state.audioTracks.count),
+            PlayerDiagnostics.field("subtitleTracks", state.subtitleTracks.count),
+            PlayerDiagnostics.field("audioID", state.selectedAudioTrackID),
+            PlayerDiagnostics.field("subtitleID", state.selectedSubtitleTrackID),
+            PlayerDiagnostics.field("chapters", state.chapters.count)
+        ])
+    }
+
+    /// The resume point is the viewer's position until the engine shows its
+    /// first frame after the load, wherever that lands: from then on the
+    /// engine's clock is the position, as AVPlayer's is once its resume seek
+    /// completes (`applyPendingResumeSeekIfNeeded`). A landing far from the
+    /// target (a transcode's keyframe grid, a server that ignored `start=`)
+    /// is logged, not waited for, or every report would resend the old point.
+    func clearPendingResumeOnFirstFrame(_ state: PlaybackEngineState) {
+        guard pendingResumeTicks > 0, state.hasRenderedFirstFrame, !state.isSeeking,
+              let time = state.time else { return }
+        let target = Double(pendingResumeTicks) / 10_000_000
+        let drift = abs(time - target)
+        if drift > 3 {
+            diag(.seek, [
+                PlayerDiagnostics.field("phase", "engine-resume-landed"),
+                PlayerDiagnostics.field("targetSeconds", target),
+                PlayerDiagnostics.field("landedSeconds", time),
+                PlayerDiagnostics.field("driftSeconds", drift)
+            ])
+        }
+        pendingResumeTicks = 0
+    }
+}

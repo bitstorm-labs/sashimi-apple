@@ -46,12 +46,7 @@ struct PlayerView: View {
     @State private var coverGaveUp = false
 
     private var phase: PlayerScreenPhase {
-        PlayerScreenPhase.resolve(
-            isLoading: viewModel.isLoading,
-            hasError: viewModel.error != nil || viewModel.errorMessage != nil,
-            hasEpisodeUpNext: viewModel.episodeUpNext != nil,
-            hasPlayer: viewModel.player != nil
-        )
+        PlayerScreenPhase.resolve(for: viewModel)
     }
 
     private var coversPlayer: Bool {
@@ -75,8 +70,15 @@ struct PlayerView: View {
                         .transition(.opacity)
                 }
             case .playing:
-                if let player = viewModel.player {
-                    playerSurface(player)
+                switch PlayerSurfaceKind.resolve(engine: viewModel.engine, hasAVPlayer: viewModel.player != nil) {
+                case .mpv:
+                    mpvSurface
+                case .apple:
+                    if let player = viewModel.player {
+                        playerSurface(player)
+                    }
+                case nil:
+                    EmptyView()
                 }
             }
 
@@ -109,6 +111,11 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.25), value: coversPlayer)
         .onChange(of: viewModel.player) { _, _ in
             // A new player is a new AVPlayerViewController: wait for its frame.
+            pictureReady = false
+            coverGaveUp = false
+        }
+        .onChange(of: viewModel.engine.map { ObjectIdentifier($0) }) { _, _ in
+            // A new engine (first load, or mpv's one retry) has no frame yet.
             pictureReady = false
             coverGaveUp = false
         }
@@ -149,12 +156,12 @@ struct PlayerView: View {
                 PlayerDiagnostics.field("view", viewTag),
                 PlayerDiagnostics.field("item", item.id)
             ])
-            viewModel.player?.pause()
+            viewModel.pausePlayback()
             viewModel.beginStop(reason: .viewDisappeared)
         }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .background else { return }
-            viewModel.player?.pause()
+            viewModel.pausePlayback()
             viewModel.beginStop(reason: .sceneBackground)
             dismiss()
         }
@@ -165,7 +172,7 @@ struct PlayerView: View {
                 PlayerDiagnostics.field("view", viewTag),
                 PlayerDiagnostics.field("trigger", "remote-stop")
             ])
-            viewModel.player?.pause()
+            viewModel.pausePlayback()
             viewModel.beginStop(reason: .remoteStop)
             dismiss()
         }
@@ -210,21 +217,34 @@ struct PlayerView: View {
             player: player,
             viewModel: viewModel,
             item: item,
-            onDismiss: {
-                PlayerDiagnostics.event(.viewDismiss, [
-                    PlayerDiagnostics.field("view", viewTag),
-                    PlayerDiagnostics.field("trigger", "menu-button")
-                ])
-                // Close first; the stopped report and transcode
-                // cleanup carry on behind the dismissal (#591).
-                viewModel.beginStop(reason: .userStop)
-                dismiss()
-            },
+            onDismiss: { dismissFromPlayer(trigger: "menu-button") },
             onReadyForDisplay: { ready in pictureReady = ready }
         )
         .ignoresSafeArea()
         .onAppear { viewModel.loadAllTracks() }
         .onChange(of: viewModel.tracksVersion) { _, _ in viewModel.loadAllTracks() }
+    }
+
+    /// Stage 1's minimal mpv screen (no transport controls yet). Menu
+    /// leaves through the same path as the Apple screen's Menu.
+    private var mpvSurface: some View {
+        MPVPlayerSurface(
+            viewModel: viewModel,
+            onDismiss: { dismissFromPlayer(trigger: "menu-button") },
+            onReadyForDisplay: { ready in pictureReady = ready }
+        )
+        .ignoresSafeArea()
+    }
+
+    private func dismissFromPlayer(trigger: String) {
+        PlayerDiagnostics.event(.viewDismiss, [
+            PlayerDiagnostics.field("view", viewTag),
+            PlayerDiagnostics.field("trigger", trigger)
+        ])
+        // Close first; the stopped report and transcode
+        // cleanup carry on behind the dismissal (#591).
+        viewModel.beginStop(reason: .userStop)
+        dismiss()
     }
 
     private func upNextScreen(_ upNext: EpisodeUpNext) -> some View {

@@ -74,10 +74,18 @@ final class PlayerViewModel: ObservableObject {
     /// holds off the screensaver while video plays, so a long break let it
     /// start, and the next programme then played its audio under it. Off when
     /// the channel is paused, so a forgotten pause still lets the TV rest.
+    /// Also on while an engine (mpv) plays: it draws to a Metal layer, which,
+    /// unlike AVPlayer, does nothing to hold off the screensaver.
     @Published private(set) var keepsScreenAwake = false
 
+    /// The engine is playing (not paused, ended, failed or gone). Set from
+    /// its state sink; reset whenever `engine` changes.
+    var engineIsPlaying = false {
+        didSet { if engineIsPlaying != oldValue { updateKeepsScreenAwake() } }
+    }
+
     private func updateKeepsScreenAwake() {
-        let awake = channelContext != nil && stationPausedAt == nil
+        let awake = (channelContext != nil && stationPausedAt == nil) || engineIsPlaying
         if keepsScreenAwake != awake { keepsScreenAwake = awake }
     }
     let recoverySetup: RecoverySetup?
@@ -121,6 +129,64 @@ final class PlayerViewModel: ObservableObject {
     }
 
     @Published var player: AVPlayer?
+    /// The non-AVPlayer engine playing the item (mpv). Nil = the AVPlayer
+    /// path. Every clock read goes through `+PlaybackClock`.
+    @Published var engine: (any PlaybackEngine)? {
+        didSet {
+            guard engine !== oldValue else { return }
+            engineLastKnownTime = nil
+            engineIsPlaying = false
+            engineClockCancellable = engine?.statePublisher
+                .compactMap(\.time)
+                .sink { [weak self] seconds in self?.engineLastKnownTime = seconds }
+        }
+    }
+    /// The engine's last reported position. Its `time` is nil while it
+    /// seeks; a report or rebuild in that window uses this, never 0.
+    var engineLastKnownTime: Double?
+    var engineClockCancellable: AnyCancellable?
+    /// The engine's clock feeding segment detection (`setupSegmentTracking`).
+    var engineTickCancellable: AnyCancellable?
+    /// The engine's state feeding `engineStateChanged`.
+    var engineStateCancellable: AnyCancellable?
+    /// Which engine plays the item. Follows `engine`, so it can never
+    /// disagree with it.
+    var activeEngineKind: PlaybackEngineKind { engine?.kind ?? .avFoundation }
+    /// Injectable for tests: builds the engine `setupPlayer` chose.
+    var makePlaybackEngine: @MainActor (PlaybackEngineKind) -> (any PlaybackEngine)? = PlaybackEngineFactory.makeEngine
+    /// Whether this build links libmpv (the tvOS app).
+    var mpvAvailable: Bool = PlaybackEngineFactory.isMPVAvailable
+    /// Injectable for tests: whether the connected display plays Dolby Vision.
+    var displaySupportsDolbyVision: () -> Bool = { DeviceMediaCompatibility.deviceSupportsDolbyVision }
+    /// The stream `logAndPlay` hands the engine, resolved by `setupPlayer`.
+    var pendingEngineURL: (url: URL, headers: [String: String])?
+    /// The engine's last `didEnd`, so only its rising edge ends the item.
+    var engineDidEnd = false
+    /// Whether this load's `phase=engine-media` line has been written.
+    var engineMediaLogged = false
+    /// Test seam: sees every diagnostic line `diag` writes.
+    var diagObserver: ((PlayerDiagnostics.Stage, [String]) -> Void)?
+    /// The segment an engine was just told to skip past. Its ticks can still
+    /// land inside the segment until mpv applies the seek; those must not
+    /// skip it again. Cleared by the first tick outside it.
+    var engineSkippedSegmentID: String?
+    /// mpv's failures this play: retry once or fall back to AVPlayer
+    /// (`+EngineFallback`). Reset by `loadMedia`.
+    var engineFallback = EngineFallbackPolicy()
+    /// No first frame by then falls back. Injectable for tests.
+    var engineStartDeadline: TimeInterval = EngineFallbackPolicy.startDeadline
+    var engineStartDeadlineTask: Task<Void, Never>?
+    /// How long an engine fallback waits for a running transition to
+    /// finish before giving up (`fallBack(from:trigger:generation:)`).
+    var engineFallbackTransitionTimeout: Duration = .seconds(10)
+    /// The engine attempt's start clock: its first reported time (the
+    /// deadline is met once it advances) and when it last began playing.
+    var engineAttemptClock = EngineAttemptClock()
+    /// Injectable for tests: the wall clock `engineFallback` counts play by.
+    var engineNow: () -> Date = Date.init
+    /// Why this play left mpv, nil while it has not. A screen that shows
+    /// the engine follows `engine` / `player`; this is for diagnostics.
+    @Published var lastEngineFallbackReason: String?
     @Published var isPlayerReady = false
     @Published var isLoading = true
     @Published var error: Error?

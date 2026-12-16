@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 
 extension PlayerViewModel {
     // MARK: - Skip Intro/Credits
@@ -17,6 +18,25 @@ extension PlayerViewModel {
     }
 
     func setupSegmentTracking() {
+        if let engine {
+            var lastTime: Double?
+            var wasSeeking = false
+            engineTickCancellable = engine.statePublisher
+                .sink { [weak self] state in
+                    guard let self else { return }
+                    // A seek that has run its course, or an engine error,
+                    // ends the skip guard: a tick still inside the segment
+                    // then means the skip did not land, so offer it again.
+                    if (wasSeeking && !state.isSeeking) || state.failure != nil {
+                        self.engineSkippedSegmentID = nil
+                    }
+                    wasSeeking = state.isSeeking
+                    guard let seconds = state.time, seconds != lastTime else { return }
+                    lastTime = seconds
+                    self.checkCurrentSegment(at: seconds)
+                }
+            return
+        }
         guard let player else { return }
 
         // Check position every 0.5 seconds for segment detection
@@ -39,6 +59,13 @@ extension PlayerViewModel {
             skippableTypes.contains(segment.type) &&
             currentSeconds >= segment.startSeconds &&
             currentSeconds < segment.endSeconds
+        }
+        // An engine's ticks can still land inside a segment it was just told
+        // to skip (mpv applies the seek a moment later): neither skip it
+        // again nor offer the button. The first tick outside ends that.
+        if let skipped = engineSkippedSegmentID {
+            guard activeSegment?.id != skipped else { return }
+            engineSkippedSegmentID = nil
         }
 
         if let segment = activeSegment {
@@ -71,7 +98,7 @@ extension PlayerViewModel {
     }
 
     func skipCurrentSegment() {
-        guard let segment = currentSegment, let player else { return }
+        guard let segment = currentSegment, hasActivePlayback else { return }
         showingSkipButton = false
         currentSegment = nil
 
@@ -79,7 +106,7 @@ extension PlayerViewModel {
         // credits/outro segment — run the end-of-playback flow directly.
         // Seeking to the exact end does NOT post AVPlayerItemDidPlayToEndTime,
         // so auto-play-next would otherwise never fire (issue #241).
-        let duration = player.currentItem?.duration.seconds ?? 0
+        let duration = playbackDurationSeconds() ?? 0
         if duration.isFinite, duration > 0, segment.endSeconds >= duration - 2.0 {
             guard let itemID = currentItem?.id else { return }
             let attempt = playbackAttempt
@@ -93,7 +120,12 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("segmentType", segment.type.rawValue),
             PlayerDiagnostics.field("targetSeconds", segment.endSeconds)
         ])
-        player.seek(to: targetTime)
+        if let engine {
+            engineSkippedSegmentID = segment.id
+            engine.seek(to: segment.endSeconds)
+        } else {
+            player?.seek(to: targetTime)
+        }
     }
 
     func cleanupSegmentTracking() {
@@ -101,6 +133,8 @@ extension PlayerViewModel {
             player.removeTimeObserver(segmentObserver)
         }
         segmentObserver = nil
+        engineTickCancellable = nil
+        engineSkippedSegmentID = nil
         segments = []
         currentSegment = nil
         showingSkipButton = false

@@ -24,6 +24,9 @@ extension PlayerViewModel {
         // Fresh item, fresh recovery budget; a watchdog armed for the old
         // player must not fire into the new one.
         resetRecoveryState()
+        // A fallback refuses mpv for this play of this title only.
+        engineFallback = EngineFallbackPolicy()
+        lastEngineFallbackReason = nil
         autoSteppedDown = false
         lastAdaptiveChangeAt = nil
         lastAdaptiveUpgradeAt = nil
@@ -39,7 +42,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("type", item.type?.rawValue),
             PlayerDiagnostics.field("startFromBeginning", startFromBeginning),
             PlayerDiagnostics.field("offline", localFileURL != nil),
-            PlayerDiagnostics.field("hadPlayer", player != nil),
+            PlayerDiagnostics.field("hadPlayer", hasActivePlayback),
             PlayerDiagnostics.field("previousItem", currentItem?.id)
         ])
         // Tuned during a break between slots: the programme starts when its
@@ -47,7 +50,7 @@ extension PlayerViewModel {
         // a channel change during the card — supersedes this one.
         if let until = channelContext?.breakUntil, until > Date(), let context = channelContext {
             let attempt = playbackAttempt
-            player?.pause()
+            pausePlayback()
             stationBanner = nil
             upNext = await upNextCard(for: item, channelID: context.channelID, startsAt: until)
             let wait = until.timeIntervalSinceNow
@@ -81,14 +84,14 @@ extension PlayerViewModel {
         // changeQuality and the stop path both do this; only this one did not,
         // which is how auto-play-next and skip-credits ended up with two
         // players running.
-        if player != nil {
+        if hasActivePlayback {
             diag(.teardown, [
                 PlayerDiagnostics.field("reason", PlayerDiagnostics.TeardownReason.newItem.rawValue),
                 PlayerDiagnostics.field("outgoingItem", currentItem?.id),
                 PlayerDiagnostics.field("incomingItem", item.id)
             ])
         }
-        player?.pause()
+        pausePlayback()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         navigationTask?.cancel()
@@ -315,8 +318,17 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("resumeTargetSeconds", Double(positionTicks) / 10_000_000),
             PlayerDiagnostics.field("currentSeconds", player?.currentTime().seconds),
             PlayerDiagnostics.field("hasPlayer", player != nil),
-            PlayerDiagnostics.field("timeControl", player.map { PlayerDiagnostics.name(timeControlStatus: $0.timeControlStatus) })
+            PlayerDiagnostics.field("timeControl", player.map { PlayerDiagnostics.name(timeControlStatus: $0.timeControlStatus) }),
+            PlayerDiagnostics.field("engine", activeEngineKind.rawValue)
         ])
+        // An engine starts at the resume point itself (`loadfile … start=`)
+        // and has its own start deadline, not the AVPlayer watchdog.
+        if loadEngineIfActive() {
+            if let item = currentItem {
+                armEngineStartDeadline(generation: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt))
+            }
+            return
+        }
         player?.play()
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that

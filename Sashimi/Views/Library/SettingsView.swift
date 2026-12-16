@@ -131,6 +131,11 @@ struct SettingsView: View {
                             }
                             .padding(.top, 20)
 
+                            SettingsNavigationRow(title: String(localized: "Licenses")) {
+                                LicensesView()
+                            }
+                            .padding(.top, 8)
+
                             if showSignOut {
                                 SettingsSignOutButton {
                                     showingLogoutConfirmation = true
@@ -959,6 +964,11 @@ struct PlaybackSettingsView: View {
                 // Video Player Section
                 SettingsSection(title: String(localized: "Video Player")) {
                     SettingsToggleRow(title: String(localized: "Show Episode Navigation Controls"), isOn: $settings.showEpisodeNavigationControls)
+                    if PlayerEngineSettingsView.isOffered {
+                        SettingsNavigationRow(title: String(localized: "Player"), subtitle: settings.playerEngine.title) {
+                            PlayerEngineSettingsView()
+                        }
+                    }
                     SettingsNavigationRow(title: String(localized: "Default View Mode"), subtitle: viewModes.defaultMode.displayName) {
                         ViewModeSettingsView()
                     }

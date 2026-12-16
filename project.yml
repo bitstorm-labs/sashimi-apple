@@ -115,6 +115,11 @@ targets:
         products:
           - Nuke
           - NukeUI
+      # libmpv (LGPL build) for the mpv engine, tvOS only. Never link VLC
+      # beside it: both bundle libplacebo and mpv then calls VLC's copy.
+      - package: MPVKit
+        products:
+          - MPVKit
 
   SashimiMobile:
     type: application
@@ -299,3 +304,6 @@ packages:
   Nuke:
     url: https://github.com/kean/Nuke.git
     from: "13.2.0"
+  MPVKit:
+    url: https://github.com/mpvkit/MPVKit.git
+    exactVersion: 1.1.1

@@ -1,3 +1,4 @@
+// swiftlint:disable file_length - one cohesive suite over PlexClient playback sharing private fixtures; splitting would mean widening them.
 import XCTest
 @testable import Sashimi
 
@@ -82,6 +83,16 @@ final class PlexPlaybackTests: XCTestCase {
     }
 
     // MARK: Direct play and transcode
+
+    func testMPVAsksPlexForDirectPlayOfMKV() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let response = try await play(try await makeClient(), engine: .mpv)
+        XCTAssertNil(response.mediaSources?.first?.transcodingUrl)
+        XCTAssertEqual(response.mediaSources?.first?.supportsDirectPlay, true)
+        // The fixture's decision says direct play whatever was asked: only
+        // the request shows mpv asked for it.
+        XCTAssertEqual(try decisionRequest().query["directPlay"], "1")
+    }
 
     func testDirectPlayWhenDecisionSaysDirectPlay() async throws {
         try routeMovie(decision: "decision-directplay")

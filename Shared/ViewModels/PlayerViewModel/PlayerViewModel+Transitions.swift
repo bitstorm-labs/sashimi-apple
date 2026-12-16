@@ -48,15 +48,15 @@ extension PlayerViewModel {
         guard beginHandlingPlaybackEnd(itemID: itemID, attempt: attempt) else { return }
         diag(.playbackEnded, [
             PlayerDiagnostics.field("item", itemID),
-            PlayerDiagnostics.field("positionSeconds", player?.currentItem?.currentTime().seconds),
+            PlayerDiagnostics.field("positionSeconds", currentPlaybackSeconds()),
             PlayerDiagnostics.field("autoPlayNext", playbackSettings.autoPlayNextEpisode)
         ])
 
         progressReportTask?.cancel()
 
         if let item = currentItem {
-            let duration = player?.currentItem?.duration.seconds ?? 0
-            let currentSeconds = player?.currentItem?.currentTime().seconds ?? 0
+            let duration = playbackDurationSeconds() ?? 0
+            let currentSeconds = currentPlaybackSeconds() ?? 0
             let endSeconds = duration.isFinite && duration > 0 ? duration : currentSeconds
             let endTicks = Int64(max(0.0, endSeconds) * 10_000_000)
             if !isOfflinePlayback {
@@ -228,7 +228,7 @@ extension PlayerViewModel {
         // must not fire into the item being loaded.
         clearEpisodeUpNext()
         let attempt = playbackAttempt
-        player?.pause()
+        pausePlayback()
         progressReportTask?.cancel()
         diag(.nextEpisode, [
             PlayerDiagnostics.field("item", item.id),

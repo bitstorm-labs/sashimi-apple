@@ -51176,6 +51176,312 @@
           }
         }
       }
+    },
+    "Player" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Player"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproductor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lecteur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレーヤー"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Player"
+          }
+        }
+      }
+    },
+    "Licenses" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lizenzen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licencias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licences"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンス"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenças"
+          }
+        }
+      }
+    },
+    "Automatic" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatique"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático"
+          }
+        }
+      }
+    },
+    "Apple" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple"
+          }
+        }
+      }
+    },
+    "Automatic plays most videos with mpv and uses Apple's player for Dolby Vision on TVs that support it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch spielt die meisten Videos mit mpv ab und nutzt für Dolby Vision auf unterstützten Fernsehern den Apple-Player."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático reproduce la mayoría de los vídeos con mpv y usa el reproductor de Apple para Dolby Vision en los televisores compatibles."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatique lit la plupart des vidéos avec mpv et utilise le lecteur d’Apple pour le Dolby Vision sur les téléviseurs compatibles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動では、ほとんどの動画を mpv で再生し、対応するテレビの Dolby Vision には Apple のプレーヤーを使います。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automático reproduz a maioria dos vídeos com o mpv e usa o player da Apple para Dolby Vision em TVs compatíveis."
+          }
+        }
+      }
+    },
+    "Plays every video with mpv, including formats Apple's player can't open without the server converting them." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielt jedes Video mit mpv ab, auch Formate, die der Apple-Player nur öffnen kann, wenn der Server sie umwandelt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduce todos los vídeos con mpv, incluidos los formatos que el reproductor de Apple no puede abrir sin que el servidor los convierta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lit toutes les vidéos avec mpv, y compris les formats que le lecteur d’Apple ne peut ouvrir sans conversion par le serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての動画を mpv で再生します。Apple のプレーヤーではサーバーで変換しないと開けない形式も含まれます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduz todos os vídeos com o mpv, inclusive formatos que o player da Apple não abre sem o servidor convertê-los."
+          }
+        }
+      }
+    },
+    "Plays every video with Apple's player. The server converts formats it can't open." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spielt jedes Video mit dem Apple-Player ab. Der Server wandelt Formate um, die er nicht öffnen kann."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduce todos los vídeos con el reproductor de Apple. El servidor convierte los formatos que no puede abrir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lit toutes les vidéos avec le lecteur d’Apple. Le serveur convertit les formats qu’il ne peut pas ouvrir."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての動画を Apple のプレーヤーで再生します。開けない形式はサーバーが変換します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduz todos os vídeos com o player da Apple. O servidor converte os formatos que ele não consegue abrir."
+          }
+        }
+      }
+    },
+    "The licence text could not be loaded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Lizenztext konnte nicht geladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar el texto de la licencia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte de la licence n’a pas pu être chargé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンス文を読み込めませんでした。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível carregar o texto da licença."
+          }
+        }
+      }
+    },
+    "Sashimi's source code is available at https://github.com/bitstorm-labs/sashimi-apple. The libraries below that are licensed under the LGPL (including mpv, FFmpeg, libplacebo, GnuTLS, Nettle and GMP) are statically linked into the app. You can replace any of them by rebuilding the app from that source with a modified MPVKit or libmpv; see docs/LICENSES-mpv.md in the repository. Nettle and GMP are offered under the LGPL v3 or the GPL v2; Sashimi uses them under the LGPL v3." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Quellcode von Sashimi ist unter https://github.com/bitstorm-labs/sashimi-apple verfügbar. Die unten aufgeführten Bibliotheken unter der LGPL (darunter mpv, FFmpeg, libplacebo, GnuTLS, Nettle und GMP) sind statisch in die App gelinkt. Du kannst jede davon ersetzen, indem du die App aus diesem Quellcode mit einem geänderten MPVKit oder libmpv neu baust; siehe docs/LICENSES-mpv.md im Repository. Nettle und GMP werden unter der LGPL v3 oder der GPL v2 angeboten; Sashimi verwendet sie unter der LGPL v3."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El código fuente de Sashimi está disponible en https://github.com/bitstorm-labs/sashimi-apple. Las bibliotecas siguientes con licencia LGPL (entre ellas mpv, FFmpeg, libplacebo, GnuTLS, Nettle y GMP) están enlazadas estáticamente en la app. Puedes sustituir cualquiera de ellas recompilando la app desde ese código con una versión modificada de MPVKit o libmpv; consulta docs/LICENSES-mpv.md en el repositorio. Nettle y GMP se ofrecen bajo la LGPL v3 o la GPL v2; Sashimi los usa bajo la LGPL v3."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le code source de Sashimi est disponible sur https://github.com/bitstorm-labs/sashimi-apple. Les bibliothèques ci-dessous sous licence LGPL (dont mpv, FFmpeg, libplacebo, GnuTLS, Nettle et GMP) sont liées statiquement à l’app. Vous pouvez remplacer n’importe laquelle en recompilant l’app depuis ce code source avec un MPVKit ou un libmpv modifié ; voir docs/LICENSES-mpv.md dans le dépôt. Nettle et GMP sont proposées sous la LGPL v3 ou la GPL v2 ; Sashimi les utilise sous la LGPL v3."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi のソースコードは https://github.com/bitstorm-labs/sashimi-apple で公開されています。以下のライブラリのうち LGPL のもの(mpv、FFmpeg、libplacebo、GnuTLS、Nettle、GMP など)はアプリに静的にリンクされています。修正した MPVKit または libmpv を使い、このソースからアプリをビルドし直すことで、いずれも置き換えられます。詳しくはリポジトリの docs/LICENSES-mpv.md を参照してください。Nettle と GMP は LGPL v3 または GPL v2 で提供されており、Sashimi は LGPL v3 で使用しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O código-fonte do Sashimi está disponível em https://github.com/bitstorm-labs/sashimi-apple. As bibliotecas abaixo licenciadas sob a LGPL (incluindo mpv, FFmpeg, libplacebo, GnuTLS, Nettle e GMP) estão vinculadas estaticamente ao app. Você pode substituir qualquer uma delas recompilando o app a partir desse código com um MPVKit ou libmpv modificado; veja docs/LICENSES-mpv.md no repositório. Nettle e GMP são oferecidas sob a LGPL v3 ou a GPL v2; o Sashimi as usa sob a LGPL v3."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

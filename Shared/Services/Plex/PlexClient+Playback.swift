@@ -162,7 +162,7 @@ extension PlexClient {
         // subtitle that needs the transcoder.
         let force = forceDirectPlay && !forceTranscode && !burn && !embeddedText
         let fitsCap = maxBitrate.map { cap in (source.bitrate ?? .max) <= cap } ?? true
-        let deviceCanPlay = engine == .vlc || DeviceMediaCompatibility.canDirectPlayOnDevice(source)
+        let deviceCanPlay = engine.demuxesEverything || DeviceMediaCompatibility.canDirectPlayOnDevice(source)
         let askDirectPlay = force || (!forceTranscode && !burn && !embeddedText && fitsCap && deviceCanPlay)
 
         let playSessionId = UUID().uuidString

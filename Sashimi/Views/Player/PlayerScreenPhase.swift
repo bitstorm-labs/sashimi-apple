@@ -28,6 +28,18 @@ enum PlayerScreenPhase: Equatable {
         return .loading
     }
 
+    /// The phase `PlayerView` draws for this view model. Something to play
+    /// is an engine (mpv) or an `AVPlayer`: with mpv, `player` stays nil.
+    @MainActor
+    static func resolve(for viewModel: PlayerViewModel) -> PlayerScreenPhase {
+        resolve(
+            isLoading: viewModel.isLoading,
+            hasError: viewModel.error != nil || viewModel.errorMessage != nil,
+            hasEpisodeUpNext: viewModel.episodeUpNext != nil,
+            hasPlayer: viewModel.hasActivePlayback
+        )
+    }
+
     /// Whether the loading screen stays over a player that is already up.
     ///
     /// A new `AVPlayerViewController` is black until its first frame, which
@@ -46,5 +58,20 @@ enum PlayerScreenPhase: Equatable {
     static func offersRetry(for error: Error?) -> Bool {
         if case .remotePlaybackRefused = error as? PlexError { return false }
         return true
+    }
+}
+
+/// Which picture the `.playing` phase draws: today's Apple player screen
+/// around an `AVPlayer`, or the mpv surface while an engine plays. Follows
+/// `viewModel.engine`, which turns nil on an AVPlayer fallback before the
+/// fallback's `AVPlayer` exists, so the two never show at once.
+enum PlayerSurfaceKind: Equatable {
+    case apple
+    case mpv
+
+    @MainActor
+    static func resolve(engine: (any PlaybackEngine)?, hasAVPlayer: Bool) -> PlayerSurfaceKind? {
+        if engine != nil { return .mpv }
+        return hasAVPlayer ? .apple : nil
     }
 }

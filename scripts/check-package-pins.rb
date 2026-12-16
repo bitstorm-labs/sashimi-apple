@@ -19,9 +19,18 @@ swift_pins = swift.scan(/\.package\(\s*url:\s*"([^"]+)"\s*,\s*from:\s*"([^"]+)"/
                   .to_h { |url, from| [normalize(url), from] }
 
 packages = YAML.safe_load_file(File.join(ROOT, "project.yml"))["packages"] || {}
-yml_pins = packages.values.to_h { |pkg| [normalize(pkg["url"]), pkg["from"].to_s] }
+# An exactVersion pin (MPVKit) is deliberate and app-only: it stays out of
+# Package.swift so Dependabot can't float it, and a `from:` pin for it there
+# would be the drift this check exists to catch.
+exact, ranged = packages.values.partition { |pkg| pkg.key?("exactVersion") }
+yml_pins = ranged.to_h { |pkg| [normalize(pkg["url"]), pkg["from"].to_s] }
+exact_urls = exact.map { |pkg| normalize(pkg["url"]) }
 
 errors = []
+(swift_pins.keys & exact_urls).each do |url|
+  errors << "#{url}: exactVersion in project.yml, but Package.swift floats it with from #{swift_pins[url].inspect}"
+end
+swift_pins.reject! { |url, _| exact_urls.include?(url) }
 (swift_pins.keys | yml_pins.keys).sort.each do |url|
   swift_from = swift_pins[url]
   yml_from = yml_pins[url]

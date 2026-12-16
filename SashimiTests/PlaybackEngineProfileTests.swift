@@ -10,6 +10,20 @@ final class PlaybackEngineProfileTests: XCTestCase {
         (profile["DirectPlayProfiles"] as? [[String: Any]]) ?? []
     }
 
+    func testMPVProfileIsTheDirectPlayEverythingShape() async {
+        let client = JellyfinClient.shared
+        let mpv = await client.videoDeviceProfile(engine: .mpv, streamingBitrate: 20_000_000, maxWidth: nil)
+        let vlc = await client.videoDeviceProfile(engine: .vlc, streamingBitrate: 20_000_000, maxWidth: nil)
+        XCTAssertEqual(NSDictionary(dictionary: mpv), NSDictionary(dictionary: vlc))
+        XCTAssertTrue(directPlayProfiles(mpv).allSatisfy { $0["Container"] == nil })
+    }
+
+    func testDemuxesEverything() {
+        XCTAssertFalse(PlaybackEngineKind.avFoundation.demuxesEverything)
+        XCTAssertTrue(PlaybackEngineKind.mpv.demuxesEverything)
+        XCTAssertTrue(PlaybackEngineKind.vlc.demuxesEverything)
+    }
+
     // MARK: - AVFoundation profile: unchanged, MP4-family only
 
     func testAVFoundationProfileConstrainsContainerToMP4Family() async {

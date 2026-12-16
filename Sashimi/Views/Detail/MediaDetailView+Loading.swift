@@ -114,7 +114,9 @@ extension MediaDetailView {
 
     private func loadMediaInfo() async {
         do {
-            mediaInfo = try await Self.badgeSource(for: item, client: SessionManager.shared.currentClient)
+            mediaInfo = try await Self.badgeSource(
+                for: item, client: SessionManager.shared.currentClient, engine: Self.playbackEngine(for: item)
+            )
         } catch {
             // Silently ignore media info loading failures - not critical for playback
         }
@@ -123,8 +125,11 @@ extension MediaDetailView {
     /// The source the quality badges read. Jellyfin asks PlaybackInfo, as
     /// before. Plex takes the streams already in the item's metadata: its
     /// PlaybackInfo is a decision call, which would start a transcode
-    /// decision on the server just to draw badges.
-    static func badgeSource(for item: BaseItemDto, client: any MediaServerClient) async throws -> MediaSourceInfo? {
+    /// decision on the server just to draw badges. `engine` is the one
+    /// playback would use (`playbackEngine(for:)`).
+    static func badgeSource(
+        for item: BaseItemDto, client: any MediaServerClient, engine: PlaybackEngineKind
+    ) async throws -> MediaSourceInfo? {
         if client.kind == .plex {
             guard let streams = item.mediaStreams, !streams.isEmpty else { return nil }
             return MediaSourceInfo(
@@ -133,7 +138,20 @@ extension MediaDetailView {
                 defaultAudioStreamIndex: nil
             )
         }
-        let playbackInfo = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
+        let playbackInfo = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: engine)
         return playbackInfo.mediaSources?.first
+    }
+
+    /// The engine playback would use, so File Info describes the stream the
+    /// player will really get (an MKV direct-plays on mpv, remuxes on Apple).
+    @MainActor static func playbackEngine(for item: BaseItemDto) -> PlaybackEngineKind {
+        PlaybackEngineSelection.engine(
+            setting: PlaybackSettings.shared.effectivePlayerEngine,
+            videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams),
+            displaySupportsDolbyVision: DeviceMediaCompatibility.deviceSupportsDolbyVision,
+            mpvAvailable: PlaybackEngineFactory.isMPVAvailable,
+            mpvRefusedThisPlay: false,
+            isOffline: false
+        )
     }
 }
