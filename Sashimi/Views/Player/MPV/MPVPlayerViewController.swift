@@ -15,7 +15,7 @@ import UIKit
 ///
 /// A retry on mpv swaps in a new engine instance, so the host re-attaches
 /// whenever the engine's identity changes, not only when it first appears.
-final class MPVPlayerViewController: UIViewController {
+final class MPVPlayerViewController: UIViewController, StationControlsHost {
     let viewModel: PlayerViewModel
     var onDismiss: () -> Void
     var onReadyForDisplay: (Bool) -> Void = { _ in }
@@ -55,6 +55,21 @@ final class MPVPlayerViewController: UIViewController {
     private var pendingSeekTarget: Double?
     /// Menu leaves once; a second press during the dismiss animation is ignored.
     private var hasExited = false
+
+    // Skip Intro/Credits and stations (`+Overlays`).
+    /// Today's Skip pill, as the Apple screen embeds it.
+    var skipVC: SkipButtonViewController?
+    /// The station's banner or mark over the picture.
+    var stationOverlayHost: UIHostingController<StationOverlay>?
+    /// Whether the pill is up and the one thing focus may land on.
+    var skipPillOwnsFocus = false
+    var canStepStation: () -> Bool = { false }
+    var onStationStep: (Int) -> Void = { _ in }
+    var onStationInfo: () -> Void = {}
+    var onStationPlayPause: () -> Void = {}
+    var onStationOptions: () -> Void = {}
+    var onStationExit: () -> Void = {}
+    var onStationGuide: () -> Void = {}
 
     // Touch-surface pan: which way it is going and how far it had moved.
     private enum PanAxis { case horizontal, vertical }
@@ -99,6 +114,7 @@ final class MPVPlayerViewController: UIViewController {
         barAnchor.addSubview(bar.view)
         bar.didMove(toParent: self)
         installTopRow()
+        installOverlays()
 
         panRecognizer.addTarget(self, action: #selector(handlePan(_:)))
         view.addGestureRecognizer(panRecognizer)
@@ -120,6 +136,7 @@ final class MPVPlayerViewController: UIViewController {
     /// Default focus is the transport bar; the top row while the state is there.
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if rowOwnsFocus, let topRowHost { return [topRowHost] }
+        if skipPillOwnsFocus, let skipVC { return [skipVC.view] }
         return [barAnchor]
     }
 
@@ -189,6 +206,9 @@ final class MPVPlayerViewController: UIViewController {
     func afterStateChange() {
         publish()
         restartIdle()
+        // Before the focus sync: the pill leaving or coming back changes
+        // who may take focus.
+        refreshOverlays()
         syncFocus()
     }
 
@@ -208,11 +228,16 @@ final class MPVPlayerViewController: UIViewController {
         case .seek(to: let target):
             seek(to: target)
         case .exit:
-            idleTask?.cancel()
-            guard !hasExited else { return }
-            hasExited = true
-            onDismiss()
+            exitOnce()
         }
+    }
+
+    /// Menu at the top level, or a station's Menu: whichever comes first.
+    func exitOnce() {
+        idleTask?.cancel()
+        guard !hasExited else { return }
+        hasExited = true
+        onDismiss()
     }
 
     private func seekBase() -> Double? {
@@ -259,11 +284,13 @@ final class MPVPlayerViewController: UIViewController {
     func refresh() {
         syncFromViewModel()
         if controls.level != .hidden { publish() }
+        refreshOverlays()
     }
 
     private func syncFromViewModel() {
         let duration = viewModel.playbackDurationSeconds() ?? 0
         controls.duration = duration.isFinite ? max(duration, 0) : 0
+        controls.stationsActive = viewModel.isWatchingStation
         if viewModel.engine?.state.time != nil { pendingSeekTarget = nil }
         if let position = pendingSeekTarget ?? viewModel.currentPlaybackSeconds(), position.isFinite {
             controls.position = position
@@ -308,19 +335,6 @@ final class MPVPlayerViewController: UIViewController {
 
     // MARK: Remote
 
-    private static func input(for type: UIPress.PressType) -> MPVControlsState.Input? {
-        switch type {
-        case .select: return .select
-        case .playPause: return .playPause
-        case .menu: return .menu
-        case .upArrow: return .up
-        case .downArrow: return .down
-        case .leftArrow: return .left
-        case .rightArrow: return .right
-        default: return nil
-        }
-    }
-
     /// Presses go to `send` unless the top row owns them (`takes`); those,
     /// and buttons this screen has no input for, continue up the chain, and
     /// so do their later phases, so a forwarded press is never left half
@@ -332,6 +346,8 @@ final class MPVPlayerViewController: UIViewController {
     /// and select; this screen keeps Menu (one level back) and down from a
     /// tab with no menu open (back to the bar).
     private func takes(_ input: MPVControlsState.Input) -> Bool {
+        // Select on the focused Skip pill is the pill's own (its button).
+        if input == .select, skipPillOwnsFocus { return false }
         guard case .topRow(let open) = controls.level else { return true }
         return input == .menu || (input == .down && open == nil)
     }
@@ -339,7 +355,7 @@ final class MPVPlayerViewController: UIViewController {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var rest = Set<UIPress>()
         for press in presses {
-            guard let input = Self.input(for: press.type), takes(input) else {
+            guard let input = MPVControlsState.Input(press: press.type), takes(input) else {
                 rest.insert(press)
                 continue
             }
@@ -389,6 +405,22 @@ final class MPVPlayerViewController: UIViewController {
             panAxis = nil
         default:
             panAxis = nil
+        }
+    }
+}
+
+extension MPVControlsState.Input {
+    /// The remote's buttons this screen has an input for.
+    init?(press type: UIPress.PressType) {
+        switch type {
+        case .select: self = .select
+        case .playPause: self = .playPause
+        case .menu: self = .menu
+        case .upArrow: self = .up
+        case .downArrow: self = .down
+        case .leftArrow: self = .left
+        case .rightArrow: self = .right
+        default: return nil
         }
     }
 }

@@ -72,7 +72,7 @@ extension MPVPlayerViewController {
             menuOpen = open != nil
         }
         topRowHost?.view.isUserInteractionEnabled = inRow
-        barAnchor.focusAllowed = !menuOpen
+        barAnchor.focusAllowed = !menuOpen && !skipPillOwnsFocus
         // The row's own focus engine moves between tabs and rows.
         panRecognizer.isEnabled = !inRow
         guard inRow != rowOwnsFocus else { return }

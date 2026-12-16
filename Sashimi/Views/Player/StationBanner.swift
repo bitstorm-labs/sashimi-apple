@@ -7,6 +7,20 @@ import UIKit
 final class StationStepRecognizer: UIGestureRecognizer {
     var delta = 0
     var shouldStep: () -> Bool = { false }
+    /// Runs with `delta` when the press is recognised.
+    private var onStep: (Int) -> Void = { _ in }
+
+    /// Its own target, so a host can wire it with a closure (protocol
+    /// extensions cannot hold `@objc` actions).
+    convenience init(onStep: @escaping (Int) -> Void) {
+        self.init(target: nil, action: nil)
+        self.onStep = onStep
+        addTarget(self, action: #selector(stepped))
+    }
+
+    @objc private func stepped() {
+        onStep(delta)
+    }
 
     // Recognised the moment the press begins. A tap recogniser waits for the
     // release, and AVKit's own recognisers cancelled it before then — the
@@ -40,7 +54,21 @@ final class StationSelectRecognizer: UIGestureRecognizer {
 
     private(set) var kind: Kind = .click
     var isActive: () -> Bool = { false }
+    /// Runs with the kind once the click or hold has ended.
+    private var onEnded: (Kind) -> Void = { _ in }
     private var holdTimer: DispatchWorkItem?
+
+    /// Its own target, as `StationStepRecognizer`.
+    convenience init(onEnded: @escaping (Kind) -> Void) {
+        self.init(target: nil, action: nil)
+        self.onEnded = onEnded
+        addTarget(self, action: #selector(changed))
+    }
+
+    @objc private func changed() {
+        guard state == .ended else { return }
+        onEnded(kind)
+    }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
         guard isActive(), presses.contains(where: { $0.type == .select }) else {
@@ -216,6 +244,47 @@ struct StationBannerView: View {
         .padding(.bottom, 48)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.black.opacity(0.4))
+    }
+}
+
+/// What a playing channel lays over its picture while the player's own
+/// controls are down: the banner when it is up, otherwise the station's
+/// mark. Shared by the Apple screen (`PlayerContentOverlay`) and the mpv
+/// screen.
+struct StationOverlay: View {
+    @ObservedObject var viewModel: PlayerViewModel
+    var controlsVisible: Bool
+
+    var body: some View {
+        ZStack {
+            if let banner = viewModel.stationBanner, !controlsVisible {
+                VStack {
+                    Spacer()
+                    StationBannerView(banner: banner)
+                        // Counted only while visible: hidden behind the transport
+                        // bar the task is cancelled and restarts when it hides.
+                        // A paused channel keeps its bar up — the picture is not
+                        // moving, and "paused, 4 min behind live" is the point.
+                        .task(id: banner.id) {
+                            guard !banner.isPaused else { return }
+                            try? await Task.sleep(nanoseconds: 6 * NSEC_PER_SEC)
+                            guard !Task.isCancelled else { return }
+                            viewModel.dismissStationBanner(banner.id)
+                        }
+                }
+                // The bottom-edge mirror of the top bar, which ignores the top
+                // inset for the same reason: a scrim stopping short of the edge.
+                .ignoresSafeArea(edges: .bottom)
+                .allowsHitTesting(false)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let mark = viewModel.stationMark, !controlsVisible {
+                StationMarkView(mark: mark)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.3), value: controlsVisible)
+        .animation(.easeInOut(duration: 0.35), value: viewModel.stationBanner)
     }
 }
 

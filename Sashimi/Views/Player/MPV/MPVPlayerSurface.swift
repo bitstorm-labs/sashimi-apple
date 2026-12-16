@@ -27,5 +27,8 @@ struct MPVPlayerSurface: UIViewControllerRepresentable {
         controller.onDismiss = onDismiss
         controller.onReadyForDisplay = onReadyForDisplay
         controller.show(engine: viewModel.engine, subtitles: viewModel.subtitleManager)
+        // The Skip pill and the station overlay follow the view model now,
+        // not on the next tick.
+        controller.refreshOverlays()
     }
 }
