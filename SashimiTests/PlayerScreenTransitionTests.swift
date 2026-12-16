@@ -62,7 +62,7 @@ final class PlayerScreenTransitionTests: XCTestCase {
             isLoading: viewModel.isLoading,
             hasError: viewModel.error != nil || viewModel.errorMessage != nil,
             hasEpisodeUpNext: viewModel.episodeUpNext != nil,
-            hasPlayer: viewModel.player != nil
+            hasPlayer: viewModel.hasActivePlayback
         )
     }
 
@@ -194,6 +194,16 @@ final class PlayerScreenTransitionTests: XCTestCase {
                        "a stream with no picture is not covered for good")
         XCTAssertFalse(PlayerScreenPhase.coversPlayer(phase: .upNext, isReadyForDisplay: false, gaveUp: false))
         XCTAssertFalse(PlayerScreenPhase.coversPlayer(phase: .error, isReadyForDisplay: false, gaveUp: false))
+    }
+
+    func testSurfaceFollowsTheEngine() {
+        XCTAssertEqual(PlayerSurfaceKind.resolve(engine: nil, hasAVPlayer: true), .apple)
+        XCTAssertEqual(PlayerSurfaceKind.resolve(engine: FakePlaybackEngine(kind: .mpv), hasAVPlayer: false), .mpv)
+        XCTAssertNil(PlayerSurfaceKind.resolve(engine: nil, hasAVPlayer: false))
+    }
+
+    func testPhaseIsPlayingWithAnEngineAndNoAVPlayer() {
+        XCTAssertEqual(PlayerScreenPhase.resolve(isLoading: false, hasError: false, hasEpisodeUpNext: false, hasPlayer: true), .playing)
     }
 }
 

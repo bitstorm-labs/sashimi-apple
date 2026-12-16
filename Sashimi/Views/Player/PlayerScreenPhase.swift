@@ -48,3 +48,18 @@ enum PlayerScreenPhase: Equatable {
         return true
     }
 }
+
+/// Which picture the `.playing` phase draws: today's Apple player screen
+/// around an `AVPlayer`, or the mpv surface while an engine plays. Follows
+/// `viewModel.engine`, which turns nil on an AVPlayer fallback before the
+/// fallback's `AVPlayer` exists, so the two never show at once.
+enum PlayerSurfaceKind: Equatable {
+    case apple
+    case mpv
+
+    @MainActor
+    static func resolve(engine: (any PlaybackEngine)?, hasAVPlayer: Bool) -> PlayerSurfaceKind? {
+        if engine != nil { return .mpv }
+        return hasAVPlayer ? .apple : nil
+    }
+}
