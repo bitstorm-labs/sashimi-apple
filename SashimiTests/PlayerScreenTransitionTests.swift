@@ -67,6 +67,8 @@ final class PlayerScreenTransitionTests: XCTestCase {
     /// because `loadMedia` dropped the player and only set `isLoading` after
     /// that request came back.
     func testStartingTheNextEpisodeFromUpNextNeverLeavesTheScreenEmpty() async throws {
+        // AVPlayer's screen: with Automatic the default, mpv would play it.
+        setPlayerEngine(.apple)
         SlowStubServer.routes["/Users/\(user)/Items/e2"] = (200, episodeJSON("e2", index: 2))
         SlowStubServer.routes["/Items/e2/PlaybackInfo"] = (200,
             "{\"MediaSources\":[{\"Id\":\"e2\",\"Container\":\"mp4\",\"SupportsDirectPlay\":true}],\"PlaySessionId\":\"ps2\"}")

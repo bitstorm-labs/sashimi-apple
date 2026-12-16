@@ -379,6 +379,8 @@ extension PlexInStreamSubtitleTests {
     /// is no reason to ask again. Each pick used to send the PUT and the
     /// decision twice.
     func testPlexAsksForTheTracksOnce() async throws {
+        // AVPlayer's path: with Automatic the default, mpv would play it.
+        setPlayerEngine(.apple)
         var source = try plexSource(embeddedOnly: true)
         source.appliedSubtitleStreamIndex = 442_532
         let fake = FakeMediaServerClient(kind: .plex)
