@@ -44,6 +44,7 @@ final class MPVEngine: PlaybackEngine {
     }
 
     func attach(to container: UIView) {
+        guard !isStopped else { return }
         host.frame = container.bounds
         host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(host)
@@ -57,7 +58,7 @@ final class MPVEngine: PlaybackEngine {
         if !core.isReady { fresh.failure = .loadFailed("mpv failed to initialize") }
         subject.send(fresh)
         var args = ["loadfile", url.absoluteString, "replace", "-1"]
-        if startPosition > 0 { args.append("start=\(startPosition)") }
+        if startPosition > 0 { args.append("start=" + String(format: "%.3f", startPosition)) }
         let headerLines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
         core.load(args, headers: headerLines)
     }

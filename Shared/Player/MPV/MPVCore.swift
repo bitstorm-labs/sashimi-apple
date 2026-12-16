@@ -51,8 +51,9 @@ final class MPVCore: @unchecked Sendable {
             mpv_set_option_string(handle, key, value)
         }
         guard mpv_initialize(handle) >= 0 else {
-            mpv_terminate_destroy(handle)
             isReady = false
+            // Destroying can block; never on the main thread.
+            queue.async { mpv_terminate_destroy(handle) }
             return
         }
         for (name, format) in Self.observed {
@@ -140,9 +141,6 @@ final class MPVCore: @unchecked Sendable {
         while let event = mpv_wait_event(handle, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             if event.event_id == MPV_EVENT_START_FILE {
                 awaitingStart = false
-                // `pause` is global and isn't re-sent per file, but the
-                // engine's state was reset on load.
-                events.append(.pause(readFlag("pause")))
                 continue
             }
             guard !awaitingStart else { continue }
@@ -162,14 +160,16 @@ final class MPVCore: @unchecked Sendable {
             if mapped == .seeking(false) { return [mapped, .timePos(readDouble("time-pos"))] }
             return [mapped]
         case MPV_EVENT_FILE_LOADED:
-            return [.fileLoaded]
+            // The engine's state was reset on load, and mpv doesn't re-send a
+            // property whose value matches the last one it delivered (pause,
+            // or the same track list on the next episode), so read them all.
+            return [.fileLoaded] + snapshot()
         case MPV_EVENT_PLAYBACK_RESTART:
             return [.playbackRestart, .timePos(readDouble("time-pos"))]
         case MPV_EVENT_END_FILE:
             guard let data = event.data else { return [] }
             let info = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
-            let failed = info.reason == MPV_END_FILE_REASON_ERROR
-            return [.endFile(error: failed ? Self.errorString(info.error) : nil)]
+            return Self.endFileEvent(reason: info.reason, error: info.error).map { [$0] } ?? []
         default:
             return []
         }
@@ -181,14 +181,33 @@ final class MPVCore: @unchecked Sendable {
         return mpv_get_property(handle, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : nil
     }
 
-    /// False when the property can't be read.
-    private func readFlag(_ name: String) -> Bool {
-        guard let handle else { return false }
-        var value: Int32 = 0
-        return mpv_get_property(handle, name, MPV_FORMAT_FLAG, &value) >= 0 && value != 0
+    /// Every observed property, read now and decoded like a change event.
+    private func snapshot() -> [MPVEvent] {
+        Self.observed.compactMap { name, format in Self.event(name: name, value: read(name, format)) }
     }
 
-    private static func errorString(_ code: Int32) -> String {
+    private func read(_ name: String, _ format: mpv_format) -> MPVPropertyValue {
+        guard let handle else { return .none }
+        switch format {
+        case MPV_FORMAT_DOUBLE:
+            var value = 0.0
+            return mpv_get_property(handle, name, format, &value) >= 0 ? .double(value) : .none
+        case MPV_FORMAT_FLAG:
+            var value: Int32 = 0
+            return mpv_get_property(handle, name, format, &value) >= 0 ? .flag(value != 0) : .none
+        case MPV_FORMAT_INT64:
+            var value: Int64 = 0
+            return mpv_get_property(handle, name, format, &value) >= 0 ? .int64(value) : .none
+        case MPV_FORMAT_STRING:
+            guard let cString = mpv_get_property_string(handle, name) else { return .none }
+            defer { mpv_free(cString) }
+            return .string(String(cString: cString))
+        default:
+            return .none
+        }
+    }
+
+    static func errorString(_ code: Int32) -> String {
         guard let cString = mpv_error_string(code) else { return "mpv error \(code)" }
         return String(cString: cString)
     }
@@ -196,36 +215,73 @@ final class MPVCore: @unchecked Sendable {
 
 // MARK: Property decoding
 
+/// One property payload, read as the type its `mpv_format` names.
+enum MPVPropertyValue: Equatable {
+    case none, double(Double), flag(Bool), int64(Int64), string(String)
+
+    /// The payload when it has this type, else nil (or false).
+    var double: Double? { if case .double(let number) = self { return number }; return nil }
+    var flag: Bool { if case .flag(let on) = self { return on }; return false }
+    var int64: Int64? { if case .int64(let number) = self { return number }; return nil }
+    var string: String? { if case .string(let text) = self { return text }; return nil }
+}
+
 extension MPVCore {
-    /// Maps one observed property change to an `MPVEvent`. A property that is
-    /// unavailable (format `NONE`, e.g. `duration` before a file) maps to its
-    /// "unknown" value.
+    /// Maps one observed property change to an `MPVEvent`. The payload is
+    /// read only as the type `format` says (a DOUBLE read as a `char *`
+    /// crashes). An unavailable property (format `NONE`, e.g. `duration`
+    /// before a file) or a mismatched format maps to its "unknown" value.
     static func decode(_ property: mpv_event_property) -> MPVEvent? {
-        let name = String(cString: property.name)
-        let data = property.format == MPV_FORMAT_NONE ? nil : property.data
-        let double = data.map { $0.load(as: Double.self) }
-        let flag = data.map { $0.load(as: Int32.self) != 0 } ?? false
-        let string = data.flatMap { $0.load(as: UnsafePointer<CChar>?.self) }.map { String(cString: $0) }
-        switch name {
-        case "time-pos": return .timePos(double)
-        case "duration": return .duration(double)
-        case "pause": return .pause(flag)
-        case "paused-for-cache": return .pausedForCache(flag)
-        case "seeking": return .seeking(flag)
-        case "eof-reached": return .eofReached(flag)
-        case "track-list": return .trackList(string ?? "[]")
-        case "chapter-list": return .chapterList(string ?? "[]")
-        case "aid": return .aid(string.flatMap { Int($0) })
-        case "sid": return .sid(string.flatMap { Int($0) })
-        case "video-params": return videoParams(fromJSON: string)
-        case "container-fps": return .fps(double)
-        case "hwdec-current": return .hwdecCurrent(string)
-        case "frame-drop-count": return .frameDropCount(Int(data.map { $0.load(as: Int64.self) } ?? 0))
+        event(name: String(cString: property.name), value: value(format: property.format, data: property.data))
+    }
+
+    static func value(format: mpv_format, data: UnsafeMutableRawPointer?) -> MPVPropertyValue {
+        guard let data else { return .none }
+        switch format {
+        case MPV_FORMAT_DOUBLE: return .double(data.load(as: Double.self))
+        case MPV_FORMAT_FLAG: return .flag(data.load(as: Int32.self) != 0)
+        case MPV_FORMAT_INT64: return .int64(data.load(as: Int64.self))
+        case MPV_FORMAT_STRING:
+            guard let cString = data.load(as: UnsafePointer<CChar>?.self) else { return .none }
+            return .string(String(cString: cString))
+        default: return .none
+        }
+    }
+
+    static func event(name: String, value: MPVPropertyValue) -> MPVEvent? {
+        propertyEvents[name]?(value)
+    }
+
+    private static let propertyEvents: [String: (MPVPropertyValue) -> MPVEvent?] = [
+        "time-pos": { .timePos($0.double) },
+        "duration": { .duration($0.double) },
+        "pause": { .pause($0.flag) },
+        "paused-for-cache": { .pausedForCache($0.flag) },
+        "seeking": { .seeking($0.flag) },
+        "eof-reached": { .eofReached($0.flag) },
+        "track-list": { .trackList($0.string ?? "[]") },
+        "chapter-list": { .chapterList($0.string ?? "[]") },
+        "aid": { .aid($0.string.flatMap { Int($0) }) },
+        "sid": { .sid($0.string.flatMap { Int($0) }) },
+        "video-params": { videoParams(fromJSON: $0.string) },
+        "container-fps": { .fps($0.double) },
+        "hwdec-current": { .hwdecCurrent($0.string) },
+        "frame-drop-count": { .frameDropCount($0.int64.map { Int($0) } ?? 0) },
+    ]
+
+    /// EOF and STOP end a file normally and ERROR carries mpv's message. QUIT
+    /// (the core shutting down) and REDIRECT (a playlist/redirect expanding
+    /// into new entries) neither finish nor fail the item, so they map to
+    /// nothing.
+    static func endFileEvent(reason: mpv_end_file_reason, error: Int32) -> MPVEvent? {
+        switch reason {
+        case MPV_END_FILE_REASON_ERROR: return .endFile(error: errorString(error))
+        case MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_STOP: return .endFile(error: nil)
         default: return nil
         }
     }
 
-    private static func videoParams(fromJSON json: String?) -> MPVEvent? {
+    static func videoParams(fromJSON json: String?) -> MPVEvent? {
         guard let json, let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let width = object["w"] as? Int, let height = object["h"] as? Int else { return nil }
