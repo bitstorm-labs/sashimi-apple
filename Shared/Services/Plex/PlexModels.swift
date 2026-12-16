@@ -256,6 +256,8 @@ struct PlexStream: Decodable, Sendable {
     let doviBLCompatID: Int?
     let key: String?
     let profile: String?
+    /// Decision responses only: "directplay", "copy" or "transcode".
+    let decision: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, streamType, codec, languageCode, displayTitle, extendedDisplayTitle, title
@@ -264,7 +266,7 @@ struct PlexStream: Decodable, Sendable {
         case doviPresent = "DOVIPresent"
         case doviProfile = "DOVIProfile"
         case doviBLCompatID = "DOVIBLCompatID"
-        case key, profile
+        case key, profile, decision
     }
 
     init(from decoder: Decoder) throws {
@@ -289,6 +291,7 @@ struct PlexStream: Decodable, Sendable {
         doviBLCompatID = c.lossyInt(.doviBLCompatID)
         key = c.lossyString(.key)
         profile = c.lossyString(.profile)
+        decision = c.lossyString(.decision)
     }
 }
 
@@ -495,7 +498,8 @@ struct PlexDecision: Decodable, Sendable {
 
 // MARK: - Lenient decoding
 
-private extension KeyedDecodingContainer {
+/// Shared by the Plex model files (PlexSessionModels.swift).
+extension KeyedDecodingContainer {
     /// A string, or a number written as one (`"12"` and `12` both give "12").
     func lossyString(_ key: Key) -> String? {
         if let value = try? decodeIfPresent(String.self, forKey: key) { return value }

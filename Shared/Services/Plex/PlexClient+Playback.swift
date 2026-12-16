@@ -191,6 +191,9 @@ extension PlexClient {
         let decision = try await decide(query: query, playSessionId: playSessionId)
         let partDecision = decision.metadata?.first?.media?.first?.parts?.first?.decision
         let directPlay = askDirectPlay && partDecision == "directplay"
+        currentPlay = PlexCurrentPlay(
+            playSessionId: playSessionId, itemId: itemId, directPlay: directPlay, decision: decision
+        )
 
         var result = MediaSourceInfo(
             id: source.id,
@@ -339,6 +342,7 @@ extension PlexClient {
     /// lands, because that report now runs without being awaited (it must
     /// not hold up the rebuild), so the stop can't wait on its outcome.
     func stopActiveEncoding(playSessionId: String) async throws {
+        endCurrentPlay(playSessionId)
         let path = "\(Self.transcodePath)/stop"
         let (_, status) = try await send(path, query: [("session", playSessionId)])
         guard (200..<300).contains(status) || status == 404 else {
@@ -369,8 +373,6 @@ extension PlexClient {
         let parts = mediaSourceId.flatMap { partCache[$0] }.map { [$0] } ?? Array(partCache.values)
         return parts.lazy.compactMap { $0.streams.first { $0.type == "Subtitle" && $0.index == streamId } }.first
     }
-
-    func getOwnSession() async throws -> SessionInfoDto? { nil }
 
     /// No measurement and no Auto cap: adaptive Auto stays Jellyfin-only
     /// (ruling F8), so callers must not read `cap` as a limit on Plex.

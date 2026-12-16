@@ -69,6 +69,7 @@ extension PlexClient {
     /// The stopped timeline. What it changed on the server is checked by
     /// `confirmPlaybackStopped`, which the delivery runs (and retries) after it.
     func reportPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
+        if let playSessionId { endCurrentPlay(playSessionId) }
         try await sendTimeline(itemId: itemId, ticks: positionTicks, state: "stopped", sessionId: playSessionId, throttled: false)
     }
 
