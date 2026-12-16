@@ -197,6 +197,15 @@ enum PlexTranslator {
         }
     }
 
+    /// Plex writes "name (details)". A track whose name is blank comes as
+    /// " (English EAC3 5.1)": show the details alone.
+    static func trackTitle(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("("), trimmed.hasSuffix(")"),
+              !trimmed.dropFirst().contains("(") else { return trimmed }
+        return String(trimmed.dropFirst().dropLast())
+    }
+
     /// `index` is the Plex stream id: what `PUT /library/parts/{id}` takes to
     /// pick a track. External subtitles carry their fetch path in `deliveryUrl`.
     static func stream(_ s: PlexStream) -> MediaStream {
@@ -212,7 +221,7 @@ enum PlexTranslator {
             type: type,
             codec: s.codec,
             language: s.languageCode,
-            displayTitle: s.extendedDisplayTitle ?? s.displayTitle,
+            displayTitle: (s.extendedDisplayTitle ?? s.displayTitle).map(trackTitle),
             title: s.title,
             height: s.height,
             width: s.width,
