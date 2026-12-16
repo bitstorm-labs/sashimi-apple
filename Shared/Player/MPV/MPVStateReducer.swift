@@ -65,10 +65,11 @@ enum MPVStateReducer {
             next.selectedSubtitleTrackID = id
         case .videoParams(let width, let height, let gamma, let primaries):
             next.videoInfo = EngineVideoInfo(width: width, height: height, transfer: gamma,
-                                             primaries: primaries, fps: state.videoInfo?.fps)
+                                             primaries: primaries, fps: state.reportedFPS)
         case .fps(let fps):
-            // Dropped when it arrives before the first video params; mpv
-            // publishes the params first in practice.
+            // Kept in `reportedFPS` so a frame rate that arrives before the
+            // first video params is not lost.
+            next.reportedFPS = fps
             if let info = state.videoInfo {
                 next.videoInfo = EngineVideoInfo(width: info.width, height: info.height,
                                                  transfer: info.transfer, primaries: info.primaries, fps: fps)

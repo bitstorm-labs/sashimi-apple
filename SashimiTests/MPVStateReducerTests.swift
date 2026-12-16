@@ -61,10 +61,10 @@ final class MPVStateReducerTests: XCTestCase {
         XCTAssertEqual(s.time, 12)
     }
 
-    func testPauseAndBufferingAndSeekingFlags() {
+    func testPauseAndPausedForCacheFlags() {
         var s = reduce([.pause(false)])
         XCTAssertTrue(s.isPlaying)
-        XCTAssertTrue(s.isPaused == false)
+        XCTAssertFalse(s.isPaused)
         s = reduce([.pause(true), .pausedForCache(true)], from: s)
         XCTAssertFalse(s.isPlaying)
         XCTAssertTrue(s.isBuffering)
@@ -126,6 +126,12 @@ final class MPVStateReducerTests: XCTestCase {
                                                     primaries: "bt.2020", fps: 23.976))
         let again = reduce([.videoParams(width: 1920, height: 1080, gamma: nil, primaries: nil)], from: s)
         XCTAssertEqual(again.videoInfo?.fps, 23.976, "new params keep the known frame rate")
+    }
+
+    func testFpsBeforeVideoParamsIsKept() {
+        let s = reduce([.fps(23.976), .videoParams(width: 1920, height: 1080, gamma: nil, primaries: nil)])
+        XCTAssertEqual(s.videoInfo?.fps, 23.976)
+        XCTAssertEqual(s.videoInfo?.width, 1920)
     }
 
     func testChapterListEvent() {

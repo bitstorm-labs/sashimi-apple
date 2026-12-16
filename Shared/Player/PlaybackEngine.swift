@@ -42,6 +42,9 @@ struct PlaybackEngineState: Equatable {
     var selectedAudioTrackID: Int?
     var selectedSubtitleTrackID: Int?
     var videoInfo: EngineVideoInfo?
+    /// mpv's frame rate, held apart from `videoInfo` because it can be
+    /// reported before the video params exist.
+    var reportedFPS: Double?
     var chapters: [EngineChapter] = []
     /// mpv `hwdec-current`.
     var decodePath: String?
