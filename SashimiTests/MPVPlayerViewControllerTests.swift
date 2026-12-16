@@ -203,4 +203,42 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         host.show(engine: engine, subtitles: vm.subtitleManager)
         XCTAssertEqual(engine.viewModes, [.stretch])
     }
+
+    /// Two selects on Episodes while its season loads leave it open.
+    func testEpisodesSelectedTwiceWhileLoadingStaysOpen() async throws {
+        let episodes = try (1...2).map { index in
+            try JSONDecoder().decode(BaseItemDto.self, from: Data(#"""
+                {"Id":"episode-\#(index)","Name":"E\#(index)","Type":"Episode","SeasonId":"season-1","IndexNumber":\#(index)}
+                """#.utf8))
+        }
+        vm = PlayerViewModel(
+            client: JellyfinClient(),
+            navigationClient: SeasonClient(episodes: episodes),
+            reporter: ChannelPlaybackReporter()
+        )
+        vm.engine = engine
+        vm.currentItem = episodes[0]
+        let host = host()
+        host.send(.select)
+        host.send(.up)
+        host.openTab(.episodes)
+        host.openTab(.episodes)
+        for _ in 0..<200 where host.controlsLevel != .topRow(open: .episodes) || vm.seasonEpisodes.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(host.controlsLevel, .topRow(open: .episodes))
+        XCTAssertEqual(host.topRow.rows.map(\.id), ["episode-1", "episode-2"])
+    }
+}
+
+private actor SeasonClient: PlayerEpisodeNavigationClient {
+    let episodes: [BaseItemDto]
+    init(episodes: [BaseItemDto]) { self.episodes = episodes }
+
+    func getPlayerItems(parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int) async throws -> ItemsResponse {
+        // Slow enough that the second select lands mid-load.
+        try await Task.sleep(for: .milliseconds(50))
+        return ItemsResponse(items: episodes, totalRecordCount: episodes.count)
+    }
 }

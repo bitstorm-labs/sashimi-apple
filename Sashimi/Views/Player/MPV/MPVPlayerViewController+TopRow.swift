@@ -32,8 +32,11 @@ extension MPVPlayerViewController {
         if tab == .episodes, needsSeasonEpisodes {
             Task { [weak self] in
                 await self?.viewModel.loadSeasonEpisodes()
+                // Opens rather than toggles: a second select made while the
+                // season loaded must not close what the first one opens.
                 guard let self, case .topRow = self.controls.level, !self.needsSeasonEpisodes else { return }
-                self.openTab(tab)
+                self.controls.openMenu(tab)
+                self.afterStateChange()
             }
             return
         }

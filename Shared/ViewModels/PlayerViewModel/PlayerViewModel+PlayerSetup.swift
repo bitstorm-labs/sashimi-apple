@@ -30,12 +30,9 @@ extension PlayerViewModel {
         // "Original" (mpv's Quality menu) is the file as it is: no cap at
         // all, not even Settings', direct play forced, and none of Auto's
         // bandwidth wait or constrained retry. An explicit override (a
-        // recovery step-down) still wins. Only ever true on mpv (above).
-        let playsOriginal = maxBitrate == nil && maxWidth == nil && selectedQuality == .original
-        let effectiveBitrate = playsOriginal ? nil : PlaybackSelection.effectiveMaxBitrate(
-            sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
-            settingsMaxBitrate: playbackSettings.maxBitrate
-        )
+        // recovery step-down) still wins. Only ever true on mpv (above);
+        // recomputed if the engine is re-decided below.
+        var (playsOriginal, effectiveBitrate) = requestCaps(maxBitrate: maxBitrate, maxWidth: maxWidth)
         // Read per request: an engine redecided to AVPlayer drops Original.
         var forcesDirectPlay: Bool { playbackSettings.forceDirectPlay || (playsOriginal && engine == .mpv) }
         // The session tier's width travels with its bitrate (the next episode
@@ -52,7 +49,7 @@ extension PlayerViewModel {
         // renegotiation) is Jellyfin-only. On Plex, Auto sends no cap and
         // Plex's own decision call picks the stream.
         let adaptiveQuality = client.capabilities.adaptiveQuality
-        let autoCapApplies = adaptiveQuality && !playsOriginal
+        var autoCapApplies = adaptiveQuality && !playsOriginal
         if effectiveBitrate == nil, autoCapApplies {
             // Auto on a remote server whose probe hasn't landed: wait briefly
             // rather than lock the session to the unmeasured default. A later
@@ -123,7 +120,12 @@ extension PlayerViewModel {
                 PlayerDiagnostics.field("to", redecided.rawValue)
             ])
             engine = redecided
+            // Re-decided off mpv, Original became Auto: ask with Auto's
+            // caps (Settings, the measured cap, the constrained retry), not
+            // the uncapped request Original made.
             leaveOriginalQuality(unlessOn: engine)
+            (playsOriginal, effectiveBitrate) = requestCaps(maxBitrate: maxBitrate, maxWidth: maxWidth)
+            autoCapApplies = adaptiveQuality && !playsOriginal
             tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
             playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
             try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
@@ -435,6 +437,17 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("reason", reason)
         ])
         selectedQuality = .auto
+    }
+
+    /// The bitrate cap a request carries, and whether it plays Original
+    /// (no cap at all). Otherwise: the explicit override, the session tier,
+    /// then the Settings cap.
+    func requestCaps(maxBitrate: Int?, maxWidth: Int?) -> (playsOriginal: Bool, bitrate: Int?) {
+        if maxBitrate == nil, maxWidth == nil, selectedQuality == .original { return (true, nil) }
+        return (false, PlaybackSelection.effectiveMaxBitrate(
+            sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
+            settingsMaxBitrate: playbackSettings.maxBitrate
+        ))
     }
 
     func leaveOriginalQuality(unlessOn engine: PlaybackEngineKind) {
