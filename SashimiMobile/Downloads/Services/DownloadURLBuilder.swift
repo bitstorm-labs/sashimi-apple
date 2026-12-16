@@ -16,16 +16,18 @@ enum DownloadURLBuilder {
     // MARK: - Authorization
 
     /// Wraps a download URL in a URLRequest that carries the access token in
-    /// the X-Emby-Token header instead of an api_key query parameter, so the
-    /// token doesn't end up in server/proxy logs. Background download tasks
-    /// created from a URLRequest keep their headers across app relaunches,
-    /// so resumed downloads stay authenticated.
+    /// the `Authorization: MediaBrowser Token="…"` header instead of an
+    /// api_key query parameter, so the token doesn't end up in server/proxy
+    /// logs. Not `X-Emby-Token`: Jellyfin 12 answers that legacy header with
+    /// 401 on every authorized route (the stream and `/Download` included).
+    /// Background download tasks created from a URLRequest keep their
+    /// headers across app relaunches, so resumed downloads stay authenticated.
     static func authorizedRequest(for url: URL, accessToken: String? = nil) -> URLRequest? {
         guard let accessToken = accessToken ?? KeychainHelper.get(forKey: "accessToken") else {
             return nil
         }
         var request = URLRequest(url: url)
-        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        request.setValue("MediaBrowser Token=\"\(accessToken)\"", forHTTPHeaderField: "Authorization")
         return request
     }
 
