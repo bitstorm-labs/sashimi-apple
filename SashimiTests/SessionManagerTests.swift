@@ -198,6 +198,49 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), lastActive.id)
     }
 
+    /// #958 re-review: an intent opened the app (.foreground(.immediate)).
+    /// The root view claims the session while the intent's move onto the
+    /// default server is still activating: the app must end on the last
+    /// active server, not on the default the move publishes afterwards.
+    @MainActor
+    func testAppClaimingDuringTheIntentsMoveEndsOnLastActiveServer() async throws {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        let intent = Task { await manager.restoreSessionForIntent() }
+        let deadline = Date().addingTimeInterval(5)
+        while manager.intentMoveTask == nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(manager.intentMoveTask, "the intent's move is in flight")
+
+        await manager.restoreSessionForApp()
+        await intent.value
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+        await awaitBandwidthMeasurement(for: lastActive.url)
+
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), lastActive.id)
+        XCTAssertNil(manager.reauthServer)
+    }
+
+    /// A cold intent activates only the default server when the last active
+    /// one has no credential: launch already fell back to the default.
+    @MainActor
+    func testColdIntentWithLastActiveWithoutCredentialStaysOnDefault() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+        _ = KeychainHelper.delete(forKey: "accessToken.\(lastActive.id)")
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSessionForIntent()
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+
+        XCTAssertEqual(manager.activeServerId, defaultServer.id)
+        XCTAssertNil(manager.intentMoveTask)
+        XCTAssertNil(manager.reauthServer)
+    }
+
     /// A session the app is showing is left alone: Siri doesn't switch it.
     @MainActor
     func testIntentLeavesTheAppsWarmSessionAlone() async {

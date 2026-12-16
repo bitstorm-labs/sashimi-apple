@@ -344,3 +344,23 @@ extension ServerSwitcherTests {
         XCTAssertEqual(session.servers.count, 2)
     }
 }
+
+extension ServerSwitcherTests {
+    /// Offline: focus on the avatar must not ask plex.tv every time.
+    func testWarmBacksOffForHalfAMinuteAfterAFailure() async {
+        let account = FakePlexAccount(token: "account-token")
+        account.serversResult = .failure(PlexError.decoding)
+        let model = ServerSwitcherModel(account: account, session: manager())
+        var now = Date(timeIntervalSince1970: 1_000)
+        model.now = { now }
+
+        await model.warm()
+        await model.warm()
+        XCTAssertEqual(account.serverLookups, 1)
+        now = now.addingTimeInterval(31)
+        await model.warm()
+        XCTAssertEqual(account.serverLookups, 2)
+        await model.refresh()
+        XCTAssertEqual(account.serverLookups, 3, "opening the switcher still asks")
+    }
+}

@@ -304,6 +304,9 @@ final class SessionManager: ObservableObject {
     /// never showed: the server the app reopens next is still this one, so
     /// it is what gets saved as active.
     private var intentHeldLastActiveServerId: String?
+    /// The intent's move onto the default server while it runs; the app's
+    /// root awaits it before deciding which server to show. Tests await it.
+    private(set) var intentMoveTask: Task<Void, Never>?
     /// The server currently configured in JellyfinClient.shared. This is
     /// deliberately separate from activeServerId because a detail route can
     /// temporarily use another saved server without changing app chrome.
@@ -576,24 +579,29 @@ final class SessionManager: ObservableObject {
     func restoreSessionForApp() async {
         sessionShownInApp = true
         await restoreSession()
+        // An intent's move onto the default server may be mid-activation.
+        await intentMoveTask?.value
         guard let heldID = intentHeldLastActiveServerId,
               let held = servers.first(where: { $0.id == heldID }), token(for: held) != nil else {
             intentHeldLastActiveServerId = nil
             return
         }
+        let defaultID = defaultServerId
         await switchServer(to: heldID)
+        if reauthServer?.id == defaultID { reauthServer = nil }
     }
 
     /// App Intents may run before SwiftUI's root view exists. Siri and
-    /// Shortcuts use the default server (#958): a cold start restores it, and
-    /// a launch restore found in flight (the singleton starts one as it is
-    /// created) is moved onto it, without changing which server the app
-    /// reopens. A session the app is showing is left alone.
+    /// Shortcuts use the default server (#958): once the launch restore is
+    /// done (the singleton starts it as it is created, so one path covers
+    /// every start), a session it put on the last active server is moved
+    /// onto the default, without changing which server the app reopens. A
+    /// session the app is showing is left alone.
     func restoreSessionForIntent() async {
         if let sessionRestoreTask {
             await sessionRestoreTask.value
         } else if !hasCompletedInitialRestore {
-            beginSessionRestore(forIntent: true)
+            beginSessionRestore()
             await sessionRestoreTask?.value
         }
         await moveIntentSessionToDefaultServer()
@@ -602,26 +610,40 @@ final class SessionManager: ObservableObject {
     /// Only for a session no one has seen yet that launch put on the last
     /// active server; the default server must have a credential.
     private func moveIntentSessionToDefaultServer() async {
+        if let intentMoveTask {
+            await intentMoveTask.value
+            return
+        }
         guard !sessionShownInApp, reopenedLastActiveAtLaunch, let lastActiveID = activeServerId,
               let server = defaultServer, server.id != lastActiveID,
               let token = token(for: server) else { return }
-        await activateSaved(server, token: token)
-        activeServerId = server.id
+        // Held before the activation suspends: the app's root may claim the
+        // session meanwhile, and it reads this to go back.
         intentHeldLastActiveServerId = lastActiveID
-        if server.kind == .plex { startPlexLaunchReresolve(serverID: server.id) }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.activateSaved(server, token: token)
+            let held = self.intentHeldLastActiveServerId
+            self.activeServerId = server.id
+            self.intentHeldLastActiveServerId = held
+            if server.kind == .plex { self.startPlexLaunchReresolve(serverID: server.id) }
+        }
+        intentMoveTask = task
+        await task.value
+        intentMoveTask = nil
     }
 
-    private func beginSessionRestore(forIntent: Bool = false) {
+    private func beginSessionRestore() {
         guard sessionRestoreTask == nil else { return }
 
         sessionRestoreTask = Task { @MainActor [weak self] in
-            await self?.performRestoreSession(forIntent: forIntent)
+            await self?.performRestoreSession()
             self?.hasCompletedInitialRestore = true
             self?.sessionRestoreTask = nil
         }
     }
 
-    private func performRestoreSession(forIntent: Bool = false) async {
+    private func performRestoreSession() async {
         loadServers()
 
         // Migrate the legacy single-server session into the list once.
@@ -631,8 +653,7 @@ final class SessionManager: ObservableObject {
 
         var persistenceChanged = ensureDefaultServer()
 
-        let lastActiveID = activeServerId
-        guard let server = forIntent ? defaultServer : launchServer() else {
+        guard let server = launchServer() else {
             if activeServerId != nil {
                 activeServerId = nil
                 persistenceChanged = true
@@ -646,10 +667,6 @@ final class SessionManager: ObservableObject {
         if activeServerId != server.id {
             activeServerId = server.id
             persistenceChanged = true
-        }
-        if forIntent, let lastActiveID, lastActiveID != server.id,
-           servers.contains(where: { $0.id == lastActiveID }) {
-            intentHeldLastActiveServerId = lastActiveID
         }
         if persistenceChanged {
             saveServers()
@@ -676,7 +693,7 @@ final class SessionManager: ObservableObject {
             return
         }
         reauthServer = nil
-        reopenedLastActiveAtLaunch = !forIntent && server.id != defaultServerId
+        reopenedLastActiveAtLaunch = server.id != defaultServerId
         await activateSaved(server, token: token)
         if server.kind == .plex { startPlexLaunchReresolve(serverID: server.id) }
     }
