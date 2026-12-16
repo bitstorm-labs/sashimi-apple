@@ -174,13 +174,23 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
     }
 
-    /// Info lists nothing yet: picking it opens no empty panel.
-    func testTabWithNoRowsOpensNothing() {
+    /// Info has no rows but opens its panel (title and stream details);
+    /// Menu closes it back to the tab, and the next Menu leaves the row.
+    func testInfoOpensItsPanelAndMenuStepsBack() throws {
+        vm.currentItem = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Dune","Type":"Movie"}"#.utf8))
         let host = host()
         host.send(.select)
         host.send(.up)
         host.openTab(.info)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: .info))
+        XCTAssertEqual(host.topRow.info?.title, "Dune")
+        XCTAssertEqual(host.topRow.info?.rows.first?.value, "mpv")
+        XCTAssertEqual(host.topRow.rows, [])
+        host.send(.menu)
         XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+        XCTAssertNil(host.topRow.info)
+        host.send(.menu)
+        XCTAssertEqual(host.controlsLevel, .bar)
     }
 
     /// Arrows on the top row move focus between tabs; they must not skip.

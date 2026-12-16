@@ -76,6 +76,12 @@ enum MPVMenuContent {
         }
     }
 
+    /// Whether selecting `tab` opens a panel: Info always (its panel shows
+    /// the title and stream, nothing to pick), the others when they list rows.
+    @MainActor static func hasContent(_ tab: MPVMenuTab, viewModel: PlayerViewModel, viewModes: VideoViewModeStore) -> Bool {
+        tab == .info || !rows(for: tab, viewModel: viewModel, viewModes: viewModes).isEmpty
+    }
+
     /// A section break drawn above `row`: nil for none, "" for a plain gap,
     /// else the section's title ("Low bandwidth").
     static func sectionTitle(before row: MPVMenuRow, in tab: MPVMenuTab) -> String? {
@@ -92,6 +98,7 @@ enum MPVMenuContent {
     @MainActor static func rows(for tab: MPVMenuTab, viewModel: PlayerViewModel, viewModes: VideoViewModeStore) -> [MPVMenuRow] {
         switch tab {
         case .info:
+            // Info has no rows: `MPVInfoPanel` draws `MPVInfoContent`.
             return []
         case .audio:
             return viewModel.audioTracks.map {

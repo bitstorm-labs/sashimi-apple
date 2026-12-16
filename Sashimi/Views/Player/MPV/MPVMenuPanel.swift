@@ -5,7 +5,7 @@ import SwiftUI
 /// reports it to the host, which closes the menu and performs the pick.
 struct MPVMenuPanel: View {
     static let ink = Color(red: 0xF1 / 255, green: 0xEF / 255, blue: 0xE8 / 255)
-    private static let fill = Color(red: 0x44 / 255, green: 0x44 / 255, blue: 0x41 / 255).opacity(0.96)
+    static let fill = Color(red: 0x44 / 255, green: 0x44 / 255, blue: 0x41 / 255).opacity(0.96)
 
     let tab: MPVMenuTab
     let rows: [MPVMenuRow]

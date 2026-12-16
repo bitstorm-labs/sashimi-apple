@@ -12,6 +12,8 @@ final class MPVTopRowModel: ObservableObject {
     @Published var openTab: MPVMenuTab?
     @Published var rows: [MPVMenuRow] = []
     @Published var status: String?
+    /// The Info tab's panel, filled while Info is open.
+    @Published var info: MPVInfoContent?
 
     var onOpen: (MPVMenuTab) -> Void = { _ in }
     var onChoose: (MPVMenuRow) -> Void = { _ in }
@@ -44,7 +46,9 @@ struct MPVTopRow: View {
                 }
             }
             .focusSection()
-            if let tab = model.openTab, !model.rows.isEmpty {
+            if model.openTab == .info, let info = model.info {
+                MPVInfoPanel(content: info)
+            } else if let tab = model.openTab, !model.rows.isEmpty {
                 MPVMenuPanel(tab: tab, rows: model.rows, status: model.status, focus: $focus, onChoose: model.onChoose)
             }
             Spacer(minLength: 0)

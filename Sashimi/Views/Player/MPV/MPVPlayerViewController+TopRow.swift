@@ -25,8 +25,8 @@ extension MPVPlayerViewController {
     // MARK: Top row
 
     /// Select on a tab: `MPVControlsState.selectTab` decides (open it,
-    /// close it if open, nothing for a tab with nothing to list such as
-    /// Info for now). Episodes loads its season first when it has none yet.
+    /// close it if open, nothing for a tab with nothing to show). Episodes
+    /// loads its season first when it has none yet.
     func openTab(_ tab: MPVMenuTab) {
         guard case .topRow = controls.level else { return }
         if tab == .episodes, needsSeasonEpisodes {
@@ -40,8 +40,7 @@ extension MPVPlayerViewController {
             }
             return
         }
-        let rows = MPVMenuContent.rows(for: tab, viewModel: viewModel, viewModes: viewModes)
-        controls.selectTab(tab, hasRows: !rows.isEmpty)
+        controls.selectTab(tab, hasRows: MPVMenuContent.hasContent(tab, viewModel: viewModel, viewModes: viewModes))
         afterStateChange()
     }
 
@@ -96,6 +95,7 @@ extension MPVPlayerViewController {
         set(\.isActive, active)
         set(\.tabs, MPVMenuContent.tabs(viewModel: viewModel))
         set(\.rows, open.map { MPVMenuContent.rows(for: $0, viewModel: viewModel, viewModes: viewModes) } ?? [])
+        set(\.info, open == .info ? MPVInfoContent.make(viewModel: viewModel) : nil)
         set(\.status, open.flatMap { MPVMenuContent.status(for: $0, viewModel: viewModel, viewModes: viewModes) })
         // Last, so the panel's focus hand-off sees its rows.
         set(\.openTab, open)

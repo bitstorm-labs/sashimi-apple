@@ -5,8 +5,11 @@ extension PlayerViewModel {
     func startProgressReporting() {
         progressReportTask?.cancel()
         progressReportTask = Task {
+            var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
+                tick += 1
+                if Self.logsProgressDiagnostic(onTick: tick) { logProgressDiagnostic() }
                 // Outside reportProgress on purpose: that early-returns for
                 // offline playback, but the lock screen still needs updating
                 // when watching a download.
