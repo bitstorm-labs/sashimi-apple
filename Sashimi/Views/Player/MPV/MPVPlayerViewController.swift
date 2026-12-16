@@ -42,6 +42,9 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     var focusIsOnTab = false
     let viewModes: VideoViewModeStore
     let panRecognizer = UIPanGestureRecognizer()
+    /// Menu, at every level, into `send(.menu)` ahead of the presentation's
+    /// own Menu dismissal (`MPVMenuPressRouter`).
+    private(set) lazy var menuRouter = MPVMenuPressRouter { [weak self] in self?.send(.menu) }
     /// The scrub preview's thumbnails, from the server behind the view model.
     let trickplay: MPVTrickplayLoader
     /// The trickplay resolution picked for an item and source, so the 0.5 s
@@ -122,6 +125,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
 
         panRecognizer.addTarget(self, action: #selector(handlePan(_:)))
         view.addGestureRecognizer(panRecognizer)
+        menuRouter.isActive = { [weak self] in !(self?.canStepStation() ?? false) }
+        view.addGestureRecognizer(menuRouter.recognizer)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -355,6 +360,9 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var rest = Set<UIPress>()
         for press in presses {
+            // Menu is the router's (`menuRouter`); here it is only kept from
+            // going up the chain, so it can't close the cover a second way.
+            if press.type == .menu, menuRouter.isActive() { continue }
             guard let input = MPVControlsState.Input(press: press.type), takes(input) else {
                 rest.insert(press)
                 continue
