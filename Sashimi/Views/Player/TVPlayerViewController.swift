@@ -438,7 +438,8 @@ struct TVPlayerTopInfoBar: View {
             finishesAt: finishesAt,
             streamInfo: viewModel.streamInfo,
             clock: ClockTime.time(now),
-            metrics: .tv
+            metrics: .tv,
+            playerBadge: PlayerInfoText.playerBadge(engineKind: viewModel.engine?.kind)
         ) { artwork in
             switch artwork {
             case .channelAvatar(let seriesId):

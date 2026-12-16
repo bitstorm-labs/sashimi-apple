@@ -96,6 +96,16 @@ enum PlayerInfoText {
         )
     }
 
+    /// The badge under the clock: the Player setting's own names, so it
+    /// reads the same as Settings → Player. No engine means AVPlayer.
+    static func playerBadge(engineKind: PlaybackEngineKind?) -> String {
+        switch engineKind {
+        case .mpv: return "mpv"
+        case .vlc: return "VLC"
+        case .avFoundation, nil: return String(localized: "Apple")
+        }
+    }
+
     static func finishesAt(remaining: Double, rate: Float, now: Date) -> String? {
         guard remaining > 0 else { return nil }
         let speed = rate > 0 ? Double(rate) : 1.0
@@ -153,6 +163,10 @@ struct PlayerInfoBar<Artwork: View>: View {
     let streamInfo: PlayerViewModel.StreamInfo?
     let clock: String
     var metrics: PlayerInfoBarMetrics = .tv
+    /// Which player is playing ("mpv", "Apple"), as a small badge under the
+    /// clock; nil draws none. The two players' screens look the same, so
+    /// this is the one place that tells them apart.
+    var playerBadge: String?
     @ViewBuilder let artwork: (PlayerInfoBarArtwork) -> Artwork
 
     private var isYouTubeEpisode: Bool { PlayerInfoText.isYouTubeEpisode(item) }
@@ -166,9 +180,19 @@ struct PlayerInfoBar<Artwork: View>: View {
                 metaLine
             }
             Spacer()
-            Text(clock)
-                .font(.system(size: metrics.clockFont, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
+            VStack(alignment: .trailing, spacing: metrics.metaSpacing) {
+                Text(clock)
+                    .font(.system(size: metrics.clockFont, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+                if let playerBadge {
+                    Text(playerBadge)
+                        .font(.system(size: metrics.metaFont * 0.8, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, metrics.metaFont * 0.5)
+                        .padding(.vertical, metrics.metaFont * 0.15)
+                        .background(Capsule().fill(.white.opacity(0.18)))
+                }
+            }
         }
     }
 

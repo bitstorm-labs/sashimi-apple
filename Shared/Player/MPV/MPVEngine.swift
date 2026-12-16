@@ -97,6 +97,11 @@ final class MPVEngine: PlaybackEngine {
     /// height (100 = mpv's usual spot); 80 clears the bar and its times.
     func liftSubtitles(_ lifted: Bool) {
         core.setProperty("sub-pos", lifted ? "80" : "100")
+        // A paused picture isn't redrawn for the move (seen on the Apple
+        // TV): an exact seek to where it is draws the frame again, in place.
+        if !state.isPlaying, state.hasRenderedFirstFrame {
+            core.command(["seek", "0", "relative+exact"])
+        }
     }
 
     func stop() {
