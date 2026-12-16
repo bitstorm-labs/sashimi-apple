@@ -123,7 +123,19 @@ final class PlayerViewModel: ObservableObject {
     @Published var player: AVPlayer?
     /// The non-AVPlayer engine playing the item (mpv). Nil = the AVPlayer
     /// path. Every clock read goes through `+PlaybackClock`.
-    @Published var engine: (any PlaybackEngine)?
+    @Published var engine: (any PlaybackEngine)? {
+        didSet {
+            guard engine !== oldValue else { return }
+            engineLastKnownTime = nil
+            engineClockCancellable = engine?.statePublisher
+                .compactMap(\.time)
+                .sink { [weak self] seconds in self?.engineLastKnownTime = seconds }
+        }
+    }
+    /// The engine's last reported position. Its `time` is nil while it
+    /// seeks; a report or rebuild in that window uses this, never 0.
+    var engineLastKnownTime: Double?
+    var engineClockCancellable: AnyCancellable?
     /// The engine's clock feeding segment detection (`setupSegmentTracking`).
     var engineTickCancellable: AnyCancellable?
     /// The engine's state feeding `engineStateChanged`.

@@ -43,6 +43,98 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertNil(vm.playbackNotice)
     }
 
+    /// Review round 1: an error mid-seek after the resume point landed
+    /// (time nil, no pending resume) falls back at the last position.
+    func testErrorWhileSeekingAfterResumeFallsBackAtLastPosition() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let reporter = TickReporter()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines, reporter: reporter)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let engine = try XCTUnwrap(engines.made.first)
+
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        engine.emit { $0.time = 2405 }
+        XCTAssertEqual(vm.pendingResumeTicks, 0)
+        engine.emit { $0.isSeeking = true; $0.time = nil }
+        engine.emit { $0.failure = .playbackError("died mid-seek") }
+        await waitUntil { vm.player != nil }
+
+        XCTAssertNotNil(vm.player)
+        XCTAssertEqual(vm.pendingResumeTicks, 24_050_000_000)
+        XCTAssertTrue(reporter.allTicks.allSatisfy { $0 >= 24_000_000_000 }, "\(reporter.allTicks)")
+    }
+
+    /// The same mid-seek error on established playback: the mpv retry loads
+    /// at the last position, not 0.
+    func testRetryAfterErrorWhileSeekingLoadsAtLastPosition() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        vm.engineNow = { now }
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let first = try XCTUnwrap(engines.made.first)
+
+        first.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        now += 31
+        first.emit { $0.time = 2431 }
+        first.emit { $0.isSeeking = true; $0.time = nil }
+        first.emit { $0.failure = .playbackError("late") }
+        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last }
+
+        XCTAssertEqual(engines.kinds, [.mpv, .mpv])
+        XCTAssertEqual(engines.made.last?.loads.first?.start ?? 0, 2431, accuracy: 0.001)
+    }
+
+    /// Review round 1: a failure while another rebuild is in flight waits
+    /// for it, leaves the policy alone meanwhile, then falls back.
+    func testFailureDuringATransitionFallsBackOnceItFinishes() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let engine = try XCTUnwrap(engines.made.first)
+        vm.transitionState.isTransitioning = true
+
+        engine.emit { $0.failure = .loadFailed("bad file") }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(vm.engineFallback.fellBack)
+        XCTAssertTrue(vm.engine === engine)
+        XCTAssertNil(vm.player)
+
+        vm.transitionState.isTransitioning = false
+        await waitUntil { vm.player != nil }
+
+        XCTAssertTrue(vm.engineFallback.fellBack)
+        XCTAssertNil(vm.engine)
+        XCTAssertNotNil(vm.player)
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertTrue(calls.dropFirst().first?.contains("engine:avFoundation") == true, "\(calls)")
+    }
+
+    /// Review round 1: the fallback asks for the normal AVPlayer profile even
+    /// when the viewer picked a quality (no forced transcode).
+    func testFallbackDoesNotForceATranscodeForAPickedQuality() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        vm.selectedQuality = .quality720p
+
+        engines.made.first?.emit { $0.failure = .loadFailed("bad file") }
+        await waitUntil { vm.player != nil }
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        let fallback = try XCTUnwrap(calls.dropFirst().first, "\(calls)")
+        XCTAssertTrue(fallback.contains("engine:avFoundation"), fallback)
+        XCTAssertTrue(fallback.contains("forceTranscode:false"), fallback)
+    }
+
     func testNoFirstFrameWithinFifteenSecondsFallsBack() async throws {
         setPlayerEngine(.mpv)
         let fake = try await makeClient()

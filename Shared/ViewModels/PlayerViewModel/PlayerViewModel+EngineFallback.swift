@@ -48,24 +48,41 @@ extension PlayerViewModel {
         }
     }
 
-    /// One failure of the current engine attempt: decide, then rebuild on
-    /// the next turn. The engine's later reports are dropped here, so one
-    /// failure is decided once; the rebuild re-checks the generation, so a
-    /// title the viewer has already left is not rebuilt.
+    /// One failure of the current engine attempt. The engine's later
+    /// reports are dropped here, so one failure is decided once; the
+    /// decision and the rebuild follow on the next turn
+    /// (`fallBack(from:trigger:generation:)`).
     func handleEngineTrigger(_ trigger: EngineFallbackPolicy.Trigger, generation: PlaybackGeneration) {
-        guard isCurrentPlaybackGeneration(generation), engine != nil else { return }
+        guard isCurrentPlaybackGeneration(generation), let failed = engine else { return }
         engineStateCancellable = nil
         cancelEngineStartDeadline()
         // The engine that was told to skip is going: its guard must not
         // suppress the skip button or auto-skip on what comes next.
         engineSkippedSegmentID = nil
+        Task { [weak self] in
+            await self?.fallBack(from: failed, trigger: trigger, generation: generation)
+        }
+    }
+
+    /// Lets a transition already in flight (another stream change, an
+    /// episode change) finish, then acts only if the failed engine is still
+    /// the one playing this title: a title the viewer has left, or an engine
+    /// that transition already replaced, is not rebuilt and the policy is
+    /// left untouched. Otherwise decide and rebuild, with nothing awaited in
+    /// between, so the rebuild cannot be refused for a transition.
+    private func fallBack(from failed: any PlaybackEngine, trigger: EngineFallbackPolicy.Trigger, generation: PlaybackGeneration) async {
+        if transitionState.isTransitioning {
+            diag(.loadBegin, fallbackFields(trigger, generation) + [PlayerDiagnostics.field("outcome", "waiting-for-transition")])
+            for await state in $transitionState.values where !state.isTransitioning { break }
+        }
+        guard isCurrentPlaybackGeneration(generation), engine === failed else {
+            diag(.loadBegin, fallbackFields(trigger, generation) + [PlayerDiagnostics.field("outcome", "superseded")])
+            return
+        }
 
         let playedSeconds = engineFallback.playedSeconds
         let decision = engineFallback.decide(trigger)
-        diag(.loadBegin, [
-            PlayerDiagnostics.field("phase", "engine-fallback"),
-            PlayerDiagnostics.field("item", generation.itemID),
-            PlayerDiagnostics.field("reason", trigger.reason),
+        diag(.loadBegin, fallbackFields(trigger, generation) + [
             PlayerDiagnostics.field("playedSeconds", playedSeconds),
             PlayerDiagnostics.field("decision", decision == .retryMPV ? "retry-mpv" : "avplayer")
         ])
@@ -75,18 +92,16 @@ extension PlayerViewModel {
         case .fallBackToAVPlayer:
             lastEngineFallbackReason = trigger.reason
         }
-
-        let change = StreamChange.engineFallback(reason: trigger.reason)
-        Task { [weak self] in
-            guard let self, self.isCurrentPlaybackGeneration(generation) else { return }
-            let rebuilt = await self.rebuildStream(for: change)
-            if !rebuilt {
-                self.diagFailure(.loadBegin, [
-                    PlayerDiagnostics.field("phase", "engine-fallback"),
-                    PlayerDiagnostics.field("item", generation.itemID),
-                    PlayerDiagnostics.field("outcome", "transition-in-flight")
-                ])
-            }
+        if await !rebuildStream(for: .engineFallback(reason: trigger.reason)) {
+            diagFailure(.loadBegin, fallbackFields(trigger, generation) + [PlayerDiagnostics.field("outcome", "rebuild-refused")])
         }
+    }
+
+    private func fallbackFields(_ trigger: EngineFallbackPolicy.Trigger, _ generation: PlaybackGeneration) -> [String] {
+        [
+            PlayerDiagnostics.field("phase", "engine-fallback"),
+            PlayerDiagnostics.field("item", generation.itemID),
+            PlayerDiagnostics.field("reason", trigger.reason)
+        ]
     }
 }

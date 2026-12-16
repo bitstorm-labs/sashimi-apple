@@ -165,7 +165,9 @@ extension PlayerViewModel {
                     for: item,
                     maxBitrate: quality.maxBitrate,
                     maxWidth: quality.maxWidth,
-                    forceTranscode: quality != .auto
+                    // An engine fallback plays the item the way AVPlayer
+                    // would have from the start: the normal profile.
+                    forceTranscode: quality != .auto && !change.isEngineFallback
                 )
             }
             guard playbackAttempt == attempt, !Task.isCancelled else { return true }
@@ -398,6 +400,11 @@ private extension StreamChange {
     var newQuality: QualityOption? {
         if case .quality(let quality) = self { return quality }
         return nil
+    }
+
+    var isEngineFallback: Bool {
+        if case .engineFallback = self { return true }
+        return false
     }
 }
 

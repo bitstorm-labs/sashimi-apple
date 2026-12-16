@@ -11,10 +11,12 @@ extension PlayerViewModel {
     /// Something is loaded to play: an engine or an AVPlayer.
     var hasActivePlayback: Bool { engine != nil || player != nil }
 
-    /// Seconds into the item. Nil before the engine's first frame and while
-    /// it seeks; the pending resume point covers that window (#593).
+    /// Seconds into the item. Nil before the engine's first frame (the
+    /// pending resume point covers that window, #593). While the engine
+    /// seeks, its last reported position: a failure or a stop mid-seek
+    /// after the resume landed must not read as 0.
     func currentPlaybackSeconds() -> Double? {
-        if let engine { return engine.state.time }
+        if let engine { return engine.state.time ?? engineLastKnownTime }
         return player?.currentItem?.currentTime().seconds
     }
 

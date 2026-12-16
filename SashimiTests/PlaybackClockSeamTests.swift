@@ -40,6 +40,23 @@ final class PlaybackClockSeamTests: XCTestCase {
         XCTAssertEqual(reporter.preparedTicks, [24_000_000_000])
     }
 
+    /// Deferred from Task 3: leaving mid-seek after the resume point has
+    /// landed (no pending resume) reports the last position, not 0 or nil.
+    func testStoppedReportWhileEngineSeekingWithNoPendingResumeUsesLastPosition() {
+        let reporter = RecordingReporter()
+        let vm = makeViewModel(reporter: reporter)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        vm.engine = engine
+        vm.setCurrentItem(item)
+        vm.playbackStartDate = Date().addingTimeInterval(-120)
+        engine.emit { $0.time = 3000 }
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+
+        vm.preparePendingStoppedReportIfNeeded()
+
+        XCTAssertEqual(reporter.preparedTicks, [30_000_000_000])
+    }
+
     func testStoppedReportWithEngineAndNoClockReportsNothingRatherThanZero() {
         let reporter = RecordingReporter()
         let vm = makeViewModel(reporter: reporter)
