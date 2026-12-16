@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Loads the trickplay sheet the scrub head needs and crops the head's
 /// thumbnail out of it. One sheet is held at a time: moving within it never
-/// asks the server again, and a sheet that failed is not retried until the
-/// item, source or resolution changes. With no `TrickplayInfo` (Plex, or a
+/// asks the server again, and a sheet that failed is retried on the next
+/// scrub (`endScrub()` forgets failures). With no `TrickplayInfo` (Plex, or a
 /// Jellyfin title without tiles) it never makes a request.
 @MainActor
 final class MPVTrickplayLoader: ObservableObject {
