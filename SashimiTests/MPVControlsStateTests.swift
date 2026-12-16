@@ -1,0 +1,96 @@
+import XCTest
+@testable import Sashimi
+
+final class MPVControlsStateTests: XCTestCase {
+    private func state(_ position: Double = 600) -> MPVControlsState {
+        MPVControlsState(duration: 3600, position: position)
+    }
+
+    func testMenuStepsBackOneLevelAtATime() {
+        var s = state()
+        _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.handle(.menu), .none); XCTAssertEqual(s.level, .bar)
+        XCTAssertEqual(s.handle(.menu), .none); XCTAssertEqual(s.level, .hidden)
+        XCTAssertEqual(s.handle(.menu), .exit)
+    }
+
+    func testScrubCommitSeeksToHead() {
+        var s = state(); _ = s.handle(.select)
+        _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.handle(.select), .seek(to: 780)); XCTAssertEqual(s.level, .bar)
+    }
+
+    func testScrubCancelLeavesPositionUnchanged() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.handle(.menu), .none)
+        XCTAssertEqual(s.position, 600)
+    }
+
+    func testScrubHeadClamps() {
+        var s = state(); _ = s.handle(.select)
+        _ = s.handle(.pan(fraction: -5))
+        XCTAssertEqual(s.level, .scrubbing(headSeconds: 0))
+        _ = s.handle(.pan(fraction: 50))
+        XCTAssertEqual(s.level, .scrubbing(headSeconds: 3600))
+    }
+
+    func testPanScaleHasSixtySecondFloor() {
+        var s = MPVControlsState(duration: 300, position: 100)
+        _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.level, .scrubbing(headSeconds: 130))
+    }
+
+    func testHiddenSelectDownPlayPauseShowBar() {
+        for input in [MPVControlsState.Input.select, .down, .playPause] {
+            var s = state()
+            let effect = s.handle(input)
+            XCTAssertEqual(s.level, .bar, "\(input)")
+            XCTAssertEqual(effect, input == .playPause ? .togglePlayPause : .none, "\(input)")
+        }
+    }
+
+    func testLeftRightSkipTenSeconds() {
+        var hidden = state()
+        XCTAssertEqual(hidden.handle(.left), .seek(by: -10))
+        XCTAssertEqual(hidden.handle(.right), .seek(by: 10))
+        XCTAssertEqual(hidden.level, .hidden)
+        var bar = state(); _ = bar.handle(.select)
+        XCTAssertEqual(bar.handle(.left), .seek(by: -10))
+        XCTAssertEqual(bar.handle(.right), .seek(by: 10))
+        XCTAssertEqual(bar.level, .bar)
+    }
+
+    func testBarUpEntersTopRow() {
+        var s = state(); _ = s.handle(.select)
+        XCTAssertEqual(s.handle(.up), .none)
+        XCTAssertEqual(s.level, .topRow(open: nil))
+    }
+
+    func testIdleHidesBarButNotAnOpenMenuOrScrub() {
+        var s = state(); _ = s.handle(.select)
+        _ = s.handle(.idle); XCTAssertEqual(s.level, .hidden)
+        var row = state(); _ = row.handle(.select); _ = row.handle(.up)
+        row.openMenu(.audio)
+        _ = row.handle(.idle); XCTAssertEqual(row.level, .topRow(open: .audio))
+        var scrub = state(); _ = scrub.handle(.select); _ = scrub.handle(.pan(fraction: 0.1))
+        _ = scrub.handle(.idle)
+        XCTAssertEqual(scrub.level, .scrubbing(headSeconds: 636))
+    }
+
+    func testTopRowMenuClosesBeforeLeavingTheRow() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.up)
+        s.openMenu(.audio)
+        _ = s.handle(.menu); XCTAssertEqual(s.level, .topRow(open: nil))
+        _ = s.handle(.menu); XCTAssertEqual(s.level, .bar)
+    }
+
+    func testStationsOwnPressesWhileHidden() {
+        for input in [MPVControlsState.Input.up, .down, .left, .right, .playPause, .select] {
+            var s = state(); s.stationsActive = true
+            XCTAssertEqual(s.handle(input), .none, "\(input)")
+            XCTAssertEqual(s.level, .hidden, "\(input)")
+        }
+        var s = state(); s.stationsActive = true
+        XCTAssertEqual(s.handle(.menu), .exit)
+    }
+}
