@@ -53,6 +53,42 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         XCTAssertEqual(engine.seeks, [110])
     }
 
+    /// A pause from outside the screen (the iPhone Remote, a TV remote over
+    /// HDMI) brings the controls up, as on Apple's player; playing on does not.
+    func testOutsidePauseShowsTheControls() {
+        let host = host()
+        host.refresh()
+        XCTAssertEqual(host.controlsLevel, .hidden)
+        engine.emit { $0.isPlaying = false }
+        host.refresh()
+        XCTAssertEqual(host.controlsLevel, .bar)
+    }
+
+    /// mpv draws subtitles into the picture: they rise above the controls
+    /// while those show and go back down when they hide.
+    func testSubtitlesClearTheControlsWhileTheyShow() {
+        let host = host()
+        host.send(.select)
+        host.send(.menu)
+        XCTAssertEqual(engine.subtitleLifts, [true, false])
+    }
+
+    /// A title still loading reads as paused; that is not a pause.
+    func testLoadingDoesNotShowTheControls() {
+        engine.emit { $0.isPlaying = false }
+        let host = host()
+        host.refresh()
+        XCTAssertEqual(host.controlsLevel, .hidden)
+    }
+
+    func testThePauseAtTheEndLeavesTheControlsDown() {
+        let host = host()
+        host.refresh()
+        engine.emit { $0.isPlaying = false; $0.didEnd = true }
+        host.refresh()
+        XCTAssertEqual(host.controlsLevel, .hidden)
+    }
+
     func testSelectShowsBarThenTogglesPlayback() {
         let host = host()
         host.send(.select)

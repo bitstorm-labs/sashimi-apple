@@ -1,8 +1,10 @@
 import Foundation
 
-/// The top-row tabs of the mpv controls.
+/// The mpv controls' buttons above the bar, left to right: Episodes and
+/// Info, then the Apple screen's own order (speed, subtitles, quality,
+/// view mode, audio).
 enum MPVMenuTab: String, CaseIterable {
-    case info, audio, subtitles, quality, speed, zoom, episodes
+    case episodes, info, speed, subtitles, quality, zoom, audio
 }
 
 /// Pure state machine deciding what each remote input does on the mpv screen.
@@ -15,6 +17,8 @@ struct MPVControlsState: Equatable {
     /// Swipes map to up/down.
     enum Input: Equatable {
         case select, menu, playPause, up, down, left, right
+        /// A light tap on the touch surface (no click).
+        case tap
         /// Horizontal movement on the touch surface since the previous pan
         /// event (a delta, not the gesture's total), as a fraction of the
         /// surface's full width. Feed it incrementally from the recogniser.
@@ -84,7 +88,9 @@ struct MPVControlsState: Equatable {
         if input == .menu { return .exit }
         if stationsActive { return .none }
         switch input {
-        case .select, .up, .down:
+        // As on Apple's player: a tap, or a finger moving on the touch
+        // surface, brings the controls up without scrubbing yet.
+        case .select, .up, .down, .tap, .pan:
             level = .bar
             return .none
         case .playPause:
@@ -112,7 +118,7 @@ struct MPVControlsState: Equatable {
         case .menu, .idle:
             level = .hidden
             return .none
-        case .down: return .none
+        case .down, .tap: return .none
         }
     }
 

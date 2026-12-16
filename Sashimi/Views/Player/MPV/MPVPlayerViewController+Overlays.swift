@@ -63,19 +63,19 @@ extension MPVPlayerViewController {
     /// `SkipButtonViewController` pins the pill this far above the safe
     /// area's bottom (today's spot, kept on the hidden screen).
     private static let skipPillBottomInset: CGFloat = 80
-    /// Between the pill and the title above the progress line.
+    /// Between the pill and the buttons above the progress line.
     private static let skipPillGap: CGFloat = 24
 
-    /// The top of the bar's title, progress and time lines, in the host
-    /// view's coordinates.
+    /// The top of the bar's controls (the buttons over the progress and
+    /// time lines), in the host view's coordinates.
     var barContentTop: CGFloat {
         let measured = transport.contentHeight
         let height = measured > 0 ? measured : MPVTransportBar.estimatedContentHeight
         return view.safeAreaLayoutGuide.layoutFrame.maxY - MPVTransportBar.contentBottomPadding - height
+            - MPVTopRow.gapAboveBar - MPVTopRow.buttonSize
     }
 
-    /// With the bar up the pill rides above its title, right-aligned, as in
-    /// the mockup; with the bar down it is back in today's spot. Moved by
+    /// With the bar up the pill rides above its buttons, right-aligned; with the bar down it is back in today's spot. Moved by
     /// the pill's own safe area, so `SkipButtonViewController` (shared with
     /// the Apple screen) is unchanged. Animated with the bar's 0.25 s fade.
     func liftSkipPill() {

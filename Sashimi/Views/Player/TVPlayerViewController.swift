@@ -385,11 +385,6 @@ struct PlayerContentOverlay: View {
             if controlsVisible {
                 VStack {
                     topInfoBar
-                        .padding(.horizontal, 80)
-                        .padding(.top, 44)
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: .infinity)
-                        .background(.black.opacity(0.4))
                     Spacer()
                 }
                 // The overlay lives in AVPlayerViewController's contentOverlayView,
@@ -418,13 +413,33 @@ struct PlayerContentOverlay: View {
     // MARK: - Top Info Bar
 
     private var topInfoBar: some View {
+        TVPlayerTopInfoBar(
+            viewModel: viewModel,
+            item: item,
+            finishesAt: PlayerInfoText.finishesAt(player: viewModel.player, now: clockTime),
+            now: clockTime
+        )
+    }
+}
+
+/// The Apple TV player's top info bar on its scrim: series logo (or channel
+/// avatar), "S2:E7 · Title", the meta line with the delivery chip, and the
+/// clock. Both players draw this one, so mpv's screen matches Apple's.
+struct TVPlayerTopInfoBar: View {
+    @ObservedObject var viewModel: PlayerViewModel
+    let item: BaseItemDto
+    let finishesAt: String?
+    let now: Date
+
+    var body: some View {
         PlayerInfoBar(
             item: item,
             resolution: viewModel.videoResolution,
-            finishesAt: PlayerInfoText.finishesAt(player: viewModel.player, now: clockTime),
+            finishesAt: finishesAt,
             streamInfo: viewModel.streamInfo,
-            clock: ClockTime.time(clockTime),
-            metrics: .tv
+            clock: ClockTime.time(now),
+            metrics: .tv,
+            playerBadge: PlayerInfoText.playerBadge(engineKind: viewModel.engine?.kind)
         ) { artwork in
             switch artwork {
             case .channelAvatar(let seriesId):
@@ -447,5 +462,10 @@ struct PlayerContentOverlay: View {
                 )
             }
         }
+        .padding(.horizontal, 80)
+        .padding(.top, 44)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity)
+        .background(.black.opacity(0.4))
     }
 }

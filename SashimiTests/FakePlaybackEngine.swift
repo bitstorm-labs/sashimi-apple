@@ -49,5 +49,7 @@ import UIKit
         externalSubtitles.append(ExternalSubtitle(url: url, headers: headers, select: select))
     }
     func apply(viewMode: VideoViewMode) { viewModes.append(viewMode) }
+    private(set) var subtitleLifts: [Bool] = []
+    func liftSubtitles(_ lifted: Bool) { subtitleLifts.append(lifted) }
     func stop() { stopCount += 1 }
 }

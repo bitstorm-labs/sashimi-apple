@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// The strings and tick positions the mpv transport bar shows, apart from the
@@ -18,14 +19,6 @@ enum MPVTransportText {
     /// "−1:37:40": the time left, with a real minus sign (U+2212).
     static func remaining(position: Double, duration: Double) -> String {
         "\u{2212}" + elapsed(max(duration - position, 0))
-    }
-
-    /// "Ends at 10:42 PM": now plus the time left at the current speed.
-    static func endsAt(now: Date, position: Double, duration: Double, rate: Float, use24Hour: Bool) -> String {
-        let speed = rate > 0 ? Double(rate) : 1
-        let left = max(duration - position, 0) / speed
-        let time = ClockTime.time(now.addingTimeInterval(left), style: ClockTime.Style(use24Hour: use24Hour))
-        return String(localized: "Ends at \(time)")
     }
 
     /// Where each chapter starts, as a fraction of the bar. The opening
@@ -62,5 +55,12 @@ enum MPVTransportText {
                                    comment: "Player: season, episode and episode name, e.g. S2 · E5 · Pilot"))
         }
         return (series, series == item.name ? nil : item.name)
+    }
+
+    /// Where a label centred under the playhead starts: centred on
+    /// `headX`, nudged inward so it never runs past either end of the bar.
+    static func labelOffset(headX: CGFloat, labelWidth: CGFloat, barWidth: CGFloat) -> CGFloat {
+        let leading = headX - labelWidth / 2
+        return min(max(leading, 0), max(barWidth - labelWidth, 0))
     }
 }

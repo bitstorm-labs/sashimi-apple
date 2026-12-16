@@ -82,5 +82,14 @@ extension PlayerViewModel {
         guard let outgoing = engine else { return }
         engine = nil
         outgoing.stop()
+        #if os(tvOS)
+        // A fallback hands playback to AVPlayerViewController, which puts
+        // its own handlers on the command center; ours would run as well.
+        // A reload starts the next engine, which installs them again.
+        if engineRemoteCommandsInstalled, !forReload {
+            removeRemoteCommandTargets()
+            engineRemoteCommandsInstalled = false
+        }
+        #endif
     }
 }

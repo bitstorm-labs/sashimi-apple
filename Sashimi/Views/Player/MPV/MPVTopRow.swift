@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// What the mpv top row draws. The host fills it from `PlayerViewModel` and
+/// What the mpv button row draws. The host fills it from `PlayerViewModel` and
 /// `MPVControlsState`; the buttons only report which tab or row was picked.
 @MainActor
 final class MPVTopRowModel: ObservableObject {
@@ -21,11 +21,12 @@ final class MPVTopRowModel: ObservableObject {
     var onTabFocus: (Bool) -> Void = { _ in }
 }
 
-/// The top of mockup 1: Info, Audio, Subtitles, Quality, Speed, Zoom,
-/// Episodes, as one focus section; the open tab's `MPVMenuPanel` hangs
-/// below it. Focus enters the row only while the host lets it (the row's
-/// hosting view takes no focus otherwise), so the row never traps it:
-/// down (with no menu open) and Menu go back through the host.
+/// The buttons above the bar, as on Apple's player screen: round glyph
+/// buttons at the right, one focus section, the open one's menu (or the
+/// Info panel) popping up above them. Focus enters the row only while the
+/// host lets it (the row's hosting view takes no focus otherwise), so the
+/// row never traps it: down (with no menu open) and Menu go back through
+/// the host.
 struct MPVTopRow: View {
     @ObservedObject var model: MPVTopRowModel
 
@@ -34,30 +35,38 @@ struct MPVTopRow: View {
         case row(String)
     }
 
+    /// The row's bottom sits this far above the bar's progress line.
+    static let gapAboveBar: CGFloat = 24
+    static let buttonSize: CGFloat = 76
+
     @FocusState private var focus: Focus?
     /// The tab focus returns to when the row is entered again.
     @State private var lastTab: MPVMenuTab?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 14) {
-                ForEach(model.tabs, id: \.self) { tab in
-                    Button { model.onOpen(tab) } label: { Text(tab.title) }
-                        .buttonStyle(MPVTabButtonStyle(isOpen: model.openTab == tab))
-                        .focused($focus, equals: .tab(tab))
-                }
-            }
-            .focusSection()
+        VStack(alignment: .trailing, spacing: 24) {
+            Spacer(minLength: 0)
             if model.openTab == .info, let info = model.info {
                 MPVInfoPanel(content: info)
             } else if let tab = model.openTab, !model.rows.isEmpty {
                 MPVMenuPanel(tab: tab, rows: model.rows, status: model.status, focus: $focus, onChoose: model.onChoose)
             }
-            Spacer(minLength: 0)
+            HStack(spacing: 18) {
+                ForEach(model.tabs, id: \.self) { tab in
+                    Button { model.onOpen(tab) } label: {
+                        Image(systemName: tab.systemImage)
+                            .accessibilityLabel(Text(tab.title))
+                    }
+                    .buttonStyle(MPVTabButtonStyle(isOpen: model.openTab == tab))
+                    .focused($focus, equals: .tab(tab))
+                }
+            }
+            .focusSection()
         }
-        .padding(.top, 60)
-        .padding(.horizontal, 90)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, MPVTransportBar.horizontalPadding)
+        .padding(.bottom, MPVTransportBar.contentBottomPadding + MPVTransportBar.estimatedContentHeight + Self.gapAboveBar)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .ignoresSafeArea(edges: .horizontal)
         .opacity(model.isVisible ? 1 : 0)
         .animation(.easeInOut(duration: 0.25), value: model.isVisible)
         .accessibilityHidden(!model.isVisible)
@@ -85,22 +94,21 @@ struct MPVTopRow: View {
     }
 }
 
-/// A top-row tab: a soft chip, lit when focused, tinted while its menu is open.
+/// A round glyph button, as Apple's player draws its transport-bar
+/// buttons: a soft dark disc, white when focused, lit while its menu is open.
 private struct MPVTabButtonStyle: ButtonStyle {
     let isOpen: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         MPVFocusAware { focused in
             configuration.label
-                .font(.system(size: 26, weight: .semibold))
-                .foregroundStyle(focused ? Color.black : MPVMenuPanel.ink)
-                .padding(.horizontal, 22)
-                .padding(.vertical, 10)
+                .font(.system(size: 30, weight: .medium))
+                .foregroundStyle(focused ? Color.black : Color.white)
+                .frame(width: MPVTopRow.buttonSize, height: MPVTopRow.buttonSize)
                 .background(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(focused ? MPVMenuPanel.ink : MPVMenuPanel.ink.opacity(isOpen ? 0.35 : 0.16))
+                    Circle().fill(focused ? Color.white : Color.white.opacity(isOpen ? 0.4 : 0.18))
                 )
-                .scaleEffect(focused ? 1.06 : 1)
+                .scaleEffect(focused ? 1.1 : 1)
                 .animation(.easeOut(duration: 0.15), value: focused)
         }
     }

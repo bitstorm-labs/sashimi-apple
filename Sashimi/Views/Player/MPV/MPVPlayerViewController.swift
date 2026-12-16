@@ -42,6 +42,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     var focusIsOnTab = false
     let viewModes: VideoViewModeStore
     let panRecognizer = UIPanGestureRecognizer()
+    /// A light tap on the touch surface (not a click): shows the controls.
+    let tapRecognizer = UITapGestureRecognizer()
     /// Menu, at every level, into `send(.menu)` ahead of the presentation's
     /// own Menu dismissal (`MPVMenuPressRouter`).
     private(set) lazy var menuRouter = MPVMenuPressRouter { [weak self] in self?.send(.menu) }
@@ -61,6 +63,13 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     private var pendingSeekTarget: Double?
     /// Menu leaves once; a second press during the dismiss animation is ignored.
     private var hasExited = false
+    /// Whether playback was paused at the last refresh, to see a pause made
+    /// from outside the screen (the iPhone Remote, a TV remote over HDMI).
+    /// Whether the engine's subtitles were last told to clear the controls.
+    private var subtitlesLifted = false
+    /// Starts true: a title still loading reads as paused, and must not
+    /// bring the controls up.
+    private var lastSeenPaused = true
 
     // Skip Intro/Credits and stations (`+Overlays`).
     /// Today's Skip pill, as the Apple screen embeds it.
@@ -112,7 +121,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         barAnchor.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         barAnchor.backgroundColor = .clear
         view.addSubview(barAnchor)
-        let bar = UIHostingController(rootView: MPVTransportBar(model: transport, preview: trickplay))
+        let bar = UIHostingController(rootView: MPVTransportBar(model: transport, preview: trickplay, viewModel: viewModel))
         bar.view.backgroundColor = .clear
         bar.view.isUserInteractionEnabled = false
         bar.view.frame = barAnchor.bounds
@@ -125,6 +134,11 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
 
         panRecognizer.addTarget(self, action: #selector(handlePan(_:)))
         view.addGestureRecognizer(panRecognizer)
+        tapRecognizer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        tapRecognizer.allowedPressTypes = []
+        tapRecognizer.cancelsTouchesInView = false
+        tapRecognizer.addTarget(self, action: #selector(handleTap))
+        view.addGestureRecognizer(tapRecognizer)
         menuRouter.isActive = { [weak self] in !(self?.canStepStation() ?? false) }
         view.addGestureRecognizer(menuRouter.recognizer)
     }
@@ -167,6 +181,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         guard let engine, engine !== attachedEngine else { return }
         attachedEngine = engine
         pendingSeekTarget = nil
+        // A new engine starts with its subtitles in the usual spot.
+        subtitlesLifted = false
         engine.attach(to: videoContainer)
         engine.apply(viewMode: viewModes.activeMode)
         // Delivered on the next turn of the main queue: the publisher emits
@@ -296,6 +312,14 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     func refresh() {
         let before = controls.level
         syncFromViewModel()
+        // As on Apple's player: a pause from outside brings the controls up.
+        let paused = viewModel.playbackIsPaused() == true
+        defer { lastSeenPaused = paused }
+        // Not at the end: mpv holds the last frame paused while Up Next shows.
+        if paused, !lastSeenPaused, controls.level == .hidden,
+           viewModel.engine?.state.didEnd != true {
+            return send(.tap)
+        }
         // The view model moved the state (a station tuned in).
         guard controls.level == before else { return afterStateChange() }
         if controls.level != .hidden { publish() }
@@ -313,13 +337,18 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     }
 
     func publish() {
+        let lifted = controls.level != .hidden
+        if lifted != subtitlesLifted {
+            subtitlesLifted = lifted
+            viewModel.engine?.liftSubtitles(lifted)
+        }
         assign(\.level, controls.level)
         assign(\.position, controls.position)
         assign(\.duration, controls.duration)
         assign(\.rate, viewModel.engine?.rate ?? 1)
         assign(\.chapters, viewModel.engine?.state.chapters ?? [])
         assign(\.item, viewModel.currentItem)
-        assign(\.use24Hour, PlaybackSettings.shared.use24HourTime)
+        assign(\.isPaused, viewModel.playbackIsPaused() == true)
         transport.now = Date()
         publishTopRow()
         if case .scrubbing(let head) = controls.level {
@@ -412,6 +441,8 @@ extension MPVPlayerViewController {
         controls.position = target
         if controls.level != .hidden { publish() }
     }
+
+    @objc private func handleTap() { send(.tap) }
 
     /// Horizontal movement scrubs, fed as deltas of the view's width; a
     /// vertical swipe is up or down once it ends.
