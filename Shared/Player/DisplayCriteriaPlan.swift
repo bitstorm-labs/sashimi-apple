@@ -97,9 +97,7 @@ extension MediaSourceInfo {
         guard let transcodingUrl, !transcodingUrl.isEmpty else { return false }
         if videoTranscodeOutputsSDR { return true }
         if transcodeReasons?.contains(ServerDashboardLogic.toneMapReason) == true { return true }
-        let outputCodec = URLComponents(string: transcodingUrl)?.queryItems?
-            .first { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }?
-            .value?.split(separator: ",").first?.lowercased()
+        let outputCodec = transcodingQueryList("VideoCodec")?.first?.lowercased()
         return outputCodec == "h264" || outputCodec == "avc"
     }
 }

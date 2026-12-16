@@ -25,7 +25,7 @@ struct MPVInfoContent: Equatable {
             subtitle: lines.subtitle,
             meta: meta(for: item),
             overview: overview?.isEmpty == false ? overview : nil,
-            rows: rows(viewModel.streamDetails)
+            rows: rows(viewModel.streamDetails, delivery: delivery(viewModel))
         )
     }
 
@@ -42,12 +42,27 @@ struct MPVInfoContent: Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    static func rows(_ details: StreamDetails) -> [Row] {
+    /// "Transcode" / "Direct play"; nil with no stream negotiated.
+    @MainActor static func delivery(_ viewModel: PlayerViewModel) -> String? {
+        guard viewModel.currentMediaSource != nil else { return nil }
+        return viewModel.isServerTranscode
+            ? String(localized: "Transcode", comment: "Info panel: the server re-encodes the stream")
+            : String(localized: "Direct play")
+    }
+
+    static func rows(_ details: StreamDetails, delivery: String?) -> [Row] {
+        func format(_ value: String?, _ field: StreamDetails.Field) -> String? {
+            guard let value = value?.uppercased() else { return nil }
+            guard details.fromSource.contains(field) else { return value }
+            return String(localized: "\(value) (source)",
+                          comment: "Info panel: a codec or container of the source file, shown while the server transcodes")
+        }
         let candidates: [(String, String?)] = [
             (String(localized: "Player"), details.engine),
-            (String(localized: "Container", comment: "Info panel: file container row label"), details.container?.uppercased()),
-            (String(localized: "Video"), details.videoCodec?.uppercased()),
-            (String(localized: "Audio"), details.audioCodec?.uppercased()),
+            (String(localized: "Stream"), delivery),
+            (String(localized: "Container", comment: "Info panel: file container row label"), format(details.container, .container)),
+            (String(localized: "Video"), format(details.videoCodec, .videoCodec)),
+            (String(localized: "Audio"), format(details.audioCodec, .audioCodec)),
             (String(localized: "Resolution", comment: "Info panel: picture size row label"), details.resolution),
             (String(localized: "Range", comment: "Info panel: dynamic range row label (HDR10, Dolby Vision, SDR)"),
              details.dynamicRange),

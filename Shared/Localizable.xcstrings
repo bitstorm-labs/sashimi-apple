@@ -69,6 +69,41 @@
         }
       }
     },
+    "%@ (source)" : {
+      "comment" : "Info panel: a codec or container of the source file, shown while the server transcodes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (Quelle)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (origen)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (source)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（ソース）"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (origem)"
+          }
+        }
+      }
+    },
     "Container" : {
       "comment" : "Info panel: file container row label",
       "localizations" : {
@@ -449,6 +484,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Software"
+          }
+        }
+      }
+    },
+    "Transcode" : {
+      "comment" : "Info panel: the server re-encodes the stream",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transkodierung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcodificación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcodage"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "トランスコード"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transcodificação"
           }
         }
       }

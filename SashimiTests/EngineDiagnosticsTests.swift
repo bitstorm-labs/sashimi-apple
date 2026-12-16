@@ -96,9 +96,10 @@ final class EngineDiagnosticsTests: XCTestCase {
         XCTAssertNil(info.subtitle)
         XCTAssertEqual(info.meta, "2021 · PG-13 · ★ 7.9")
         XCTAssertEqual(info.overview, "Spice.")
-        XCTAssertEqual(info.rows.map(\.label), ["Player", "Container", "Video", "Audio", "Resolution",
+        XCTAssertEqual(info.rows.map(\.label), ["Player", "Stream", "Container", "Video", "Audio", "Resolution",
                                                 "Range", "Decoding", "Dropped frames"])
         XCTAssertEqual(info.rows.first { $0.label == "Video" }?.value, "HEVC")
+        XCTAssertEqual(info.rows.first { $0.label == "Stream" }?.value, "Direct play")
         XCTAssertFalse(info.rows.contains { $0.label == "Fallback" })
     }
 
@@ -115,5 +116,77 @@ final class EngineDiagnosticsTests: XCTestCase {
         let store = VideoViewModeStore(defaults: UserDefaults(suiteName: "EngineDiag-\(UUID())") ?? .standard)
         XCTAssertTrue(MPVMenuContent.hasContent(.info, viewModel: vm, viewModes: store))
         XCTAssertTrue(MPVMenuContent.rows(for: .info, viewModel: vm, viewModes: store).isEmpty)
+    }
+
+    // MARK: - Server transcode
+
+    private func transcodeSource(query: String) throws -> MediaSourceInfo {
+        try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
+            {"Id":"src-1","Container":"mkv","TranscodingUrl":"/videos/m/master.m3u8?\#(query)","MediaStreams":[
+              {"Type":"Video","Index":0,"Codec":"hevc","Width":3840,"Height":2160,"VideoRangeType":"DOVIWithHDR10"},
+              {"Type":"Audio","Index":1,"Codec":"truehd","IsDefault":true}]}
+            """#.utf8))
+    }
+
+    /// A transcode shows its output: codecs and container from the
+    /// transcoding URL's query, the range mpv sees arrive (never the source's
+    /// Dolby Vision), and a Stream row saying Transcode. The URL itself (and
+    /// its token) appears nowhere.
+    func testTranscodeShowsTheOutputNotTheSource() throws {
+        vm.currentMediaSource = try transcodeSource(
+            query: "VideoCodec=h264,hevc&AudioCodec=aac&SegmentContainer=mp4&ApiKey=secret-token")
+        engine.emit {
+            $0.videoInfo = EngineVideoInfo(width: 1920, height: 1080, transfer: "bt.709", primaries: "bt.709", fps: 23.976)
+        }
+        let details = vm.streamDetails
+        XCTAssertEqual(details.container, "mp4")
+        XCTAssertEqual(details.videoCodec, "h264")
+        XCTAssertEqual(details.audioCodec, "aac")
+        XCTAssertEqual(details.resolution, "1920×1080")
+        XCTAssertEqual(details.dynamicRange, "SDR")
+        XCTAssertEqual(details.fromSource, [])
+
+        vm.currentItem = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Dune","Type":"Movie"}"#.utf8))
+        let info = try XCTUnwrap(MPVInfoContent.make(viewModel: vm))
+        XCTAssertEqual(info.rows.first { $0.label == "Stream" }?.value, "Transcode")
+        XCTAssertEqual(info.rows.first { $0.label == "Video" }?.value, "H264")
+        XCTAssertFalse(info.rows.contains { $0.value.contains("secret") || $0.value.contains("m3u8") })
+    }
+
+    /// An HDR10 transcode is HDR10 by what arrives, not Dolby Vision.
+    func testTranscodeRangeIsWhatMPVSees() throws {
+        vm.currentMediaSource = try transcodeSource(query: "VideoCodec=hevc&SegmentContainer=mp4")
+        XCTAssertEqual(vm.streamDetails.dynamicRange, "HDR10")
+        engine.emit { $0.videoInfo = nil }
+        // Before mpv reports: unknown, not the source's range.
+        XCTAssertNil(vm.streamDetails.dynamicRange)
+        vm.currentMediaSource = try transcodeSource(query: "VideoCodec=h264&SegmentContainer=mp4")
+        XCTAssertEqual(vm.streamDetails.dynamicRange, "SDR")
+    }
+
+    /// A transcode URL that names no output: the source's values, marked.
+    func testTranscodeWithoutOutputParamsMarksSourceValues() throws {
+        vm.currentMediaSource = try transcodeSource(query: "TranscodeReasons=ContainerNotSupported")
+        let details = vm.streamDetails
+        XCTAssertEqual(details.container, "mkv")
+        XCTAssertEqual(details.videoCodec, "hevc")
+        XCTAssertEqual(details.audioCodec, "truehd")
+        XCTAssertEqual(details.fromSource, [.container, .videoCodec, .audioCodec])
+        let rows = MPVInfoContent.rows(details, delivery: "Transcode")
+        XCTAssertEqual(rows.first { $0.label == "Video" }?.value, "HEVC (source)")
+    }
+
+    /// `AudioCodec=copy`: the source's audio passes through, so it is the output.
+    func testCopiedAudioIsTheSourceCodecUnmarked() throws {
+        vm.currentMediaSource = try transcodeSource(query: "VideoCodec=h264&AudioCodec=copy&SegmentContainer=mp4")
+        XCTAssertEqual(vm.streamDetails.audioCodec, "truehd")
+        XCTAssertFalse(vm.streamDetails.fromSource.contains(.audioCodec))
+    }
+
+    func testFallbackReasonIsScrubbedForThePanel() {
+        vm.lastEngineFallbackReason = "load-failed: http://host:8096/videos/x?api_key=abc"
+        let reason = vm.streamDetails.fallbackReason ?? ""
+        XCTAssertFalse(reason.contains("http"))
+        XCTAssertFalse(reason.contains("abc"))
     }
 }

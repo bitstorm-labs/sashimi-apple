@@ -362,14 +362,22 @@ struct MediaSourceInfo: Codable {
     /// `TranscodeReasons` query parameter of `TranscodingUrl`. Nil when there
     /// is no transcoding URL or it names no reasons.
     var transcodeReasons: [String]? {
+        transcodingQueryList("TranscodeReasons")
+    }
+
+    /// The comma-separated values of one `TranscodingUrl` query parameter
+    /// (matched case-insensitively), e.g. `VideoCodec=hevc,h264`. Nil with no
+    /// transcoding URL or no such parameter. Only values leave here: the URL
+    /// itself carries the token and is never logged or shown.
+    func transcodingQueryList(_ name: String) -> [String]? {
         guard let transcodingUrl,
               let value = URLComponents(string: transcodingUrl)?.queryItems?
-                .first(where: { $0.name.caseInsensitiveCompare("TranscodeReasons") == .orderedSame })?
+                .first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?
                 .value else { return nil }
-        let reasons = value.split(separator: ",")
+        let values = value.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        return reasons.isEmpty ? nil : reasons
+        return values.isEmpty ? nil : values
     }
 
     var videoCodec: String? {

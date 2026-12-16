@@ -1,10 +1,13 @@
 import Foundation
 
 /// What the playing stream is, as the Info panel shows it: the engine, the
-/// source's container and codecs, the picture's size and range, how it is
-/// decoded and whether a fallback happened. Codec and format names only: no
-/// titles, file names or URLs.
+/// container and codecs being played, the picture's size and range, how it
+/// is decoded and whether a fallback happened. On a server transcode these
+/// are the transcode's output; a value only the source could give is listed
+/// in `fromSource`. Codec and format names only: no titles, file names or URLs.
 struct StreamDetails: Equatable {
+    enum Field: Hashable { case container, videoCodec, audioCodec }
+
     let engine: String          // "mpv" / "Apple"
     let container: String?; let videoCodec: String?; let audioCodec: String?
     let resolution: String?     // "3840×2160"
@@ -12,6 +15,8 @@ struct StreamDetails: Equatable {
     let decodePath: String?     // "Hardware (VideoToolbox)" / "Software"
     let droppedFrames: Int?
     let fallbackReason: String?
+    /// A transcode whose output did not name these: they are the source's.
+    var fromSource: Set<Field> = []
 }
 
 extension PlayerViewModel {
@@ -23,27 +28,48 @@ extension PlayerViewModel {
         tick > 0 && tick % progressDiagnosticTicks == 0
     }
 
-    /// The stages whose lines carry `engineDiagnosticFields()`.
+    /// The stages whose lines carry `engineDiagnosticFields()`. load.ready
+    /// is logged before mpv's first frame, so its `hwdec=` is usually nil;
+    /// teardown and progress carry the decode path in use.
     static let engineDiagnosticStages: Set<PlayerDiagnostics.Stage> = [.loadReady, .teardown, .progress]
+
+    /// The server is transcoding this stream (the test `currentPlayMethod`
+    /// uses): Direct play otherwise.
+    var isServerTranscode: Bool {
+        currentMediaSource?.transcodingUrl?.isEmpty == false
+    }
 
     var streamDetails: StreamDetails {
         let state = engine?.state
         let source = currentMediaSource
         let video = source?.mediaStreams?.first { $0.type == "Video" }
+        let transcode = isServerTranscode
+        var fromSource: Set<StreamDetails.Field> = []
+        func output(_ field: StreamDetails.Field, _ param: [String], source sourceValue: String?) -> String? {
+            guard transcode else { return sourceValue }
+            if let value = param.lazy.compactMap({ source?.transcodingQueryList($0)?.first }).first {
+                return value
+            }
+            if sourceValue != nil { fromSource.insert(field) }
+            return sourceValue
+        }
+        let container = output(.container, ["SegmentContainer", "Container"], source: source?.container)
+        let videoCodec = output(.videoCodec, ["VideoCodec"], source: video?.codec)
+        let audioCodec = playingAudioCodec(transcode: transcode, fromSource: &fromSource)
+        let range = transcode
+            ? Self.transcodeRange(transfer: state?.videoInfo?.transfer, outputsSDR: source?.transcodeOutputsSDR == true)
+            : Self.dynamicRange(rangeType: video?.videoRangeType, transfer: state?.videoInfo?.transfer)
         return StreamDetails(
             engine: Self.engineName(activeEngineKind),
-            container: source?.container,
-            videoCodec: video?.codec,
-            audioCodec: playingAudioCodec,
+            container: container,
+            videoCodec: videoCodec,
+            audioCodec: audioCodec,
             resolution: Self.resolution(engine: state?.videoInfo, source: video),
-            dynamicRange: Self.dynamicRange(
-                rangeType: video?.videoRangeType,
-                transfer: state?.videoInfo?.transfer,
-                outputsSDR: source?.videoTranscodeOutputsSDR == true
-            ),
+            dynamicRange: range,
             decodePath: state?.decodePath.map(Self.decodePathLabel),
             droppedFrames: state?.droppedFrames,
-            fallbackReason: lastEngineFallbackReason
+            fallbackReason: lastEngineFallbackReason.map(PlayerDiagnostics.scrub),
+            fromSource: fromSource
         )
     }
 
@@ -75,18 +101,23 @@ extension PlayerViewModel {
         ])
     }
 
-    /// The audio being played: mpv's selected track when it names a codec,
-    /// else the stream the request asked for, the server's default, or the
-    /// source's first audio stream.
-    private var playingAudioCodec: String? {
+    /// The audio being played: mpv's selected track when it names a codec.
+    /// Else, on a transcode, the output's `AudioCodec` ("copy" means the
+    /// source's); then the stream the request asked for, the server's
+    /// default, or the source's first audio stream.
+    private func playingAudioCodec(transcode: Bool, fromSource: inout Set<StreamDetails.Field>) -> String? {
         if let state = engine?.state, let id = state.selectedAudioTrackID,
            let codec = state.audioTracks.first(where: { $0.id == id })?.codec, !codec.isEmpty {
             return codec
         }
         guard let source = currentMediaSource else { return nil }
+        let output = transcode ? source.transcodingQueryList("AudioCodec")?.first : nil
+        if let output, output.lowercased() != "copy" { return output }
         let audio = source.audioStreams
         let wanted = activeTrackRequest?.audioStreamIndex ?? source.defaultAudioStreamIndex
-        return (audio.first { $0.index == wanted } ?? audio.first)?.codec
+        let codec = (audio.first { $0.index == wanted } ?? audio.first)?.codec
+        if transcode, output == nil, codec != nil { fromSource.insert(.audioCodec) }
+        return codec
     }
 
     static func engineName(_ kind: PlaybackEngineKind) -> String {
@@ -104,17 +135,24 @@ extension PlayerViewModel {
         return "\(width)×\(height)"
     }
 
-    /// The server's `VideoRangeType` in words; a transcode to SDR is SDR;
-    /// with no range from the server, mpv's transfer (`pq`, `hlg`) decides.
-    static func dynamicRange(rangeType: String?, transfer: String?, outputsSDR: Bool) -> String? {
-        if outputsSDR { return "SDR" }
-        if let rangeType, let label = rangeLabel(rangeType) { return label }
+    /// A transcode's range is what mpv sees arrive (the server may tone-map
+    /// or strip Dolby Vision, which never survives a transcode): pq is HDR10,
+    /// hlg HLG, anything else SDR. Before mpv reports, the server's own
+    /// SDR decision, else unknown.
+    static func transcodeRange(transfer: String?, outputsSDR: Bool) -> String? {
         switch transfer?.lowercased() {
         case "pq": return "HDR10"
         case "hlg": return "HLG"
-        case nil, "": return nil
+        case nil, "": return outputsSDR ? "SDR" : nil
         default: return "SDR"
         }
+    }
+
+    /// Direct play: the server's `VideoRangeType` in words; with no range
+    /// from the server, mpv's transfer decides as for a transcode.
+    static func dynamicRange(rangeType: String?, transfer: String?) -> String? {
+        if let rangeType, let label = rangeLabel(rangeType) { return label }
+        return transcodeRange(transfer: transfer, outputsSDR: false)
     }
 
     private static func rangeLabel(_ rangeType: String) -> String? {
