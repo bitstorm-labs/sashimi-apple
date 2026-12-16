@@ -57,15 +57,6 @@ final class PlayerScreenTransitionTests: XCTestCase {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
 
-    private static func phase(_ viewModel: PlayerViewModel) -> PlayerScreenPhase {
-        PlayerScreenPhase.resolve(
-            isLoading: viewModel.isLoading,
-            hasError: viewModel.error != nil || viewModel.errorMessage != nil,
-            hasEpisodeUpNext: viewModel.episodeUpNext != nil,
-            hasPlayer: viewModel.hasActivePlayback
-        )
-    }
-
     /// Up Next → Play runs the real `loadMedia` against a server that takes a
     /// moment to answer (the transcode DELETE, the item, PlaybackInfo). The
     /// state is sampled every 2 ms on the main actor, which is when SwiftUI
@@ -115,7 +106,7 @@ final class PlayerScreenTransitionTests: XCTestCase {
         viewModel.presentEpisodeUpNext(upNext)
 
         var emptyFrames = 0
-        var phases: [PlayerScreenPhase] = [Self.phase(viewModel)]
+        var phases: [PlayerScreenPhase] = [PlayerScreenPhase.resolve(for: viewModel)]
         let sampler = Timer.scheduledTimer(withTimeInterval: 0.002, repeats: true) { _ in
             MainActor.assumeIsolated {
                 // Nothing to show: no player, no Up Next, no error, not loading.
@@ -123,7 +114,7 @@ final class PlayerScreenTransitionTests: XCTestCase {
                    viewModel.error == nil, viewModel.errorMessage == nil {
                     emptyFrames += 1
                 }
-                let current = Self.phase(viewModel)
+                let current = PlayerScreenPhase.resolve(for: viewModel)
                 if phases.last != current { phases.append(current) }
             }
         }
@@ -202,8 +193,14 @@ final class PlayerScreenTransitionTests: XCTestCase {
         XCTAssertNil(PlayerSurfaceKind.resolve(engine: nil, hasAVPlayer: false))
     }
 
+    /// mpv plays with `player` nil: the screen must still be `.playing`,
+    /// not stuck on the loading spinner over a picture nobody sees.
     func testPhaseIsPlayingWithAnEngineAndNoAVPlayer() {
-        XCTAssertEqual(PlayerScreenPhase.resolve(isLoading: false, hasError: false, hasEpisodeUpNext: false, hasPlayer: true), .playing)
+        let viewModel = PlayerViewModel(reporter: NullReporter())
+        viewModel.engine = FakePlaybackEngine(kind: .mpv)
+        viewModel.isLoading = false
+        XCTAssertNil(viewModel.player)
+        XCTAssertEqual(PlayerScreenPhase.resolve(for: viewModel), .playing)
     }
 }
 

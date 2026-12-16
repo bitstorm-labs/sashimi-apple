@@ -46,13 +46,7 @@ struct PlayerView: View {
     @State private var coverGaveUp = false
 
     private var phase: PlayerScreenPhase {
-        PlayerScreenPhase.resolve(
-            isLoading: viewModel.isLoading,
-            hasError: viewModel.error != nil || viewModel.errorMessage != nil,
-            hasEpisodeUpNext: viewModel.episodeUpNext != nil,
-            // An engine (mpv) or an AVPlayer: either one is something to show.
-            hasPlayer: viewModel.hasActivePlayback
-        )
+        PlayerScreenPhase.resolve(for: viewModel)
     }
 
     private var coversPlayer: Bool {

@@ -6,6 +6,9 @@ import UIKit
 /// and the remote's basic keys. Deliberately minimal; stage 2 replaces it
 /// with the real controls. The Apple player screen is untouched.
 ///
+/// The `SubtitleOverlay` is a stage-2 placeholder and draws nothing on mpv:
+/// mpv renders its own subtitles, and `SubtitleManager` tracks AVPlayer only.
+///
 /// Shown while `viewModel.engine` is set. A retry on mpv swaps in a new
 /// engine instance, so the surface re-attaches whenever the engine's
 /// identity changes, not only when it first appears.
@@ -80,8 +83,9 @@ final class MPVPlayerViewController: UIViewController {
     func show(engine: (any PlaybackEngine)?, subtitles: SubtitleManager) {
         loadViewIfNeeded()
         showSubtitles(subtitles)
-        // Nil while a fallback or retry is in flight: keep the last picture
-        // until the next engine (or the Apple screen) replaces this one.
+        // A nil engine with no AVPlayer leaves the playing phase, so
+        // PlayerView tears this surface down; the identity check only
+        // matters when one engine is swapped straight for another.
         guard let engine, engine !== attachedEngine else { return }
         attachedEngine = engine
         engine.attach(to: videoContainer)
@@ -95,12 +99,13 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     private func showSubtitles(_ manager: SubtitleManager) {
-        let overlay = SubtitleOverlay(manager: manager)
         if let subtitleHost {
-            subtitleHost.rootView = overlay
+            if subtitleHost.rootView.manager !== manager {
+                subtitleHost.rootView = SubtitleOverlay(manager: manager)
+            }
             return
         }
-        let host = UIHostingController(rootView: overlay)
+        let host = UIHostingController(rootView: SubtitleOverlay(manager: manager))
         host.view.backgroundColor = .clear
         host.view.isUserInteractionEnabled = false
         host.view.frame = view.bounds

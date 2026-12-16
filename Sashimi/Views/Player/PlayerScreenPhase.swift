@@ -28,6 +28,18 @@ enum PlayerScreenPhase: Equatable {
         return .loading
     }
 
+    /// The phase `PlayerView` draws for this view model. Something to play
+    /// is an engine (mpv) or an `AVPlayer`: with mpv, `player` stays nil.
+    @MainActor
+    static func resolve(for viewModel: PlayerViewModel) -> PlayerScreenPhase {
+        resolve(
+            isLoading: viewModel.isLoading,
+            hasError: viewModel.error != nil || viewModel.errorMessage != nil,
+            hasEpisodeUpNext: viewModel.episodeUpNext != nil,
+            hasPlayer: viewModel.hasActivePlayback
+        )
+    }
+
     /// Whether the loading screen stays over a player that is already up.
     ///
     /// A new `AVPlayerViewController` is black until its first frame, which
