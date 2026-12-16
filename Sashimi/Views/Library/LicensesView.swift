@@ -39,6 +39,7 @@ struct LicensesView: View {
 /// taller than the screen could never be read past its first page.
 struct LicenseTextView: View {
     let component: OpenSourceComponent
+    @FocusState private var focusedBlock: Int?
 
     var body: some View {
         SettingsContainer {
@@ -46,12 +47,15 @@ struct LicenseTextView: View {
                 Text(component.name)
                     .font(Typography.headline)
                     .foregroundStyle(SashimiTheme.textPrimary)
-                ForEach(Array(Self.paragraphs(of: Self.text(for: component)).enumerated()), id: \.offset) { _, paragraph in
+                ForEach(Array(Self.paragraphs(of: Self.text(for: component)).enumerated()), id: \.offset) { index, paragraph in
                     Text(paragraph)
                         .font(Typography.captionSmall)
-                        .foregroundStyle(SashimiTheme.textSecondary)
+                        .foregroundStyle(focusedBlock == index ? SashimiTheme.textPrimary : SashimiTheme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
                         .focusable()
+                        .focused($focusedBlock, equals: index)
+                        .focusHighlight(focusedBlock == index, cornerRadius: 14)
                 }
             }
             .padding(.horizontal, 60)

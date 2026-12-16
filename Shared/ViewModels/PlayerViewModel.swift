@@ -162,6 +162,10 @@ final class PlayerViewModel: ObservableObject {
     var pendingEngineURL: (url: URL, headers: [String: String])?
     /// The engine's last `didEnd`, so only its rising edge ends the item.
     var engineDidEnd = false
+    /// Whether this load's `phase=engine-media` line has been written.
+    var engineMediaLogged = false
+    /// Test seam: sees every diagnostic line `diag` writes.
+    var diagObserver: ((PlayerDiagnostics.Stage, [String]) -> Void)?
     /// The segment an engine was just told to skip past. Its ticks can still
     /// land inside the segment until mpv applies the seek; those must not
     /// skip it again. Cleared by the first tick outside it.

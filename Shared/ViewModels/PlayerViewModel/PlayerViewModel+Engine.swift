@@ -61,6 +61,7 @@ extension PlayerViewModel {
     /// The load itself waits for `logAndPlay`, which knows the start point.
     func startEngine(_ engine: any PlaybackEngine, url: URL, headers: [String: String], generation: PlaybackGeneration) {
         engineDidEnd = false
+        engineMediaLogged = false
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine
         pendingEngineURL = (url, headers)
@@ -93,6 +94,7 @@ extension PlayerViewModel {
     func engineStateChanged(_ state: PlaybackEngineState, generation: PlaybackGeneration) {
         guard isCurrentPlaybackGeneration(generation) else { return }
         noteEngineProgress(state)
+        logEngineMedia(state)
         if let failure = state.failure {
             engineIsPlaying = false
             handleEngineTrigger(EngineFallbackPolicy.Trigger(failure), generation: generation)
@@ -110,6 +112,28 @@ extension PlayerViewModel {
         if endedNow {
             Task { await handlePlaybackEnded(itemID: generation.itemID, attempt: generation.attempt) }
         }
+    }
+
+    /// One line per load of what mpv parsed from the file, written the first
+    /// time the state has both video info and tracks. Counts and ids only:
+    /// no titles, file names or URLs.
+    func logEngineMedia(_ state: PlaybackEngineState) {
+        guard !engineMediaLogged, let video = state.videoInfo,
+              !(state.audioTracks.isEmpty && state.subtitleTracks.isEmpty) else { return }
+        engineMediaLogged = true
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "engine-media"),
+            "video=\(video.width)x\(video.height)",
+            PlayerDiagnostics.field("fps", video.fps ?? state.reportedFPS),
+            PlayerDiagnostics.field("transfer", video.transfer),
+            PlayerDiagnostics.field("primaries", video.primaries),
+            PlayerDiagnostics.field("hwdec", state.decodePath),
+            PlayerDiagnostics.field("audioTracks", state.audioTracks.count),
+            PlayerDiagnostics.field("subtitleTracks", state.subtitleTracks.count),
+            PlayerDiagnostics.field("audioID", state.selectedAudioTrackID),
+            PlayerDiagnostics.field("subtitleID", state.selectedSubtitleTrackID),
+            PlayerDiagnostics.field("chapters", state.chapters.count)
+        ])
     }
 
     /// The resume point is the viewer's position until the engine shows its

@@ -50,6 +50,44 @@ final class MPVPlaybackPathTests: XCTestCase {
         XCTAssertEqual(vm.activeEngineKind, .avFoundation)
     }
 
+    /// Device checks read what mpv parsed from the log: one line per load,
+    /// counts and ids only.
+    func testEngineMediaLineIsWrittenOncePerLoadWithCounts() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let vm = makeViewModel(client: fake, engine: engine)
+        var lines: [String] = []
+        vm.diagObserver = { _, fields in
+            if fields.contains("phase=engine-media") { lines.append(fields.joined(separator: " ")) }
+        }
+        await vm.loadMedia(item: item)
+
+        // Video info alone, or tracks alone, is not yet the whole picture.
+        engine.emit { $0.videoInfo = EngineVideoInfo(width: 3840, height: 2160, transfer: "pq", primaries: "bt.2020", fps: 23.976) }
+        XCTAssertTrue(lines.isEmpty)
+        let track = { (id: Int, kind: EngineTrack.Kind) in
+            EngineTrack(id: id, kind: kind, language: "eng", title: "secret title", codec: nil, channels: nil,
+                        isDefault: false, isForced: false, isExternal: false, containerIndex: nil)
+        }
+        engine.emit {
+            $0.audioTracks = [track(1, .audio), track(2, .audio)]
+            $0.subtitleTracks = [track(3, .subtitle)]
+            $0.selectedAudioTrackID = 1
+            $0.chapters = [EngineChapter(title: "secret", startSeconds: 0), EngineChapter(title: nil, startSeconds: 60)]
+            $0.decodePath = "videotoolbox"
+        }
+        engine.emit { $0.time = 5 }
+
+        XCTAssertEqual(lines.count, 1, "\(lines)")
+        let line = lines.first ?? ""
+        for expected in ["video=3840x2160", "fps=23.98", "hwdec=videotoolbox", "audioTracks=2", "subtitleTracks=1",
+                         "audioID=1", "subtitleID=nil", "chapters=2"] {
+            XCTAssertTrue(line.contains(expected), "\(expected) missing from \(line)")
+        }
+        XCTAssertFalse(line.contains("secret"))
+    }
+
     /// Review focus 4: Continue Watching, Top Shelf and Plex hand over items
     /// without streams. Under Automatic on a Dolby Vision display, the
     /// response's DV source is re-decided onto AVPlayer before it plays.
