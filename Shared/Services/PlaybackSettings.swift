@@ -44,9 +44,11 @@ class PlaybackSettings: ObservableObject {
     // don't carry the series' overall rating, episode cards suppress the badge
     // unless the user opts into per-episode ratings here.
     @AppStorage("useEpisodeRatings") var useEpisodeRatings = false
-    // Which engine plays video (mpv plans 1-2). Apple until the mpv device
-    // checks pass; stage 3 flips the default.
-    static let defaultPlayerEngine = PlayerEngineSetting.apple
+    // Which engine plays video. Automatic since the mpv device checks passed
+    // (2026-12-16): mpv for most video, Apple's player for Dolby Vision on
+    // TVs that support it. Where mpv isn't available (iPhone, iPad, Mac),
+    // Automatic plays with Apple's player as before.
+    static let defaultPlayerEngine = PlayerEngineSetting.automatic
     @AppStorage("playerEngine") var playerEngine: PlayerEngineSetting = PlaybackSettings.defaultPlayerEngine
 
     /// Pure idiom -> default mapping, pulled out of the `@AppStorage`

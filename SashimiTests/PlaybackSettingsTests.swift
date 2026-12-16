@@ -111,7 +111,7 @@ final class PlaybackSettingsAppStorageWiringTests: XCTestCase {
 
 /// The Player setting: Apple unless the viewer picks mpv.
 final class PlaybackSettingsPlayerEngineTests: XCTestCase {
-    func testPlayerEngineDefaultsToApple() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .apple) }
+    func testPlayerEngineDefaultsToAutomatic() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .automatic) }
 
     /// The row is always offered, so a stored mpv choice is honoured with
     /// no launch flag set.
