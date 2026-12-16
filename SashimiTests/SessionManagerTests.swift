@@ -254,6 +254,31 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), picked.id)
     }
 
+    /// #958: a user action that leaves the server unchanged (tapping the
+    /// current one) during an intent's move: the move's activation emptied
+    /// the Watchlist and Wrapped, so the session is marked changed and the
+    /// app's content (and those stores) reload for the server it shows.
+    @MainActor
+    func testNoOpUserPickDuringTheIntentsMoveReloadsTheSession() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        let intent = Task { await manager.restoreSessionForIntent() }
+        let deadline = Date().addingTimeInterval(5)
+        while manager.intentMoveTask == nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(manager.intentMoveTask, "the intent's move is in flight")
+        let revision = manager.serverConnectionRevision
+
+        await manager.switchServer(to: lastActive.id)
+        await intent.value
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+        XCTAssertGreaterThan(manager.serverConnectionRevision, revision, "the shown session reloads")
+    }
+
     /// A cold intent activates only the default server when the last active
     /// one has no credential: launch already fell back to the default.
     @MainActor

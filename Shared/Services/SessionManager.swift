@@ -589,6 +589,8 @@ final class SessionManager: ObservableObject {
             intentHeldLastActiveServerId = nil
             return
         }
+        // This also marks userChoseServer, harmlessly: the move has finished
+        // (awaited above) and an intent never moves a session the app shows.
         await switchServer(to: heldID)
     }
 
@@ -637,7 +639,13 @@ final class SessionManager: ObservableObject {
                 self.intentHeldLastActiveServerId = nil
                 if let current = self.activeServer, let currentToken = self.token(for: current) {
                     await self.activateSaved(current, token: currentToken)
+                    // Activating the default cancelled a Plex re-pick.
+                    if current.kind == .plex { self.startPlexLaunchReresolve(serverID: current.id) }
                 }
+                // Both activations emptied the Watchlist and Wrapped; if the
+                // user's action leaves this server active (a tap on it, a
+                // failed sign-in), only a new session identity reloads them.
+                self.markActiveConnectionChanged()
                 return
             }
             let held = self.intentHeldLastActiveServerId
