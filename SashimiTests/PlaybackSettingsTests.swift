@@ -113,18 +113,11 @@ final class PlaybackSettingsAppStorageWiringTests: XCTestCase {
 final class PlaybackSettingsPlayerEngineTests: XCTestCase {
     func testPlayerEngineDefaultsToAppleInStageOne() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .apple) }
 
-    /// Final review 4: the stored choice counts only while its row is offered.
-    func testStoredChoiceOnlyCountsWhileTheRowIsOffered() {
-        XCTAssertEqual(PlaybackSettings.effectivePlayerEngine(stored: .mpv, isOffered: false), .apple)
-        XCTAssertEqual(PlaybackSettings.effectivePlayerEngine(stored: .automatic, isOffered: false), .apple)
-        XCTAssertEqual(PlaybackSettings.effectivePlayerEngine(stored: .mpv, isOffered: true), .mpv)
-    }
-
-    func testRowGateReadsItsDefaultsKey() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "PlayerEngineGate-\(UUID().uuidString)"))
-        XCTAssertFalse(PlaybackSettings.isPlayerEngineSettingOffered(in: defaults))
-        defaults.set(true, forKey: "showPlayerEngineSetting")
-        XCTAssertTrue(PlaybackSettings.isPlayerEngineSettingOffered(in: defaults))
+    /// Stage 2: the row is always offered, so a stored mpv choice is honoured
+    /// with no launch flag set.
+    @MainActor func testPlayerRowIsOffered() {
+        setPlayerEngine(.mpv)
+        XCTAssertEqual(PlaybackSettings.shared.playerEngine, .mpv)
     }
 }
 

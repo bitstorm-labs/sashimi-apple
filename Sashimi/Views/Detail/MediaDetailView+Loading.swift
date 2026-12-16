@@ -146,7 +146,7 @@ extension MediaDetailView {
     /// player will really get (an MKV direct-plays on mpv, remuxes on Apple).
     @MainActor static func playbackEngine(for item: BaseItemDto) -> PlaybackEngineKind {
         PlaybackEngineSelection.engine(
-            setting: PlaybackSettings.shared.effectivePlayerEngine,
+            setting: PlaybackSettings.shared.playerEngine,
             videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams),
             displaySupportsDolbyVision: DeviceMediaCompatibility.deviceSupportsDolbyVision,
             mpvAvailable: PlaybackEngineFactory.isMPVAvailable,

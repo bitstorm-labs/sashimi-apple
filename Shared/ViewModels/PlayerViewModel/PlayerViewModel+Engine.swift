@@ -6,11 +6,11 @@ import Foundation
 /// URL, and turning its state into readiness, resume and end of item.
 /// The AVPlayer path never comes through here past `chooseEngine`.
 extension PlayerViewModel {
-    /// The engine this title plays on, from the Player setting (Apple while
-    /// the hidden row is not offered), the title's video range and the display.
+    /// The engine this title plays on, from the Player setting, the
+    /// title's video range and the display.
     func chooseEngine(for item: BaseItemDto, videoRangeType: String?) -> PlaybackEngineKind {
         PlaybackEngineSelection.engine(
-            setting: playbackSettings.effectivePlayerEngine,
+            setting: playbackSettings.playerEngine,
             videoRangeType: videoRangeType,
             displaySupportsDolbyVision: displaySupportsDolbyVision(),
             mpvAvailable: mpvAvailable,
@@ -25,7 +25,7 @@ extension PlayerViewModel {
     /// knows the source: re-decide from it. Non-nil only when the answer
     /// changes, so the caller asks again with that engine's profile.
     func redecidedEngine(for item: BaseItemDto, chosen: PlaybackEngineKind, response: PlaybackInfoResponse) -> PlaybackEngineKind? {
-        guard chosen == .mpv, playbackSettings.effectivePlayerEngine == .automatic,
+        guard chosen == .mpv, playbackSettings.playerEngine == .automatic,
               !PlaybackEngineSelection.hasVideoStream(in: item.mediaStreams),
               let streams = response.mediaSources?.first?.mediaStreams,
               PlaybackEngineSelection.hasVideoStream(in: streams) else { return nil }

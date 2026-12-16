@@ -269,24 +269,6 @@ final class MPVPlaybackPathTests: XCTestCase {
         XCTAssertFalse(vm.keepsScreenAwake, "engine gone")
     }
 
-    /// Final review 4: an mpv choice stored while the hidden row was offered
-    /// does not count once the row is hidden again.
-    func testStoredMPVWithTheRowHiddenPlaysOnApple() async throws {
-        setPlayerEngine(.mpv, offered: false)
-        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
-        var madeEngines = 0
-        let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
-        vm.makePlaybackEngine = { _ in madeEngines += 1; return FakePlaybackEngine(kind: .mpv) }
-
-        await vm.loadMedia(item: item)
-
-        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
-        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:avFoundation") }, "\(calls)")
-        XCTAssertEqual(madeEngines, 0)
-        XCTAssertNil(vm.engine)
-        XCTAssertEqual(vm.activeEngineKind, .avFoundation)
-    }
-
     /// Final review 9: subtitles off for this play loads mpv with them off,
     /// so a default- or forced-flagged track cannot appear.
     func testSubtitlesOffLoadsTheEngineWithSubtitlesOff() async throws {
