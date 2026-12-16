@@ -295,7 +295,20 @@ struct TVPlayerView: UIViewControllerRepresentable {
             coordinator.addCoordinatedAnimations({
                 self.controlsVisible = visible
                 self.updateOverlay()
+                self.placeSkipPill()
             }, completion: nil)
+        }
+
+        /// How far AVKit's transport bar reaches up from the screen's bottom,
+        /// to the top of its round buttons. AVKit has no API for it; measured
+        /// on an Apple TV 4K, 2026-12.
+        static let transportBarHeight: CGFloat = 282
+
+        /// Above the transport bar while it shows, so the pill never covers
+        /// the progress line or the time left (#945).
+        func placeSkipPill() {
+            guard let skipVC, skipVC.isViewLoaded else { return }
+            skipVC.rise(above: controlsVisible ? skipVC.view.bounds.maxY - Self.transportBarHeight : nil)
         }
 
         func updateOverlay() {
