@@ -11,7 +11,6 @@ extension MPVPlayerViewController {
     func installTopRow() {
         topRow.onOpen = { [weak self] tab in self?.openTab(tab) }
         topRow.onChoose = { [weak self] row in Task { await self?.choose(row) } }
-        topRow.onFocusTab = { [weak self] tab in self?.focusMoved(to: tab) }
         let host = UIHostingController(rootView: MPVTopRow(model: topRow))
         host.view.backgroundColor = .clear
         host.view.isUserInteractionEnabled = false
@@ -25,9 +24,9 @@ extension MPVPlayerViewController {
 
     // MARK: Top row
 
-    /// A tab was picked: its menu opens below it. A tab with nothing to list
-    /// (Info, until it has content) opens nothing; Episodes loads its season
-    /// first when it has none yet.
+    /// Select on a tab: `MPVControlsState.selectTab` decides (open it,
+    /// close it if open, nothing for a tab with nothing to list such as
+    /// Info for now). Episodes loads its season first when it has none yet.
     func openTab(_ tab: MPVMenuTab) {
         guard case .topRow = controls.level else { return }
         if tab == .episodes, needsSeasonEpisodes {
@@ -38,11 +37,8 @@ extension MPVPlayerViewController {
             }
             return
         }
-        if MPVMenuContent.rows(for: tab, viewModel: viewModel, viewModes: viewModes).isEmpty {
-            controls.closeMenu()
-        } else {
-            controls.openMenu(tab)
-        }
+        let rows = MPVMenuContent.rows(for: tab, viewModel: viewModel, viewModes: viewModes)
+        controls.selectTab(tab, hasRows: !rows.isEmpty)
         afterStateChange()
     }
 
@@ -54,13 +50,6 @@ extension MPVPlayerViewController {
         afterStateChange()
         await MPVMenuContent.choose(row, in: open, viewModel: viewModel, viewModes: viewModes)
         publish()
-    }
-
-    /// With a menu open, moving focus up onto another tab shows that tab's
-    /// menu, so the open menu always belongs to the tab with focus.
-    private func focusMoved(to tab: MPVMenuTab) {
-        guard case .topRow(open: let open?) = controls.level, open != tab else { return }
-        openTab(tab)
     }
 
     var needsSeasonEpisodes: Bool {

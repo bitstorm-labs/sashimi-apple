@@ -60,6 +60,15 @@ struct MPVControlsState: Equatable {
         level = .topRow(open: tab)
     }
 
+    /// Select on a top-row tab (Apple TV style: menus open on select, never
+    /// on focus, so moving along the row leaves the open menu alone). The
+    /// open tab closes again; another tab with rows replaces it; a tab
+    /// with nothing to list opens nothing.
+    mutating func selectTab(_ tab: MPVMenuTab, hasRows: Bool) {
+        guard case .topRow(let open) = level else { return }
+        level = .topRow(open: open != tab && hasRows ? tab : nil)
+    }
+
     /// A menu row was picked: the menu closes, focus is back on its tab.
     mutating func closeMenu() {
         guard case .topRow(let open) = level, open != nil else { return }

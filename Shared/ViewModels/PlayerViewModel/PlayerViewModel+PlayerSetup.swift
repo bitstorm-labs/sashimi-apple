@@ -17,19 +17,27 @@ extension PlayerViewModel {
         allowVideoStreamCopy: Bool = true,
         expectedPlaybackGeneration: PlaybackGeneration? = nil
     ) async throws {
+        // The Player setting decides the engine, and with it the device
+        // profile the server negotiates against (`+Engine`).
+        var engine = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams))
+        // Original is mpv's alone (the Apple menus don't offer it); a play on
+        // AVPlayer, such as an engine fallback, goes back to Auto.
+        leaveOriginalQuality(unlessOn: engine)
+
         // Bitrate precedence: explicit override (quality menu change) →
         // session quality selection → global Settings cap. QualityOption.auto
         // has a nil bitrate, so "Auto" defers to Settings, where 0 = no cap.
         // "Original" (mpv's Quality menu) is the file as it is: no cap at
         // all, not even Settings', direct play forced, and none of Auto's
         // bandwidth wait or constrained retry. An explicit override (a
-        // recovery step-down) still wins.
+        // recovery step-down) still wins. Only ever true on mpv (above).
         let playsOriginal = maxBitrate == nil && maxWidth == nil && selectedQuality == .original
         let effectiveBitrate = playsOriginal ? nil : PlaybackSelection.effectiveMaxBitrate(
             sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
             settingsMaxBitrate: playbackSettings.maxBitrate
         )
-        let forcesDirectPlay = playbackSettings.forceDirectPlay || playsOriginal
+        // Read per request: an engine redecided to AVPlayer drops Original.
+        var forcesDirectPlay: Bool { playbackSettings.forceDirectPlay || (playsOriginal && engine == .mpv) }
         // The session tier's width travels with its bitrate (the next episode
         // after a pick or a step-down loads through here with no explicit
         // width; the two 720p/480p tiers differ only in bitrate, so a width
@@ -78,10 +86,6 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("allowAudioStreamCopy", audioStreamCopyAllowed)
         ])
 
-        // The Player setting decides the engine, and with it the device
-        // profile the server negotiates against (`+Engine`).
-        var engine = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams))
-
         // Which audio and subtitle streams to ask for (#590). Resolved from
         // the item's own streams so the common case costs no extra request.
         var tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
@@ -119,6 +123,7 @@ extension PlayerViewModel {
                 PlayerDiagnostics.field("to", redecided.rawValue)
             ])
             engine = redecided
+            leaveOriginalQuality(unlessOn: engine)
             tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
             playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
             try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
@@ -417,5 +422,23 @@ extension PlayerViewModel {
               ),
               subtitleTravelsInStream(preferred) else { return nil }
         return preferred.index
+    }
+
+    /// Original quality is mpv direct play; where that can't hold (AVPlayer,
+    /// a recovery rebuild) the session goes back to Auto's normal path, so
+    /// nothing ever asks for an uncapped transcode.
+    func leaveOriginalQuality(reason: String) {
+        guard selectedQuality == .original else { return }
+        diag(.qualityChange, [
+            PlayerDiagnostics.field("from", QualityOption.original.rawValue),
+            PlayerDiagnostics.field("to", QualityOption.auto.rawValue),
+            PlayerDiagnostics.field("reason", reason)
+        ])
+        selectedQuality = .auto
+    }
+
+    func leaveOriginalQuality(unlessOn engine: PlaybackEngineKind) {
+        guard engine != .mpv else { return }
+        leaveOriginalQuality(reason: "engine-\(engine.rawValue)")
     }
 }

@@ -96,6 +96,36 @@ final class MPVMenuContentTests: XCTestCase {
         XCTAssertEqual(rows.map(\.isSelected), [false, true, false])
     }
 
+    func testPickingAnotherEpisodeTransitionsToIt() async throws {
+        let episodes = (1...3).map { Self.episode(index: $0) }
+        let loader = RecordingLoader()
+        vm = PlayerViewModel(
+            client: JellyfinClient(),
+            navigationClient: SeasonNavigationClient(itemsByParent: ["season-1": episodes]),
+            reporter: ChannelPlaybackReporter(),
+            transitionLoader: loader
+        )
+        vm.currentItem = episodes[1]
+        await vm.loadSeasonEpisodes()
+        let rows = MPVMenuContent.rows(for: .episodes, viewModel: vm, viewModes: store)
+
+        await MPVMenuContent.choose(rows[1], in: .episodes, viewModel: vm, viewModes: store)
+        XCTAssertEqual(loader.loaded, [], "the playing episode does nothing")
+        await MPVMenuContent.choose(rows[2], in: .episodes, viewModel: vm, viewModes: store)
+        XCTAssertEqual(loader.loaded, ["episode-3"])
+    }
+
+    /// Like a view-mode pick, a speed picked on mpv carries to the next
+    /// engine (a rebuilt stream, a retry, the next episode).
+    func testPickedSpeedCarriesToTheNextEngine() throws {
+        vm.setPlaybackSpeed(1.25)
+        let next = FakePlaybackEngine(kind: .mpv)
+        vm.startEngine(next, url: try XCTUnwrap(URL(string: "https://example.invalid/v.mkv")), headers: [:],
+                       generation: PlayerViewModel.PlaybackGeneration(itemID: "x", attempt: vm.playbackAttempt))
+        XCTAssertEqual(next.rate, 1.25)
+        XCTAssertEqual(vm.playbackSpeed, 1.25)
+    }
+
     func testEpisodesTabOnlyForEpisodesOutsideStations() {
         vm.currentItem = Self.episode(index: 1)
         XCTAssertTrue(MPVMenuContent.tabs(viewModel: vm).contains(.episodes))
@@ -135,6 +165,12 @@ final class MPVMenuContentTests: XCTestCase {
             premiereDate: nil, chapters: nil, path: nil, remoteTrailers: nil, localTrailerCount: nil, mediaStreams: nil
         )
     }
+}
+
+@MainActor
+private final class RecordingLoader: PlayerTransitionLoader {
+    private(set) var loaded: [String] = []
+    func load(item: BaseItemDto, startFromBeginning: Bool) async { loaded.append(item.id) }
 }
 
 private actor SeasonNavigationClient: PlayerEpisodeNavigationClient {

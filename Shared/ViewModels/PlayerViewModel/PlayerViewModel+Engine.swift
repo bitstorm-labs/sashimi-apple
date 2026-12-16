@@ -43,6 +43,7 @@ extension PlayerViewModel {
     /// Sets the speed on whichever engine plays. AVPlayer goes through
     /// `PlaybackSpeed` so the choice survives a pause.
     func setPlaybackSpeed(_ speed: Float) {
+        sessionPlaybackSpeed = speed
         if let engine {
             engine.rate = speed
         } else if let player {
@@ -82,6 +83,7 @@ extension PlayerViewModel {
         engineMediaLogged = false
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine
+        engine.rate = sessionPlaybackSpeed
         pendingEngineURL = (url, headers)
         engineStateCancellable = engine.statePublisher
             .sink { [weak self] state in self?.engineStateChanged(state, generation: generation) }

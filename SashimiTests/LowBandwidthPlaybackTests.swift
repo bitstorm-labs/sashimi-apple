@@ -174,26 +174,101 @@ final class LowBandwidthPlaybackTests: XCTestCase {
     /// link that would make Auto ask again for a lighter stream.
     @MainActor
     func testOriginalForcesDirectPlayWithNoCap() async throws {
-        let calls = try await originalPlaybackInfoCalls(settingsCap: 8_000_000)
+        let harness = try await makeOriginalHarness(settingsCap: 8_000_000)
+        try? await harness.viewModel.setupPlayer(for: harness.item)
+        let calls = await harness.playbackInfoCalls()
         XCTAssertEqual(calls.count, 1, "\(calls)")
         XCTAssertTrue(calls.allSatisfy { $0.contains("forceDirectPlay:true") }, "\(calls)")
         XCTAssertTrue(calls.allSatisfy { $0.contains("maxBitrate:nil") && $0.contains("maxWidth:nil") }, "\(calls)")
+        XCTAssertNil(harness.viewModel.activeBitrateCap)
+        XCTAssertEqual(harness.viewModel.qualityStatusLabel, "Original")
     }
 
     /// With no Settings cap, Auto would re-ask this 60 Mbps source at a
     /// lighter 1080p over the 10 Mbps Wi-Fi link; Original must not.
     @MainActor
     func testOriginalSkipsAutosConstrainedRetry() async throws {
-        let calls = try await originalPlaybackInfoCalls(settingsCap: 0)
+        let harness = try await makeOriginalHarness(settingsCap: 0)
+        try? await harness.viewModel.setupPlayer(for: harness.item)
+        let calls = await harness.playbackInfoCalls()
         XCTAssertEqual(calls.count, 1, "\(calls)")
         XCTAssertTrue(calls.allSatisfy { $0.contains("maxBitrate:nil") && $0.contains("forceDirectPlay:true") }, "\(calls)")
     }
 
+    /// Picking Original mid-play must rebuild as direct play, not as the
+    /// forced transcode a capped tier gets (which would be uncapped here).
     @MainActor
-    private func originalPlaybackInfoCalls(settingsCap: Int) async throws -> [String] {
+    func testPickingOriginalRebuildsAsDirectPlayNotATranscode() async throws {
+        let harness = try await makeOriginalHarness(settingsCap: 0)
+        harness.viewModel.selectedQuality = .auto
+        harness.viewModel.currentItem = harness.item
+        await harness.viewModel.changeQuality(.original)
+        let calls = await harness.playbackInfoCalls()
+        let last = try XCTUnwrap(calls.last)
+        XCTAssertTrue(last.contains("forceDirectPlay:true"), last)
+        XCTAssertTrue(last.contains("forceTranscode:false"), last)
+        XCTAssertTrue(last.contains("engine:mpv"), last)
+    }
+
+    /// Original is mpv's: a play on AVPlayer (an engine fallback, or the
+    /// Apple setting) goes back to Auto, so the Apple menu shows its ✓ and
+    /// AVPlayer isn't forced to direct play.
+    @MainActor
+    func testOriginalOnAVPlayerFallsBackToAuto() async throws {
+        let harness = try await makeOriginalHarness(settingsCap: 0)
+        harness.viewModel.mpvAvailable = false
+        try? await harness.viewModel.setupPlayer(for: harness.item)
+        let calls = await harness.playbackInfoCalls()
+        XCTAssertEqual(harness.viewModel.selectedQuality, .auto)
+        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:avFoundation") && $0.contains("forceDirectPlay:false") }, "\(calls)")
+    }
+
+    /// Recovery always transcodes; on Original it takes Auto's path rather
+    /// than an uncapped transcode.
+    @MainActor
+    func testRecoveryOnOriginalTakesAutosPath() async {
+        var requests: [Int?] = []
+        let viewModel = PlayerViewModel(client: JellyfinClient(), recoverySetup: { _, bitrate, _, _ in
+            requests.append(bitrate)
+        })
+        viewModel.currentItem = BaseItemDto(
+            id: "episode-1", name: "Test", type: .episode,
+            seriesName: nil, seriesId: nil, seasonId: nil, parentId: nil,
+            indexNumber: nil, parentIndexNumber: nil, overview: nil,
+            runTimeTicks: nil, userData: nil, imageTags: nil,
+            backdropImageTags: nil, parentBackdropImageTags: nil,
+            primaryImageAspectRatio: nil, mediaType: nil, libraryName: nil, productionYear: nil,
+            communityRating: nil, officialRating: nil, genres: nil,
+            taglines: nil, people: nil, criticRating: nil,
+            premiereDate: nil, chapters: nil, path: nil, remoteTrailers: nil, localTrailerCount: nil, mediaStreams: nil
+        )
+        viewModel.selectedQuality = .original
+        await viewModel.attemptPlaybackRecovery(
+            reason: PlayerViewModel.stallRecoveryReason, itemID: "episode-1", attempt: viewModel.playbackAttempt
+        )
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertEqual(viewModel.selectedQuality, .auto)
+        viewModel.clearPlaybackNotice()
+    }
+
+    private struct OriginalHarness {
+        let viewModel: PlayerViewModel
+        let fake: FakeMediaServerClient
+        let item: BaseItemDto
+
+        func playbackInfoCalls() async -> [String] {
+            await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        }
+    }
+
+    /// A 60 Mbps 4K source on a remote 10 Mbps Wi-Fi link, Original picked,
+    /// the Player setting on mpv.
+    @MainActor
+    private func makeOriginalHarness(settingsCap: Int) async throws -> OriginalHarness {
+        setPlayerEngine(.mpv)
         let savedCap = PlaybackSettings.shared.maxBitrate
         PlaybackSettings.shared.maxBitrate = settingsCap
-        defer { PlaybackSettings.shared.maxBitrate = savedCap }
+        addTeardownBlock { @MainActor in PlaybackSettings.shared.maxBitrate = savedCap }
         let source = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
             {"Id":"movie-1","Container":"mkv","Bitrate":60000000,"SupportsDirectPlay":true,
              "TranscodingUrl":"/videos/movie-1/master.m3u8","MediaStreams":[
@@ -208,17 +283,16 @@ final class LowBandwidthPlaybackTests: XCTestCase {
         let fake = FakeMediaServerClient(kind: .jellyfin)
         await fake.configure {
             $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "s")
+            $0.playbackURL = URL(fileURLWithPath: "/nonexistent/sashimi-original.mkv")
             $0.bandwidth = JellyfinClient.BandwidthStatus(
                 measuredBitrate: 10_000_000, cap: 10_000_000, isLocalServer: false, isWired: false
             )
         }
         let viewModel = PlayerViewModel(client: fake, reporter: ChannelPlaybackReporter())
+        viewModel.makePlaybackEngine = { FakePlaybackEngine(kind: $0) }
+        viewModel.mpvAvailable = true
+        viewModel.displaySupportsDolbyVision = { false }
         viewModel.selectedQuality = .original
-
-        try? await viewModel.setupPlayer(for: item)
-
-        XCTAssertNil(viewModel.activeBitrateCap)
-        XCTAssertEqual(viewModel.qualityStatusLabel, "Original")
-        return await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        return OriginalHarness(viewModel: viewModel, fake: fake, item: item)
     }
 }

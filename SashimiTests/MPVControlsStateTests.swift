@@ -94,6 +94,17 @@ final class MPVControlsStateTests: XCTestCase {
         _ = s.handle(.down); s.closeMenu(); XCTAssertEqual(s.level, .bar)
     }
 
+    /// Menus open on select only: re-selecting the open tab closes it,
+    /// another tab replaces it, a tab with nothing to list opens nothing.
+    func testSelectingTabsOpensSwitchesAndCloses() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.up)
+        s.selectTab(.audio, hasRows: true); XCTAssertEqual(s.level, .topRow(open: .audio))
+        s.selectTab(.speed, hasRows: true); XCTAssertEqual(s.level, .topRow(open: .speed))
+        s.selectTab(.speed, hasRows: true); XCTAssertEqual(s.level, .topRow(open: nil))
+        s.selectTab(.info, hasRows: false); XCTAssertEqual(s.level, .topRow(open: nil))
+        _ = s.handle(.down); s.selectTab(.audio, hasRows: true); XCTAssertEqual(s.level, .bar)
+    }
+
     func testStationsOwnPressesWhileHidden() {
         for input in [MPVControlsState.Input.up, .down, .left, .right, .playPause, .select] {
             var s = state(); s.stationsActive = true
