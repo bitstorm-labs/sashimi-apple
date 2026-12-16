@@ -42,6 +42,7 @@ struct MPVTrackPlay {
     static func start(
         kind: ServerKind = .jellyfin, transcode: Bool = false, streams: String = jellyfinStreams, expectsEngine: Bool = true,
         arrive: ((inout PlaybackEngineState) -> Void)? = jellyfinTracks,
+        sourceFields: String = "",
         before: (PlayerViewModel) -> Void = { _ in }
     ) async throws -> MPVTrackPlay {
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"""
@@ -50,7 +51,7 @@ struct MPVTrackPlay {
             """#.utf8))
         let transcodeField = transcode ? #","TranscodingUrl":"/videos/movie-1/master.m3u8""# : ""
         let source = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
-            {"Id":"movie-1","Container":"mkv","SupportsDirectPlay":\#(!transcode)\#(transcodeField),
+            {"Id":"movie-1","Container":"mkv","SupportsDirectPlay":\#(!transcode)\#(transcodeField)\#(sourceFields),
              "MediaStreams":[\#(streams)]}
             """#.utf8))
         let fake = FakeMediaServerClient(kind: kind)
@@ -72,8 +73,9 @@ struct MPVTrackPlay {
 
         await vm.loadMedia(item: item)
         XCTAssertEqual(vm.engine != nil, expectsEngine)
+        // No `loadAllTracks()` here: the view model fills the menus itself
+        // when the engine lists its tracks, as on the device.
         if let arrive { engine.emit(arrive) }
-        vm.loadAllTracks()
         return MPVTrackPlay(vm: vm, engine: engine, fake: fake)
     }
 

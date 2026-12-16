@@ -46,6 +46,18 @@ final class MPVTrackSelectionTests: XCTestCase {
         XCTAssertEqual(engine.selectedAudio, [])
     }
 
+    /// A Jellyfin request authorized the client's way keeps its
+    /// `Authorization` header for mpv; other API headers still stay behind.
+    func testEngineAuthHeadersKeepTheAuthorizationHeader() {
+        let headers = PlayerViewModel.engineAuthHeaders([
+            "Authorization": "MediaBrowser Client=\"Sashimi\", Token=\"t\"",
+            "Accept": "application/json",
+            "X-Plex-Token": "p"
+        ])
+
+        XCTAssertEqual(headers, ["Authorization": "MediaBrowser Client=\"Sashimi\", Token=\"t\"", "X-Plex-Token": "p"])
+    }
+
     func testExternalSubtitleIsAddedOnceWithAuthHeaders() async throws {
         let play = try await MPVTrackPlay.start()
         let (vm, engine, fake) = (play.vm, play.engine, play.fake)

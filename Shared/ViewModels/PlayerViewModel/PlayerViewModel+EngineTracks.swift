@@ -30,6 +30,7 @@ extension PlayerViewModel {
             tracks: state.audioTracks + state.subtitleTracks,
             // Jellyfin indexes are container positions; Plex's are stream ids.
             matchesContainerIndex: client.kind != .plex,
+            containerIndexOffset: client.kind == .plex ? 0 : EngineTrackMap.containerIndexOffset(streams: streams),
             externalFilenames: engineAddedSubtitleURLs
         )
     }
@@ -142,10 +143,18 @@ extension PlayerViewModel {
     /// picks (else the Settings preferences) are applied to it. Before
     /// that there is nothing to select, and the load itself kept subtitles
     /// off when they were off (`engineSubtitlesOff`).
+    ///
+    /// The Audio and Subtitles menus are filled here too, on a direct play
+    /// and a transcode alike: only the Apple screen's view fills them for
+    /// AVPlayer, and the mpv screen has no such hook, so a direct play on
+    /// mpv showed neither tab (hardware walk 2026-12-16).
     func engineTracksListed(_ state: PlaybackEngineState) {
         guard !engineTrackPicksApplied, !(state.audioTracks.isEmpty && state.subtitleTracks.isEmpty) else { return }
         engineTrackPicksApplied = true
-        guard usesEngineTrackSelection else { return }
+        guard usesEngineTrackSelection else {
+            loadAllTracks()
+            return
+        }
         applyEngineAudioPreference()
         if !applySessionSubtitlePreference() {
             applyPreferredSubtitles()
@@ -156,11 +165,13 @@ extension PlayerViewModel {
             engine?.select(subtitleTrackID: nil)
         }
         tracksVersion &+= 1
+        loadAllTracks()
     }
 
     /// The session's audio pick by name, then language (as
     /// `applySessionAudioPreference` matches it for AVPlayer), else the
-    /// Settings language. Nothing is sent when the engine already plays it.
+    /// Settings language, else `activeAudioStreamIndex`. Nothing is sent
+    /// when the engine already plays it.
     private func applyEngineAudioPreference() {
         let streams = (currentMediaSource?.audioStreams ?? []).filter { $0.index != nil }
         let target: MediaStream?
@@ -172,7 +183,9 @@ extension PlayerViewModel {
                 languageCodes: streams.map(\.language), preferredLanguage: playbackSettings.preferredAudioLanguage
             ).map { streams[$0] }
         }
-        guard let index = target?.index else { return }
+        // Nothing to go by: what the load asked for, else the source's
+        // default (the track the menu ticks), never mpv's own pick.
+        guard let index = (target ?? streams.first { $0.index == activeAudioStreamIndex })?.index else { return }
         selectedAudioTrackId = "\(index)"
         guard engineSelectedStreamIndex(.audio) != index else { return }
         showEngineAudio(streamIndex: index)
@@ -233,8 +246,18 @@ extension PlayerViewModel {
 
     // MARK: - Engine calls
 
+    /// One line per apply (server index and the engine's `aid`, no
+    /// titles), so a menu tick and the engine's track can be compared from
+    /// the log. `aid=nil` means the map found no engine track for it.
     private func showEngineAudio(streamIndex: Int) {
-        guard engineTrackPicksApplied, let id = engineTrackMap?.engineTrackID(forStreamIndex: streamIndex) else { return }
+        guard engineTrackPicksApplied else { return }
+        let id = engineTrackMap?.engineTrackID(forStreamIndex: streamIndex)
+        diag(.tracks, [
+            PlayerDiagnostics.field("phase", "engine-audio"),
+            PlayerDiagnostics.field("streamIndex", streamIndex),
+            PlayerDiagnostics.field("aid", id)
+        ])
+        guard let id else { return }
         engine?.select(audioTrackID: id)
     }
 
@@ -278,9 +301,11 @@ extension PlayerViewModel {
 
     /// Only the credential goes to the engine: a server's other API headers
     /// (Plex's `Accept: application/json`) would ride on every media request
-    /// the engine makes for the rest of the load.
+    /// the engine makes for the rest of the load. `Authorization` is the
+    /// credential Jellyfin 12 accepts (it 401s `X-Emby-Token` on authorized
+    /// routes), so a Jellyfin request built with it keeps it.
     static func engineAuthHeaders(_ headers: [String: String]) -> [String: String] {
-        let auth: Set<String> = ["x-emby-token", "x-plex-token"]
+        let auth: Set<String> = ["authorization", "x-emby-token", "x-plex-token"]
         return headers.filter { auth.contains($0.key.lowercased()) }
     }
 
