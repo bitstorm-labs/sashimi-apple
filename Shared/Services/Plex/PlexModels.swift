@@ -251,6 +251,8 @@ struct PlexStream: Decodable, Sendable {
     let width: Int?
     let bitrate: Int?
     let colorTrc: String?
+    /// Video only, e.g. 23.976.
+    let frameRate: Double?
     let doviPresent: Bool?
     let doviProfile: Int?
     let doviBLCompatID: Int?
@@ -262,7 +264,7 @@ struct PlexStream: Decodable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, streamType, codec, languageCode, displayTitle, extendedDisplayTitle, title
         case isDefault = "default"
-        case selected, forced, channels, height, width, bitrate, colorTrc
+        case selected, forced, channels, height, width, bitrate, colorTrc, frameRate
         case doviPresent = "DOVIPresent"
         case doviProfile = "DOVIProfile"
         case doviBLCompatID = "DOVIBLCompatID"
@@ -286,6 +288,7 @@ struct PlexStream: Decodable, Sendable {
         width = c.lossyInt(.width)
         bitrate = c.lossyInt(.bitrate)
         colorTrc = c.lossyString(.colorTrc)
+        frameRate = c.lossyDouble(.frameRate)
         doviPresent = c.lossyBool(.doviPresent)
         doviProfile = c.lossyInt(.doviProfile)
         doviBLCompatID = c.lossyInt(.doviBLCompatID)

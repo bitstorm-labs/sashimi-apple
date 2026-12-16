@@ -198,6 +198,22 @@ final class PlayerViewModel: ObservableObject {
     var engineAttemptClock = EngineAttemptClock()
     /// Injectable for tests: the wall clock `engineFallback` counts play by.
     var engineNow: () -> Date = Date.init
+    /// Asks the TV for the playing title's range and frame rate on mpv. Set
+    /// by the mpv screen, which is built after the load has started: the
+    /// plan in force is handed over on arrival. Tests inject a recorder.
+    var displayCriteria: (any DisplayCriteriaApplying)? {
+        didSet {
+            guard displayCriteria !== oldValue, displayCriteriaRequested else { return }
+            displayCriteria?.apply(displayCriteriaPlan)
+        }
+    }
+    /// The plan the last mpv load asked for; meaningful while requested.
+    var displayCriteriaPlan: DisplayCriteriaPlan?
+    /// An mpv load asked the TV for a mode that has not been let go of.
+    var displayCriteriaRequested = false
+    /// The engine went for a rebuild: the next load replaces the plan, or
+    /// (AVPlayer) clears it, so the TV never drops to its default between.
+    var displayCriteriaClearDeferred = false
     /// Why this play left mpv, nil while it has not. A screen that shows
     /// the engine follows `engine` / `player`; this is for diagnostics.
     @Published var lastEngineFallbackReason: String?

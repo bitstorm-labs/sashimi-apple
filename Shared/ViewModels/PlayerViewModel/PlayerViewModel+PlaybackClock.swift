@@ -68,8 +68,12 @@ extension PlayerViewModel {
         return .success
     }
 
-    /// Stops and drops the engine. A no-op on the AVPlayer path.
-    func retireEngine() {
+    /// Stops and drops the engine, and lets the TV go back to its default
+    /// mode (every exit and the fallback to AVPlayer come through here).
+    /// `forReload`: a rebuild follows, which replaces or settles the mode
+    /// (`releaseDisplayCriteria`). A no-op on the AVPlayer path.
+    func retireEngine(forReload: Bool = false) {
+        releaseDisplayCriteria(forReload: forReload)
         engineTickCancellable = nil
         engineStateCancellable = nil
         engineDidEnd = false

@@ -225,7 +225,8 @@ enum PlexTranslator {
             bitRate: s.bitrate.map { $0 * 1000 },
             deliveryUrl: s.key,
             deliveryMethod: isExternal ? "External" : "Embed",
-            profile: s.profile
+            profile: s.profile,
+            realFrameRate: s.streamType == 1 ? s.frameRate.map(Float.init) : nil
         )
     }
 

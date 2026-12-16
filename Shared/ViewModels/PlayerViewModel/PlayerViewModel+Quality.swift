@@ -136,7 +136,7 @@ extension PlayerViewModel {
         }
 
         invalidatePlayerObservers()
-        retirePlayer()
+        retirePlayer(forReload: true)
         isLoading = true
 
         // Armed now, before anything awaits, and applied by the status

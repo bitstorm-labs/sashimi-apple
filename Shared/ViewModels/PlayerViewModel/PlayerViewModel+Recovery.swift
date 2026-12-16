@@ -136,7 +136,7 @@ extension PlayerViewModel {
             self.endObserver = nil
         }
         invalidatePlayerObservers()
-        retirePlayer()
+        retirePlayer(forReload: true)
         isLoading = true
         // Armed before the first await, not after the rebuild: leaving while
         // the new stream loads must still report where the viewer was (#593).

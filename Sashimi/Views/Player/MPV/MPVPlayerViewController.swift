@@ -87,6 +87,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         self.idleDelay = idleDelay
         trickplay = MPVTrickplayLoader(client: viewModel.client)
         super.init(nibName: nil, bundle: nil)
+        installDisplayCriteria()
     }
 
     required init?(coder: NSCoder) { nil }

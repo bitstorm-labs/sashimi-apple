@@ -264,6 +264,16 @@ final class PlexTranslatorTests: XCTestCase {
         XCTAssertNil(PlexTranslator.stream(audio).videoRangeType, "only video streams carry a range")
     }
 
+    /// The TV is asked for the title's frame rate on mpv (`DisplayCriteriaPlan`).
+    func testVideoFrameRateCarriesOver() throws {
+        let video = try decode(PlexStream.self, #"{"id":1,"streamType":1,"frameRate":"23.976"}"#)
+        XCTAssertEqual(PlexTranslator.stream(video).realFrameRate ?? 0, 23.976, accuracy: 0.0001)
+        let numeric = try decode(PlexStream.self, #"{"id":1,"streamType":1,"frameRate":50}"#)
+        XCTAssertEqual(PlexTranslator.stream(numeric).realFrameRate, 50)
+        let audio = try decode(PlexStream.self, #"{"id":2,"streamType":2,"frameRate":24}"#)
+        XCTAssertNil(PlexTranslator.stream(audio).realFrameRate, "only video streams carry a rate")
+    }
+
     func testMediaSourceNeverExposesFilePath() throws {
         for fixture in ["metadata-movie", "metadata-episode-dv"] {
             let sources = PlexTranslator.mediaSources(try metadata(fixture))

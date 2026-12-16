@@ -125,6 +125,8 @@ extension PlayerViewModel {
     /// false on the AVPlayer path.
     func loadEngineIfActive() -> Bool {
         guard let engine, let pending = pendingEngineURL else { return false }
+        // The TV's mode first: mpv doesn't ask for one itself.
+        applyDisplayCriteria()
         engine.load(
             url: pending.url,
             startPosition: Double(pendingResumeTicks) / 10_000_000,

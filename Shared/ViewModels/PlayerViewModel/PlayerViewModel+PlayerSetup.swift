@@ -333,6 +333,7 @@ extension PlayerViewModel {
             }
             return
         }
+        settleDeferredDisplayCriteria()
 
         // NOTE: the full URL deliberately goes no further than AVURLAsset. It
         // used to be retained in a published `attemptedURL` property that
