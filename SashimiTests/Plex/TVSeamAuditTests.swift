@@ -32,6 +32,10 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/ViewModels/ServerPluginsViewModel.swift:shared": "capabilities.dashboard",
         "Shared/ViewModels/QuickConnectApprovalViewModel.swift:shared": "capabilities.quickConnect",
         "Sashimi/Views/Library/SettingsView.swift:bandwidthStatus": "capabilities.adaptiveQuality",
+        "Shared/Services/WatchlistService.swift:default": "capabilities.lists",
+        "Shared/Services/SharedListsService.swift:default": "capabilities.lists",
+        "Shared/Services/WrappedService.swift:default": "capabilities.wrapped",
+        "Shared/Services/WrappedPosterLoader.swift:default": "capabilities.wrapped",
         // Launch services: no Jellyfin call on a Plex-only install (Task 17,
         // testPlexOnlyLaunchMakesNoJellyfinRequests).
         "Shared/Services/SettingsSyncService.swift:shared": "Task 17 launch gate: capabilities.settingsSync",
@@ -40,7 +44,7 @@ final class TVSeamAuditTests: XCTestCase {
             "Task 17 launch gate: capabilities.remoteControl",
         "Shared/Services/NetworkConnectionMonitor.swift:shared": "Task 17 launch gate: capabilities.adaptiveQuality",
         // Plex branch beside it: the Plex account's avatar on a Plex server.
-        "Sashimi/App/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
+        "Shared/Services/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
         // Not Plex-reachable: Jellyfin sign-in and the shared client's own
         // lifecycle, or plumbing that carries no server identity.
         "Shared/Services/SessionManager.swift:authenticate": "not Plex-reachable (Jellyfin sign-in)",
@@ -49,6 +53,7 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Services/SessionManager.swift:configure": "not Plex-reachable (Jellyfin activation)",
         "Shared/Services/SessionManager.swift:clearCredentials": "not Plex-reachable (clears the Jellyfin client)",
         "Shared/Services/SessionManager.swift:startBandwidthMeasurement": "not Plex-reachable (Jellyfin activation)",
+        "Shared/Services/SessionManager.swift:probeReachability": "not Plex-reachable (probeActiveServer's Jellyfin branch)",
         "Shared/Services/SessionManager.swift:shared": "currentClient's Jellyfin answer",
         "Shared/ViewModels/PlayerViewModel.swift:shared": "fallback only with no server id (makeMediaClient first)",
         "Shared/Services/SubtitleManager.swift:urlSession": "not Plex-reachable (session plumbing, no token)",
@@ -150,6 +155,7 @@ final class TVSeamAuditTests: XCTestCase {
     /// Every `JellyfinClient.shared` outside a comment, as "path:symbol".
     static func directSharedClientUses(in folders: [String]) throws -> Set<String> {
         let regex = try NSRegularExpression(pattern: #"JellyfinClient\.shared(?:\.([A-Za-z_][A-Za-z0-9_]*))?"#)
+        let defaulted = try NSRegularExpression(pattern: #"\b\w*Client\??\s*=\s*\.shared\b"#)
         var uses: Set<String> = []
         let fileManager = FileManager.default
         for folder in folders {
@@ -162,6 +168,9 @@ final class TVSeamAuditTests: XCTestCase {
                     let code = String(line)
                     if code.trimmingCharacters(in: .whitespaces).hasPrefix("//") { continue }
                     let range = NSRange(code.startIndex..., in: code)
+                    // `client: JellyfinClient = .shared`: the same direct use,
+                    // which put the season page on Jellyfin while Plex was active.
+                    if defaulted.firstMatch(in: code, range: range) != nil { uses.insert("\(path):default") }
                     for match in regex.matches(in: code, range: range) {
                         let symbol = Range(match.range(at: 1), in: code).map { String(code[$0]) } ?? "shared"
                         uses.insert("\(path):\(symbol)")

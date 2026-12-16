@@ -69,7 +69,7 @@ extension EpisodeUpNextScreen {
         }
         return candidates.compactMap { itemID, type in
             itemID.flatMap {
-                SessionManager.shared.currentClient.syncImageURL(
+                SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
                     itemId: $0,
                     imageType: type,
                     maxWidth: role == .thumbnail

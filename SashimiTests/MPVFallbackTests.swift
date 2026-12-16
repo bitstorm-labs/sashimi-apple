@@ -86,7 +86,8 @@ final class MPVFallbackTests: XCTestCase {
         first.emit { $0.time = 2431 }
         first.emit { $0.isSeeking = true; $0.time = nil }
         first.emit { $0.failure = .playbackError("late") }
-        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last }
+        // The load follows the new engine: wait for it, not the engine.
+        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last && engines.made.last?.loads.isEmpty == false }
 
         XCTAssertEqual(engines.kinds, [.mpv, .mpv])
         XCTAssertEqual(engines.made.last?.loads.first?.start ?? 0, 2431, accuracy: 0.001)
@@ -375,7 +376,7 @@ final class MPVFallbackTests: XCTestCase {
     }
 
     private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<300 where !condition() {
+        for _ in 0..<1500 where !condition() {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }

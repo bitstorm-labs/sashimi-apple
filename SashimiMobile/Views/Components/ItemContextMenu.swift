@@ -17,7 +17,8 @@ enum ItemContextAction: Equatable {
         for item: BaseItemDto,
         isOnline: Bool,
         canManageChannels: Bool,
-        hasDownload: Bool
+        hasDownload: Bool,
+        capabilities: ServerCapabilities = .jellyfin
     ) -> [ItemContextAction] {
         var actions: [ItemContextAction] = []
         switch item.type {
@@ -27,7 +28,9 @@ enum ItemContextAction: Equatable {
         default:
             break
         }
-        if isOnline, item.type == .episode, item.seriesId != nil {
+        if !capabilities.downloads {
+            // No downloads from this server.
+        } else if isOnline, item.type == .episode, item.seriesId != nil {
             actions.append(.episodeDownloads)
         } else if isOnline, !hasDownload, [.movie, .episode, .video].contains(item.type) {
             actions.append(.download)
@@ -76,7 +79,8 @@ struct ItemContextMenu: View {
             for: item,
             isOnline: NetworkMonitor.shared.isOnline,
             canManageChannels: SessionManager.shared.canManageChannels(serverID: nil),
-            hasDownload: DownloadManager.shared.downloadStatus(for: item.id) != nil
+            hasDownload: DownloadManager.shared.downloadStatus(for: item.id) != nil,
+            capabilities: SessionManager.shared.activeCapabilities
         )
     }
 
@@ -96,27 +100,29 @@ struct ItemContextMenu: View {
 
         if item.userData?.played == true {
             Button {
-                Task { try? await JellyfinClient.shared.markUnplayed(itemId: item.id) }
+                Task { try? await SessionManager.shared.currentClient.markUnplayed(itemId: item.id) }
             } label: {
                 Label("Mark as Unwatched", systemImage: "eye.slash")
             }
         } else {
             Button {
-                Task { try? await JellyfinClient.shared.markPlayed(itemId: item.id) }
+                Task { try? await SessionManager.shared.currentClient.markPlayed(itemId: item.id) }
             } label: {
                 Label("Mark as Watched", systemImage: "eye")
             }
         }
 
-        if item.userData?.isFavorite == true {
+        if !SessionManager.shared.activeCapabilities.favorites {
+            EmptyView()
+        } else if item.userData?.isFavorite == true {
             Button {
-                Task { try? await JellyfinClient.shared.removeFavorite(itemId: item.id) }
+                Task { try? await SessionManager.shared.currentClient.removeFavorite(itemId: item.id) }
             } label: {
                 Label("Remove from Favorites", systemImage: "heart.slash")
             }
         } else {
             Button {
-                Task { try? await JellyfinClient.shared.markFavorite(itemId: item.id) }
+                Task { try? await SessionManager.shared.currentClient.markFavorite(itemId: item.id) }
             } label: {
                 Label("Add to Favorites", systemImage: "heart")
             }

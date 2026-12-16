@@ -10,15 +10,24 @@ private struct SharedListHomeSync: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await store.refresh() }
-            .onAppear { Task { await store.refresh() } }
+            .task { await refresh() }
+            .onAppear { Task { await refresh() } }
             .onChange(of: store.subscribedLists) { _, _ in sync() }
             .onChange(of: store.hasLoaded) { _, _ in sync() }
             .onChange(of: rowSettings.rows.isEmpty) { _, _ in sync() }
     }
 
+    /// Lists are the Sashimi Lists plugin's: a Plex server has none to load,
+    /// and the last Jellyfin server's must not become rows of it.
+    private var listsAllowed: Bool { SessionManager.shared.activeCapabilities.lists }
+
+    private func refresh() async {
+        guard listsAllowed else { return }
+        await store.refresh()
+    }
+
     private func sync() {
-        guard store.hasLoaded, !rowSettings.rows.isEmpty else { return }
+        guard listsAllowed, store.hasLoaded, !rowSettings.rows.isEmpty else { return }
         let lists = store.subscribedLists
         rowSettings.updateWithLists(lists, titles: Dictionary(lists.map {
             ($0.id, store.rowTitle(of: $0))

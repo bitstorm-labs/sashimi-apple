@@ -332,10 +332,11 @@ private struct MobileInfoBarArtwork: View {
         @ViewBuilder loaded: @escaping (Image) -> Loaded,
         @ViewBuilder fallback: @escaping () -> Fallback
     ) -> some View {
-        if let url = JellyfinClient.shared.syncImageURL(
+        if let url = SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
             itemId: seriesId,
             imageType: type,
             maxWidth: width,
+            tag: nil,
             serverURL: serverURL
         ) {
             LazyImage(request: SashimiImagePipeline.request(url: url, serverID: serverID)) { state in

@@ -5,6 +5,8 @@ import SwiftUI
 /// nothing from Requests, so it works where Requests was never set up.
 @MainActor
 func connectPlex(model: PlexConnectModel) async {
+    // Already signed in to Plex (a server, Requests): no page to open.
+    if await model.connectWithSharedAccountIfAvailable() { return }
     guard let pin = await model.begin(strong: true) else { return }
     let page = PlexSignInPage()
     await PlexWebSignIn.run(
@@ -110,13 +112,21 @@ struct MobilePlexSettingsSection: View {
     @StateObject private var connect = PlexConnectModel()
     @State private var connectTask: Task<Void, Never>?
     @State private var confirmDisconnect = false
+    @State private var confirmSignOut = false
     @State private var message: String?
+    @ObservedObject private var sessionManager = SessionManager.shared
+    @ObservedObject private var seerr = SeerrSession.shared
 
     var body: some View {
         Group {
             if model.row != .hidden {
                 Section {
                     LabeledContent(WatchlistText.plexRowTitle, value: model.status)
+                    if let watchlist = model.watchlistStatus {
+                        Text(watchlist)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     if let message {
                         Text(message)
                             .font(.caption)
@@ -147,6 +157,18 @@ struct MobilePlexSettingsSection: View {
         .disconnectPlexConfirmation(isPresented: $confirmDisconnect) {
             Task { if !(await model.disconnect()) { message = WatchlistText.couldntDisconnect } }
         }
+        .alert(PlexAccountText.signOutQuestion, isPresented: $confirmSignOut) {
+            Button(PlexAccountText.signOut, role: .destructive) {
+                Task {
+                    if !(await model.signOutEverywhere(session: sessionManager, seerr: seerr)) {
+                        message = WatchlistText.couldntDisconnect
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(model.signOutMessage(servers: sessionManager.servers, seerr: seerr))
+        }
     }
 
     @ViewBuilder
@@ -159,8 +181,7 @@ struct MobilePlexSettingsSection: View {
         case .disconnect:
             Button(WatchlistText.disconnect, role: .destructive) { confirmDisconnect = true }
         case .signOut:
-            // Only Apple TV's account row offers it; iOS keeps today's row.
-            EmptyView()
+            Button(PlexAccountText.signOut, role: .destructive) { confirmSignOut = true }
         }
     }
 

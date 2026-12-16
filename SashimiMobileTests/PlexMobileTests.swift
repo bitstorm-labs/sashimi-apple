@@ -1,0 +1,395 @@
+import SwiftData
+import SwiftUI
+import XCTest
+@testable import SashimiMobile
+
+/// What iPhone, iPad and Mac offer on a Plex server, and that a Jellyfin
+/// server's menus are exactly what they were.
+@MainActor
+final class PlexCapabilityGatingTests: XCTestCase {
+    private let libraries = [JellyfinLibrary(id: "movies", name: "Movies", collectionType: "movies", imageTags: nil)]
+    private let rows = [
+        HomeRowConfig(type: .builtIn(.channels), isEnabled: true),
+        HomeRowConfig(type: .library(id: "movies", name: "Movies"), isEnabled: true),
+        HomeRowConfig(type: .list(id: "l1", title: "Family"), isEnabled: true)
+    ]
+    private let movies = SidebarSelection.library(id: "movies", name: "Movies", collectionType: "movies")
+
+    private func item(_ type: String, seriesId: String? = nil) throws -> BaseItemDto {
+        var json: [String: Any] = ["Id": "item", "Name": "Item", "Type": type]
+        if let seriesId { json["SeriesId"] = seriesId }
+        return try JSONDecoder().decode(BaseItemDto.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private func rail(_ capabilities: ServerCapabilities, downloads: Bool) -> [SidebarSelection] {
+        let available = RailOrder.mobileConditionalDestinations(
+            seerr: .notConfigured, canViewDashboard: true, hasWatchlist: true, hasSavedDownloads: downloads, capabilities: capabilities
+        )
+        return SidebarSelection.railItems(rowConfigs: rows, libraries: libraries, available: available, capabilities: capabilities)
+    }
+
+    func testPlexSideMenuHidesWhatPlexHasNot() {
+        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .settings])
+    }
+
+    /// Switching to Plex must not strand what was saved from Jellyfin.
+    func testDownloadsStayReachableOnPlexWhileTheDeviceHoldsAny() {
+        XCTAssertTrue(rail(.plex, downloads: true).contains(.downloads))
+        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: true))
+        XCTAssertFalse(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
+        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .jellyfin, hasSavedDownloads: false))
+    }
+
+    func testJellyfinSideMenuIsUnchanged() {
+        let before = SidebarSelection.railItems(
+            rowConfigs: rows, libraries: libraries,
+            available: RailOrder.conditionalDestinations(seerr: .notConfigured, canViewDashboard: true, hasWatchlist: true, hasDownloads: true)
+        )
+        XCTAssertEqual(rail(.jellyfin, downloads: false), before)
+        XCTAssertTrue(before.contains(.lists) && before.contains(.finTV) && before.contains(.downloads))
+    }
+
+    func testHomeAndSideMenuSettingsListOnlyWhatTheServerHas() {
+        let entries: [SideMenuOrder.Entry] = rows.map { .row($0.id) } + [.menuOnly(.lists), .menuOnly(.search)]
+        XCTAssertEqual(entries.filter { $0.isListed(in: rows, capabilities: .plex) }, [.row("movies"), .menuOnly(.search)])
+        XCTAssertEqual(entries.filter { $0.isListed(in: rows, capabilities: .jellyfin) }, entries)
+    }
+
+    func testLongPressMenuOnPlexHasNoDownloads() throws {
+        for type in ["Movie", "Series"] {
+            XCTAssertEqual(
+                ItemContextAction.available(for: try item(type), isOnline: true, canManageChannels: false, hasDownload: false, capabilities: .plex),
+                [.play]
+            )
+        }
+        XCTAssertEqual(
+            ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false,
+                                        hasDownload: false, capabilities: .plex),
+            [.play]
+        )
+        XCTAssertEqual(
+            ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false, hasDownload: false),
+            [.play, .episodeDownloads]
+        )
+    }
+
+    func testLibraryFiltersOnPlexHaveNoFavorites() {
+        XCTAssertEqual(MobileLibraryFilter.available(for: .plex), [.all, .unwatched, .watched])
+        XCTAssertEqual(MobileLibraryFilter.available(for: .jellyfin), MobileLibraryFilter.allCases)
+    }
+
+    // MARK: Sign-in
+
+    private func server(_ kind: ServerKind) -> ServerConfig {
+        var server = ServerConfig(id: "\(kind)", name: "Home", url: URL(fileURLWithPath: "/"), username: "me", userId: "u")
+        server.kind = kind
+        return server
+    }
+
+    func testEachServerKindGetsItsOwnSignIn() {
+        XCTAssertEqual(MobileSignInStart.resolve(reauthServer: nil, sessionExpired: false), .choice(initialRoute: nil))
+        XCTAssertEqual(MobileSignInStart.resolve(reauthServer: nil, sessionExpired: true), .choice(initialRoute: .jellyfin))
+        let plex = server(.plex), jellyfin = server(.jellyfin)
+        XCTAssertEqual(MobileSignInStart.resolve(reauthServer: plex, sessionExpired: true), .reauth(plex, .plex))
+        XCTAssertEqual(MobileSignInStart.resolve(reauthServer: jellyfin, sessionExpired: true), .reauth(jellyfin, .jellyfin))
+    }
+
+    func testServerListNamesOwnerAndOfflineServers() {
+        func choice(owned: Bool, owner: String?, online: Bool) -> PlexServerChoice {
+            PlexServerChoice(id: "m", name: "Cabin", isOwned: owned, sourceTitle: owner, accessToken: "t", connections: [], presence: online)
+        }
+        XCTAssertEqual(MobilePlexPickerText.name(of: choice(owned: true, owner: nil, online: true)), "Cabin")
+        XCTAssertEqual(MobilePlexPickerText.name(of: choice(owned: false, owner: "Alex", online: false)), "Cabin (offline)")
+        XCTAssertEqual(MobilePlexPickerText.owner(of: choice(owned: true, owner: nil, online: true)), "Your server")
+        XCTAssertEqual(MobilePlexPickerText.owner(of: choice(owned: false, owner: "Alex", online: true)), "Shared by Alex")
+        XCTAssertEqual(MobilePlexPickerText.owner(of: choice(owned: false, owner: nil, online: true)), "Shared")
+    }
+}
+
+/// Every request a Plex server's host receives, for the tests below.
+private final class PlexHostStub: URLProtocol {
+    nonisolated(unsafe) static var routes: [String: String] = [:]
+    nonisolated(unsafe) static var requests: [URLRequest] = []
+    /// Requests fail with no answer, as with the server gone.
+    nonisolated(unsafe) static var isUnreachable = false
+    private static let lock = NSLock()
+
+    static func reset() { lock.withLock { routes = [:]; requests = []; isUnreachable = false } }
+    static func seen() -> [URLRequest] { lock.withLock { requests } }
+
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let url = request.url ?? URL(fileURLWithPath: "/")
+        let (body, unreachable) = Self.lock.withLock { Self.requests.append(request); return (Self.routes[url.path], Self.isUnreachable) }
+        if unreachable {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        if let response = HTTPURLResponse(url: url, statusCode: body == nil ? 404 : 200, httpVersion: "HTTP/1.1", headerFields: nil) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        client?.urlProtocol(self, didLoad: Data((body ?? "{}").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// The app signed in to a Plex server and nothing else.
+@MainActor
+final class PlexOnlyMobileSessionTests: XCTestCase {
+    private var session: SessionManager { .shared }
+    private var plexID = ""
+    private var savedDefault: String?
+
+    override func setUp() async throws {
+        try await super.setUp()
+        try XCTSkipUnless(session.servers.isEmpty, "needs a test host with no saved servers")
+        PlexHostStub.reset()
+        JellyfinClient.testURLProtocolClasses = [PlexHostStub.self]
+        PlexHTTP.testURLProtocolClasses = [PlexHostStub.self]
+        session.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in true }
+        let uri = try XCTUnwrap(URL(string: "https://plex.stub.test:32400"))
+        let choice = PlexServerChoice(
+            id: "machine", name: "Living Room", isOwned: true, sourceTitle: nil, accessToken: "server-token",
+            connections: [PlexConnectionInfo(uri: uri, isLocal: true, isRelay: false)]
+        )
+        _ = try await session.addPlexServers([choice], account: PlexAccount(uuid: "account", username: "owner", thumb: nil))
+        plexID = try XCTUnwrap(session.activeServerId)
+        PlexHostStub.reset()
+    }
+
+    override func tearDown() async throws {
+        if !plexID.isEmpty { await session.removeServer(id: plexID) }
+        plexID = ""
+        session.plexConnectionPicker = nil
+        JellyfinClient.testURLProtocolClasses = []
+        PlexHTTP.testURLProtocolClasses = []
+        PlexHostStub.reset()
+        try await super.tearDown()
+    }
+
+    /// Requests that only a Jellyfin client makes.
+    private var jellyfinRequests: [String] {
+        PlexHostStub.seen().filter { request in
+            let path = request.url?.path ?? ""
+            return request.value(forHTTPHeaderField: "X-Emby-Token") != nil
+                || (request.value(forHTTPHeaderField: "Authorization") ?? "").contains("MediaBrowser")
+                || ["/Users/", "/Items", "/System/"].contains { path.contains($0) }
+        }.compactMap { $0.url?.path }
+    }
+
+    func testPlexIsTheActiveClient() {
+        XCTAssertEqual(session.currentClient.kind, .plex)
+        XCTAssertEqual(session.activeCapabilities, .plex)
+    }
+
+    func testTheAccentIsGoldWithDarkText() {
+        XCTAssertEqual(MobileColors.accent, ServerAccent.plex)
+        XCTAssertEqual(MobileColors.onAccent, ServerAccent.plexForeground)
+        XCTAssertEqual(SidebarRailMetrics.selectedTint, ServerAccent.plex)
+    }
+
+    func testSiriAndSpotlightSendNothingToAPlexServer() async throws {
+        let resolution = await SashimiMediaPlaybackResolver.resolve(request: SashimiPlaybackRequest(rawTerm: "Alias"))
+        XCTAssertEqual(resolution.queriedServerCount, 0)
+        let exact = await SashimiMediaPlaybackResolver.resolve(
+            request: SashimiPlaybackRequest(rawTerm: "Alias"), serverID: plexID, itemID: "42"
+        )
+        XCTAssertEqual(exact.queriedServerCount, 0)
+        let shortcutsServers = try await SashimiServerEntityQuery().suggestedEntities()
+        XCTAssertTrue(shortcutsServers.isEmpty)
+        XCTAssertEqual(jellyfinRequests, [])
+    }
+
+    func testSiriSaysPlexIsNotSupportedRatherThanUnreachable() {
+        XCTAssertEqual(SashimiSiriIntentError.unavailableServer.errorDescription, SavedServers.plexNotSupportedHere)
+        XCTAssertEqual(MultiServerTitleDiscoveryError.noAvailableServerSessions.errorDescription, SavedServers.plexNotSupportedHere)
+    }
+
+    /// A menu that slipped through must still not start a download, or send a
+    /// Plex token in a Jellyfin request.
+    func testADownloadFromPlexIsRefused() throws {
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Movie","Type":"Movie"}"#.utf8))
+        let manager = DownloadManager.shared
+        let hadDownloads = manager.hasSavedDownloads
+        manager.enqueueDownload(item: item, quality: .high)
+        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
+        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
+        XCTAssertNil(manager.localVideoURL(for: "42", serverID: plexID))
+        // The multi-episode path queues its own records.
+        manager.downloadSeason(episodes: [item], quality: .high)
+        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
+        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
+        XCTAssertEqual(jellyfinRequests, [])
+    }
+
+    func testSearchOnPlexAsksThatServerAndSaysWhenItFails() async {
+        PlexHostStub.routes["/hubs/search"] = #"""
+        {"MediaContainer":{"size":1,"Hub":[{"type":"movie","size":1,
+          "Metadata":[{"ratingKey":"7","type":"movie","title":"Arrival","year":2016}]}]}}
+        """#
+        let found = await MobileSearch.run(query: "arrival")
+        XCTAssertEqual(found.results.map(\.item.name), ["Arrival"])
+        XCTAssertEqual(found.results.map(\.serverID), [plexID])
+        XCTAssertNil(found.warning)
+
+        PlexHostStub.routes = [:]
+        let failed = await MobileSearch.run(query: "arrival")
+        XCTAssertTrue(failed.results.isEmpty)
+        XCTAssertNotNil(failed.warning, "an error, not No Results")
+        XCTAssertEqual(jellyfinRequests, [])
+    }
+
+    func testSettingsShowsThePlexAccountRowForASignedInAccount() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "plex-row-\(UUID().uuidString)"))
+        let account = PlexAccount(uuid: "account", username: "owner", thumb: nil)
+        defaults.set(try JSONEncoder().encode(account), forKey: PlexAccountStore.accountKey)
+        let model = PlexSettingsModel(account: PlexAccountStore(defaults: defaults, keychain: MemoryToken("token")))
+
+        XCTAssertEqual(model.row, .account(username: "owner", watchlist: .hidden))
+        XCTAssertEqual(model.actions, [.signOut])
+        XCTAssertFalse(PlexAccountText.signOutOnlyHere.contains("Apple TV"))
+        XCTAssertTrue(PlexAccountStore.sharedSignIn === PlexAccountStore.shared)
+    }
+
+    private final class MemoryToken: PlexTokenStore {
+        private var token: String?
+        init(_ token: String?) { self.token = token }
+        func get() -> String? { token }
+        func set(_ token: String?) -> Bool { self.token = token; return true }
+    }
+
+    func testSpotlightIndexesNoPlexServer() {
+        XCTAssertEqual(session.servers.map(\.kind), [.plex])
+        if #available(iOS 18.0, *) {
+            XCTAssertTrue(SashimiMediaSpotlightIndexer.indexed(session.servers).isEmpty)
+        }
+    }
+
+    /// Downloads' "Go to show" for a Jellyfin show while Plex is active opens
+    /// in that server's scope; the active server's own titles need none.
+    func testADownloadedShowOpensOnItsOwnServer() {
+        let jellyfin = ServerConfig(id: "jf", name: "Home", url: URL(fileURLWithPath: "/"), username: "me", userId: "u")
+        let plex = ServerConfig(id: "px", name: "Plex", url: URL(fileURLWithPath: "/"), username: "me", userId: "u")
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: [jellyfin, plex],
+                                     initialActiveServerId: "px", initialDefaultServerId: "px")
+        XCTAssertEqual(DownloadedTitlePage.scopedServer(for: "jf", isOnline: true, session: manager)?.id, "jf")
+        XCTAssertNil(DownloadedTitlePage.scopedServer(for: "px", isOnline: true, session: manager))
+        XCTAssertNil(DownloadedTitlePage.scopedServer(for: "jf", isOnline: false, session: manager), "offline: the device's own list")
+        XCTAssertNil(DownloadedTitlePage.scopedServer(for: nil, isOnline: true, session: manager))
+    }
+
+    /// The Plex server going away mid-session asks for a probe, so the app can
+    /// turn to its offline screens.
+    func testALostPlexServerAsksForAnOfflineProbe() async throws {
+        let probes = Probes()
+        NetworkMonitor.shared.startServerProbing { await probes.add(); return true }
+        for _ in 0..<100 where await probes.count == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        let before = await probes.count
+        try await Task.sleep(for: .milliseconds(100))
+
+        PlexHostStub.isUnreachable = true
+        _ = try? await session.currentClient.getItem(itemId: "1")
+
+        for _ in 0..<100 where await probes.count == before { try await Task.sleep(for: .milliseconds(20)) }
+        let after = await probes.count
+        XCTAssertGreaterThan(after, before)
+    }
+
+    private actor Probes {
+        private(set) var count = 0
+        func add() { count += 1 }
+    }
+
+    /// Signing in again to a server that is no longer shared closes that sheet
+    /// and asks Remove / Not now, in the same turn.
+    func testTheNoLongerSharedQuestionFollowsTheSignInSheet() async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: PromptHost().environmentObject(session))
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; session.dismissPlexServerUnavailable(); session.reauthServer = nil }
+
+        session.reauthServer = server
+        let root = try XCTUnwrap(window.rootViewController)
+        for _ in 0..<100 where root.presentedViewController == nil { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNotNil(root.presentedViewController, "the sign-in sheet")
+        try await Task.sleep(for: .milliseconds(700))
+
+        session.reportPlexServerNoLongerShared(server)
+        for _ in 0..<80 where !(root.presentedViewController is UIAlertController) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(root.presentedViewController is UIAlertController, "\(String(describing: root.presentedViewController))")
+    }
+
+    private struct PromptHost: View {
+        @EnvironmentObject var session: SessionManager
+        var body: some View {
+            Group { Text("app").sheet(item: $session.reauthServer) { _ in Text("sign in") } }
+                .plexServerUnavailableAlert()
+        }
+    }
+}
+
+/// `JellyfinClient.shared` in the mobile app is for Jellyfin-only features;
+/// everything else follows the active server. Each entry says what keeps it
+/// off a Plex server.
+final class MobileSeamAuditTests: XCTestCase {
+    /// "file:member" → what keeps it off a Plex server.
+    private static let allowed: [String: String] = [
+        "AppIntents/SashimiIntentMediaDestinationView.swift:getItem": "inside a Jellyfin server scope",
+        "Views/Auth/MobileAuthView.swift:configure": "Jellyfin sign-in",
+        "Views/Home/MobileHomeView.swift:getItem": "SashimiTV (capabilities.channels)",
+        "Views/Phone/PhoneHomeView.swift:getItem": "SashimiTV (capabilities.channels)",
+        "Views/Home/MobileChannelsRow.swift:syncImageURL": "SashimiTV (capabilities.channels)",
+        "Views/Home/MobileGuideView.swift:getItem": "SashimiTV (capabilities.channels)",
+        "Views/Home/MobileReminderBanner.swift:getItem": "SashimiTV (capabilities.channels)",
+        "Views/Lists/MobileListSpotlight.swift:syncImageURL": "capabilities.lists",
+        "Views/Lists/MobileListDetailView.swift:getRandomItem": "capabilities.lists",
+        "Views/Lists/MobileWatchlistView.swift:syncImageURL": "capabilities.watchlist",
+        "Views/Lists/MobileWatchlistTitleView.swift:syncImageURL": "capabilities.watchlist",
+        "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
+        "Views/Detail/MobileDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Views/Detail/MobileDetailView.swift:deleteItem": "capabilities.deleteItem",
+        "Views/Phone/PhoneDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Views/Phone/PhoneDetailView.swift:deleteItem": "capabilities.deleteItem",
+        "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
+        "Downloads/Views/BulkDownloadMenu.swift:getEpisodes": "capabilities.downloads",
+        "Downloads/Views/BulkDownloadMenu.swift:getPlaybackInfo": "capabilities.downloads",
+        "Downloads/Views/DownloadButton.swift:getPlaybackInfo": "capabilities.downloads",
+        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
+        "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
+    ]
+
+    /// A season mark with no client goes to the active server, which is the
+    /// wrong one for a Jellyfin page opened from Siri while Plex is active.
+    func testTitlePagesMarkSeasonsOnTheirOwnServer() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        for path in ["Views/Phone/PhoneDetailView.swift", "Views/Detail/MobileDetailView.swift"] {
+            let source = try String(contentsOf: root.appendingPathComponent("SashimiMobile/\(path)"), encoding: .utf8)
+            XCTAssertTrue(source.contains(".apply(seasonId: request.season.id, using: client)"), path)
+        }
+    }
+
+    func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("SashimiMobile")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        let direct = try NSRegularExpression(pattern: #"JellyfinClient\.shared(?:\.(\w+))?|Client\??\s*=\s*\.shared\b"#)
+        var found: Set<String> = []
+        for case let file as URL in files where file.pathExtension == "swift" {
+            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                guard !code.hasPrefix("//"),
+                      let match = direct.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) else { continue }
+                let member = Range(match.range(at: 1), in: code).map { String(code[$0]) } ?? "default"
+                found.insert("\(file.path.dropFirst(root.path.count + 1)):\(member)")
+            }
+        }
+        XCTAssertFalse(found.isEmpty, "the source tree was not found")
+        XCTAssertEqual(found.subtracting(Self.allowed.keys).sorted(), [], "use the active server's client, or add the gate here")
+        XCTAssertEqual(Set(Self.allowed.keys).subtracting(found).sorted(), [], "stale entries")
+    }
+}

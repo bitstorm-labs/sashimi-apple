@@ -23,7 +23,7 @@ struct MobileSeasonView: View {
         self.libraryName = libraryName
         self.serverID = serverID
         self.layout = layout
-        _model = StateObject(wrappedValue: SeasonDetailViewModel(season: season))
+        _model = StateObject(wrappedValue: SeasonDetailViewModel(season: season, serverID: serverID))
     }
 
     private var isYouTube: Bool {
@@ -117,7 +117,7 @@ struct MobileSeasonView: View {
         let serverURL = serverID.flatMap { id in SessionManager.shared.servers.first { $0.id == id }?.url }
             ?? (serverID == nil ? SessionManager.shared.serverURL : nil)
         guard let serverURL else { return nil }
-        return JellyfinClient.shared.syncImageURL(
+        return SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
             itemId: hero.itemId,
             imageType: hero.type,
             maxWidth: hero.type == "Banner" ? 1920 : maxWidth,
@@ -192,6 +192,7 @@ struct MobileSeasonView: View {
                     Label(target.title, systemImage: "play.fill")
                         .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
+                        .onServerTint()
                 }
                 .buttonStyle(.borderedProminent)
             }
@@ -210,7 +211,8 @@ struct MobileSeasonView: View {
                 .tint(.white)
             }
 
-            if NetworkMonitor.shared.isOnline, !model.episodes.isEmpty {
+            if NetworkMonitor.shared.isOnline, !model.episodes.isEmpty,
+               SessionManager.shared.capabilities(forServerID: serverID).downloads {
                 BulkDownloadMenu(
                     seasonEpisodes: model.episodes,
                     seasonName: model.season.name,

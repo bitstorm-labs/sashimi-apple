@@ -271,7 +271,7 @@ struct MobileHomeView: View {
             }
 
         case .list(let listId, _):
-            if let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
+            if SessionManager.shared.activeCapabilities.lists, let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
                 MobileSharedListRow(row: row, cardWidth: MobileSizing.posterWidth) { item in
                     AdaptiveDetailView(item: item, libraryName: item.libraryName)
                 }
@@ -351,7 +351,7 @@ struct PadHeroMetrics {
         max(0, height - 48 * Self.scale)
     }
 
-    var layout: HeroLayout {
+    @MainActor var layout: HeroLayout {
         HeroLayout(
             scale: Self.scale,
             height: height,

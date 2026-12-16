@@ -161,6 +161,7 @@ struct MobileSeerrDetailView: View {
                         .font(MobileTypography.scaled(16, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
+                        .onServerTint()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.white)
@@ -273,6 +274,7 @@ struct MobileSeerrSeasonSheet: View {
                     .font(MobileTypography.scaled(16, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
+                    .onServerTint()
             }
             .buttonStyle(.borderedProminent)
             .tint(MobileColors.accent)

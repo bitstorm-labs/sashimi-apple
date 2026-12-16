@@ -43,7 +43,7 @@ enum SidebarRailMetrics {
 
     /// Jellyfin purple, sampled from the logo — the selected row's tint, as on
     /// the tvOS rail.
-    static let selectedTint = Color(red: 189 / 255, green: 62 / 255, blue: 237 / 255)
+    @MainActor static var selectedTint: Color { ServerAccent.logoColor(for: ServerAccent.activeKind) }
     /// The tvOS rail's expand/collapse animation.
     static let animation = Animation.easeInOut(duration: 0.28)
 }
@@ -302,7 +302,8 @@ extension SidebarSelection {
         libraries: [JellyfinLibrary],
         hidden: Set<RailOrder.Destination> = [],
         savedOrder: [String]? = nil,
-        available: [RailOrder.Destination] = []
+        available: [RailOrder.Destination] = [],
+        capabilities: ServerCapabilities = .jellyfin
     ) -> [SidebarSelection] {
         var items: [SidebarSelection] = [.home]
         for destination in RailOrder.destinations(
@@ -311,7 +312,7 @@ extension SidebarSelection {
             hidden: hidden,
             savedOrder: savedOrder,
             available: available
-        ) {
+        ) where RailOrder.isOffered(destination, capabilities: capabilities) {
             switch destination {
             case .finTV:
                 items.append(.finTV)

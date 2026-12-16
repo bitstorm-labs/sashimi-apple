@@ -6,12 +6,15 @@ import SwiftUI
 private struct MobileStationReminderHost: ViewModifier {
     @ObservedObject private var reminders = StationReminders.shared
     @State private var tuned: TunedChannel?
+    @ObservedObject private var session = SessionManager.shared
+    /// SashimiTV is a Jellyfin plugin: no reminders over a Plex server.
+    private var channelsAllowed: Bool { session.activeCapabilities.channels }
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
-                if let due = reminders.due {
+                if channelsAllowed, let due = reminders.due {
                     MobileReminderBanner(
                         reminder: due,
                         onWatch: { watch(due) },

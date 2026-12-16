@@ -68,7 +68,8 @@ struct PlexSignInFlowView: View {
                 ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                     .padding(.top, 10)
             }
-        case .idle, .loadingServers, .adding, .done:
+        // Apple TV signs in with a code, so it never shows Plex's page.
+        case .idle, .loadingServers, .adding, .done, .awaitingWebPage:
             card {
                 // Focusable, or the cover leaves the remote with nowhere to go.
                 ProgressView()

@@ -114,7 +114,7 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
         do {
             let fetchLimit = 30
 
-            let latestItems = try await JellyfinClient.shared.getLatestMedia(
+            let latestItems = try await SessionManager.shared.currentClient.getLatestMedia(
                 parentId: libraryId,
                 limit: fetchLimit,
                 includeWatched: true,
@@ -145,7 +145,7 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
 
         for seriesId in seriesIds {
             do {
-                let series = try await JellyfinClient.shared.getItem(itemId: seriesId)
+                let series = try await SessionManager.shared.currentClient.getItem(itemId: seriesId)
                 if let unplayedCount = series.userData?.unplayedItemCount, unplayedCount >= 1 {
                     counts[seriesId] = unplayedCount
                 }
@@ -236,7 +236,7 @@ struct MobileRecentlyAddedCard: View {
             imageType = "Primary"
         }
 
-        return JellyfinClient.shared.syncImageURL(
+        return SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
             itemId: imageId,
             imageType: imageType,
             maxWidth: ImageSizing.pixelWidth(points: width),

@@ -142,8 +142,13 @@ final class SashimiMediaSpotlightIndexer {
         }
     }
 
+    /// Jellyfin requests: a Plex server's address and token stay out.
+    nonisolated static func indexed(_ servers: [ServerConfig]) -> [ServerConfig] {
+        servers.filter { $0.kind == .jellyfin }
+    }
+
     private func savedConnections() -> [ServerConnection] {
-        SessionManager.shared.servers.compactMap { server in
+        Self.indexed(SessionManager.shared.servers).compactMap { server in
             guard let accessToken = SessionManager.shared.token(
                 for: server,
                 allowLegacyFallback: true

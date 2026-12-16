@@ -34,7 +34,7 @@ struct MobilePlayerLoadingView: View {
                         .padding()
                     HStack(spacing: 12) {
                         if let onRetry {
-                            Button("Try Again", action: onRetry)
+                            Button(action: onRetry) { Text("Try Again").onServerTint() }
                                 .buttonStyle(.borderedProminent)
                         }
                         Button("Dismiss", action: onClose)

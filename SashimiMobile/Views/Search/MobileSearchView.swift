@@ -351,16 +351,14 @@ struct MobileSearchView: View {
             }
         }
 
-        let search = await MultiServerSearchService.searchWithStatus(query: query, limit: 50)
+        let search = await MobileSearch.run(query: query)
         guard !Task.isCancelled, currentQuery == query else { return }
         let activeServerID = await MainActor.run { SessionManager.shared.activeServerId }
         searchResults = ServerMediaResultGrouping.groups(
             from: search.results,
             preferredServerID: activeServerID
         )
-        searchServerWarning = search.hasServerFailures
-            ? String(localized: "Some saved servers could not be reached. Results may be incomplete.")
-            : nil
+        searchServerWarning = search.warning
         // After the library results are up: Seerr's row leaves out anything
         // they already show.
         await seerr.search(query: query, library: search.results.map(\.item))

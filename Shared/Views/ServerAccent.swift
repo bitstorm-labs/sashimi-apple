@@ -3,9 +3,6 @@ import SwiftUI
 /// The accent colour of the kind of server in use: Sashimi's purple on
 /// Jellyfin, Plex's gold on Plex. Text and icons drawn on the accent use
 /// `foreground(for:)`, white on purple and near-black on gold.
-///
-/// Only tvOS adds Plex servers in v1, so the iOS app always resolves to the
-/// Jellyfin values and looks as it always has.
 enum ServerAccent {
     /// Today's purple (both themes define the same value).
     static let jellyfin = Color(red: 140 / 255, green: 92 / 255, blue: 199 / 255)

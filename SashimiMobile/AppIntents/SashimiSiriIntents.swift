@@ -23,6 +23,7 @@ enum SashimiSiriIntentError: LocalizedError, Equatable, Sendable {
         case .authenticationRequired:
             return String(localized: "Sign in to Sashimi before using Siri search.")
         case .unavailableServer:
+            if SavedServers.areOnlyPlex() { return SavedServers.plexNotSupportedHere }
             return String(localized: "Sashimi cannot reach the server for that title right now.")
         case .noResults:
             return String(localized: "Sashimi could not find a matching title.")

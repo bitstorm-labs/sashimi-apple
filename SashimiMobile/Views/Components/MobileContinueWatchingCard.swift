@@ -66,7 +66,7 @@ struct MobileContinueWatchingCard: View {
     }
 
     private var imageURL: URL? {
-        JellyfinClient.shared.syncImageURL(
+        SessionManager.shared.currentClient.syncImageURL(
             itemId: imageId,
             imageType: imageType,
             maxWidth: ImageSizing.pixelWidth(points: width),

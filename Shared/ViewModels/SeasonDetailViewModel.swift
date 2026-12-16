@@ -12,11 +12,17 @@ final class SeasonDetailViewModel: ObservableObject {
     @Published private(set) var hasLoaded = false
     @Published private(set) var loadFailed = false
 
-    private let client: JellyfinClient
+    private let clientOverride: (any MediaServerClient)?
+    private let serverID: String?
+    private var client: any MediaServerClient {
+        clientOverride ?? SessionManager.shared.screenClient(forServerID: serverID)
+    }
 
-    init(season: BaseItemDto, client: JellyfinClient = .shared) {
+    /// `serverID` is the server the season is on (nil: the active one).
+    init(season: BaseItemDto, serverID: String? = nil, client: (any MediaServerClient)? = nil) {
         self.season = season
-        self.client = client
+        self.serverID = serverID
+        clientOverride = client
     }
 
     var seriesId: String? { season.seriesId ?? season.parentId }

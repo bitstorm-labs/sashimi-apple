@@ -123,6 +123,77 @@ final class PlexServerPickerModelTests: XCTestCase {
         XCTAssertNil(account.token())
     }
 
+    // MARK: - Plex's own page (iPhone, iPad, Mac)
+
+    func testWebSignInAsksForAStrongPinAndOpensPlexsPage() async throws {
+        stubPin(token: nil)
+        let model = model(account: FakePlexAccount(), signIn: .webPage)
+        let task = Task { await model.start() }
+        await waitUntil { model.isAwaitingWebPage }
+        guard case .awaitingWebPage(let pin) = model.state else { return XCTFail("no page") }
+
+        let request = try XCTUnwrap(SeerrStubServer.requests("POST", "/api/v2/pins").first)
+        XCTAssertTrue(String(describing: request).contains("strong=true") || String(describing: request).contains("\"strong\": \"true\""),
+                      "\(request)")
+        XCTAssertEqual(model.webSignInURL(for: pin), PlexPinClient.webSignInURL(clientIdentifier: "test-client", code: "K7QF"))
+        model.cancel()
+        await task.value
+    }
+
+    func testWebSignInListsServersOnceLinkedAndClosesThePage() async {
+        stubPin(token: "pin-token")
+        let account = FakePlexAccount()
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, signIn: .webPage)
+
+        let start = Task { await model.start() }
+        await waitUntil { model.state != .idle }
+        // The page stays open until the app closes it.
+        let (closed, close) = AsyncStream<Void>.makeStream()
+        await PlexWebSignIn.run(
+            poll: { await model.webPageFinished() },
+            showPage: { for await _ in closed { break } },
+            closePage: { close.yield() },
+            isWaiting: { model.isAwaitingWebPage }, cancelWaiting: { model.cancel() },
+            checksStarted: { model.pinChecks }
+        )
+        await start.value
+
+        XCTAssertEqual(account.adoptedTokens, ["pin-token"])
+        XCTAssertEqual(choices(of: model).map(\.id), ["m1"])
+    }
+
+    /// Closing Plex's page halfway leaves nothing behind: no account, no
+    /// server, no spinner.
+    func testClosingThePageHalfwaySavesNothing() async {
+        stubPin(token: nil)
+        let account = FakePlexAccount()
+        let session = manager()
+        let model = model(account: account, session: session, signIn: .webPage)
+        let start = Task { await model.start() }
+        await waitUntil { model.isAwaitingWebPage }
+
+        await PlexWebSignIn.run(
+            poll: { await model.webPageFinished() }, showPage: {}, closePage: {},
+            isWaiting: { model.isAwaitingWebPage }, cancelWaiting: { model.cancel() },
+            checksStarted: { model.pinChecks }, grace: .milliseconds(50), lastCheckCap: .seconds(2)
+        )
+        await start.value
+
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertTrue(account.adoptedTokens.isEmpty)
+        XCTAssertTrue(session.servers.isEmpty)
+    }
+
+    func testWebSignInSkipsThePageWhenSignedIn() async {
+        let account = FakePlexAccount(token: "REDACTED")
+        account.serversResult = .success([choice("m1", name: "Home")])
+        let model = model(account: account, signIn: .webPage)
+        await model.start()
+        XCTAssertEqual(choices(of: model).count, 1)
+        XCTAssertTrue(SeerrStubServer.requests("POST", "/api/v2/pins").isEmpty)
+    }
+
     // MARK: - Choosing
 
     /// #958: owned servers and shared servers that are online start ticked;
@@ -435,11 +506,12 @@ extension PlexServerPickerModelTests {
     }
 
     private func model(account: FakePlexAccount, session: SessionManager? = nil,
-                       reauth: ServerConfig? = nil) -> PlexServerPickerModel {
+                       reauth: ServerConfig? = nil,
+                       signIn: PlexServerPickerModel.SignInStyle = .code) -> PlexServerPickerModel {
         let model = PlexServerPickerModel(
             account: account, session: session ?? manager(),
             pinClient: PlexPinClient(clientIdentifier: "test-client"),
-            pollInterval: .milliseconds(10), pinLifetime: .seconds(30), reauthServer: reauth
+            pollInterval: .milliseconds(10), pinLifetime: .seconds(30), reauthServer: reauth, signIn: signIn
         )
         models.append(model)
         return model

@@ -20,7 +20,7 @@ struct SeasonDetailView: View {
     init(season: BaseItemDto, serverID: String?, forceYouTubeStyle: Bool = false) {
         self.serverID = serverID
         self.forceYouTubeStyle = forceYouTubeStyle
-        _model = StateObject(wrappedValue: SeasonDetailViewModel(season: season))
+        _model = StateObject(wrappedValue: SeasonDetailViewModel(season: season, serverID: serverID))
     }
 
     var body: some View {

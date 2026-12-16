@@ -329,11 +329,25 @@ final class DownloadManager: NSObject, ObservableObject {
         return DownloadActivitySnapshot(active: active, preparingKeys: preparingItems, queuedCount: queuedCount)
     }
 
+    /// A Plex server's download buttons are hidden, and its address and token
+    /// must never reach a Jellyfin request (`serverContext` refuses it too).
+    private func canDownload(from serverID: String?) -> Bool {
+        SessionManager.shared.capabilities(forServerID: serverID).downloads
+    }
+
+    /// Whether this device holds any download, from any server, in any state.
+    var hasSavedDownloads: Bool {
+        _ = stateVersion
+        guard let context = mainContext else { return false }
+        return ((try? context.fetchCount(FetchDescriptor<DownloadedItem>())) ?? 0) > 0
+    }
+
     /// A new download (the user's, or keep-next's). Starts with a clean
     /// automatic-retry count.
     func enqueueDownload(item: BaseItemDto, quality: DownloadQuality, serverID: String? = nil) {
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
-        guard enqueue(item: item, quality: quality, serverID: resolvedServerID) else { return }
+        guard canDownload(from: resolvedServerID),
+              enqueue(item: item, quality: quality, serverID: resolvedServerID) else { return }
         retryStore.clear(itemId: item.id, serverID: resolvedServerID)
         announceIfWaitingForNetwork(count: 1)
     }
@@ -402,6 +416,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 return exact
             }
             guard serverID == SessionManager.shared.activeServerId,
+                  SessionManager.shared.activeCapabilities.downloads,
                   let legacy = records.first(where: { $0.itemId == itemId && $0.serverID == nil }) else {
                 return nil
             }
@@ -1092,6 +1107,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     func downloadSeason(episodes: [BaseItemDto], quality: DownloadQuality, serverID: String? = nil) {
         let serverID = serverID ?? SessionManager.shared.activeServerId
+        guard canDownload(from: serverID) else { return }
         let inserted = episodes.filter { insertQueuedRecord(item: $0, quality: quality, serverID: serverID) }
         for episode in inserted {
             addPending(DownloadJob(item: episode, quality: quality, serverID: serverID))
@@ -1148,6 +1164,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         guard let resolvedServerID,
               let server = SessionManager.shared.servers.first(where: { $0.id == resolvedServerID }),
+              server.kind == .jellyfin,
               let token = SessionManager.shared.token(for: server, allowLegacyFallback: true) else {
             return nil
         }

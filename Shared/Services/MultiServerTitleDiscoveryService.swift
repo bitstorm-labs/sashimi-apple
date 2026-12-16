@@ -28,6 +28,7 @@ enum MultiServerTitleDiscoveryError: LocalizedError, Equatable, Sendable {
     var errorDescription: String? {
         switch self {
         case .noAvailableServerSessions:
+            if SavedServers.areOnlyPlex() { return SavedServers.plexNotSupportedHere }
             return String(localized: "No signed-in Sashimi servers are available.")
         case .allServersUnavailable:
             return String(localized: "Sashimi could not reach any signed-in server.")
@@ -36,6 +37,7 @@ enum MultiServerTitleDiscoveryError: LocalizedError, Equatable, Sendable {
         case .serverAuthenticationRequired:
             return String(localized: "Sign in to that Sashimi server before using it.")
         case .defaultServerUnavailable:
+            if SavedServers.areOnlyPlex() { return SavedServers.plexNotSupportedHere }
             return String(localized: "Sashimi's default server is no longer available.")
         }
     }
@@ -218,7 +220,7 @@ enum MultiServerTitleDiscoveryService {
         if let suppliedServerID {
             return suppliedServerID
         }
-        return await MainActor.run { SessionManager.shared.defaultServerId }
+        return await MainActor.run { SessionManager.shared.defaultJellyfinServer?.id }
     }
 
     private static func selectServers(

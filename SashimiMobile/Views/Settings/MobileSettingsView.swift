@@ -35,34 +35,37 @@ struct MobileSettingsView: View {
             // Sashimi Wrapped, while the year's window is open.
             MobileWrappedSettingsSection()
 
-            Section("Server") {
-                // Which of the plugins Sashimi uses this server has; admins
-                // also see versions and status.
-                NavigationLink {
-                    MobileServerPluginsView(model: serverPlugins)
-                } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Server Plugins")
-                            Text(serverPlugins.subtitle(for: sessionManager))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "puzzlepiece.extension")
-                    }
-                }
-                // Approve the Quick Connect code a TV shows (#801); only when
-                // the server has Quick Connect turned on.
-                if quickConnectApproval.isAvailable && sessionManager.activeCapabilities.quickConnect {
+            // Jellyfin plugins and Quick Connect: nothing to list on Plex.
+            if sessionManager.activeCapabilities.dashboard {
+                Section("Server") {
+                    // Which of the plugins Sashimi uses this server has; admins
+                    // also see versions and status.
                     NavigationLink {
-                        MobileQuickConnectApprovalView(
-                            model: quickConnectApproval,
-                            userName: sessionManager.currentUser?.name ?? String(localized: "you"),
-                            serverName: sessionManager.activeServer?.displayName ?? String(localized: "this server")
-                        )
+                        MobileServerPluginsView(model: serverPlugins)
                     } label: {
-                        Label("Sign In a TV", systemImage: "tv")
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Server Plugins")
+                                Text(serverPlugins.subtitle(for: sessionManager))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "puzzlepiece.extension")
+                        }
+                    }
+                    // Approve the Quick Connect code a TV shows (#801); only when
+                    // the server has Quick Connect turned on.
+                    if quickConnectApproval.isAvailable && sessionManager.activeCapabilities.quickConnect {
+                        NavigationLink {
+                            MobileQuickConnectApprovalView(
+                                model: quickConnectApproval,
+                                userName: sessionManager.currentUser?.name ?? String(localized: "you"),
+                                serverName: sessionManager.activeServer?.displayName ?? String(localized: "this server")
+                            )
+                        } label: {
+                            Label("Sign In a TV", systemImage: "tv")
+                        }
                     }
                 }
             }
@@ -93,12 +96,15 @@ struct MobileSettingsView: View {
             // Servers (multi-server switcher; swipe to remove)
             MobileServersSection(showAddServer: $showAddServer, serverBeingEdited: $serverBeingEdited)
 
-            Section {
-                Toggle("Sync Settings Across Devices", isOn: $settingsSyncEnabled)
-            } header: {
-                Text("General")
-            } footer: {
-                Text(SettingsSyncService.toggleFooter)
+            // Settings sync lives in Jellyfin's display preferences.
+            if sessionManager.activeCapabilities.settingsSync {
+                Section {
+                    Toggle("Sync Settings Across Devices", isOn: $settingsSyncEnabled)
+                } header: {
+                    Text("General")
+                } footer: {
+                    Text(SettingsSyncService.toggleFooter)
+                }
             }
 
             // Home Screen Section
@@ -269,15 +275,19 @@ struct HomeRowOrderView: View {
     /// libraries among them, in side-menu order. iPhone lists Home rows only.
     /// Either way the Requests row only while Seerr is connected (#861).
     private var entries: [SideMenuOrder.Entry] {
-        let available = RailOrder.conditionalDestinations(
+        let capabilities = sessionManager.activeCapabilities
+        var available = RailOrder.mobileConditionalDestinations(
             seerr: seerr.state,
             canViewDashboard: sessionManager.canViewServerDashboard,
             hasWatchlist: RailOrder.hasWatchlist(watchlist.availability),
-            hasDownloads: showsSideMenu
+            hasSavedDownloads: DownloadManager.shared.hasSavedDownloads,
+            capabilities: capabilities
         )
-        return showsSideMenu
+        if !showsSideMenu { available.removeAll { $0 == .downloads } }
+        let all = showsSideMenu
             ? settings.sideMenuEntries(libraryIds: railLibraries.map(\.id), available: available)
             : settings.homeRowEntries(available: available)
+        return all.filter { $0.isListed(in: settings.rows, capabilities: capabilities) }
     }
 
     private func name(of destination: RailOrder.Destination) -> String {
@@ -413,35 +423,11 @@ struct HomeRowOrderView: View {
         .navigationTitle(showsSideMenu ? "Home & Side Menu" : "Row Order")
         .task {
             if showsSideMenu {
-                railLibraries = (try? await JellyfinClient.shared.getLibraryViews()) ?? []
+                railLibraries = (try? await SessionManager.shared.currentClient.getLibraryViews()) ?? []
             }
             libraryLoadFinished = true
         }
         .onAppear { settings.use(serverID: SessionManager.shared.activeServerId) }
         .environment(\.editMode, .constant(.active))
-    }
-}
-
-/// Auth flow presented for adding an additional server; dismisses once the
-/// server list grows.
-struct MobileAddServerSheet: View {
-    @ObservedObject private var sessionManager = SessionManager.shared
-    @Environment(\.dismiss) private var dismiss
-    @State private var initialCount = 0
-
-    var body: some View {
-        NavigationStack {
-            MobileAuthView(onCancel: { dismiss() })
-                .navigationBarTitleDisplayMode(.inline)
-        }
-        .onAppear { initialCount = sessionManager.servers.count }
-        .onChange(of: sessionManager.servers.count) { _, newCount in
-            if newCount > initialCount { dismiss() }
-        }
-        .onDisappear {
-            // The probe repointed the shared client at the candidate server;
-            // re-point it at whatever server is active now so the session works.
-            Task { await sessionManager.restoreActiveClient() }
-        }
     }
 }

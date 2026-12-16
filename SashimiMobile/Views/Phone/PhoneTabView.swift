@@ -3,6 +3,7 @@ import SwiftUI
 struct PhoneTabView: View {
     @ObservedObject private var networkMonitor = NetworkMonitor.shared
     @ObservedObject private var downloadManager = DownloadManager.shared
+    @ObservedObject private var sessionManager = SessionManager.shared
     var searchRequest: SashimiIntentCoordinator.SearchRequest?
     var onSearchRequestConsumed: (UUID) -> Void = { _ in }
     @State private var selectedTab: PhoneTab = .home
@@ -63,18 +64,22 @@ struct PhoneTabView: View {
             }
             .tag(PhoneTab.search)
 
-            NavigationStack {
-                DownloadsListView()
-                    .navigationTitle("Downloads")
+            if RailOrder.showsDownloads(
+                capabilities: sessionManager.activeCapabilities, hasSavedDownloads: downloadManager.hasSavedDownloads
+            ) {
+                NavigationStack {
+                    DownloadsListView()
+                        .navigationTitle("Downloads")
+                }
+                .tabItem {
+                    Label("Downloads", systemImage: "arrow.down.circle")
+                }
+                // Tab items only render an image and text, so the iPad's progress
+                // ring can't live here; the badge carries the active/queued count
+                // and disappears at zero.
+                .badge(downloadManager.activitySnapshot.activeCount)
+                .tag(PhoneTab.downloads)
             }
-            .tabItem {
-                Label("Downloads", systemImage: "arrow.down.circle")
-            }
-            // Tab items only render an image and text, so the iPad's progress
-            // ring can't live here; the badge carries the active/queued count
-            // and disappears at zero.
-            .badge(downloadManager.activitySnapshot.activeCount)
-            .tag(PhoneTab.downloads)
 
             NavigationStack {
                 MobileSettingsView()

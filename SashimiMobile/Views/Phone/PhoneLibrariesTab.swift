@@ -13,7 +13,8 @@ struct PhoneLibrariesTab: View {
         RailOrder.conditionalDestinations(
             seerr: seerr.state,
             canViewDashboard: sessionManager.canViewServerDashboard,
-            hasWatchlist: RailOrder.hasWatchlist(watchlist.availability)
+            hasWatchlist: RailOrder.hasWatchlist(watchlist.availability),
+            capabilities: sessionManager.activeCapabilities
         )
     }
 
@@ -31,12 +32,14 @@ struct PhoneLibrariesTab: View {
 
             // Shared lists live here on iPhone: the tab bar has no room for a
             // sixth tab without hiding Settings behind More.
-            NavigationLink {
-                MobileListsView()
-            } label: {
-                Label("Lists", systemImage: "list.bullet.rectangle")
+            if sessionManager.activeCapabilities.lists {
+                NavigationLink {
+                    MobileListsView()
+                } label: {
+                    Label("Lists", systemImage: "list.bullet.rectangle")
+                }
+                .listRowBackground(MobileColors.cardBackground)
             }
-            .listRowBackground(MobileColors.cardBackground)
 
             // Requests and the Dashboard too (#845): the iPad has them in the
             // side menu, and the tab bar has no room for them either.
@@ -77,7 +80,7 @@ struct PhoneLibrariesTab: View {
         .navigationTitle("Libraries")
         .task {
             do {
-                libraries = try await JellyfinClient.shared.getLibraryViews()
+                libraries = try await SessionManager.shared.currentClient.getLibraryViews()
             } catch {
                 // Silently fail
             }

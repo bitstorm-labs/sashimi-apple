@@ -40,7 +40,7 @@ struct PlayedStateChange: Equatable, Sendable {
         containerIds: [String?],
         seriesId: String?,
         seasonId: String?,
-        client: JellyfinClient = .shared
+        client: any MediaLibraryClient
     ) async -> [BaseItemDto]? {
         guard let seriesId, let seasonId, !seasonId.hasPrefix("offline-season-"),
               affects(episodes: episodes, containerIds: containerIds + [seasonId]) else { return nil }

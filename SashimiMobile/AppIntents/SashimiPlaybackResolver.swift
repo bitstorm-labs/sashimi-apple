@@ -385,7 +385,8 @@ enum SashimiMediaPlaybackResolver {
     @MainActor
     private static func serverConnections() -> [ServerConnection] {
         SessionManager.shared.servers.enumerated().compactMap { index, server in
-            guard let accessToken = SessionManager.shared.token(
+            // Jellyfin requests: a Plex server's address and token stay out.
+            guard server.kind == .jellyfin, let accessToken = SessionManager.shared.token(
                 for: server,
                 allowLegacyFallback: true
             ) else {

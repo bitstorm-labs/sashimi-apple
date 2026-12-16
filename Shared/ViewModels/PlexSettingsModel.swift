@@ -11,12 +11,12 @@ enum WatchlistLinkState: Equatable {
 }
 
 /// The Settings › Plex row. It reads the one link the Watchlist store holds
-/// (and, on Apple TV, the shared Plex account), so a link, unlink, sign-in or
+/// (and the shared Plex account), so a link, unlink, sign-in or
 /// sign-out made anywhere shows here without another load.
 @MainActor
 final class PlexSettingsModel: ObservableObject {
-    /// `.account` while signed in to the shared Plex account (Apple TV only);
-    /// otherwise the Watchlist's link as before, which is all iOS ever shows.
+    /// `.account` while signed in to the shared Plex account; otherwise the
+    /// Watchlist's link as before.
     enum Row: Equatable {
         case hidden
         case notConnected
@@ -33,8 +33,6 @@ final class PlexSettingsModel: ObservableObject {
     private let account: PlexAccountStore?
     private var cancellables: Set<AnyCancellable> = []
 
-    /// iOS gets no account (`sharedSignIn` is nil there), so it keeps today's
-    /// Watchlist-only row.
     init(store: WatchlistStore = .shared, account: PlexAccountStore? = PlexAccountStore.sharedSignIn) {
         self.store = store
         self.account = account
@@ -158,7 +156,11 @@ enum PlexAccountText {
         String(localized: "Signs you in to your Plex servers and Requests, and keeps your Watchlist in sync with your Plex watchlist.")
     static let signOutQuestion = String(localized: "Sign out of Plex?")
     /// The confirmation's line when signing out removes nothing else.
+    #if os(tvOS)
     static let signOutOnlyHere = String(localized: "Signs you out of Plex on this Apple TV.")
+    #else
+    static let signOutOnlyHere = String(localized: "Signs you out of Plex on this device.")
+    #endif
 
     /// One line per thing signing out removes.
     static func impactLines(_ impact: SignOutImpact) -> [String] {
