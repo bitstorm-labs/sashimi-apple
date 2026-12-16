@@ -27,6 +27,9 @@ import UIKit
     func addExternalSubtitle(url: URL, headers: [String: String], title: String?, language: String?, select: Bool)
     /// How the picture fills the screen (the Zoom menu, `VideoViewModeStore`).
     func apply(viewMode: VideoViewMode)
+    /// Raises subtitles the engine draws above the player's controls while
+    /// they show, as Apple's player does; back down when they hide.
+    func liftSubtitles(_ lifted: Bool)
     /// Idempotent; releases the decoder off the main thread.
     func stop()
 }

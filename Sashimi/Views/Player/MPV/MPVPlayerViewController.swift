@@ -65,6 +65,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     private var hasExited = false
     /// Whether playback was paused at the last refresh, to see a pause made
     /// from outside the screen (the iPhone Remote, a TV remote over HDMI).
+    /// Whether the engine's subtitles were last told to clear the controls.
+    private var subtitlesLifted = false
     /// Starts true: a title still loading reads as paused, and must not
     /// bring the controls up.
     private var lastSeenPaused = true
@@ -179,6 +181,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         guard let engine, engine !== attachedEngine else { return }
         attachedEngine = engine
         pendingSeekTarget = nil
+        // A new engine starts with its subtitles in the usual spot.
+        subtitlesLifted = false
         engine.attach(to: videoContainer)
         engine.apply(viewMode: viewModes.activeMode)
         // Delivered on the next turn of the main queue: the publisher emits
@@ -333,6 +337,11 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     }
 
     func publish() {
+        let lifted = controls.level != .hidden
+        if lifted != subtitlesLifted {
+            subtitlesLifted = lifted
+            viewModel.engine?.liftSubtitles(lifted)
+        }
         assign(\.level, controls.level)
         assign(\.position, controls.position)
         assign(\.duration, controls.duration)

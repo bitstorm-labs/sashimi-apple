@@ -93,6 +93,12 @@ final class MPVEngine: PlaybackEngine {
         }
     }
 
+    /// `sub-pos` is the subtitles' bottom as a percentage of the picture's
+    /// height (100 = mpv's usual spot); 80 clears the bar and its times.
+    func liftSubtitles(_ lifted: Bool) {
+        core.setProperty("sub-pos", lifted ? "80" : "100")
+    }
+
     func stop() {
         guard !isStopped else { return }
         isStopped = true

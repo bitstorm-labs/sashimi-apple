@@ -64,6 +64,15 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         XCTAssertEqual(host.controlsLevel, .bar)
     }
 
+    /// mpv draws subtitles into the picture: they rise above the controls
+    /// while those show and go back down when they hide.
+    func testSubtitlesClearTheControlsWhileTheyShow() {
+        let host = host()
+        host.send(.select)
+        host.send(.menu)
+        XCTAssertEqual(engine.subtitleLifts, [true, false])
+    }
+
     /// A title still loading reads as paused; that is not a pause.
     func testLoadingDoesNotShowTheControls() {
         engine.emit { $0.isPlaying = false }
