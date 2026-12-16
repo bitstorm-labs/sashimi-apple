@@ -129,7 +129,9 @@ extension PlayerViewModel {
             engine.seek(to: segment.endSeconds)
             return segment.endSeconds
         }
-        player?.seek(to: targetTime)
+        // Exact: AVPlayer's default tolerance may stop at a keyframe seconds
+        // short of the end, and the pill would come straight back.
+        player?.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero)
         return nil
     }
 
