@@ -23,7 +23,9 @@ final class MPVControlsStateTests: XCTestCase {
     func testScrubCancelLeavesPositionUnchanged() {
         var s = state(); _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
         XCTAssertEqual(s.handle(.menu), .none)
-        XCTAssertEqual(s.position, 600)
+        XCTAssertEqual(s.level, .bar)
+        // The cancelled head is gone: the next click toggles play, it does not seek.
+        XCTAssertEqual(s.handle(.select), .togglePlayPause)
     }
 
     func testScrubHeadClamps() {
@@ -51,12 +53,12 @@ final class MPVControlsStateTests: XCTestCase {
 
     func testLeftRightSkipTenSeconds() {
         var hidden = state()
-        XCTAssertEqual(hidden.handle(.left), .seek(by: -10))
-        XCTAssertEqual(hidden.handle(.right), .seek(by: 10))
+        XCTAssertEqual(hidden.handle(.left), .skip(by: -10))
+        XCTAssertEqual(hidden.handle(.right), .skip(by: 10))
         XCTAssertEqual(hidden.level, .hidden)
         var bar = state(); _ = bar.handle(.select)
-        XCTAssertEqual(bar.handle(.left), .seek(by: -10))
-        XCTAssertEqual(bar.handle(.right), .seek(by: 10))
+        XCTAssertEqual(bar.handle(.left), .skip(by: -10))
+        XCTAssertEqual(bar.handle(.right), .skip(by: 10))
         XCTAssertEqual(bar.level, .bar)
     }
 
@@ -92,5 +94,49 @@ final class MPVControlsStateTests: XCTestCase {
         }
         var s = state(); s.stationsActive = true
         XCTAssertEqual(s.handle(.menu), .exit)
+    }
+
+    func testTopRowDownReturnsToBar() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.up)
+        XCTAssertEqual(s.handle(.down), .none)
+        XCTAssertEqual(s.level, .bar)
+        // Back on the bar, so idle hides it again.
+        _ = s.handle(.idle); XCTAssertEqual(s.level, .hidden)
+    }
+
+    func testTopRowDownWithAMenuOpenStaysInTheMenu() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.up)
+        s.openMenu(.audio)
+        _ = s.handle(.down)
+        XCTAssertEqual(s.level, .topRow(open: .audio))
+    }
+
+    func testUnknownDurationIgnoresPans() {
+        var s = MPVControlsState(duration: 0, position: 120)
+        _ = s.handle(.select)
+        XCTAssertEqual(s.handle(.pan(fraction: 0.5)), .none)
+        XCTAssertEqual(s.level, .bar)
+    }
+
+    func testDurationLostMidScrubCommitsNothing() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
+        s.duration = 0
+        _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.level, .scrubbing(headSeconds: 780))
+        XCTAssertEqual(s.handle(.select), .none)
+        XCTAssertEqual(s.level, .bar)
+    }
+
+    func testBarSelectAndPlayPauseToggle() {
+        var s = state(); _ = s.handle(.select)
+        XCTAssertEqual(s.handle(.select), .togglePlayPause)
+        XCTAssertEqual(s.handle(.playPause), .togglePlayPause)
+        XCTAssertEqual(s.level, .bar)
+    }
+
+    func testHiddenUpShowsBar() {
+        var s = state()
+        XCTAssertEqual(s.handle(.up), .none)
+        XCTAssertEqual(s.level, .bar)
     }
 }

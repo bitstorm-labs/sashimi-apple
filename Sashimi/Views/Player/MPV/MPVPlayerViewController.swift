@@ -1,0 +1,318 @@
+import Combine
+import SwiftUI
+import UIKit
+
+/// The mpv screen's UIKit host: the engine's picture, the subtitle overlay
+/// above it, the transport bar on top, and every remote input. Presses and
+/// the touch-surface pan go into `MPVControlsState`, which decides what they
+/// do; this controller only performs the effect, through `PlayerViewModel`
+/// (never an engine type), so another engine can replace mpv untouched.
+///
+/// The `SubtitleOverlay` is a placeholder that draws nothing on mpv yet:
+/// mpv renders its own subtitles, and `SubtitleManager` tracks AVPlayer only.
+///
+/// A retry on mpv swaps in a new engine instance, so the host re-attaches
+/// whenever the engine's identity changes, not only when it first appears.
+final class MPVPlayerViewController: UIViewController {
+    private let viewModel: PlayerViewModel
+    var onDismiss: () -> Void
+    var onReadyForDisplay: (Bool) -> Void = { _ in }
+
+    /// The engine's host view goes in here, under the subtitles.
+    private let videoContainer = UIView()
+    private var subtitleHost: UIHostingController<SubtitleOverlay>?
+    /// The screen's one focusable view, holding the bar. Presses reach this
+    /// controller up the responder chain from it.
+    private let barAnchor = FocusableView()
+    private weak var attachedEngine: (any PlaybackEngine)?
+    private var firstFrameCancellable: AnyCancellable?
+
+    private var controls = MPVControlsState(duration: 0, position: 0)
+    let transport = MPVTransportModel()
+    private let idleDelay: Duration
+    private var idleTask: Task<Void, Never>?
+    private var tickTask: Task<Void, Never>?
+    /// Where the last seek went. mpv reports no time while it seeks, so a
+    /// quick second skip builds on this instead of being dropped.
+    private var pendingSeekTarget: Double?
+
+    // Touch-surface pan: which way it is going and how far it had moved.
+    private enum PanAxis { case horizontal, vertical }
+    private var panAxis: PanAxis?
+    private var lastPanX: CGFloat = 0
+    private static let panAxisThreshold: CGFloat = 20
+    private static let swipeThreshold: CGFloat = 80
+
+    init(viewModel: PlayerViewModel, onDismiss: @escaping () -> Void,
+         idleDelay: Duration = .seconds(MPVControlsState.idleHide)) {
+        self.viewModel = viewModel
+        self.onDismiss = onDismiss
+        self.idleDelay = idleDelay
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    var controlsLevel: MPVControlsState.Level { controls.level }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        videoContainer.frame = view.bounds
+        videoContainer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        videoContainer.backgroundColor = .black
+        view.addSubview(videoContainer)
+
+        barAnchor.frame = view.bounds
+        barAnchor.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        barAnchor.backgroundColor = .clear
+        view.addSubview(barAnchor)
+        let bar = UIHostingController(rootView: MPVTransportBar(model: transport))
+        bar.view.backgroundColor = .clear
+        bar.view.isUserInteractionEnabled = false
+        bar.view.frame = barAnchor.bounds
+        bar.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addChild(bar)
+        barAnchor.addSubview(bar.view)
+        bar.didMove(toParent: self)
+
+        view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+        startTicking()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        tickTask?.cancel()
+        idleTask?.cancel()
+    }
+
+    /// Default focus is the transport bar (the top row joins in a later task).
+    override var preferredFocusEnvironments: [UIFocusEnvironment] { [barAnchor] }
+
+    func show(engine: (any PlaybackEngine)?, subtitles: SubtitleManager) {
+        loadViewIfNeeded()
+        showSubtitles(subtitles)
+        // A nil engine with no AVPlayer leaves the playing phase, so
+        // PlayerView tears this surface down; the identity check only
+        // matters when one engine is swapped straight for another.
+        guard let engine, engine !== attachedEngine else { return }
+        attachedEngine = engine
+        pendingSeekTarget = nil
+        engine.attach(to: videoContainer)
+        // Delivered on the next turn of the main queue: the publisher emits
+        // on subscribe, inside SwiftUI's update, where state must not change.
+        firstFrameCancellable = engine.statePublisher
+            .map(\.hasRenderedFirstFrame)
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] ready in self?.onReadyForDisplay(ready) }
+    }
+
+    private func showSubtitles(_ manager: SubtitleManager) {
+        if let subtitleHost {
+            if subtitleHost.rootView.manager !== manager {
+                subtitleHost.rootView = SubtitleOverlay(manager: manager)
+            }
+            return
+        }
+        let host = UIHostingController(rootView: SubtitleOverlay(manager: manager))
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addChild(host)
+        // Above the picture, under the bar.
+        view.insertSubview(host.view, aboveSubview: videoContainer)
+        host.didMove(toParent: self)
+        subtitleHost = host
+    }
+
+    // MARK: Inputs
+
+    /// One remote input: the state machine decides, this performs.
+    func send(_ input: MPVControlsState.Input) {
+        let wasVisible = controls.level != .hidden
+        syncFromViewModel()
+        let effect = controls.handle(input)
+        perform(effect)
+        publish()
+        restartIdle()
+        if !wasVisible, controls.level != .hidden, isViewLoaded {
+            setNeedsFocusUpdate()
+            updateFocusIfNeeded()
+        }
+    }
+
+    private func perform(_ effect: MPVControlsState.Effect) {
+        switch effect {
+        case .none:
+            break
+        case .togglePlayPause:
+            switch viewModel.playbackIsPaused() {
+            case true?: viewModel.resumePlayback()
+            case false?: viewModel.pausePlayback()
+            case nil: break
+            }
+        case .skip(by: let delta):
+            guard let base = seekBase() else { return }
+            seek(to: base + delta)
+        case .seek(to: let target):
+            seek(to: target)
+        case .exit:
+            idleTask?.cancel()
+            onDismiss()
+        }
+    }
+
+    private func seekBase() -> Double? {
+        if viewModel.engine?.state.time == nil, let pendingSeekTarget { return pendingSeekTarget }
+        return viewModel.currentPlaybackSeconds()
+    }
+
+    /// Clamped to the title; with no known length only to 0.
+    private func seek(to seconds: Double) {
+        guard let engine = viewModel.engine, seconds.isFinite else { return }
+        var target = max(seconds, 0)
+        if controls.duration > 0 { target = min(target, controls.duration) }
+        pendingSeekTarget = target
+        controls.position = target
+        engine.seek(to: target)
+    }
+
+    /// Only the bar times out; a scrub or an open menu waits for the user.
+    private func restartIdle() {
+        idleTask?.cancel()
+        guard controls.level == .bar else { return }
+        idleTask = Task { [weak self, idleDelay] in
+            try? await Task.sleep(for: idleDelay)
+            guard !Task.isCancelled else { return }
+            self?.send(.idle)
+        }
+    }
+
+    // MARK: View-model sync
+
+    private func startTicking() {
+        tickTask?.cancel()
+        tickTask = Task { [weak self] in
+            while !Task.isCancelled {
+                // Ends with the controller rather than ticking on for nothing.
+                guard self?.tick() != nil else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+
+    /// Keeps the state machine's position and length current (a scrub
+    /// starts from them) and the bar's text while it shows.
+    private func tick() {
+        syncFromViewModel()
+        if controls.level != .hidden { publish() }
+    }
+
+    private func syncFromViewModel() {
+        let duration = viewModel.playbackDurationSeconds() ?? 0
+        controls.duration = duration.isFinite ? max(duration, 0) : 0
+        if let position = viewModel.currentPlaybackSeconds() ?? pendingSeekTarget, position.isFinite {
+            controls.position = position
+        }
+    }
+
+    private func publish() {
+        assign(\.level, controls.level)
+        assign(\.position, controls.position)
+        assign(\.duration, controls.duration)
+        assign(\.rate, viewModel.engine?.rate ?? 1)
+        assign(\.chapters, viewModel.engine?.state.chapters ?? [])
+        assign(\.item, viewModel.currentItem)
+        assign(\.use24Hour, PlaybackSettings.shared.use24HourTime)
+        transport.now = Date()
+    }
+
+    private func assign<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<MPVTransportModel, Value>, _ value: Value) {
+        if transport[keyPath: keyPath] != value { transport[keyPath: keyPath] = value }
+    }
+
+    // MARK: Remote
+
+    private static func input(for type: UIPress.PressType) -> MPVControlsState.Input? {
+        switch type {
+        case .select: return .select
+        case .playPause: return .playPause
+        case .menu: return .menu
+        case .upArrow: return .up
+        case .downArrow: return .down
+        case .leftArrow: return .left
+        case .rightArrow: return .right
+        default: return nil
+        }
+    }
+
+    /// Presses this screen handles, so none of them also reaches the
+    /// presentation (an unhandled Menu would close the cover a second way).
+    private func unhandled(_ presses: Set<UIPress>) -> Set<UIPress> {
+        presses.filter { Self.input(for: $0.type) == nil }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses {
+            guard let input = Self.input(for: press.type) else { continue }
+            send(input)
+        }
+        let rest = unhandled(presses)
+        if !rest.isEmpty { super.pressesBegan(rest, with: event) }
+    }
+
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = unhandled(presses)
+        if !rest.isEmpty { super.pressesEnded(rest, with: event) }
+    }
+
+    override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = unhandled(presses)
+        if !rest.isEmpty { super.pressesChanged(rest, with: event) }
+    }
+
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let rest = unhandled(presses)
+        if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+    }
+
+    /// Horizontal movement scrubs, fed as deltas of the view's width; a
+    /// vertical swipe is up or down once it ends.
+    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+        let translation = pan.translation(in: view)
+        switch pan.state {
+        case .began:
+            panAxis = nil
+            lastPanX = 0
+        case .changed:
+            if panAxis == nil, hypot(translation.x, translation.y) > Self.panAxisThreshold {
+                panAxis = abs(translation.x) >= abs(translation.y) ? .horizontal : .vertical
+            }
+            guard panAxis == .horizontal else { return }
+            let delta = translation.x - lastPanX
+            lastPanX = translation.x
+            send(.pan(fraction: Double(delta / max(view.bounds.width, 1))))
+        case .ended:
+            if panAxis == .vertical, abs(translation.y) > Self.swipeThreshold {
+                send(translation.y < 0 ? .up : .down)
+            }
+            panAxis = nil
+        default:
+            panAxis = nil
+        }
+    }
+}
+
+/// Focusable so the remote's presses are delivered to it (and up the
+/// responder chain to the controller) rather than nowhere.
+private final class FocusableView: UIView {
+    override var canBecomeFocused: Bool { true }
+}

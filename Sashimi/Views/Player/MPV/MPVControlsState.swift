@@ -14,15 +14,19 @@ struct MPVControlsState: Equatable {
 
     /// Swipes map to up/down.
     enum Input: Equatable {
-        case select, menu, playPause, up, down, left, right, pan(fraction: Double), idle
+        case select, menu, playPause, up, down, left, right
+        /// Horizontal movement on the touch surface since the previous pan
+        /// event (a delta, not the gesture's total), as a fraction of the
+        /// surface's full width. Feed it incrementally from the recogniser.
+        case pan(fraction: Double)
+        case idle
     }
 
-    // seek(by:)/seek(to:) share a base name on purpose: the labels carry the meaning.
-    // swiftlint:disable duplicate_enum_cases
+    /// `skip(by:)` is relative to the playing position, `seek(to:)` absolute.
+    /// (Distinct base names: Swift cannot pattern-match two cases sharing one.)
     enum Effect: Equatable {
-        case none, togglePlayPause, seek(by: Double), seek(to: Double), exit
+        case none, togglePlayPause, skip(by: Double), seek(to: Double), exit
     }
-    // swiftlint:enable duplicate_enum_cases
 
     static let idleHide: TimeInterval = 5
     static let skipSeconds: Double = 10
@@ -66,17 +70,19 @@ struct MPVControlsState: Equatable {
         case .playPause:
             level = .bar
             return .togglePlayPause
-        case .left: return .seek(by: -Self.skipSeconds)
-        case .right: return .seek(by: Self.skipSeconds)
+        case .left: return .skip(by: -Self.skipSeconds)
+        case .right: return .skip(by: Self.skipSeconds)
         default: return .none
         }
     }
 
     private mutating func handleBar(_ input: Input) -> Effect {
         switch input {
-        case .left: return .seek(by: -Self.skipSeconds)
-        case .right: return .seek(by: Self.skipSeconds)
+        case .left: return .skip(by: -Self.skipSeconds)
+        case .right: return .skip(by: Self.skipSeconds)
         case .pan(let fraction):
+            // No length (live, unknown): nothing to scrub through.
+            guard duration > 0 else { return .none }
             level = .scrubbing(headSeconds: clamp(position + fraction * panSpan))
             return .none
         case .select, .playPause: return .togglePlayPause
@@ -93,11 +99,13 @@ struct MPVControlsState: Equatable {
     private mutating func handleScrubbing(_ input: Input, head: Double) -> Effect {
         switch input {
         case .pan(let fraction):
+            guard duration > 0 else { return .none }
             level = .scrubbing(headSeconds: clamp(head + fraction * panSpan))
             return .none
         case .select:
             level = .bar
-            return .seek(to: head)
+            // The length went away mid-scrub: never commit a seek to 0.
+            return duration > 0 ? .seek(to: head) : .none
         case .menu:
             level = .bar
             return .none
@@ -106,8 +114,15 @@ struct MPVControlsState: Equatable {
     }
 
     private mutating func handleTopRow(_ input: Input, open: MPVMenuTab?) -> Effect {
-        guard input == .menu else { return .none }
-        level = open == nil ? .bar : .topRow(open: nil)
+        switch input {
+        case .menu:
+            level = open == nil ? .bar : .topRow(open: nil)
+        case .down where open == nil:
+            // Focus left the row for the bar; follow it, so idle hides again.
+            level = .bar
+        default:
+            break
+        }
         return .none
     }
 

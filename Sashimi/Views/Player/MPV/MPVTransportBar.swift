@@ -1,0 +1,118 @@
+import SwiftUI
+
+/// What the mpv transport bar draws. The host fills it from `PlayerViewModel`
+/// and `MPVControlsState`; the bar never reads an engine itself.
+@MainActor
+final class MPVTransportModel: ObservableObject {
+    @Published var level: MPVControlsState.Level = .hidden
+    @Published var position: Double = 0
+    @Published var duration: Double = 0
+    @Published var rate: Float = 1
+    @Published var chapters: [EngineChapter] = []
+    @Published var item: BaseItemDto?
+    @Published var now = Date()
+    @Published var use24Hour = false
+
+    var isVisible: Bool { level != .hidden }
+
+    /// The scrub head while scrubbing, else the playing position.
+    var shownPosition: Double {
+        if case .scrubbing(let head) = level { return head }
+        return position
+    }
+}
+
+/// The bottom of mockup 1: title (and episode line), "Ends at", the progress
+/// bar with chapter ticks, elapsed on the left and time left on the right.
+/// It draws only; presses and swipes go to `MPVPlayerViewController`.
+struct MPVTransportBar: View {
+    @ObservedObject var model: MPVTransportModel
+
+    private static let ink = Color(red: 0xF1 / 255, green: 0xEF / 255, blue: 0xE8 / 255)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            ZStack(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 420)
+                content
+                    .padding(.horizontal, 90)
+                    .padding(.bottom, 60)
+            }
+        }
+        .foregroundStyle(Self.ink)
+        .opacity(model.isVisible ? 1 : 0)
+        .animation(.easeInOut(duration: 0.25), value: model.isVisible)
+        .allowsHitTesting(false)
+        .accessibilityHidden(!model.isVisible)
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let item = model.item {
+                let lines = MPVTransportText.titleLines(for: item)
+                Text(lines.title)
+                    .font(.system(size: 38, weight: .semibold))
+                    .lineLimit(1)
+                if let subtitle = lines.subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 28, weight: .medium))
+                        .lineLimit(1)
+                        .padding(.top, 4)
+                }
+            }
+            if model.duration > 0 {
+                Text(MPVTransportText.endsAt(
+                    now: model.now, position: model.shownPosition, duration: model.duration,
+                    rate: model.rate, use24Hour: model.use24Hour
+                ))
+                .font(.system(size: 26, weight: .medium))
+                .opacity(0.7)
+                .padding(.top, 6)
+            }
+            MPVProgressTrack(
+                fraction: model.duration > 0 ? model.shownPosition / model.duration : 0,
+                ticks: MPVTransportText.chapterFractions(model.chapters, duration: model.duration),
+                ink: Self.ink
+            )
+            .padding(.top, 18)
+            HStack {
+                Text(MPVTransportText.elapsed(model.shownPosition))
+                Spacer()
+                if model.duration > 0 {
+                    Text(MPVTransportText.remaining(position: model.shownPosition, duration: model.duration))
+                }
+            }
+            .font(.system(size: 26, weight: .medium).monospacedDigit())
+            .padding(.top, 10)
+        }
+    }
+}
+
+/// The progress line: played part filled, chapter starts as small ticks.
+private struct MPVProgressTrack: View {
+    let fraction: Double
+    let ticks: [Double]
+    let ink: Color
+
+    private static let height: CGFloat = 10
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = geo.size.width
+            ZStack(alignment: .leading) {
+                Capsule().fill(ink.opacity(0.25))
+                Capsule().fill(ink)
+                    .frame(width: width * min(max(fraction, 0), 1))
+                ForEach(ticks, id: \.self) { tick in
+                    Rectangle()
+                        .fill(Color.black.opacity(0.6))
+                        .frame(width: 3, height: Self.height)
+                        .offset(x: width * tick - 1.5)
+                }
+            }
+        }
+        .frame(height: Self.height)
+    }
+}

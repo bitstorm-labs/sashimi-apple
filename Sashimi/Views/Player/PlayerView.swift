@@ -225,7 +225,7 @@ struct PlayerView: View {
         .onChange(of: viewModel.tracksVersion) { _, _ in viewModel.loadAllTracks() }
     }
 
-    /// Stage 1's minimal mpv screen (no transport controls yet). Menu
+    /// The mpv screen with Sashimi's controls. Menu at the top level
     /// leaves through the same path as the Apple screen's Menu.
     private var mpvSurface: some View {
         MPVPlayerSurface(
