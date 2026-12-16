@@ -9,7 +9,7 @@ bundled library with its licence text; the texts live in
 ## Bundled libraries and the licence text shipped for each
 
 Versions are the ones MPVKit 1.1.1 pins in its build scripts. Each text is the
-upstream file at that tag, unmodified (`Sashimi/Resources/Licenses/<name>.txt`).
+upstream file at that tag, unmodified apart from uavs3d's re-encoding to UTF-8 (`Sashimi/Resources/Licenses/<name>.txt`).
 
 | Library | Version / tag | Licence | Text shipped from |
 |---|---|---|---|
@@ -42,7 +42,7 @@ upstream file at that tag, unmodified (`Sashimi/Resources/Licenses/<name>.txt`).
 MPVKit's xcframeworks are static archives, so mpv, FFmpeg, libplacebo, libass,
 GnuTLS, Nettle, GMP and the other libraries are statically linked into the
 Sashimi executable. Several of them are LGPL (mpv, FFmpeg, libplacebo, FriBidi,
-libbluray; GnuTLS, Nettle and GMP under LGPLv3). Sashimi's own source is public
+libbluray and GnuTLS; Nettle and GMP under their LGPLv3 option). Sashimi's own source is public
 under the MIT licence at <https://github.com/bitstorm-labs/sashimi-apple>, so
 anyone can rebuild the app against a modified copy of these libraries.
 
