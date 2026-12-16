@@ -323,6 +323,11 @@ final class PlayerViewModel: ObservableObject {
     @Published var playbackNotice: String?
     var playbackNoticeTask: Task<Void, Never>?
     @Published var videoResolution: String?
+    /// tvOS: this view model's play/pause and skip handlers are on
+    /// `MPRemoteCommandCenter` for the engine (AVPlayerViewController
+    /// installs its own for AVPlayer, but nothing does for mpv), so the
+    /// iPhone Remote, Control Center and a TV remote over HDMI reach it.
+    var engineRemoteCommandsInstalled = false
     @Published var streamInfo: StreamInfo?
 
     /// How playback is actually being delivered, per the server's session —

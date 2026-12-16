@@ -121,7 +121,7 @@ struct MPVInfoPanel: View {
         }
         .padding(28)
         .foregroundStyle(MPVMenuPanel.ink)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(MPVMenuPanel.fill))
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(MPVMenuPanel.fill))
         .accessibilityElement(children: .combine)
     }
 }

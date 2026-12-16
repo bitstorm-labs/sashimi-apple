@@ -108,6 +108,10 @@ extension PlayerViewModel {
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine
         engine.rate = sessionPlaybackSpeed
+        #if os(tvOS)
+        setupRemoteCommands()
+        engineRemoteCommandsInstalled = true
+        #endif
         pendingEngineURL = (url, headers)
         engineStateCancellable = engine.statePublisher
             .sink { [weak self] state in self?.engineStateChanged(state, generation: generation) }

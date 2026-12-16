@@ -3,7 +3,7 @@ import AVFoundation
 import MediaPlayer
 
 extension PlayerViewModel {
-    // MARK: - Remote Control Commands (Bluetooth headsets)
+    // MARK: - Remote Control Commands (Bluetooth headsets; tvOS: the mpv engine)
 
     func setupRemoteCommands() {
         let commandCenter = MPRemoteCommandCenter.shared()
@@ -123,12 +123,16 @@ extension PlayerViewModel {
     }
 
     nonisolated func cleanupRemoteCommands() {
+        removeRemoteCommandTargets()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+
+    nonisolated func removeRemoteCommandTargets() {
         let commandCenter = MPRemoteCommandCenter.shared()
         commandCenter.playCommand.removeTarget(nil)
         commandCenter.pauseCommand.removeTarget(nil)
         commandCenter.togglePlayPauseCommand.removeTarget(nil)
         commandCenter.skipForwardCommand.removeTarget(nil)
         commandCenter.skipBackwardCommand.removeTarget(nil)
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     }
 }

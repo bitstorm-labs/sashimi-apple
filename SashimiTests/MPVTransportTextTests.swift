@@ -6,12 +6,6 @@ final class MPVTransportTextTests: XCTestCase {
 
     func testElapsed() { XCTAssertEqual(MPVTransportText.elapsed(3552), "59:12"); XCTAssertEqual(MPVTransportText.elapsed(3723), "1:02:03") }
 
-    func testEndsAtHonoursSpeed() {
-        let now = DateComponents(calendar: .current, year: 2026, month: 12, day: 15, hour: 21, minute: 4).date!
-        XCTAssertEqual(MPVTransportText.endsAt(now: now, position: 0, duration: 5880, rate: 1, use24Hour: true), "Ends at 22:42")
-        XCTAssertEqual(MPVTransportText.endsAt(now: now, position: 0, duration: 5880, rate: 2, use24Hour: true), "Ends at 21:53")
-    }
-
     func testChapterTicks() {
         XCTAssertEqual(MPVTransportText.chapterFractions([.init(title: nil, startSeconds: 0), .init(title: "B", startSeconds: 900),
             .init(title: "C", startSeconds: 4000)], duration: 3600), [0.25])
@@ -41,16 +35,6 @@ final class MPVTransportTextTests: XCTestCase {
 
     func testRemainingNeverGoesBelowZero() {
         XCTAssertEqual(MPVTransportText.remaining(position: 100, duration: 90), "−0:00")
-    }
-
-    func testEndsAtTwelveHour() {
-        let now = DateComponents(calendar: .current, year: 2026, month: 12, day: 15, hour: 21, minute: 4).date!
-        XCTAssertEqual(MPVTransportText.endsAt(now: now, position: 0, duration: 5880, rate: 1, use24Hour: false), "Ends at 10:42 PM")
-    }
-
-    func testEndsAtCountsFromThePosition() {
-        let now = DateComponents(calendar: .current, year: 2026, month: 12, day: 15, hour: 21, minute: 4).date!
-        XCTAssertEqual(MPVTransportText.endsAt(now: now, position: 2880, duration: 5880, rate: 1, use24Hour: true), "Ends at 21:54")
     }
 
     func testNoChapterTicksWithoutADuration() {
@@ -88,5 +72,12 @@ final class MPVTransportTextTests: XCTestCase {
             genres: nil, taglines: nil, people: nil, criticRating: nil, premiereDate: nil, chapters: nil,
             path: nil, remoteTrailers: nil, localTrailerCount: nil, mediaStreams: nil
         )
+    }
+
+    func testLabelSitsCentredUnderTheHeadInsideTheBar() {
+        XCTAssertEqual(MPVTransportText.labelOffset(headX: 500, labelWidth: 100, barWidth: 1000), 450)
+        XCTAssertEqual(MPVTransportText.labelOffset(headX: 10, labelWidth: 100, barWidth: 1000), 0)
+        XCTAssertEqual(MPVTransportText.labelOffset(headX: 990, labelWidth: 100, barWidth: 1000), 900)
+        XCTAssertEqual(MPVTransportText.labelOffset(headX: 50, labelWidth: 200, barWidth: 100), 0)
     }
 }

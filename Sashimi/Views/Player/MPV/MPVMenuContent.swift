@@ -28,6 +28,20 @@ extension MPVMenuTab {
         case .episodes: return String(localized: "Episodes")
         }
     }
+
+    /// The button's glyph: the Apple screen's own for the menus both
+    /// players have.
+    var systemImage: String {
+        switch self {
+        case .info: return "info.circle"
+        case .audio: return "waveform"
+        case .subtitles: return "captions.bubble"
+        case .quality: return "gearshape"
+        case .speed: return "speedometer"
+        case .zoom: return "aspectratio"
+        case .episodes: return "list.bullet"
+        }
+    }
 }
 
 /// What the mpv top row's menus list and what a pick does. The options are

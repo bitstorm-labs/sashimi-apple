@@ -106,7 +106,7 @@ final class MPVControlsStateTests: XCTestCase {
     }
 
     func testStationsOwnPressesWhileHidden() {
-        for input in [MPVControlsState.Input.up, .down, .left, .right, .playPause, .select] {
+        for input in [MPVControlsState.Input.up, .down, .left, .right, .playPause, .select, .tap, .pan(fraction: 0.2)] {
             var s = state(); s.stationsActive = true
             XCTAssertEqual(s.handle(input), .none, "\(input)")
             XCTAssertEqual(s.level, .hidden, "\(input)")
@@ -138,6 +138,26 @@ final class MPVControlsStateTests: XCTestCase {
         s.openMenu(.audio)
         _ = s.handle(.down)
         XCTAssertEqual(s.level, .topRow(open: .audio))
+    }
+
+    /// Apple's player: a light tap brings the controls up, and a tap
+    /// while they show changes nothing (no pause, no seek).
+    func testTapShowsTheBarAndDoesNothingMore() {
+        var s = state()
+        XCTAssertEqual(s.handle(.tap), .none)
+        XCTAssertEqual(s.level, .bar)
+        XCTAssertEqual(s.handle(.tap), .none)
+        XCTAssertEqual(s.level, .bar)
+    }
+
+    /// A finger moving on the surface with the controls down shows them;
+    /// only a later movement scrubs.
+    func testPanWhileHiddenShowsTheBarWithoutScrubbing() {
+        var s = state()
+        XCTAssertEqual(s.handle(.pan(fraction: 0.5)), .none)
+        XCTAssertEqual(s.level, .bar)
+        _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.level, .scrubbing(headSeconds: 600 + 0.5 * 360))
     }
 
     func testUnknownDurationIgnoresPans() {

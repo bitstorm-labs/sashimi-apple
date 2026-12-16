@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Mockup 3: an open top-row menu, a dark panel under the row, ✓ on the row
-/// in force. Rows are buttons in their own focus section; picking one
+/// An open button's menu, popping up above the button row as Apple's
+/// player shows its menus: the menu's name, then its rows, ✓ on the row in
+/// force. Rows are buttons in their own focus section; picking one
 /// reports it to the host, which closes the menu and performs the pick.
 struct MPVMenuPanel: View {
     static let ink = Color(red: 0xF1 / 255, green: 0xEF / 255, blue: 0xE8 / 255)
@@ -15,6 +16,10 @@ struct MPVMenuPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            Text(tab.title)
+                .font(.system(size: 26, weight: .semibold))
+                .padding(.horizontal, 24)
+                .padding(.bottom, status == nil ? 8 : 2)
             if let status {
                 Text(status)
                     .font(.system(size: 22, weight: .medium))
@@ -35,14 +40,14 @@ struct MPVMenuPanel: View {
                 }
                 .padding(.vertical, 6)
             }
-            .frame(maxHeight: 640)
+            .frame(maxHeight: 560)
             .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 8)
-        .frame(width: 820, alignment: .leading)
+        .frame(width: 640, alignment: .leading)
         .foregroundStyle(Self.ink)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Self.fill))
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.fill))
         .focusSection()
     }
 
