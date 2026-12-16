@@ -115,7 +115,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("item", currentItem?.id),
             PlayerDiagnostics.field("playSession", playSessionId),
             PlayerDiagnostics.field("positionSeconds", currentPlaybackSeconds()),
-            PlayerDiagnostics.field("hadPlayer", player != nil)
+            PlayerDiagnostics.field("hadPlayer", hasActivePlayback)
         ])
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()

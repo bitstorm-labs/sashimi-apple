@@ -1706,9 +1706,9 @@ actor JellyfinClient {
     }
 
     private func directPlayEverythingProfile(streamingBitrate: Int, maxWidth: Int?) -> [String: Any] {
-        // libVLC demuxes essentially every container, so the direct-play
-        // entry names NO container at all. The "Container" key must be
-        // ABSENT — not "", not NSNull(). Jellyfin parses a null/missing
+        // mpv (through FFmpeg) and libVLC both demux essentially every
+        // container, so the direct-play entry names NO container at all.
+        // The "Container" key must be ABSENT — not "", not NSNull(). Jellyfin parses a null/missing
         // container list as "no restriction" (which is what lets MKV
         // direct-play), but an empty string becomes a one-element list
         // [""], which matches nothing and would transcode everything.

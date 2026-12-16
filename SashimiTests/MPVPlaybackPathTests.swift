@@ -107,8 +107,10 @@ final class MPVPlaybackPathTests: XCTestCase {
         XCTAssertEqual(vm.pendingResumeTicks, 0)
     }
 
-    /// Review focus 3: `eof-reached` toggling true twice (a seek back near
-    /// the end, `keep-open=yes`) completes the item once.
+    /// Review focus 3, end to end: `eof-reached` toggling true twice (a seek
+    /// back near the end, `keep-open=yes`) completes the item once. Both the
+    /// rising edge and `isHandlingEnd` hold this; the edge alone is pinned by
+    /// `testEngineEndActsOnlyOnTheRisingEdge`.
     func testEndOfFileCompletesOnce() async throws {
         setPlayerEngine(.mpv)
         let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
@@ -125,6 +127,126 @@ final class MPVPlaybackPathTests: XCTestCase {
         for _ in 0..<20 { await Task.yield() }
 
         XCTAssertEqual(reporter.completedTicks.count, 1)
+    }
+
+    /// The edge on its own: with `isHandlingEnd` reset after the first end
+    /// (as a new load does), a later state that still says ended (a pause,
+    /// a clock tick on the held last frame) must not end the item again.
+    func testEngineEndActsOnlyOnTheRisingEdge() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let reporter = CompletionReporter()
+        let vm = makeViewModel(client: fake, engine: engine, reporter: reporter)
+        await vm.loadMedia(item: item)
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.time = 7199; $0.duration = 7200 }
+
+        engine.emit { $0.didEnd = true; $0.time = 7200 }
+        await waitUntil { !reporter.completedTicks.isEmpty }
+        vm.isHandlingEnd = false
+        engine.emit { $0.isPlaying = false }
+        for _ in 0..<20 { await Task.yield() }
+        try? await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertEqual(reporter.completedTicks.count, 1)
+    }
+
+    /// Final review 1: mpv's first frame lands near the resume point (its
+    /// keyframe before 40:00). Pending clears; reports use the engine's clock.
+    func testResumeLandingNearTheTargetClearsPendingOnFirstFrame() async throws {
+        let (vm, engine, reporter) = try await loadedResumedMovie()
+
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2395 }
+        XCTAssertEqual(vm.pendingResumeTicks, 0)
+        engine.emit { $0.time = 2396 }
+        await vm.reportProgress()
+
+        XCTAssertEqual(reporter.progressTicks.last, 23_960_000_000)
+    }
+
+    /// Final review 1: a landing far from the target (a transcode's grid, a
+    /// server that ignored `start=`) still ends the pending window, or every
+    /// report would resend 40:00 for the whole session.
+    func testResumeLandingFarFromTheTargetStillClearsPendingOnFirstFrame() async throws {
+        let (vm, engine, reporter) = try await loadedResumedMovie()
+
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2300 }
+        engine.emit { $0.time = 2310 }
+        await vm.reportProgress()
+
+        XCTAssertEqual(vm.pendingResumeTicks, 0)
+        XCTAssertEqual(reporter.progressTicks.last, 23_100_000_000)
+    }
+
+    /// Final review 2: mpv on a Metal layer does not hold off the
+    /// screensaver as AVPlayer does, so the view model asks while it plays.
+    func testEngineKeepsTheScreenAwakeOnlyWhilePlaying() async throws {
+        let (vm, engine, _) = try await loadedResumedMovie()
+        XCTAssertFalse(vm.keepsScreenAwake)
+
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        XCTAssertTrue(vm.keepsScreenAwake)
+        engine.emit { $0.isPlaying = false }
+        XCTAssertFalse(vm.keepsScreenAwake, "paused")
+        engine.emit { $0.isPlaying = true }
+        XCTAssertTrue(vm.keepsScreenAwake)
+        engine.emit { $0.didEnd = true }
+        XCTAssertFalse(vm.keepsScreenAwake, "ended")
+        engine.emit { $0.didEnd = false }
+        XCTAssertTrue(vm.keepsScreenAwake)
+
+        vm.retireEngine()
+        XCTAssertFalse(vm.keepsScreenAwake, "engine gone")
+    }
+
+    /// Final review 4: an mpv choice stored while the hidden row was offered
+    /// does not count once the row is hidden again.
+    func testStoredMPVWithTheRowHiddenPlaysOnApple() async throws {
+        setPlayerEngine(.mpv, offered: false)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        var madeEngines = 0
+        let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
+        vm.makePlaybackEngine = { _ in madeEngines += 1; return FakePlaybackEngine(kind: .mpv) }
+
+        await vm.loadMedia(item: item)
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:avFoundation") }, "\(calls)")
+        XCTAssertEqual(madeEngines, 0)
+        XCTAssertNil(vm.engine)
+        XCTAssertEqual(vm.activeEngineKind, .avFoundation)
+    }
+
+    /// Final review 9: subtitles off for this play loads mpv with them off,
+    /// so a default- or forced-flagged track cannot appear.
+    func testSubtitlesOffLoadsTheEngineWithSubtitlesOff() async throws {
+        setSubtitlesEnabled(false)
+        let (vm, engine, _) = try await loadedResumedMovie()
+        XCTAssertNil(vm.sessionSubtitlePreference)
+        XCTAssertEqual(engine.loads.first?.subtitlesOff, true)
+    }
+
+    /// A subtitle on (Settings or this session's pick) leaves mpv's default.
+    func testSubtitlesOnLeavesTheEnginesDefault() async throws {
+        setSubtitlesEnabled(true)
+        let (_, engine, _) = try await loadedResumedMovie()
+        XCTAssertEqual(engine.loads.first?.subtitlesOff, false)
+    }
+
+    /// Final review 12: before the engine's first frame Now Playing shows
+    /// where it starts, not the server's saved position.
+    func testNowPlayingBeforeTheFirstFrameUsesTheEngineStartNotUserData() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let vm = makeViewModel(client: fake, engine: engine)
+        await vm.loadMedia(item: item, startFromBeginning: true)
+        XCTAssertEqual(vm.pendingResumeTicks, 0)
+        XCTAssertEqual(vm.nowPlayingElapsedSeconds(item: item), 0)
+
+        let resumed = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
+        await resumed.loadMedia(item: item)
+        XCTAssertEqual(resumed.nowPlayingElapsedSeconds(item: item), 2400)
     }
 
     /// An end reported by an engine from an attempt that has been replaced
@@ -175,10 +297,22 @@ final class MPVPlaybackPathTests: XCTestCase {
     private static let staticURL = URL(fileURLWithPath: "/nonexistent/sashimi-mpv-test.mkv")
     private static let sdrStreams = #"[{"Type":"Video","Index":0,"VideoRangeType":"SDR"}]"#
 
-    private func setPlayerEngine(_ setting: PlayerEngineSetting) {
-        let saved = PlaybackSettings.shared.playerEngine
-        PlaybackSettings.shared.playerEngine = setting
-        addTeardownBlock { @MainActor in PlaybackSettings.shared.playerEngine = saved }
+    private func setSubtitlesEnabled(_ enabled: Bool) {
+        let saved = PlaybackSettings.shared.subtitlesEnabled
+        PlaybackSettings.shared.subtitlesEnabled = enabled
+        addTeardownBlock { @MainActor in PlaybackSettings.shared.subtitlesEnabled = saved }
+    }
+
+    /// The resumed movie loaded on mpv, before its first frame.
+    private func loadedResumedMovie() async throws -> (PlayerViewModel, FakePlaybackEngine, CompletionReporter) {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let reporter = CompletionReporter()
+        let vm = makeViewModel(client: fake, engine: engine, reporter: reporter)
+        await vm.loadMedia(item: item)
+        XCTAssertEqual(vm.pendingResumeTicks, 24_000_000_000)
+        return (vm, engine, reporter)
     }
 
     private func makeViewModel(
@@ -223,15 +357,18 @@ final class MPVPlaybackPathTests: XCTestCase {
     }
 }
 
-/// Records completions; every other report is dropped.
+/// Records completions and progress; every other report is dropped.
 @MainActor
 private final class CompletionReporter: PlayerPlaybackReporting {
     private(set) var completedTicks: [Int64] = []
+    private(set) var progressTicks: [Int64] = []
 
     func reset() {}
     func prepareStopped(itemID: String, positionTicks: Int64, playSessionID: String?) {}
     func start(itemID: String, positionTicks: Int64, playSessionID: String?, playMethod: String) async {}
-    func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async {}
+    func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async {
+        progressTicks.append(positionTicks)
+    }
     func stopped(itemID: String, positionTicks: Int64, playSessionID: String?) async {}
     func completed(itemID: String, positionTicks: Int64, playSessionID: String?) async {
         completedTicks.append(positionTicks)

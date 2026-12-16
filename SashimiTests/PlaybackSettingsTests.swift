@@ -112,4 +112,45 @@ final class PlaybackSettingsAppStorageWiringTests: XCTestCase {
 /// The Player setting (mpv plan 1): Apple until the device checks pass.
 final class PlaybackSettingsPlayerEngineTests: XCTestCase {
     func testPlayerEngineDefaultsToAppleInStageOne() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .apple) }
+
+    /// Final review 4: the stored choice counts only while its row is offered.
+    func testStoredChoiceOnlyCountsWhileTheRowIsOffered() {
+        XCTAssertEqual(PlaybackSettings.effectivePlayerEngine(stored: .mpv, isOffered: false), .apple)
+        XCTAssertEqual(PlaybackSettings.effectivePlayerEngine(stored: .automatic, isOffered: false), .apple)
+        XCTAssertEqual(PlaybackSettings.effectivePlayerEngine(stored: .mpv, isOffered: true), .mpv)
+    }
+
+    func testRowGateReadsItsDefaultsKey() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "PlayerEngineGate-\(UUID().uuidString)"))
+        XCTAssertFalse(PlaybackSettings.isPlayerEngineSettingOffered(in: defaults))
+        defaults.set(true, forKey: "showPlayerEngineSetting")
+        XCTAssertTrue(PlaybackSettings.isPlayerEngineSettingOffered(in: defaults))
+    }
+}
+
+/// Final review 9: the mpv `loadfile` command and its per-file options.
+final class MPVLoadCommandTests: XCTestCase {
+    private let url = URL(fileURLWithPath: "/m.mkv")
+
+    func testSubtitlesOffAddsSidNo() {
+        XCTAssertEqual(
+            MPVLoadCommand.arguments(url: url, startPosition: 2400, subtitlesOff: true),
+            ["loadfile", url.absoluteString, "replace", "-1", "start=2400.000,sid=no"]
+        )
+        XCTAssertEqual(
+            MPVLoadCommand.arguments(url: url, startPosition: 0, subtitlesOff: true),
+            ["loadfile", url.absoluteString, "replace", "-1", "sid=no"]
+        )
+    }
+
+    func testSubtitleChosenLeavesMPVsDefault() {
+        XCTAssertEqual(
+            MPVLoadCommand.arguments(url: url, startPosition: 12.5, subtitlesOff: false),
+            ["loadfile", url.absoluteString, "replace", "-1", "start=12.500"]
+        )
+        XCTAssertEqual(
+            MPVLoadCommand.arguments(url: url, startPosition: 0, subtitlesOff: false),
+            ["loadfile", url.absoluteString, "replace", "-1"]
+        )
+    }
 }

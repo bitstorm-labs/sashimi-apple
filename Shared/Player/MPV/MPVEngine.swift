@@ -50,15 +50,14 @@ final class MPVEngine: PlaybackEngine {
         container.addSubview(host)
     }
 
-    func load(url: URL, startPosition: Double, headers: [String: String]) {
+    func load(url: URL, startPosition: Double, headers: [String: String], subtitlesOff: Bool) {
         guard !isStopped else { return }
         loadGeneration += 1
         // Nothing (fps, first frame, failure) carries over from the last file.
         var fresh = PlaybackEngineState()
         if !core.isReady { fresh.failure = .loadFailed("mpv failed to initialize") }
         subject.send(fresh)
-        var args = ["loadfile", url.absoluteString, "replace", "-1"]
-        if startPosition > 0 { args.append("start=" + String(format: "%.3f", startPosition)) }
+        let args = MPVLoadCommand.arguments(url: url, startPosition: startPosition, subtitlesOff: subtitlesOff)
         let headerLines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
         core.load(args, headers: headerLines)
     }

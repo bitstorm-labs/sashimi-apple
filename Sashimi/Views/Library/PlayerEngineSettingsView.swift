@@ -7,13 +7,8 @@ import SwiftUI
 struct PlayerEngineSettingsView: View {
     @ObservedObject private var settings = PlaybackSettings.shared
 
-    static let defaultsKey = "showPlayerEngineSetting"
-
-    static var isOffered: Bool { isOffered(in: .standard) }
-
-    static func isOffered(in defaults: UserDefaults) -> Bool {
-        defaults.bool(forKey: defaultsKey)
-    }
+    /// The same gate playback obeys (`PlaybackSettings.effectivePlayerEngine`).
+    static var isOffered: Bool { PlaybackSettings.isPlayerEngineSettingOffered() }
 
     var body: some View {
         SettingsContainer {

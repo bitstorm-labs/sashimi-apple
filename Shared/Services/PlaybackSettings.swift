@@ -50,6 +50,27 @@ class PlaybackSettings: ObservableObject {
     static let defaultPlayerEngine = PlayerEngineSetting.apple
     @AppStorage("playerEngine") var playerEngine: PlayerEngineSetting = PlaybackSettings.defaultPlayerEngine
 
+    /// The UserDefaults key that offers the Player row (launch with
+    /// `-showPlayerEngineSetting YES`).
+    static let playerEngineSettingKey = "showPlayerEngineSetting"
+
+    /// Whether Settings offers the Player row. Off by default until stage 2.
+    nonisolated static func isPlayerEngineSettingOffered(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: playerEngineSettingKey)
+    }
+
+    /// The engine setting playback obeys: the stored choice only while the
+    /// row that set it is offered. A choice made while the row was shown must
+    /// not outlive the row being hidden again.
+    nonisolated static func effectivePlayerEngine(stored: PlayerEngineSetting, isOffered: Bool) -> PlayerEngineSetting {
+        isOffered ? stored : defaultPlayerEngine
+    }
+
+    /// `effectivePlayerEngine(stored:isOffered:)` for this install.
+    var effectivePlayerEngine: PlayerEngineSetting {
+        Self.effectivePlayerEngine(stored: playerEngine, isOffered: Self.isPlayerEngineSettingOffered())
+    }
+
     /// Pure idiom -> default mapping, pulled out of the `@AppStorage`
     /// initializer so a test can exercise the logic for every idiom without
     /// needing to fake `UIDevice.current` (which isn't mockable) or spin up

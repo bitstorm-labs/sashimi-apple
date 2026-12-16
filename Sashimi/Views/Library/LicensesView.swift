@@ -34,24 +34,59 @@ struct LicensesView: View {
     }
 }
 
-/// The full licence text of one component.
+/// The full licence text of one component, one focusable paragraph at a
+/// time: on tvOS the remote scrolls by moving focus, so one focusable text
+/// taller than the screen could never be read past its first page.
 struct LicenseTextView: View {
     let component: OpenSourceComponent
 
     var body: some View {
         SettingsContainer {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 Text(component.name)
                     .font(Typography.headline)
                     .foregroundStyle(SashimiTheme.textPrimary)
-                Text(Self.text(for: component))
-                    .font(Typography.captionSmall)
-                    .foregroundStyle(SashimiTheme.textSecondary)
-                    .focusable()
+                ForEach(Array(Self.paragraphs(of: Self.text(for: component)).enumerated()), id: \.offset) { _, paragraph in
+                    Text(paragraph)
+                        .font(Typography.captionSmall)
+                        .foregroundStyle(SashimiTheme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .focusable()
+                }
             }
             .padding(.horizontal, 60)
             .padding(.bottom, 60)
         }
+    }
+
+    /// The most source lines one focusable block holds, so even a long
+    /// paragraph (glslang's licence list) fits on the screen.
+    static let maxLinesPerBlock = 20
+
+    /// The text's blank-line-separated paragraphs, trimmed, empty ones
+    /// dropped, each at most `maxLinesPerBlock` lines (a longer one is cut
+    /// into consecutive blocks). Line breaks inside a paragraph are kept.
+    static func paragraphs(of text: String) -> [String] {
+        var paragraphs: [String] = []
+        var current: [Substring] = []
+        func flush() {
+            for start in stride(from: 0, to: current.count, by: maxLinesPerBlock) {
+                let block = current[start..<min(start + maxLinesPerBlock, current.count)]
+                let paragraph = block.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !paragraph.isEmpty { paragraphs.append(paragraph) }
+            }
+            current = []
+        }
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        for line in normalized.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                flush()
+            } else {
+                current.append(line)
+            }
+        }
+        flush()
+        return paragraphs
     }
 
     private static func text(for component: OpenSourceComponent) -> String {

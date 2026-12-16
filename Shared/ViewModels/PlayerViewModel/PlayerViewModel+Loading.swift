@@ -42,7 +42,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("type", item.type?.rawValue),
             PlayerDiagnostics.field("startFromBeginning", startFromBeginning),
             PlayerDiagnostics.field("offline", localFileURL != nil),
-            PlayerDiagnostics.field("hadPlayer", player != nil),
+            PlayerDiagnostics.field("hadPlayer", hasActivePlayback),
             PlayerDiagnostics.field("previousItem", currentItem?.id)
         ])
         // Tuned during a break between slots: the programme starts when its
@@ -84,7 +84,7 @@ extension PlayerViewModel {
         // changeQuality and the stop path both do this; only this one did not,
         // which is how auto-play-next and skip-credits ended up with two
         // players running.
-        if player != nil {
+        if hasActivePlayback {
             diag(.teardown, [
                 PlayerDiagnostics.field("reason", PlayerDiagnostics.TeardownReason.newItem.rawValue),
                 PlayerDiagnostics.field("outgoingItem", currentItem?.id),

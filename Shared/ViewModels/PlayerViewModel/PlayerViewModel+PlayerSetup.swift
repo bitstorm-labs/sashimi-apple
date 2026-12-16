@@ -105,6 +105,12 @@ extension PlayerViewModel {
         noteLoadProgress()
 
         if let redecided = redecidedEngine(for: item, chosen: engine, response: playbackInfo) {
+            diag(.streamSelected, [
+                PlayerDiagnostics.field("phase", "engine-redecide"),
+                PlayerDiagnostics.field("item", item.id),
+                PlayerDiagnostics.field("from", engine.rawValue),
+                PlayerDiagnostics.field("to", redecided.rawValue)
+            ])
             engine = redecided
             tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
             playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)

@@ -88,6 +88,10 @@ final class PlexPlaybackTests: XCTestCase {
         try routeMovie(decision: "decision-directplay")
         let response = try await play(try await makeClient(), engine: .mpv)
         XCTAssertNil(response.mediaSources?.first?.transcodingUrl)
+        XCTAssertEqual(response.mediaSources?.first?.supportsDirectPlay, true)
+        // The fixture's decision says direct play whatever was asked: only
+        // the request shows mpv asked for it.
+        XCTAssertEqual(try decisionRequest().query["directPlay"], "1")
     }
 
     func testDirectPlayWhenDecisionSaysDirectPlay() async throws {

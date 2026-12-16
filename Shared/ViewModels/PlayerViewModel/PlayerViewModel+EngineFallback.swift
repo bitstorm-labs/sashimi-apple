@@ -70,13 +70,31 @@ extension PlayerViewModel {
     /// that transition already replaced, is not rebuilt and the policy is
     /// left untouched. Otherwise decide and rebuild, with nothing awaited in
     /// between, so the rebuild cannot be refused for a transition.
+    ///
+    /// The wait is re-checked right before deciding (a transition can start
+    /// again between the wake-up and the guard) and bounded by
+    /// `engineFallbackTransitionTimeout`. A transition still running then is
+    /// stuck, and a rebuild would be refused anyway, so the play gives up:
+    /// the dead engine is stopped and the error screen offers a retry rather
+    /// than a frozen picture.
     private func fallBack(from failed: any PlaybackEngine, trigger: EngineFallbackPolicy.Trigger, generation: PlaybackGeneration) async {
         if transitionState.isTransitioning {
             diag(.loadBegin, fallbackFields(trigger, generation) + [PlayerDiagnostics.field("outcome", "waiting-for-transition")])
-            for await state in $transitionState.values where !state.isTransitioning { break }
+        }
+        let deadline = ContinuousClock.now + engineFallbackTransitionTimeout
+        while transitionState.isTransitioning, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
         }
         guard isCurrentPlaybackGeneration(generation), engine === failed else {
             diag(.loadBegin, fallbackFields(trigger, generation) + [PlayerDiagnostics.field("outcome", "superseded")])
+            return
+        }
+        guard !transitionState.isTransitioning else {
+            diagFailure(.loadBegin, fallbackFields(trigger, generation) + [PlayerDiagnostics.field("outcome", "transition-timeout")])
+            retireEngine()
+            let failure = PlayerError.sourceNotPlayable
+            error = failure
+            errorMessage = failure.localizedDescription
             return
         }
 

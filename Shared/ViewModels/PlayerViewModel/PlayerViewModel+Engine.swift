@@ -5,11 +5,11 @@ import Foundation
 /// URL, and turning its state into readiness, resume and end of item.
 /// The AVPlayer path never comes through here past `chooseEngine`.
 extension PlayerViewModel {
-    /// The engine this title plays on, from the Player setting, the title's
-    /// video range and the display.
+    /// The engine this title plays on, from the Player setting (Apple while
+    /// the hidden row is not offered), the title's video range and the display.
     func chooseEngine(for item: BaseItemDto, videoRangeType: String?) -> PlaybackEngineKind {
         PlaybackEngineSelection.engine(
-            setting: playbackSettings.playerEngine,
+            setting: playbackSettings.effectivePlayerEngine,
             videoRangeType: videoRangeType,
             displaySupportsDolbyVision: displaySupportsDolbyVision(),
             mpvAvailable: mpvAvailable,
@@ -24,7 +24,7 @@ extension PlayerViewModel {
     /// knows the source: re-decide from it. Non-nil only when the answer
     /// changes, so the caller asks again with that engine's profile.
     func redecidedEngine(for item: BaseItemDto, chosen: PlaybackEngineKind, response: PlaybackInfoResponse) -> PlaybackEngineKind? {
-        guard chosen == .mpv, playbackSettings.playerEngine == .automatic,
+        guard chosen == .mpv, playbackSettings.effectivePlayerEngine == .automatic,
               !PlaybackEngineSelection.hasVideoStream(in: item.mediaStreams),
               let streams = response.mediaSources?.first?.mediaStreams,
               PlaybackEngineSelection.hasVideoStream(in: streams) else { return nil }
@@ -68,11 +68,24 @@ extension PlayerViewModel {
             .sink { [weak self] state in self?.engineStateChanged(state, generation: generation) }
     }
 
+    /// This play's subtitle choice is off: no pick this session and
+    /// subtitles off in Settings (where "Off" in the menu also lands). A
+    /// chosen subtitle leaves the engine's own default until plan 2 wires the
+    /// track menus.
+    var engineSubtitlesOff: Bool {
+        sessionSubtitlePreference == nil && !playbackSettings.subtitlesEnabled
+    }
+
     /// Hands the engine its stream at the pending resume point. Returns
     /// false on the AVPlayer path.
     func loadEngineIfActive() -> Bool {
         guard let engine, let pending = pendingEngineURL else { return false }
-        engine.load(url: pending.url, startPosition: Double(pendingResumeTicks) / 10_000_000, headers: pending.headers)
+        engine.load(
+            url: pending.url,
+            startPosition: Double(pendingResumeTicks) / 10_000_000,
+            headers: pending.headers,
+            subtitlesOff: engineSubtitlesOff
+        )
         engine.play()
         return true
     }
@@ -81,18 +94,15 @@ extension PlayerViewModel {
         guard isCurrentPlaybackGeneration(generation) else { return }
         noteEngineProgress(state)
         if let failure = state.failure {
+            engineIsPlaying = false
             handleEngineTrigger(EngineFallbackPolicy.Trigger(failure), generation: generation)
             return
         }
+        engineIsPlaying = state.isPlaying && !state.didEnd
         if state.hasRenderedFirstFrame, !isPlayerReady {
             isPlayerReady = true
         }
-        // The resume point is the viewer's position until the engine's own
-        // clock reaches it (mirrors `applyPendingResumeSeekIfNeeded`).
-        if pendingResumeTicks > 0, !state.isSeeking, let time = state.time,
-           abs(time - Double(pendingResumeTicks) / 10_000_000) <= 3 {
-            pendingResumeTicks = 0
-        }
+        clearPendingResumeOnFirstFrame(state)
         // `keep-open=yes` holds the last frame, and a seek back clears
         // `eof-reached`: only a rising edge ends the item.
         let endedNow = state.didEnd && !engineDidEnd
@@ -100,5 +110,27 @@ extension PlayerViewModel {
         if endedNow {
             Task { await handlePlaybackEnded(itemID: generation.itemID, attempt: generation.attempt) }
         }
+    }
+
+    /// The resume point is the viewer's position until the engine shows its
+    /// first frame after the load, wherever that lands: from then on the
+    /// engine's clock is the position, as AVPlayer's is once its resume seek
+    /// completes (`applyPendingResumeSeekIfNeeded`). A landing far from the
+    /// target (a transcode's keyframe grid, a server that ignored `start=`)
+    /// is logged, not waited for, or every report would resend the old point.
+    func clearPendingResumeOnFirstFrame(_ state: PlaybackEngineState) {
+        guard pendingResumeTicks > 0, state.hasRenderedFirstFrame, !state.isSeeking,
+              let time = state.time else { return }
+        let target = Double(pendingResumeTicks) / 10_000_000
+        let drift = abs(time - target)
+        if drift > 3 {
+            diag(.seek, [
+                PlayerDiagnostics.field("phase", "engine-resume-landed"),
+                PlayerDiagnostics.field("targetSeconds", target),
+                PlayerDiagnostics.field("landedSeconds", time),
+                PlayerDiagnostics.field("driftSeconds", drift)
+            ])
+        }
+        pendingResumeTicks = 0
     }
 }

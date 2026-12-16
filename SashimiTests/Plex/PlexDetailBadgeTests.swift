@@ -63,12 +63,13 @@ final class PlexDetailBadgeTests: XCTestCase {
 
     @MainActor
     func testPlaybackEngineFollowsThePlayerSetting() throws {
-        let saved = PlaybackSettings.shared.playerEngine
-        defer { PlaybackSettings.shared.playerEngine = saved }
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"i","Name":"m","Type":"Movie"}"#.utf8))
-        PlaybackSettings.shared.playerEngine = .apple
+        setPlayerEngine(.apple)
         XCTAssertEqual(MediaDetailView.playbackEngine(for: item), .avFoundation)
         PlaybackSettings.shared.playerEngine = .mpv
         XCTAssertEqual(MediaDetailView.playbackEngine(for: item), PlaybackEngineFactory.isMPVAvailable ? .mpv : .avFoundation)
+        // Hidden row: the stored mpv choice no longer counts.
+        UserDefaults.standard.set(false, forKey: PlaybackSettings.playerEngineSettingKey)
+        XCTAssertEqual(MediaDetailView.playbackEngine(for: item), .avFoundation)
     }
 }

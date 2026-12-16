@@ -13,7 +13,9 @@ import UIKit
     /// Unused on tvOS, kept for iOS.
     var volume: Float { get set }
     func attach(to container: UIView)
-    func load(url: URL, startPosition: Double, headers: [String: String])
+    /// `subtitlesOff`: this play's subtitle choice is off, so the engine
+    /// must not pick one itself (a default- or forced-flagged track).
+    func load(url: URL, startPosition: Double, headers: [String: String], subtitlesOff: Bool)
     func play()
     func pause()
     func seek(to seconds: Double)

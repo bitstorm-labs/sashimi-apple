@@ -16,7 +16,7 @@ import UIKit
     var rate: Float = 1
     var volume: Float = 1
 
-    struct Load { let url: URL; let start: Double; let headers: [String: String] }
+    struct Load { let url: URL; let start: Double; let headers: [String: String]; let subtitlesOff: Bool }
     private(set) var loads: [Load] = []
     private(set) var seeks: [Double] = []
     private(set) var playCount = 0
@@ -35,8 +35,8 @@ import UIKit
     }
 
     func attach(to container: UIView) {}
-    func load(url: URL, startPosition: Double, headers: [String: String]) {
-        loads.append(Load(url: url, start: startPosition, headers: headers))
+    func load(url: URL, startPosition: Double, headers: [String: String], subtitlesOff: Bool) {
+        loads.append(Load(url: url, start: startPosition, headers: headers, subtitlesOff: subtitlesOff))
     }
     func play() { playCount += 1 }
     func pause() { pauseCount += 1 }

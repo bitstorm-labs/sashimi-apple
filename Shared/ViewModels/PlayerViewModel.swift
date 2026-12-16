@@ -74,10 +74,18 @@ final class PlayerViewModel: ObservableObject {
     /// holds off the screensaver while video plays, so a long break let it
     /// start, and the next programme then played its audio under it. Off when
     /// the channel is paused, so a forgotten pause still lets the TV rest.
+    /// Also on while an engine (mpv) plays: it draws to a Metal layer, which,
+    /// unlike AVPlayer, does nothing to hold off the screensaver.
     @Published private(set) var keepsScreenAwake = false
 
+    /// The engine is playing (not paused, ended, failed or gone). Set from
+    /// its state sink; reset whenever `engine` changes.
+    var engineIsPlaying = false {
+        didSet { if engineIsPlaying != oldValue { updateKeepsScreenAwake() } }
+    }
+
     private func updateKeepsScreenAwake() {
-        let awake = channelContext != nil && stationPausedAt == nil
+        let awake = (channelContext != nil && stationPausedAt == nil) || engineIsPlaying
         if keepsScreenAwake != awake { keepsScreenAwake = awake }
     }
     let recoverySetup: RecoverySetup?
@@ -127,6 +135,7 @@ final class PlayerViewModel: ObservableObject {
         didSet {
             guard engine !== oldValue else { return }
             engineLastKnownTime = nil
+            engineIsPlaying = false
             engineClockCancellable = engine?.statePublisher
                 .compactMap(\.time)
                 .sink { [weak self] seconds in self?.engineLastKnownTime = seconds }
@@ -163,6 +172,9 @@ final class PlayerViewModel: ObservableObject {
     /// No first frame by then falls back. Injectable for tests.
     var engineStartDeadline: TimeInterval = EngineFallbackPolicy.startDeadline
     var engineStartDeadlineTask: Task<Void, Never>?
+    /// How long an engine fallback waits for a running transition to
+    /// finish before giving up (`fallBack(from:trigger:generation:)`).
+    var engineFallbackTransitionTimeout: Duration = .seconds(10)
     /// The engine attempt's start clock: its first reported time (the
     /// deadline is met once it advances) and when it last began playing.
     var engineAttemptClock = EngineAttemptClock()

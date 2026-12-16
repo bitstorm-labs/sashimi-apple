@@ -116,6 +116,55 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertTrue(calls.dropFirst().first?.contains("engine:avFoundation") == true, "\(calls)")
     }
 
+    /// Final review 6: a transition that ends and starts again before the
+    /// fallback runs is waited out too; nothing is decided while one runs.
+    func testFailureWaitsAgainWhenATransitionRestartsBeforeTheFallback() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let engine = try XCTUnwrap(engines.made.first)
+        vm.transitionState.isTransitioning = true
+
+        engine.emit { $0.failure = .loadFailed("bad file") }
+        try await Task.sleep(for: .milliseconds(100))
+        vm.transitionState.isTransitioning = false
+        vm.transitionState.isTransitioning = true
+        try await Task.sleep(for: .milliseconds(150))
+
+        XCTAssertFalse(vm.engineFallback.fellBack, "decided while a transition ran")
+        XCTAssertTrue(vm.engine === engine)
+
+        vm.transitionState.isTransitioning = false
+        await waitUntil { vm.player != nil }
+        XCTAssertTrue(vm.engineFallback.fellBack)
+        XCTAssertNotNil(vm.player)
+    }
+
+    /// Final review 6: a transition that never finishes does not strand the
+    /// dead engine: past the timeout the play stops with a retryable error.
+    func testFailureGivesUpWhenATransitionNeverFinishes() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        vm.engineFallbackTransitionTimeout = .milliseconds(200)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let engine = try XCTUnwrap(engines.made.first)
+        vm.transitionState.isTransitioning = true
+
+        engine.emit { $0.failure = .loadFailed("bad file") }
+        await waitUntil { vm.error != nil }
+
+        XCTAssertNotNil(vm.error)
+        XCTAssertNotNil(vm.errorMessage)
+        XCTAssertNil(vm.engine)
+        XCTAssertEqual(engine.stopCount, 1)
+        XCTAssertNil(vm.player)
+        XCTAssertFalse(vm.engineFallback.fellBack)
+    }
+
     /// Review round 1: the fallback asks for the normal AVPlayer profile even
     /// when the viewer picked a quality (no forced transcode).
     func testFallbackDoesNotForceATranscodeForAPickedQuality() async throws {
@@ -283,12 +332,6 @@ final class MPVFallbackTests: XCTestCase {
         vm.segments = [MediaSegmentDto(id: "intro", type: .intro, startSeconds: 10, endSeconds: 70)]
         vm.setupSegmentTracking()
         return (vm, engine)
-    }
-
-    private func setPlayerEngine(_ setting: PlayerEngineSetting) {
-        let saved = PlaybackSettings.shared.playerEngine
-        PlaybackSettings.shared.playerEngine = setting
-        addTeardownBlock { @MainActor in PlaybackSettings.shared.playerEngine = saved }
     }
 
     private func makeViewModel(
