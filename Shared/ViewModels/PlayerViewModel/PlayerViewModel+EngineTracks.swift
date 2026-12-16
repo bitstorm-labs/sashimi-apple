@@ -36,11 +36,6 @@ extension PlayerViewModel {
 
     // MARK: - Menus
 
-    func loadEngineTracks() {
-        loadEngineAudioTracks()
-        loadEngineSubtitleTracks()
-    }
-
     func loadEngineAudioTracks() {
         audioTracks = sourceAudioTrackOptions()
         if !audioTracks.contains(where: { $0.id == selectedAudioTrackId }) {

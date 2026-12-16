@@ -109,15 +109,28 @@ final class PlaybackSettingsAppStorageWiringTests: XCTestCase {
     }
 }
 
-/// The Player setting (mpv plan 1): Apple until the device checks pass.
+/// The Player setting: Apple unless the viewer picks mpv.
 final class PlaybackSettingsPlayerEngineTests: XCTestCase {
-    func testPlayerEngineDefaultsToAppleInStageOne() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .apple) }
+    func testPlayerEngineDefaultsToApple() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .apple) }
 
-    /// Stage 2: the row is always offered, so a stored mpv choice is honoured
-    /// with no launch flag set.
-    @MainActor func testPlayerRowIsOffered() {
+    /// The row is always offered, so a stored mpv choice is honoured with
+    /// no launch flag set.
+    @MainActor func testStoredMPVChoiceIsHonoured() {
         setPlayerEngine(.mpv)
         XCTAssertEqual(PlaybackSettings.shared.playerEngine, .mpv)
+    }
+
+    /// A fresh install (nothing stored under `playerEngine`) read through
+    /// the real `@AppStorage` wiring plays on Apple. `PlaybackSettings`
+    /// reads `UserDefaults.standard`, so the key is cleared there and put back.
+    @MainActor func testNothingStoredReadsAsApple() {
+        let key = "playerEngine"
+        let saved = UserDefaults.standard.object(forKey: key)
+        addTeardownBlock { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.removeObject(forKey: key)
+
+        XCTAssertNil(UserDefaults.standard.object(forKey: key))
+        XCTAssertEqual(PlaybackSettings().playerEngine, .apple)
     }
 }
 

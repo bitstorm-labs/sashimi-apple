@@ -207,3 +207,30 @@ extension PlayerViewModel {
         pendingResumeTicks = 0
     }
 }
+
+extension PlayerViewModel {
+    /// The track request to send again when the response's source resolves
+    /// the viewer's choice differently from what was sent; nil otherwise.
+    func resolvedTrackRetry(
+        sent: StreamTrackRequest, source: MediaSourceInfo?, engine: PlaybackEngineKind, mayDirectPlay: Bool
+    ) -> StreamTrackRequest? {
+        guard let source else { return nil }
+        let resolved = engineTrackRequest(
+            trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source),
+            engine: engine, mayDirectPlay: mayDirectPlay
+        )
+        let needsRetry = PlaybackSelection.needsTrackRetry(
+            sent: sent,
+            resolved: resolved,
+            serverAudioStreamIndex: source.defaultAudioStreamIndex,
+            sourceIdentifiesStreams: client.kind != .plex
+        )
+        return needsRetry ? resolved : nil
+    }
+
+    /// Original quality needs mpv; any other engine goes back to Auto.
+    func leaveOriginalQuality(unlessOn engine: PlaybackEngineKind) {
+        guard engine != .mpv else { return }
+        leaveOriginalQuality(reason: "engine-\(engine.rawValue)")
+    }
+}

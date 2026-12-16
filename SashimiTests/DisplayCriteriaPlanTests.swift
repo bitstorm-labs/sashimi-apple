@@ -163,6 +163,26 @@ final class DisplayCriteriaPlanTests: XCTestCase {
         XCTAssertEqual(recorder.events, [.apply(DisplayCriteriaPlan(transfer: .sdr, refreshRate: 24, width: 3840, height: 2160))])
     }
 
+    /// A source that lists no video stream: the plan comes from the item's
+    /// own (SDR, no measured rate, so 23.976 at 1080p).
+    func testSourceWithoutVideoPlansFromTheItem() async throws {
+        setPlayerEngine(.mpv)
+        fake = try await makeClient()
+        let audioOnly = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
+            {"Id":"movie-1","Container":"mkv","SupportsDirectPlay":true,"MediaStreams":[
+             {"Type":"Audio","Index":1,"Language":"eng","IsDefault":true}]}
+            """#.utf8))
+        await fake.configure { $0.playbackInfo = PlaybackInfoResponse(mediaSources: [audioOnly], playSessionId: "s4") }
+        let recorder = CriteriaRecorder()
+        let vm = makeViewModel(recorder: recorder)
+
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+
+        XCTAssertEqual(recorder.events, [.apply(DisplayCriteriaPlan(
+            transfer: .sdr, refreshRate: DisplayCriteriaPlan.defaultRate, width: 1920, height: 1080
+        ))])
+    }
+
     // MARK: - The view model
 
     /// Review focus 4: whichever way the viewer leaves an mpv play, the TV

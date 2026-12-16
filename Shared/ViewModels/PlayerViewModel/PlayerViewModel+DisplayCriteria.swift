@@ -4,20 +4,17 @@ import Foundation
 /// (`loadEngineIfActive`), let go of when the engine is retired. AVPlayer
 /// asks for its own and never comes through here.
 extension PlayerViewModel {
-    /// The video stream of what is about to play: the PlaybackInfo
-    /// response's source, else the item's own streams.
-    var playingVideoStream: MediaStream? {
-        let isVideo: (MediaStream) -> Bool = { $0.type == "Video" }
-        return currentMediaSource?.mediaStreams?.first(where: isVideo)
-            ?? currentItem?.mediaStreams?.first(where: isVideo)
-    }
-
-    /// Asks the TV for this load's range and rate. A new plan replaces the
-    /// last one directly (the next episode, mpv's retry, a quality change).
+    /// Asks the TV for this load's range and rate: the PlaybackInfo
+    /// response's source (`DisplayCriteriaPlan.make(for:)`), else the
+    /// item's own video stream. A new plan replaces the last one directly
+    /// (the next episode, mpv's retry, a quality change).
     func applyDisplayCriteria() {
-        let plan = DisplayCriteriaPlan.make(
-            for: playingVideoStream, transcodeIsSDR: currentMediaSource?.transcodeOutputsSDR ?? false
-        )
+        let source = currentMediaSource
+        let plan = source.flatMap { DisplayCriteriaPlan.make(for: $0) }
+            ?? DisplayCriteriaPlan.make(
+                for: currentItem?.mediaStreams?.first { $0.type == "Video" },
+                transcodeIsSDR: source?.transcodeOutputsSDR ?? false
+            )
         displayCriteriaPlan = plan
         displayCriteriaRequested = true
         displayCriteriaClearDeferred = false
@@ -25,7 +22,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("phase", "display-criteria"),
             PlayerDiagnostics.field("transfer", plan.map { "\($0.transfer)" }),
             PlayerDiagnostics.field("refreshRate", plan.map { Double($0.refreshRate) }),
-            PlayerDiagnostics.field("transcodeSDR", currentMediaSource?.transcodeOutputsSDR),
+            PlayerDiagnostics.field("transcodeSDR", source?.transcodeOutputsSDR),
             PlayerDiagnostics.field("applier", displayCriteria != nil)
         ])
         displayCriteria?.apply(plan)

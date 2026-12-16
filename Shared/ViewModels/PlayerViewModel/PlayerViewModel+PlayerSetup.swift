@@ -382,25 +382,6 @@ extension PlayerViewModel {
         #endif
     }
 
-    /// The track request to send again when the response's source resolves
-    /// the viewer's choice differently from what was sent; nil otherwise.
-    private func resolvedTrackRetry(
-        sent: StreamTrackRequest, source: MediaSourceInfo?, engine: PlaybackEngineKind, mayDirectPlay: Bool
-    ) -> StreamTrackRequest? {
-        guard let source else { return nil }
-        let resolved = engineTrackRequest(
-            trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source),
-            engine: engine, mayDirectPlay: mayDirectPlay
-        )
-        let needsRetry = PlaybackSelection.needsTrackRetry(
-            sent: sent,
-            resolved: resolved,
-            serverAudioStreamIndex: source.defaultAudioStreamIndex,
-            sourceIdentifiesStreams: client.kind != .plex
-        )
-        return needsRetry ? resolved : nil
-    }
-
     /// The tracks the stream really carries. A server that reports what it
     /// applied (Plex, whose track pick can be refused) wins over the
     /// request; Jellyfin always honours the request, so it stands.
@@ -463,34 +444,5 @@ extension PlayerViewModel {
               ),
               subtitleTravelsInStream(preferred) else { return nil }
         return preferred.index
-    }
-
-    /// Original quality is mpv direct play; where that can't hold (AVPlayer,
-    /// a recovery rebuild) the session goes back to Auto's normal path, so
-    /// nothing ever asks for an uncapped transcode.
-    func leaveOriginalQuality(reason: String) {
-        guard selectedQuality == .original else { return }
-        diag(.qualityChange, [
-            PlayerDiagnostics.field("from", QualityOption.original.rawValue),
-            PlayerDiagnostics.field("to", QualityOption.auto.rawValue),
-            PlayerDiagnostics.field("reason", reason)
-        ])
-        selectedQuality = .auto
-    }
-
-    /// The bitrate cap a request carries, and whether it plays Original
-    /// (no cap at all). Otherwise: the explicit override, the session tier,
-    /// then the Settings cap.
-    func requestCaps(maxBitrate: Int?, maxWidth: Int?) -> (playsOriginal: Bool, bitrate: Int?) {
-        if maxBitrate == nil, maxWidth == nil, selectedQuality == .original { return (true, nil) }
-        return (false, PlaybackSelection.effectiveMaxBitrate(
-            sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
-            settingsMaxBitrate: playbackSettings.maxBitrate
-        ))
-    }
-
-    func leaveOriginalQuality(unlessOn engine: PlaybackEngineKind) {
-        guard engine != .mpv else { return }
-        leaveOriginalQuality(reason: "engine-\(engine.rawValue)")
     }
 }

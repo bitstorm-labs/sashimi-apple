@@ -457,3 +457,29 @@ extension PlayerViewModel {
         }
     }
 }
+
+extension PlayerViewModel {
+    /// Original quality is mpv direct play; where that can't hold (AVPlayer,
+    /// a recovery rebuild) the session goes back to Auto's normal path, so
+    /// nothing ever asks for an uncapped transcode.
+    func leaveOriginalQuality(reason: String) {
+        guard selectedQuality == .original else { return }
+        diag(.qualityChange, [
+            PlayerDiagnostics.field("from", QualityOption.original.rawValue),
+            PlayerDiagnostics.field("to", QualityOption.auto.rawValue),
+            PlayerDiagnostics.field("reason", reason)
+        ])
+        selectedQuality = .auto
+    }
+
+    /// The bitrate cap a request carries, and whether it plays Original
+    /// (no cap at all). Otherwise: the explicit override, the session tier,
+    /// then the Settings cap.
+    func requestCaps(maxBitrate: Int?, maxWidth: Int?) -> (playsOriginal: Bool, bitrate: Int?) {
+        if maxBitrate == nil, maxWidth == nil, selectedQuality == .original { return (true, nil) }
+        return (false, PlaybackSelection.effectiveMaxBitrate(
+            sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
+            settingsMaxBitrate: playbackSettings.maxBitrate
+        ))
+    }
+}
