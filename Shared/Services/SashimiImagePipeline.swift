@@ -30,6 +30,8 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
         let isExplicitlyScoped = authorizedRequest.value(forHTTPHeaderField: scopedServerRequestHeader) == "true"
         if !isExplicitlyScoped,
            authorizedRequest.value(forHTTPHeaderField: "X-Emby-Token") == nil,
+           // Already authorized the client's way (trickplay sheets).
+           authorizedRequest.value(forHTTPHeaderField: "Authorization") == nil,
            authorizedRequest.value(forHTTPHeaderField: "X-Plex-Token") == nil,
            let credential = SashimiImagePipeline.credential(for: request.url) {
             authorizedRequest.setValue(credential.token, forHTTPHeaderField: credential.header)

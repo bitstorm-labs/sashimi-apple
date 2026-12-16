@@ -82,7 +82,31 @@ final class TrickplayTests: XCTestCase {
         XCTAssertFalse(url.absoluteString.contains("api_key"))
         XCTAssertFalse(url.absoluteString.contains("secret"))
         XCTAssertTrue(url.absoluteString.contains("MediaSourceId=abc"))
-        XCTAssertEqual(request?.value(forHTTPHeaderField: "X-Emby-Token"), "secret")
+        XCTAssertNil(request?.value(forHTTPHeaderField: "X-Emby-Token"), "Jellyfin 12 answers X-Emby-Token with 401 here")
+    }
+
+    /// Hardware walk 2026-12-16: the sheet request 401'd with `X-Emby-Token`
+    /// and loaded with `Authorization: MediaBrowser …`, so it carries exactly
+    /// the header every other client request does.
+    func testTileRequestCarriesTheClientsAuthorizationHeader() async throws {
+        JellyfinRouteStub.reset()
+        JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
+        defer { JellyfinClient.testURLProtocolClasses = [] }
+        let client = JellyfinClient(
+            serverURL: try XCTUnwrap(URL(string: "http://trickplay-auth.local")), accessToken: "secret", userId: "u1"
+        )
+        _ = try? await client.getItem(itemId: "item1")
+        let normal = try XCTUnwrap(
+            JellyfinRouteStub.recorded.last { $0.host == "trickplay-auth.local" }?.headers["Authorization"]
+        )
+        XCTAssertTrue(normal.hasPrefix("MediaBrowser ") && normal.contains("Token=\"secret\""), normal)
+
+        let built = await client.trickplayTileRequest(itemId: "item1", mediaSourceId: "abc", width: 320, sheetIndex: 0)
+        let request = try XCTUnwrap(built)
+
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), normal)
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Emby-Token"))
+        XCTAssertFalse(try XCTUnwrap(request.url).absoluteString.contains("api_key"))
     }
 
     func testNoTrickplayMeansNoTileRequest() async throws {

@@ -105,6 +105,8 @@ final class MPVTrickplayLoader: ObservableObject {
         loadingSheet = nil
         guard let image else {
             failedSheets.insert(sheetIndex)
+            // The fetch swallows its error; without this a 401 is invisible.
+            PlayerDiagnostics.failure(.tracks, ["phase=trickplay-sheet", PlayerDiagnostics.field("sheet", sheetIndex)])
             return
         }
         sheet = (sheetIndex, image)

@@ -3489,10 +3489,12 @@ extension JellyfinClient {
 
 extension JellyfinClient {
     /// One trickplay sheet, `/Videos/{id}/Trickplay/{width}/{index}.jpg`,
-    /// with the token in `X-Emby-Token`, never in the URL. Nil without a
-    /// server or token.
+    /// authorized with the same `Authorization: MediaBrowser …` header as
+    /// every other client request, never a token in the URL. Jellyfin 12
+    /// answers the legacy `X-Emby-Token` header with 401 on this route.
+    /// Nil without a server or token.
     func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) -> URLRequest? {
-        guard let serverURL, let accessToken else { return nil }
+        guard let serverURL, accessToken != nil else { return nil }
         var components = URLComponents(
             url: serverURL.appendingPathComponent("Videos/\(itemId)/Trickplay/\(width)/\(sheetIndex).jpg"),
             resolvingAgainstBaseURL: false
@@ -3500,7 +3502,7 @@ extension JellyfinClient {
         components?.queryItems = [URLQueryItem(name: "MediaSourceId", value: mediaSourceId)]
         guard let url = components?.url else { return nil }
         var request = URLRequest(url: url)
-        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
         return request
     }
 }
