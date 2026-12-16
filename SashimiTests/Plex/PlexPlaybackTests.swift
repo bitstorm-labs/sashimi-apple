@@ -409,6 +409,20 @@ extension PlexPlaybackTests {
         XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 2)
     }
 
+    /// An audio pick on mpv stores the audio alone: the viewer's stored
+    /// subtitle is left as it is.
+    func testPlexAudioPickStoresAudioOnly() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let client = try await makeClient()
+
+        await client.storeTrackPicks(StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530), itemId: itemId)
+
+        let puts = JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)")
+        XCTAssertEqual(puts.count, 1)
+        XCTAssertEqual(puts.first?.query["audioStreamID"], "442530")
+        XCTAssertNil(puts.first?.query["subtitleStreamID"])
+    }
+
     func testAcceptedTrackSelectionReportsThePick() async throws {
         try routeMovie(decision: "decision-transcode")
         let tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530, subtitleStreamIndex: 442_532)

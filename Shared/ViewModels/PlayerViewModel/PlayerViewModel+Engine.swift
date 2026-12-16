@@ -83,6 +83,7 @@ extension PlayerViewModel {
         engineMediaLogged = false
         engineTrackPicksApplied = false
         engineAddedSubtitleStreams = []
+        engineAddedSubtitleURLs = [:]
         engineLastTrackSelection = nil
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine

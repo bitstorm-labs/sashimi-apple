@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import Combine
 import os
 
 private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "SubtitleManager")
@@ -27,6 +28,8 @@ class SubtitleManager: ObservableObject {
     // NSInvalidArgumentException, and letting the player dealloc with a live
     // observer throws NSInternalInconsistencyException).
     private var timeObservation: (token: Any, player: AVPlayer)?
+    /// The clock of a non-AVPlayer engine (`startTracking(time:)`).
+    private var engineTimeCancellable: AnyCancellable?
 
     /// Loads subtitles from a downloaded .vtt on disk.
     ///
@@ -133,6 +136,16 @@ class SubtitleManager: ObservableObject {
             serverID: serverID,
             sessionManager: sessionManager ?? .shared
         )
+        return await loadSubtitles(request: request, itemId: itemId, subtitleIndex: subtitleIndex)
+    }
+
+    /// Loads one track from an already-built request (nil = none, a
+    /// failure). `itemId`/`subtitleIndex` only name it in the log.
+    @discardableResult
+    func loadSubtitles(request: URLRequest?, itemId: String, subtitleIndex: Int) async -> Bool {
+        isLoading = true
+        currentCue = nil
+        cues = []
         guard let request else {
             isLoading = false
             return false
@@ -203,11 +216,23 @@ class SubtitleManager: ObservableObject {
         timeObservation = (token: token, player: player)
     }
 
+    /// Follows an engine's clock (seconds) instead of an AVPlayer's: the
+    /// mpv screen shows the overlay for text tracks a transcode can't carry.
+    /// The publisher must deliver on the main thread (engines are
+    /// `@MainActor`).
+    func startTracking(time: AnyPublisher<Double, Never>) {
+        stopTracking()
+        engineTimeCancellable = time.sink { [weak self] seconds in
+            MainActor.assumeIsolated { self?.updateCurrentCue(at: seconds) }
+        }
+    }
+
     func stopTracking() {
         if let observation = timeObservation {
             observation.player.removeTimeObserver(observation.token)
         }
         timeObservation = nil
+        engineTimeCancellable = nil
     }
 
     deinit {

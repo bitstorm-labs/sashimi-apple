@@ -286,8 +286,11 @@ extension PlayerViewModel {
                 // it never lands on a track only the stream can carry (on
                 // Plex, embedded text too: it would fail to load), unless the
                 // stream already carries it (Plex's first request asked for
-                // the preferred embedded text track).
-                burnsIn: { [self] stream in subtitleTravelsInStream(stream) && !streamAlreadyCarries(stream) }
+                // the preferred embedded text track). An engine playing the
+                // file shows every track itself, image ones included.
+                burnsIn: { [self] stream in
+                    !usesEngineTrackSelection && subtitleTravelsInStream(stream) && !streamAlreadyCarries(stream)
+                }
               ) else { return }
 
         selectSubtitleTrack(Self.subtitleTrackOption(for: stream), isUserSelection: false)
@@ -451,8 +454,13 @@ extension PlayerViewModel {
         loadSubtitleOverlay(track)
     }
 
-    /// A sideloaded text track on AVPlayer: fetched and drawn by the overlay.
+    /// A sideloaded text track: fetched and drawn by the overlay. An engine
+    /// on a transcode (it can't carry the track) follows the engine's clock.
     private func loadSubtitleOverlay(_ track: SubtitleTrackOption) {
+        if engine != nil {
+            loadEngineSubtitleOverlay(track)
+            return
+        }
         guard let item = currentItem, let player = player else { return }
 
         // Load and display subtitles via our custom overlay. Capture the

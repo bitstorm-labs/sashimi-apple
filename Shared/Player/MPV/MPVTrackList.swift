@@ -21,7 +21,8 @@ enum MPVTrackList {
                 isDefault: entry["default"] as? Bool ?? false,
                 isForced: entry["forced"] as? Bool ?? false,
                 isExternal: entry["external"] as? Bool ?? false,
-                containerIndex: entry["ff-index"] as? Int
+                containerIndex: entry["ff-index"] as? Int,
+                externalFilename: entry["external-filename"] as? String
             )
         }
     }

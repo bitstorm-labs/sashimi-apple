@@ -8,8 +8,10 @@ import UIKit
 /// do; this controller only performs the effect, through `PlayerViewModel`
 /// (never an engine type), so another engine can replace mpv untouched.
 ///
-/// The `SubtitleOverlay` is a placeholder that draws nothing on mpv yet:
-/// mpv renders its own subtitles, and `SubtitleManager` tracks AVPlayer only.
+/// On direct play mpv renders subtitles itself and the `SubtitleOverlay`
+/// stays empty. On a server transcode (which carries no subtitle) a text
+/// track is drawn by the overlay, with `SubtitleManager` following the
+/// engine's clock (`PlayerViewModel.loadEngineSubtitleOverlay`).
 ///
 /// A retry on mpv swaps in a new engine instance, so the host re-attaches
 /// whenever the engine's identity changes, not only when it first appears.

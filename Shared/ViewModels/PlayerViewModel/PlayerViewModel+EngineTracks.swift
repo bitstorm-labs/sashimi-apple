@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Audio and subtitle picks while an engine (mpv) plays the file itself.
@@ -28,7 +29,8 @@ extension PlayerViewModel {
             streams: streams.filter { $0.isExternal != true } + added,
             tracks: state.audioTracks + state.subtitleTracks,
             // Jellyfin indexes are container positions; Plex's are stream ids.
-            matchesContainerIndex: client.kind != .plex
+            matchesContainerIndex: client.kind != .plex,
+            externalFilenames: engineAddedSubtitleURLs
         )
     }
 
@@ -60,7 +62,10 @@ extension PlayerViewModel {
     func followEngineTrackSelection(_ state: PlaybackEngineState) {
         guard usesEngineTrackSelection, !(state.audioTracks.isEmpty && state.subtitleTracks.isEmpty) else { return }
         let previous = engineLastTrackSelection
-        engineLastTrackSelection = (state.selectedAudioTrackID, state.selectedSubtitleTrackID)
+        engineLastTrackSelection = EngineTrackSelectionSnapshot(
+            audio: state.selectedAudioTrackID, subtitle: state.selectedSubtitleTrackID,
+            subtitleCount: state.subtitleTracks.count
+        )
         let map = engineTrackMap
         if previous == nil || previous?.audio != state.selectedAudioTrackID,
            let id = state.selectedAudioTrackID, let index = map?.streamIndex(forEngineTrackID: id, kind: .audio) {
@@ -75,15 +80,29 @@ extension PlayerViewModel {
                 selectedSubtitleTrackId = "off"
             }
         }
+        if let previous, state.subtitleTracks.count > previous.subtitleCount {
+            selectListedExternalPick(state, map: map)
+        }
+    }
+
+    /// An added external just appeared in the list: if it is still the
+    /// pick but the engine plays another track (the viewer moved away and
+    /// back before it was listed), select it now.
+    private func selectListedExternalPick(_ state: PlaybackEngineState, map: EngineTrackMap?) {
+        guard let picked = selectedSubtitleTrackId.flatMap(Int.init), engineAddedSubtitleStreams.contains(picked),
+              let id = map?.engineTrackID(forStreamIndex: picked), state.selectedSubtitleTrackID != id else { return }
+        engine?.select(subtitleTrackID: id)
     }
 
     // MARK: - Picks
 
     func selectEngineAudio(_ track: AudioTrackOption) {
+        let changed = track.id != selectedAudioTrackId
         selectedAudioTrackId = track.id
         sessionAudioPreference = AudioPreference(language: track.languageCode, displayName: track.displayName)
         showEngineAudio(streamIndex: track.index)
-        storeEngineTrackPick(audio: track.index)
+        // The same track again: the server already has it.
+        if changed { storeEngineTrackPick(audio: track.index) }
     }
 
     /// `nil` (or the Off option) turns subtitles off.
@@ -164,6 +183,29 @@ extension PlayerViewModel {
         showEngineAudio(streamIndex: index)
     }
 
+    // MARK: - Overlay on a transcode
+
+    /// A text track while an engine plays a server transcode: the stream
+    /// carries no subtitle (the engine's request never asks for one), so the
+    /// overlay draws it, timed by the engine's clock. Captures the engine
+    /// so a load that finishes after a rebuild tracks nothing stale.
+    func loadEngineSubtitleOverlay(_ track: SubtitleTrackOption) {
+        guard let engine, let item = currentItem else { return }
+        let client = client
+        let sourceID = currentMediaSource?.id
+        subtitleLoadTask = Task {
+            let request = await client.subtitleRequest(itemId: item.id, mediaSourceId: sourceID, subtitleIndex: track.index)
+            let loaded = await subtitleManager.loadSubtitles(request: request, itemId: item.id, subtitleIndex: track.index)
+            guard !Task.isCancelled, self.engine === engine else { return }
+            guard loaded else {
+                if selectedSubtitleTrackId == track.id { selectedSubtitleTrackId = "off" }
+                showPlaybackNotice(String(localized: "Couldn't load subtitles: \(track.displayName)"))
+                return
+            }
+            subtitleManager.startTracking(time: engine.statePublisher.compactMap(\.time).eraseToAnyPublisher())
+        }
+    }
+
     // MARK: - Engine calls
 
     private func showEngineAudio(streamIndex: Int) {
@@ -201,11 +243,20 @@ extension PlayerViewModel {
                 showPlaybackNotice(String(localized: "Couldn't load subtitles: \(track.displayName)"))
                 return
             }
+            engineAddedSubtitleURLs[url.absoluteString] = track.index
             engine.addExternalSubtitle(
-                url: url, headers: request.allHTTPHeaderFields ?? [:], title: track.displayName,
+                url: url, headers: Self.engineAuthHeaders(request.allHTTPHeaderFields ?? [:]), title: track.displayName,
                 language: track.languageCode, select: selectedSubtitleTrackId == track.id
             )
         }
+    }
+
+    /// Only the credential goes to the engine: a server's other API headers
+    /// (Plex's `Accept: application/json`) would ride on every media request
+    /// the engine makes for the rest of the load.
+    static func engineAuthHeaders(_ headers: [String: String]) -> [String: String] {
+        let auth: Set<String> = ["x-emby-token", "x-plex-token"]
+        return headers.filter { auth.contains($0.key.lowercased()) }
     }
 
     private func engineSelectedStreamIndex(_ kind: EngineTrack.Kind) -> Int? {
@@ -227,4 +278,11 @@ extension PlayerViewModel {
         let client = client
         Task { await client.storeTrackPicks(request, itemId: itemID) }
     }
+}
+
+/// What the engine last reported about its audio/subtitle selection.
+struct EngineTrackSelectionSnapshot: Equatable {
+    let audio: Int?
+    let subtitle: Int?
+    let subtitleCount: Int
 }

@@ -17,9 +17,14 @@ struct EngineTrackMap {
     /// the order the server lists them (file order), external last. A stream
     /// without an id still holds its ordinal (it is a track in the file), so
     /// the streams after it keep their tracks; it is just never mapped.
-    /// External tracks match by ordinal in both modes, in the order given:
-    /// pass them in the order they were added to the engine.
-    init(streams: [MediaStream], tracks: [EngineTrack], matchesContainerIndex: Bool) {
+    /// External tracks match first on `externalFilename` (the URL each
+    /// stream was added with, in `externalFilenames`), so a failed add can't
+    /// shift the others; the rest by ordinal in both modes, in the order
+    /// given: pass them in the order they were added to the engine.
+    init(
+        streams: [MediaStream], tracks: [EngineTrack], matchesContainerIndex: Bool,
+        externalFilenames: [String: Int] = [:]
+    ) {
         for kind in [EngineTrack.Kind.audio, .subtitle] {
             let kindStreams = streams.filter { Self.kind(of: $0) == kind }
             let kindTracks = tracks.filter { $0.kind == kind }
@@ -39,7 +44,19 @@ struct EngineTrackMap {
                     link(streamIndex: stream.index, track: track)
                 }
             }
-            for (stream, track) in zip(externalStreams, externalTracks) {
+            var unmatchedTracks: [EngineTrack] = []
+            var matchedIndexes: Set<Int> = []
+            for track in externalTracks {
+                if let name = track.externalFilename, let index = externalFilenames[name],
+                   externalStreams.contains(where: { $0.index == index }) {
+                    link(streamIndex: index, track: track)
+                    matchedIndexes.insert(index)
+                } else {
+                    unmatchedTracks.append(track)
+                }
+            }
+            let unmatchedStreams = externalStreams.filter { $0.index.map { !matchedIndexes.contains($0) } ?? true }
+            for (stream, track) in zip(unmatchedStreams, unmatchedTracks) {
                 link(streamIndex: stream.index, track: track)
             }
         }

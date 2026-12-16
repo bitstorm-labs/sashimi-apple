@@ -72,6 +72,9 @@ struct EngineTrack: Equatable, Identifiable {
     let isExternal: Bool
     /// mpv `ff-index`.
     let containerIndex: Int?
+    /// mpv `external-filename`: for an added track, the URL it was added
+    /// with, so it maps to its stream even if an earlier add failed.
+    var externalFilename: String?
 }
 
 struct EngineVideoInfo: Equatable {
