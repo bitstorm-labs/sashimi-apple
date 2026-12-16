@@ -32,9 +32,13 @@ final class MPVPlayerViewController: UIViewController {
     private let idleDelay: Duration
     private var idleTask: Task<Void, Never>?
     private var tickTask: Task<Void, Never>?
-    /// Where the last seek went. mpv reports no time while it seeks, so a
-    /// quick second skip builds on this instead of being dropped.
+    /// Where the seek in flight is going. mpv reports no time while it
+    /// seeks (and the view model's clock is then the pre-seek time), so a
+    /// quick second skip and the bar build on this. Cleared once the engine
+    /// reports a time again: the seek has landed.
     private var pendingSeekTarget: Double?
+    /// Menu leaves once; a second press during the dismiss animation is ignored.
+    private var hasExited = false
 
     // Touch-surface pan: which way it is going and how far it had moved.
     private enum PanAxis { case horizontal, vertical }
@@ -166,13 +170,14 @@ final class MPVPlayerViewController: UIViewController {
             seek(to: target)
         case .exit:
             idleTask?.cancel()
+            guard !hasExited else { return }
+            hasExited = true
             onDismiss()
         }
     }
 
     private func seekBase() -> Double? {
-        if viewModel.engine?.state.time == nil, let pendingSeekTarget { return pendingSeekTarget }
-        return viewModel.currentPlaybackSeconds()
+        pendingSeekTarget ?? viewModel.currentPlaybackSeconds()
     }
 
     /// Clamped to the title; with no known length only to 0.
@@ -203,15 +208,16 @@ final class MPVPlayerViewController: UIViewController {
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
                 // Ends with the controller rather than ticking on for nothing.
-                guard self?.tick() != nil else { return }
+                guard self?.refresh() != nil else { return }
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }
     }
 
     /// Keeps the state machine's position and length current (a scrub
-    /// starts from them) and the bar's text while it shows.
-    private func tick() {
+    /// starts from them) and the bar's text while it shows. Runs every
+    /// 0.5 s while the screen is up; tests call it directly.
+    func refresh() {
         syncFromViewModel()
         if controls.level != .hidden { publish() }
     }
@@ -219,7 +225,8 @@ final class MPVPlayerViewController: UIViewController {
     private func syncFromViewModel() {
         let duration = viewModel.playbackDurationSeconds() ?? 0
         controls.duration = duration.isFinite ? max(duration, 0) : 0
-        if let position = viewModel.currentPlaybackSeconds() ?? pendingSeekTarget, position.isFinite {
+        if viewModel.engine?.state.time != nil { pendingSeekTarget = nil }
+        if let position = pendingSeekTarget ?? viewModel.currentPlaybackSeconds(), position.isFinite {
             controls.position = position
         }
     }

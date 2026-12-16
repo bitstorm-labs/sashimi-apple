@@ -99,11 +99,46 @@ final class MPVPlayerViewControllerTests: XCTestCase {
     }
 
     func testInputRestartsTheIdleTimer() async {
-        let host = host(idle: .seconds(1))
+        // 2 s in all outlasts the 1.5 s idle, so only the restart keeps the
+        // bar up; each 1 s sleep has 0.5 s of slack either way.
+        let host = host(idle: .milliseconds(1500))
         host.send(.select)
-        try? await Task.sleep(for: .milliseconds(700))
+        try? await Task.sleep(for: .seconds(1))
         host.send(.right)
-        try? await Task.sleep(for: .milliseconds(700))
+        try? await Task.sleep(for: .seconds(1))
         XCTAssertEqual(host.controlsLevel, .bar)
+    }
+
+    /// An old skip's target must not outlive the seek it started: once the
+    /// engine reports a time again, later skips build on the real position.
+    func testLandedSeekForgetsItsTarget() {
+        let host = host()
+        host.send(.right)
+        engine.emit { $0.time = 2500 }
+        host.refresh()
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+        host.send(.right)
+        XCTAssertEqual(engine.seeks, [110, 2510])
+    }
+
+    /// While mpv seeks, the view model's clock is the pre-seek time; the bar
+    /// (and a scrub started now) stays on the target instead of snapping back.
+    func testBarHoldsTheSeekTargetWhileSeeking() {
+        let host = host()
+        host.send(.select)
+        host.send(.right)
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+        host.refresh()
+        XCTAssertEqual(host.transport.position, 110)
+        host.send(.pan(fraction: 0.5))
+        XCTAssertEqual(host.controlsLevel, .scrubbing(headSeconds: 290))
+    }
+
+    /// A second Menu during the dismiss animation must not leave twice.
+    func testExitFiresOnce() {
+        let host = host()
+        host.send(.menu)
+        host.send(.menu)
+        XCTAssertEqual(dismissals, 1)
     }
 }
