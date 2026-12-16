@@ -108,3 +108,8 @@ final class PlaybackSettingsAppStorageWiringTests: XCTestCase {
         XCTAssertFalse(PlaybackSettings().playThemeSongs, "a stored value must not be overridden by the idiom default")
     }
 }
+
+/// The Player setting (mpv plan 1): Apple until the device checks pass.
+final class PlaybackSettingsPlayerEngineTests: XCTestCase {
+    func testPlayerEngineDefaultsToAppleInStageOne() { XCTAssertEqual(PlaybackSettings.defaultPlayerEngine, .apple) }
+}

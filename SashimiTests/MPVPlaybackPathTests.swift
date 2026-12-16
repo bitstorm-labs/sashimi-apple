@@ -1,0 +1,239 @@
+import XCTest
+@testable import Sashimi
+
+/// The view model's mpv path (mpv plan 1, Task 6): which engine a title is
+/// negotiated for, what reaches the engine, and how its state drives
+/// readiness, resume and end of item. AVPlayer stays the path under Apple.
+@MainActor
+final class MPVPlaybackPathTests: XCTestCase {
+    private let itemID = "movie-1"
+
+    func testMPVSettingRequestsMPVProfileAndLoadsStaticURLAtResumePoint() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let vm = makeViewModel(client: fake, engine: engine)
+        // An image subtitle pick: AVPlayer would ask the server to burn it in.
+        vm.sessionSubtitlePreference = .init(language: "eng", displayTitle: "English PGS", isExternal: false)
+
+        await vm.loadMedia(item: item)
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertFalse(calls.isEmpty)
+        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:mpv") }, "\(calls)")
+        XCTAssertTrue(calls.allSatisfy { $0.contains("subtitleStreamIndex:-1") }, "\(calls)")
+        XCTAssertEqual(engine.loads.first?.start, 2400)
+        XCTAssertEqual(engine.loads.first?.url, Self.staticURL)
+        XCTAssertEqual(engine.loads.count, 1)
+        XCTAssertEqual(engine.playCount, 1)
+        XCTAssertNil(vm.player)
+        XCTAssertNil(vm.hlsPlaylistLoader)
+        XCTAssertTrue(vm.engine === engine)
+        XCTAssertEqual(vm.activeEngineKind, .mpv)
+        XCTAssertNil(vm.error)
+    }
+
+    func testAppleSettingKeepsTheAVPlayerPath() async throws {
+        setPlayerEngine(.apple)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        var madeEngines = 0
+        let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
+        vm.makePlaybackEngine = { _ in madeEngines += 1; return FakePlaybackEngine(kind: .mpv) }
+
+        await vm.loadMedia(item: item)
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:avFoundation") }, "\(calls)")
+        XCTAssertEqual(madeEngines, 0)
+        XCTAssertNil(vm.engine)
+        XCTAssertNotNil(vm.player)
+        XCTAssertEqual(vm.activeEngineKind, .avFoundation)
+    }
+
+    /// Review focus 4: Continue Watching, Top Shelf and Plex hand over items
+    /// without streams. Under Automatic on a Dolby Vision display, the
+    /// response's DV source is re-decided onto AVPlayer before it plays.
+    func testAutomaticRedecidesFromResponseWhenItemHasNoStreams() async throws {
+        setPlayerEngine(.automatic)
+        let (fake, item) = try await makeClient(itemStreams: nil, sourceRange: "DOVIWithHDR10")
+        var madeEngines = 0
+        let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
+        vm.makePlaybackEngine = { _ in madeEngines += 1; return FakePlaybackEngine(kind: .mpv) }
+        vm.displaySupportsDolbyVision = { true }
+
+        await vm.loadMedia(item: item)
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertTrue(calls.first?.contains("engine:mpv") == true, "\(calls)")
+        XCTAssertTrue(calls.dropFirst().contains { $0.contains("engine:avFoundation") }, "\(calls)")
+        XCTAssertTrue(calls.last?.contains("engine:avFoundation") == true, "\(calls)")
+        XCTAssertEqual(madeEngines, 0)
+        XCTAssertNotNil(vm.player)
+        XCTAssertNil(vm.engine)
+    }
+
+    /// The same item on a non-DV display stays on mpv after the re-decision.
+    func testAutomaticKeepsMPVWhenTheResponseSaysSoToo() async throws {
+        setPlayerEngine(.automatic)
+        let (fake, item) = try await makeClient(itemStreams: nil, sourceRange: "DOVIWithHDR10")
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let vm = makeViewModel(client: fake, engine: engine)
+        vm.displaySupportsDolbyVision = { false }
+
+        await vm.loadMedia(item: item)
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:mpv") }, "\(calls)")
+        XCTAssertTrue(vm.engine === engine)
+        XCTAssertNil(vm.player)
+    }
+
+    func testFirstFrameMakesPlayerReadyAndLandedResumeClearsPending() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let vm = makeViewModel(client: fake, engine: engine)
+        await vm.loadMedia(item: item)
+        XCTAssertFalse(vm.isPlayerReady)
+        XCTAssertEqual(vm.pendingResumeTicks, 24_000_000_000)
+
+        // Still seeking to the resume point: nothing lands yet.
+        engine.emit { $0.time = 3; $0.isSeeking = true }
+        XCTAssertEqual(vm.pendingResumeTicks, 24_000_000_000)
+
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.isSeeking = false; $0.isPlaying = true; $0.time = 2399 }
+
+        XCTAssertTrue(vm.isPlayerReady)
+        XCTAssertEqual(vm.pendingResumeTicks, 0)
+    }
+
+    /// Review focus 3: `eof-reached` toggling true twice (a seek back near
+    /// the end, `keep-open=yes`) completes the item once.
+    func testEndOfFileCompletesOnce() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let reporter = CompletionReporter()
+        let vm = makeViewModel(client: fake, engine: engine, reporter: reporter)
+        await vm.loadMedia(item: item)
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.time = 7199; $0.duration = 7200 }
+
+        engine.emit { $0.didEnd = true }
+        engine.emit { $0.didEnd = false; $0.time = 7190 }
+        engine.emit { $0.didEnd = true; $0.time = 7200 }
+        await waitUntil { !reporter.completedTicks.isEmpty }
+        for _ in 0..<20 { await Task.yield() }
+
+        XCTAssertEqual(reporter.completedTicks.count, 1)
+    }
+
+    /// An end reported by an engine from an attempt that has been replaced
+    /// completes nothing.
+    func testEngineStateFromAStaleGenerationIsIgnored() async throws {
+        setPlayerEngine(.mpv)
+        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        let vm = makeViewModel(client: fake, engine: engine)
+        await vm.loadMedia(item: item)
+
+        vm.engineStateChanged(
+            PlaybackEngineState(time: 2400, hasRenderedFirstFrame: true),
+            generation: PlayerViewModel.PlaybackGeneration(itemID: itemID, attempt: vm.playbackAttempt - 1)
+        )
+
+        XCTAssertFalse(vm.isPlayerReady)
+        XCTAssertEqual(vm.pendingResumeTicks, 24_000_000_000)
+    }
+
+    /// Carried from Task 3: engine ticks still inside the intro after an
+    /// auto-skip (mpv has not applied the seek yet) must not seek again; a
+    /// later return into the intro skips it again.
+    func testAutoSkipSeeksOnceUntilTheEngineLeavesTheSegment() async {
+        let saved = PlaybackSettings.shared.autoSkipIntro
+        PlaybackSettings.shared.autoSkipIntro = true
+        defer { PlaybackSettings.shared.autoSkipIntro = saved }
+        let vm = PlayerViewModel(client: JellyfinClient(), reporter: CompletionReporter())
+        let engine = FakePlaybackEngine(kind: .mpv)
+        vm.engine = engine
+        engine.emit { $0.duration = 1400 }
+        vm.segments = [MediaSegmentDto(id: "intro", type: .intro, startSeconds: 10, endSeconds: 70)]
+        vm.setupSegmentTracking()
+
+        engine.emit { $0.time = 15 }
+        engine.emit { $0.time = 15.5 }
+        engine.emit { $0.time = 16 }
+        XCTAssertEqual(engine.seeks, [70])
+        XCTAssertFalse(vm.showingSkipButton)
+
+        engine.emit { $0.time = 70.2 }
+        engine.emit { $0.time = 20 }
+        XCTAssertEqual(engine.seeks, [70, 70])
+    }
+
+    // MARK: - Helpers
+
+    private static let staticURL = URL(fileURLWithPath: "/nonexistent/sashimi-mpv-test.mkv")
+    private static let sdrStreams = #"[{"Type":"Video","Index":0,"VideoRangeType":"SDR"}]"#
+
+    private func setPlayerEngine(_ setting: PlayerEngineSetting) {
+        let saved = PlaybackSettings.shared.playerEngine
+        PlaybackSettings.shared.playerEngine = setting
+        addTeardownBlock { @MainActor in PlaybackSettings.shared.playerEngine = saved }
+    }
+
+    private func makeViewModel(
+        client: FakeMediaServerClient,
+        engine: FakePlaybackEngine,
+        reporter: CompletionReporter? = nil
+    ) -> PlayerViewModel {
+        let vm = PlayerViewModel(client: client, reporter: reporter ?? CompletionReporter())
+        vm.makePlaybackEngine = { _ in engine }
+        vm.mpvAvailable = true
+        vm.displaySupportsDolbyVision = { false }
+        return vm
+    }
+
+    /// A movie resumed at 40:00, served as a direct-play MKV whose source
+    /// carries video, English audio and an English PGS subtitle.
+    private func makeClient(itemStreams: String?, sourceRange: String = "SDR") async throws -> (FakeMediaServerClient, BaseItemDto) {
+        let streamsField = itemStreams.map { #","MediaStreams":\#($0)"# } ?? ""
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"""
+            {"Id":"movie-1","Name":"m","Type":"Movie","RunTimeTicks":72000000000,
+             "UserData":{"PlaybackPositionTicks":24000000000}\#(streamsField)}
+            """#.utf8))
+        let source = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
+            {"Id":"movie-1","Container":"mkv","SupportsDirectPlay":true,"MediaStreams":[
+             {"Type":"Video","Index":0,"VideoRangeType":"\#(sourceRange)"},
+             {"Type":"Audio","Index":1,"Language":"eng","IsDefault":true},
+             {"Type":"Subtitle","Index":2,"Codec":"PGSSUB","Language":"eng","DisplayTitle":"English PGS"}]}
+            """#.utf8))
+        let fake = FakeMediaServerClient(kind: .jellyfin)
+        await fake.configure {
+            $0.items = ["movie-1": item]
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "session-1")
+            $0.playbackURL = Self.staticURL
+        }
+        return (fake, item)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+}
+
+/// Records completions; every other report is dropped.
+@MainActor
+private final class CompletionReporter: PlayerPlaybackReporting {
+    private(set) var completedTicks: [Int64] = []
+
+    func reset() {}
+    func prepareStopped(itemID: String, positionTicks: Int64, playSessionID: String?) {}
+    func start(itemID: String, positionTicks: Int64, playSessionID: String?, playMethod: String) async {}
+    func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async {}
+    func stopped(itemID: String, positionTicks: Int64, playSessionID: String?) async {}
+    func completed(itemID: String, positionTicks: Int64, playSessionID: String?) async {
+        completedTicks.append(positionTicks)
+    }
+}

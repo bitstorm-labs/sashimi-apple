@@ -71,13 +71,13 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("allowAudioStreamCopy", audioStreamCopyAllowed)
         ])
 
-        // Phase 1 of the VLC work: the profile can be VLC-shaped for
-        // observation, but the player below is still AVPlayer either way.
-        let engine: PlaybackEngineKind = playbackSettings.debugVLCDeviceProfile ? .vlc : .avFoundation
+        // The Player setting decides the engine, and with it the device
+        // profile the server negotiates against (`+Engine`).
+        var engine = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams))
 
         // Which audio and subtitle streams to ask for (#590). Resolved from
         // the item's own streams so the common case costs no extra request.
-        var tracks = trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? [])
+        var tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
         func requestPlaybackInfo(maxBitrate: Int?, maxWidth: Int?) async throws -> PlaybackInfoResponse {
             diag(.playbackInfoRequest, [
                 PlayerDiagnostics.field("phase", "tracks"),
@@ -104,12 +104,22 @@ extension PlayerViewModel {
         try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
         noteLoadProgress()
 
+        if let redecided = redecidedEngine(for: item, chosen: engine, response: playbackInfo) {
+            engine = redecided
+            tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
+            playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
+            try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
+            noteLoadProgress()
+        }
+
         // The response is the authority on the source that will play. When it
         // names a different source, or its streams resolve the viewer's
         // choice differently from the item's (an item handed over without
         // streams resolves nothing), ask again with the right indexes.
         if let source = playbackInfo.mediaSources?.first {
-            let resolved = trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source)
+            let resolved = engineTrackRequest(
+                trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source), engine: engine
+            )
             if PlaybackSelection.needsTrackRetry(
                 sent: tracks,
                 resolved: resolved,
@@ -272,8 +282,18 @@ extension PlayerViewModel {
                 container.isEmpty || container == "m3u8" || DeviceMediaCompatibility.directPlayContainers.contains(container)
             ),
             PlayerDiagnostics.field("pinnedHLSVariant", pinnedHLSVariant),
+            PlayerDiagnostics.field("engine", engine.rawValue),
             PlayerDiagnostics.describe(url: resolvedURL)
         ])
+
+        let generation = PlaybackGeneration(itemID: item.id, attempt: playbackAttempt)
+        guard engine == .avFoundation else {
+            try prepareEngine(engine, url: resolvedURL, generation: generation)
+            if activeCapIsUnmeasuredDefault {
+                watchForMeasuredBandwidth(generation: generation)
+            }
+            return
+        }
 
         // NOTE: the full URL deliberately goes no further than AVURLAsset. It
         // used to be retained in a published `attemptedURL` property that

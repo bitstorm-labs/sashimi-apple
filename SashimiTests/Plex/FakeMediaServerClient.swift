@@ -242,7 +242,7 @@ actor FakeMediaServerClient: MediaServerClient {
             "maxBitrate:\(Self.text(maxBitrate))", "maxWidth:\(Self.text(maxWidth))",
             "forceDirectPlay:\(forceDirectPlay)", "forceTranscode:\(forceTranscode)",
             "allowVideoStreamCopy:\(allowVideoStreamCopy)", "allowAudioStreamCopy:\(allowAudioStreamCopy)",
-            "tracks:\(tracks == nil ? "nil" : "set")"
+            "tracks:\(tracks.map { "set subtitleStreamIndex:\($0.subtitleStreamIndex)" } ?? "nil")"
         ]
         try record("getPlaybackInfo(\(args.joined(separator: " ")))")
         lastTracks = tracks

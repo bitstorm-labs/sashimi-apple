@@ -315,8 +315,12 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("resumeTargetSeconds", Double(positionTicks) / 10_000_000),
             PlayerDiagnostics.field("currentSeconds", player?.currentTime().seconds),
             PlayerDiagnostics.field("hasPlayer", player != nil),
-            PlayerDiagnostics.field("timeControl", player.map { PlayerDiagnostics.name(timeControlStatus: $0.timeControlStatus) })
+            PlayerDiagnostics.field("timeControl", player.map { PlayerDiagnostics.name(timeControlStatus: $0.timeControlStatus) }),
+            PlayerDiagnostics.field("engine", activeEngineKind.rawValue)
         ])
+        // An engine starts at the resume point itself (`loadfile … start=`)
+        // and has its own start deadline (Task 7), not the AVPlayer watchdog.
+        if loadEngineIfActive() { return }
         player?.play()
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that

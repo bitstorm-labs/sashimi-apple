@@ -69,6 +69,8 @@ extension PlayerViewModel {
     /// Stops and drops the engine. A no-op on the AVPlayer path.
     func retireEngine() {
         engineTickCancellable = nil
+        engineStateCancellable = nil
+        engineDidEnd = false
         guard let outgoing = engine else { return }
         engine = nil
         outgoing.stop()

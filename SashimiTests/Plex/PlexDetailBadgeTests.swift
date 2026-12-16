@@ -34,7 +34,7 @@ final class PlexDetailBadgeTests: XCTestCase {
             accountUUID: "account-uuid", machineIdentifier: "machine-1", defaults: defaults
         )
         let item = try await client.getItem(itemId: "47673")
-        let source = try await MediaDetailView.badgeSource(for: item, client: client)
+        let source = try await MediaDetailView.badgeSource(for: item, client: client, engine: .avFoundation)
         XCTAssertTrue(JellyfinRouteStub.requests("GET", decisionPath).isEmpty, "no decision call")
         XCTAssertNotNil(source?.videoResolution)
         XCTAssertNotNil(source?.audioCodec)
@@ -46,9 +46,29 @@ final class PlexDetailBadgeTests: XCTestCase {
         let source = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"{"Id":"s"}"#.utf8))
         await fake.configure { $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "ps") }
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"i","Name":"m","Type":"Movie"}"#.utf8))
-        let badges = try await MediaDetailView.badgeSource(for: item, client: fake)
+        let badges = try await MediaDetailView.badgeSource(for: item, client: fake, engine: .avFoundation)
         XCTAssertEqual(badges?.id, "s")
         let calls = await fake.calls
         XCTAssertTrue(calls.contains { $0.hasPrefix("getPlaybackInfo(") })
+    }
+
+    /// File Info asks with the engine playback would use (mpv plan 1).
+    func testDetailBadgesAskWithThePlaybackEngine() async throws {
+        let fake = FakeMediaServerClient(kind: .jellyfin)
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"i","Name":"m","Type":"Movie"}"#.utf8))
+        _ = try await MediaDetailView.badgeSource(for: item, client: fake, engine: .mpv)
+        let calls = await fake.calls
+        XCTAssertTrue(calls.contains { $0.hasPrefix("getPlaybackInfo(") && $0.contains("engine:mpv") }, "\(calls)")
+    }
+
+    @MainActor
+    func testPlaybackEngineFollowsThePlayerSetting() throws {
+        let saved = PlaybackSettings.shared.playerEngine
+        defer { PlaybackSettings.shared.playerEngine = saved }
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"i","Name":"m","Type":"Movie"}"#.utf8))
+        PlaybackSettings.shared.playerEngine = .apple
+        XCTAssertEqual(MediaDetailView.playbackEngine(for: item), .avFoundation)
+        PlaybackSettings.shared.playerEngine = .mpv
+        XCTAssertEqual(MediaDetailView.playbackEngine(for: item), PlaybackEngineFactory.isMPVAvailable ? .mpv : .avFoundation)
     }
 }

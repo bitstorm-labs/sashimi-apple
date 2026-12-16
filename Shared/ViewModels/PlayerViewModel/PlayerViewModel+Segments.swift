@@ -48,6 +48,13 @@ extension PlayerViewModel {
             currentSeconds >= segment.startSeconds &&
             currentSeconds < segment.endSeconds
         }
+        // An engine's ticks can still land inside a segment it was just told
+        // to skip (mpv applies the seek a moment later): neither skip it
+        // again nor offer the button. The first tick outside ends that.
+        if let skipped = engineSkippedSegmentID {
+            guard activeSegment?.id != skipped else { return }
+            engineSkippedSegmentID = nil
+        }
 
         if let segment = activeSegment {
             if currentSegment?.id != segment.id {
@@ -102,6 +109,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("targetSeconds", segment.endSeconds)
         ])
         if let engine {
+            engineSkippedSegmentID = segment.id
             engine.seek(to: segment.endSeconds)
         } else {
             player?.seek(to: targetTime)
@@ -114,6 +122,7 @@ extension PlayerViewModel {
         }
         segmentObserver = nil
         engineTickCancellable = nil
+        engineSkippedSegmentID = nil
         segments = []
         currentSegment = nil
         showingSkipButton = false

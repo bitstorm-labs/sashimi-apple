@@ -126,6 +126,25 @@ final class PlayerViewModel: ObservableObject {
     @Published var engine: (any PlaybackEngine)?
     /// The engine's clock feeding segment detection (`setupSegmentTracking`).
     var engineTickCancellable: AnyCancellable?
+    /// The engine's state feeding `engineStateChanged`.
+    var engineStateCancellable: AnyCancellable?
+    /// Which engine plays the item. Follows `engine`, so it can never
+    /// disagree with it.
+    var activeEngineKind: PlaybackEngineKind { engine?.kind ?? .avFoundation }
+    /// Injectable for tests: builds the engine `setupPlayer` chose.
+    var makePlaybackEngine: @MainActor (PlaybackEngineKind) -> (any PlaybackEngine)? = PlaybackEngineFactory.makeEngine
+    /// Whether this build links libmpv (the tvOS app).
+    var mpvAvailable: Bool = PlaybackEngineFactory.isMPVAvailable
+    /// Injectable for tests: whether the connected display plays Dolby Vision.
+    var displaySupportsDolbyVision: () -> Bool = { DeviceMediaCompatibility.deviceSupportsDolbyVision }
+    /// The stream `logAndPlay` hands the engine, resolved by `setupPlayer`.
+    var pendingEngineURL: (url: URL, headers: [String: String])?
+    /// The engine's last `didEnd`, so only its rising edge ends the item.
+    var engineDidEnd = false
+    /// The segment an engine was just told to skip past. Its ticks can still
+    /// land inside the segment until mpv applies the seek; those must not
+    /// skip it again. Cleared by the first tick outside it.
+    var engineSkippedSegmentID: String?
     @Published var isPlayerReady = false
     @Published var isLoading = true
     @Published var error: Error?
