@@ -10,6 +10,11 @@ class SkipButtonViewController: UIViewController {
     /// exactly as before; only what it draws (the countdown pill) changed.
     let button = SkipPillButton()
 
+    /// The pill's usual spot: this far above the safe area's bottom.
+    private static let bottomInset: CGFloat = 80
+    /// Between the pill and player controls it rides above.
+    private static let gapAboveControls: CGFloat = 24
+
     override func loadView() {
         // Use a passthrough container view so taps in empty space go through
         // to the player below. Only the button itself is interactive.
@@ -48,7 +53,7 @@ class SkipButtonViewController: UIViewController {
 
         NSLayoutConstraint.activate([
             button.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -80),
-            button.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -80),
+            button.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -Self.bottomInset),
 
             focusGuide.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             focusGuide.trailingAnchor.constraint(equalTo: button.leadingAnchor),
@@ -65,6 +70,23 @@ class SkipButtonViewController: UIViewController {
     /// Keeps the focus guide in step with the button's visibility.
     func setGuideEnabled(_ enabled: Bool) {
         focusGuide.isEnabled = enabled
+    }
+
+    /// Moves the pill clear of player controls whose top edge is at
+    /// `controlsTop` (in this view's coordinates), or back to its usual spot
+    /// for nil. Returns false when it is already there. Lays out at once, so
+    /// a caller inside an animation block animates the move.
+    @discardableResult
+    func rise(above controlsTop: CGFloat?) -> Bool {
+        loadViewIfNeeded()
+        // The safe area without our own lift.
+        let safeBottom = view.safeAreaLayoutGuide.layoutFrame.maxY + additionalSafeAreaInsets.bottom
+        let usualBottom = safeBottom - Self.bottomInset
+        let lift = controlsTop.map { max(usualBottom - ($0 - Self.gapAboveControls), 0) } ?? 0
+        guard abs(additionalSafeAreaInsets.bottom - lift) > 0.5 else { return false }
+        additionalSafeAreaInsets.bottom = lift
+        view.layoutIfNeeded()
+        return true
     }
 
     /// Shows the pill for `segment` (nil clears it), reading the player's
