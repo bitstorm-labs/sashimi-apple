@@ -1496,6 +1496,14 @@ struct ServersSettingsView: View {
                         onEdit: ServerListRow.canEdit(server) ? { serverBeingEdited = server } : nil
                     )
                     .contextMenu {
+                        // A Plex server has no edit form to offer it (#958).
+                        if sessionManager.shouldOfferSetAsDefaultInList(for: server) {
+                            Button {
+                                sessionManager.setDefaultServer(to: server.id)
+                            } label: {
+                                Label("Set as Default", systemImage: "checkmark.circle")
+                            }
+                        }
                         Button(role: .destructive) {
                             serverPendingRemoval = server
                         } label: {
@@ -1570,7 +1578,7 @@ struct ServerListRow: View {
 
     /// Only Jellyfin servers have an edit form; a Plex server's address and
     /// account come from plex.tv.
-    static func canEdit(_ server: ServerConfig) -> Bool { server.kind == .jellyfin }
+    static func canEdit(_ server: ServerConfig) -> Bool { server.isEditable }
 
     /// The line under the name: user and address for Jellyfin, as before;
     /// "Plex" (and who shares it) for Plex, never its address.

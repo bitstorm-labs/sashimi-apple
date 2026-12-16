@@ -241,6 +241,7 @@ struct MainTabView: View {
     /// The Watchlist is in the rail unless the server has none (#894).
     @ObservedObject private var watchlist = WatchlistStore.shared
     @State private var showServerSwitcher = false
+    @ObservedObject private var serverSwitcher = ServerSwitcherModel.shared
     @State private var showAddServer = false
     // One-shot: the hero grabs focus once on cold launch (the rail otherwise
     // steals it while content is still loading). Also gates the edge guard so
@@ -593,14 +594,19 @@ struct MainTabView: View {
         .buttonStyle(SidebarButtonStyle())
         .focused($focusedNav, equals: .avatar)
         .confirmationDialog("Switch Server", isPresented: $showServerSwitcher, titleVisibility: .visible) {
-            ForEach(sessionManager.servers) { server in
-                Button(server.id == sessionManager.activeServerId ? "✓ \(server.displayName)" : server.displayName) {
-                    Task { await sessionManager.switchServer(to: server.id) }
-                }
-            }
-            Button("Add Server…") { showAddServer = true }
-            Button("Cancel", role: .cancel) {}
+            ServerSwitcherActions(switcher: serverSwitcher) { showAddServer = true }
         }
+        .onChange(of: showServerSwitcher) { _, isOpen in
+            // The Plex account's unsaved servers, asked for as it opens.
+            if isOpen { Task { await serverSwitcher.refresh() } }
+        }
+        // An open dialog isn't reliably rebuilt when plex.tv answers, so the
+        // rows are fetched before it opens: after launch, and on focus.
+        .task { await serverSwitcher.warmAfterLaunch() }
+        .onChange(of: focusedNav) { _, nav in
+            if nav == .avatar { Task { await serverSwitcher.warm() } }
+        }
+        .serverSwitcherFailureAlert(serverSwitcher)
         .fullScreenCover(isPresented: $showAddServer) {
             AddServerSheet()
         }

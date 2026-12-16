@@ -49,6 +49,8 @@ struct PhoneHomeView: View {
                             .foregroundStyle(MobileColors.textPrimary)
                     }
                 }
+                // Warm the menu's Plex rows before it opens (see SidebarView).
+                .task { await ServerSwitcherModel.shared.warm() }
                 Spacer()
             }
             .padding(.horizontal, MobileSpacing.md)

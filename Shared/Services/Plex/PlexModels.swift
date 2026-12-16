@@ -415,9 +415,11 @@ struct PlexResource: Decodable, Sendable {
     let owned: Bool?
     let sourceTitle: String?
     let connections: [PlexResourceConnection]?
+    /// False while the server is offline.
+    let presence: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case name, provides, clientIdentifier, accessToken, owned, sourceTitle, connections
+        case name, provides, clientIdentifier, accessToken, owned, sourceTitle, connections, presence
     }
 
     init(from decoder: Decoder) throws {
@@ -429,6 +431,7 @@ struct PlexResource: Decodable, Sendable {
         owned = c.lossyBool(.owned)
         sourceTitle = c.lossyString(.sourceTitle)
         connections = c.lossy(.connections)
+        presence = c.lossyBool(.presence)
     }
 }
 

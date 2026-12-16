@@ -17,6 +17,9 @@ struct PlexServerChoice: Equatable, Sendable, Identifiable {
     /// The per-server token. Never logged.
     let accessToken: String
     let connections: [PlexConnectionInfo]
+    /// plex.tv's `presence`: false while the server is offline. A resource
+    /// without it counts as online, so nothing is marked offline on a guess.
+    var presence: Bool = true
 }
 
 /// plex.tv's account endpoints, called with the one shared account token.
@@ -59,7 +62,8 @@ struct PlexTVClient: Sendable {
                 return PlexConnectionInfo(uri: uri, isLocal: connection.local ?? false, isRelay: connection.relay ?? false)
             }
             return PlexServerChoice(id: id, name: name, isOwned: resource.owned ?? false,
-                                    sourceTitle: resource.sourceTitle, accessToken: token, connections: connections)
+                                    sourceTitle: resource.sourceTitle, accessToken: token, connections: connections,
+                                    presence: resource.presence ?? true)
         }
     }
 

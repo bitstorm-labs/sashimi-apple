@@ -336,6 +336,9 @@ struct MainNavigationView: View {
         }
         .accessibilityLabel("Account and servers")
         .help(SidebarSelection.accountHelpLabel(userName: sessionManager.currentUser?.name))
+        // The open menu isn't reliably rebuilt when plex.tv answers: warm
+        // its Plex rows while the rail is on screen.
+        .task { await ServerSwitcherModel.shared.warm() }
     }
 
     /// The Search section's field (#126), the one screen with a header strip.
@@ -469,16 +472,32 @@ struct MainNavigationView: View {
 struct AccountMenuItems: View {
     let onAddServer: () -> Void
     @ObservedObject private var sessionManager = SessionManager.shared
+    @ObservedObject private var switcher = ServerSwitcherModel.shared
 
     var body: some View {
-        ForEach(sessionManager.servers) { server in
-            Button {
-                Task { await sessionManager.switchServer(to: server.id) }
-            } label: {
-                if server.id == sessionManager.activeServerId {
-                    Label(server.displayName, systemImage: "checkmark")
-                } else {
-                    Text(server.displayName)
+        // "Server · account", and the Plex account's servers not saved yet
+        // under their own heading (#958). Asked for as the menu opens.
+        Section {
+            ForEach(sessionManager.servers) { server in
+                Button {
+                    Task { await sessionManager.switchServer(to: server.id) }
+                } label: {
+                    if server.id == sessionManager.activeServerId {
+                        Label(ServerSwitcherText.label(for: server), systemImage: "checkmark")
+                    } else {
+                        Text(ServerSwitcherText.label(for: server))
+                    }
+                }
+            }
+        }
+        .onAppear { Task { await switcher.refresh() } }
+        let shared = switcher.sharedPlexChoices
+        if !shared.isEmpty {
+            Section(ServerSwitcherText.morePlexServers) {
+                ForEach(shared) { choice in
+                    Button(ServerSwitcherText.label(for: choice)) {
+                        Task { await switcher.add(choice) }
+                    }
                 }
             }
         }

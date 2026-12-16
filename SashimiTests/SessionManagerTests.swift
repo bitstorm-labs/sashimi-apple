@@ -3,6 +3,10 @@ import XCTest
 @testable import Sashimi
 
 final class SessionManagerTests: XCTestCase {
+    let twoServerKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
+                         "legacyAccessTokenServerID"]
+    var twoServerSnapshot: [String: Any] = [:]
+    var twoServerLegacyToken: String?
     /// Every request these tests cause is answered in-process (#874). Activating
     /// a server starts a bandwidth probe and an admin-flag lookup; both used to
     /// reach the real network and only "passed" after timing out.
@@ -125,22 +129,198 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertFalse(manager.setDefaultServer(to: "missing-server"))
     }
 
+    /// #958: launch reopens the server the user was on, not the default.
     @MainActor
-    func testRestoreSessionUsesDefaultServerInsteadOfPreviouslyActiveServer() async {
-        let defaults = UserDefaults.standard
+    func testRestoreSessionReopensLastActiveServer() async {
+        let keys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
+                    "legacyAccessTokenServerID"]
+        let previousValues = snapshotDefaults(for: keys)
+        let previousToken = KeychainHelper.get(forKey: "accessToken")
+        defer {
+            restoreDefaults(previousValues, for: keys)
+            if let previousToken { _ = KeychainHelper.save(previousToken, forKey: "accessToken") }
+            _ = KeychainHelper.delete(forKey: "accessToken.server-last-active")
+        }
+
+        let defaultServer = makeServer(id: "server-default-at-launch")
+        let lastActive = makeServer(id: "server-last-active")
+        _ = KeychainHelper.save("token-last-active", forKey: "accessToken.server-last-active")
+        persist([defaultServer, lastActive], active: lastActive.id, default: defaultServer.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSession()
+        await awaitBandwidthMeasurement(for: lastActive.url)
+        BandwidthMeasurementStore.shared.clearMeasurement(for: lastActive.url)
+
+        XCTAssertEqual(manager.defaultServerId, defaultServer.id, "the default server is left alone")
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertTrue(manager.isAuthenticated)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+        XCTAssertNil(manager.reauthServer)
+    }
+
+    /// #958 review: Siri and Shortcuts use the default server. An intent that
+    /// cold-starts the session (the app's UI never showed it) restores the
+    /// default, without forgetting the last active server for the app's own
+    /// next launch; the app then reopens the last active one.
+    @MainActor
+    func testColdIntentRestoresDefaultAndAppLaunchStillReopensLastActive() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSessionForIntent()
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+
+        XCTAssertEqual(manager.activeServerId, defaultServer.id)
+        XCTAssertEqual(manager.serverURL, defaultServer.url)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), lastActive.id,
+                       "the app still reopens the last active server")
+
+        await manager.restoreSessionForApp()
+        await awaitBandwidthMeasurement(for: lastActive.url)
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+    }
+
+    /// The singleton begins the launch restore as it is created, so an intent
+    /// usually finds that restore (on the last active server) in flight.
+    @MainActor
+    func testIntentDuringLaunchRestoreEndsOnDefaultServer() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: true)
+        await manager.restoreSessionForIntent()
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+
+        XCTAssertEqual(manager.activeServerId, defaultServer.id)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), lastActive.id)
+    }
+
+    /// #958 re-review: an intent opened the app (.foreground(.immediate)).
+    /// The root view claims the session while the intent's move onto the
+    /// default server is still activating: the app must end on the last
+    /// active server, not on the default the move publishes afterwards.
+    @MainActor
+    func testAppClaimingDuringTheIntentsMoveEndsOnLastActiveServer() async throws {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        let intent = Task { await manager.restoreSessionForIntent() }
+        let deadline = Date().addingTimeInterval(5)
+        while manager.intentMoveTask == nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(manager.intentMoveTask, "the intent's move is in flight")
+
+        await manager.restoreSessionForApp()
+        await intent.value
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+        await awaitBandwidthMeasurement(for: lastActive.url)
+
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), lastActive.id)
+        XCTAssertNil(manager.reauthServer)
+    }
+
+    /// #958 round 3: the user's own pick while an intent's move is in flight
+    /// wins: neither the move nor the app's switch-back overrides it.
+    @MainActor
+    func testUserPickDuringTheIntentsMoveWins() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        let picked = makeServer(id: "server-intent-picked")
+        _ = KeychainHelper.save("token-picked", forKey: "accessToken.\(picked.id)")
+        defer {
+            cleanUpTwoSignedInServers()
+            _ = KeychainHelper.delete(forKey: "accessToken.\(picked.id)")
+            BandwidthMeasurementStore.shared.clearMeasurement(for: picked.url)
+        }
+        persist([defaultServer, lastActive, picked], active: lastActive.id, default: defaultServer.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        let intent = Task { await manager.restoreSessionForIntent() }
+        let deadline = Date().addingTimeInterval(5)
+        while manager.intentMoveTask == nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(manager.intentMoveTask, "the intent's move is in flight")
+
+        await manager.switchServer(to: picked.id)
+        await manager.restoreSessionForApp()
+        await intent.value
+        await awaitBandwidthMeasurement(for: picked.url)
+
+        XCTAssertEqual(manager.activeServerId, picked.id)
+        XCTAssertEqual(manager.serverURL, picked.url)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), picked.id)
+    }
+
+    /// #958: a user action that leaves the server unchanged (tapping the
+    /// current one) during an intent's move: the move's activation emptied
+    /// the Watchlist and Wrapped, so the session is marked changed and the
+    /// app's content (and those stores) reload for the server it shows.
+    @MainActor
+    func testNoOpUserPickDuringTheIntentsMoveReloadsTheSession() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        let intent = Task { await manager.restoreSessionForIntent() }
+        let deadline = Date().addingTimeInterval(5)
+        while manager.intentMoveTask == nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(manager.intentMoveTask, "the intent's move is in flight")
+        let revision = manager.serverConnectionRevision
+
+        await manager.switchServer(to: lastActive.id)
+        await intent.value
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+        XCTAssertGreaterThan(manager.serverConnectionRevision, revision, "the shown session reloads")
+    }
+
+    /// A cold intent activates only the default server when the last active
+    /// one has no credential: launch already fell back to the default.
+    @MainActor
+    func testColdIntentWithLastActiveWithoutCredentialStaysOnDefault() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+        _ = KeychainHelper.delete(forKey: "accessToken.\(lastActive.id)")
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSessionForIntent()
+        await awaitBandwidthMeasurement(for: defaultServer.url)
+
+        XCTAssertEqual(manager.activeServerId, defaultServer.id)
+        XCTAssertNil(manager.intentMoveTask)
+        XCTAssertNil(manager.reauthServer)
+    }
+
+    /// A session the app is showing is left alone: Siri doesn't switch it.
+    @MainActor
+    func testIntentLeavesTheAppsWarmSessionAlone() async {
+        let (_, lastActive) = persistTwoSignedInServers()
+        defer { cleanUpTwoSignedInServers() }
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSessionForApp()
+        await awaitBandwidthMeasurement(for: lastActive.url)
+        await manager.restoreSessionForIntent()
+
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+    }
+
+    /// #958: a last active server with no credential falls back to the default.
+    @MainActor
+    func testRestoreSessionFallsBackToDefaultWhenLastActiveHasNoCredential() async {
         let keys = ["servers", "activeServerId", "defaultServerId"]
         let previousValues = snapshotDefaults(for: keys)
         defer { restoreDefaults(previousValues, for: keys) }
 
         let defaultServer = makeServer(id: "server-default-at-launch")
         let previouslyActiveServer = makeServer(id: "server-previous-active")
-        guard let persistedData = try? JSONEncoder().encode([defaultServer, previouslyActiveServer]) else {
-            XCTFail("Could not encode test servers")
-            return
-        }
-        defaults.set(persistedData, forKey: "servers")
-        defaults.set(previouslyActiveServer.id, forKey: "activeServerId")
-        defaults.set(defaultServer.id, forKey: "defaultServerId")
+        persist([defaultServer, previouslyActiveServer], active: previouslyActiveServer.id, default: defaultServer.id)
 
         let manager = SessionManager(restoreOnLaunch: false)
         await manager.restoreSession()
@@ -148,6 +328,52 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertEqual(manager.defaultServerId, defaultServer.id)
         XCTAssertEqual(manager.activeServerId, defaultServer.id)
         XCTAssertEqual(manager.reauthServer, defaultServer)
+    }
+
+    /// #958: a last active server that was removed falls back to the default.
+    @MainActor
+    func testRestoreSessionFallsBackToDefaultWhenLastActiveWasRemoved() async {
+        let keys = ["servers", "activeServerId", "defaultServerId"]
+        let previousValues = snapshotDefaults(for: keys)
+        defer { restoreDefaults(previousValues, for: keys) }
+
+        let defaultServer = makeServer(id: "server-default-at-launch")
+        let otherServer = makeServer(id: "server-other")
+        persist([defaultServer, otherServer], active: "server-removed", default: defaultServer.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSession()
+
+        XCTAssertEqual(manager.defaultServerId, defaultServer.id)
+        XCTAssertEqual(manager.activeServerId, defaultServer.id)
+        XCTAssertEqual(manager.reauthServer, defaultServer)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), defaultServer.id)
+    }
+
+    /// #958: Set as Default sits in the server list only for servers with no
+    /// edit form (Plex), and only where the edit form would offer it.
+    @MainActor
+    func testListSetAsDefaultOnlyForNonEditableNonDefaultServers() {
+        let jellyfinDefault = makeServer(id: "server-default")
+        let jellyfinOther = makeServer(id: "server-other")
+        let plex = makePlexServer(id: "server-plex")
+        let manager = SessionManager(
+            restoreOnLaunch: false,
+            initialServers: [jellyfinDefault, jellyfinOther, plex],
+            initialActiveServerId: jellyfinDefault.id,
+            initialDefaultServerId: jellyfinDefault.id
+        )
+
+        XCTAssertTrue(manager.shouldOfferSetAsDefaultInList(for: plex))
+        XCTAssertFalse(manager.shouldOfferSetAsDefaultInList(for: jellyfinOther), "the edit form offers it")
+        XCTAssertFalse(manager.shouldOfferSetAsDefaultInList(for: jellyfinDefault))
+
+        XCTAssertTrue(manager.setDefaultServer(to: plex.id))
+        XCTAssertFalse(manager.shouldOfferSetAsDefaultInList(for: plex), "already the default")
+
+        let onlyPlex = SessionManager(restoreOnLaunch: false, initialServers: [plex],
+                                      initialActiveServerId: plex.id, initialDefaultServerId: plex.id)
+        XCTAssertFalse(onlyPlex.shouldOfferSetAsDefaultInList(for: plex), "one server: nothing to choose")
     }
 
     @MainActor
@@ -414,6 +640,47 @@ private extension SessionManagerTests {
         }
         XCTAssertNotNil(BandwidthMeasurementStore.shared.probe(for: url),
                         "activating the server should start a bandwidth probe")
+    }
+
+    func persistTwoSignedInServers() -> (defaultServer: ServerConfig, lastActive: ServerConfig) {
+        twoServerSnapshot = snapshotDefaults(for: twoServerKeys)
+        twoServerLegacyToken = KeychainHelper.get(forKey: "accessToken")
+        let defaultServer = makeServer(id: "server-intent-default")
+        let lastActive = makeServer(id: "server-intent-last")
+        _ = KeychainHelper.save("token-default", forKey: "accessToken.\(defaultServer.id)")
+        _ = KeychainHelper.save("token-last", forKey: "accessToken.\(lastActive.id)")
+        persist([defaultServer, lastActive], active: lastActive.id, default: defaultServer.id)
+        return (defaultServer, lastActive)
+    }
+
+    func cleanUpTwoSignedInServers() {
+        restoreDefaults(twoServerSnapshot, for: twoServerKeys)
+        if let twoServerLegacyToken {
+            _ = KeychainHelper.save(twoServerLegacyToken, forKey: "accessToken")
+        } else {
+            _ = KeychainHelper.delete(forKey: "accessToken")
+        }
+        for id in ["server-intent-default", "server-intent-last"] {
+            _ = KeychainHelper.delete(forKey: "accessToken.\(id)")
+            if let url = URL(string: "https://\(id).example") {
+                BandwidthMeasurementStore.shared.clearMeasurement(for: url)
+            }
+        }
+    }
+
+    func persist(_ servers: [ServerConfig], active: String?, default defaultID: String?) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(servers), forKey: "servers")
+        UserDefaults.standard.set(active, forKey: "activeServerId")
+        UserDefaults.standard.set(defaultID, forKey: "defaultServerId")
+    }
+
+    func makePlexServer(id: String) -> ServerConfig {
+        ServerConfig(
+            id: id, name: id, url: URL(string: "https://\(id).plex.example:32400") ?? URL(fileURLWithPath: "/"),
+            username: "plex-account", userId: "account-uuid", kind: .plex,
+            plex: PlexServerInfo(machineIdentifier: "machine-\(id)", accountUUID: "account-uuid", isOwned: true,
+                                 sourceTitle: nil, connections: [], lastGoodURI: nil)
+        )
     }
 
     func makeServer(id: String) -> ServerConfig {
