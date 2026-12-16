@@ -22,8 +22,13 @@ struct MobileSettingsView: View {
     @AppStorage(SettingsSyncService.enabledKey) private var settingsSyncEnabled = true
     @AppStorage(DownloadWatchPolicy.deleteAfterWatchingKey) private var deleteDownloadsAfterWatching = false
     @AppStorage(DownloadNetworkPolicy.allowCellularKey) private var downloadOverCellular = false
-    @State private var showAddServer = false
+    @State private var showAddServer: Bool
     @State private var serverBeingEdited: ServerConfig?
+
+    /// `showAddServer` opens the Add Server sheet at once; tests use it.
+    init(showAddServer: Bool = false) {
+        _showAddServer = State(initialValue: showAddServer)
+    }
 
     var body: some View {
         List {
@@ -211,6 +216,9 @@ struct MobileSettingsView: View {
                 }
             }
         }
+        // Before the sheet and cover: presented screens inherit whatever is
+        // applied outside them, and these margins fit this page only (#968).
+        .readableSettingsColumn()
         .sheet(isPresented: $showAddServer) {
             MobileAddServerSheet()
                 .dismissesOnOutsideTap()
@@ -219,7 +227,6 @@ struct MobileSettingsView: View {
             ServerEditView(server: server)
                 .environmentObject(sessionManager)
         }
-        .readableSettingsColumn()
         .navigationTitle("Settings")
         // Read once when Settings opens (and again on a server switch) for
         // the Server Plugins subtitle; that screen only adds Refresh.

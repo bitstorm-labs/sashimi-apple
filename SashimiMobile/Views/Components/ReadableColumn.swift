@@ -34,6 +34,8 @@ private struct ReadableColumnModifier: ViewModifier {
 extension View {
     /// Keeps a Settings List or Form to a centred readable column on iPad
     /// and Mac. No effect where the screen is narrower than the column.
+    /// Apply it before `.sheet` and `.fullScreenCover`: screens presented
+    /// from inside it inherit its margins (#968).
     func readableSettingsColumn() -> some View {
         modifier(ReadableColumnModifier())
     }
