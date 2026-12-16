@@ -59,8 +59,8 @@ final class MediaServerSeamTests: XCTestCase {
         let built = await client.subtitleRequest(itemId: "i", mediaSourceId: "ms", subtitleIndex: 3)
         let request = try XCTUnwrap(built)
         XCTAssertEqual(request.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
-        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Emby-Token"), "scoped-tok")
-        XCTAssertEqual(request.allHTTPHeaderFields?.count, 1, "only the token header, as SubtitleManager sends today")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), JellyfinClient.authorizationHeader(token: "scoped-tok"))
+        XCTAssertEqual(request.allHTTPHeaderFields?.count, 1, "only the Authorization header")
         XCTAssertEqual(request.httpMethod, "GET")
 
         let unconfigured: any MediaServerClient = JellyfinClient()

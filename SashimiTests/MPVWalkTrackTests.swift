@@ -53,9 +53,8 @@ final class MPVWalkTrackTests: XCTestCase {
 
     // MARK: - Bug 4: menu and engine agree
 
-    func testJellyfinExternalFirstIndexesMapToTheRightEngineTracks() {
-        let streams = try? JSONDecoder().decode([MediaStream].self, from: Data("[\(Self.externalFirstStreams)]".utf8))
-        let all = streams ?? []
+    func testJellyfinExternalFirstIndexesMapToTheRightEngineTracks() throws {
+        let all = try JSONDecoder().decode([MediaStream].self, from: Data("[\(Self.externalFirstStreams)]".utf8))
         XCTAssertEqual(EngineTrackMap.containerIndexOffset(streams: all), 1)
         var state = PlaybackEngineState()
         Self.externalFirstTracks(&state)
@@ -68,6 +67,32 @@ final class MPVWalkTrackTests: XCTestCase {
         XCTAssertEqual(map.engineTrackID(forStreamIndex: 3), 2, "the commentary is mpv's second")
         XCTAssertEqual(map.engineTrackID(forStreamIndex: 4), 1, "the PGS track")
         XCTAssertEqual(map.streamIndex(forEngineTrackID: 1, kind: .audio), 2)
+    }
+
+    /// Two sidecars listed first: every embedded stream sits two above its
+    /// container index (video 2 = ff 0, audio 3 = ff 1, 4 = ff 2, PGS 5 = ff 3).
+    func testTwoExternalsListedFirstShiftByTwo() throws {
+        let all = try JSONDecoder().decode([MediaStream].self, from: Data(#"""
+            [{"Type":"Subtitle","Index":0,"Codec":"subrip","IsExternal":true},
+             {"Type":"Subtitle","Index":1,"Codec":"ass","IsExternal":true},
+             {"Type":"Video","Index":2},
+             {"Type":"Audio","Index":3},{"Type":"Audio","Index":4},
+             {"Type":"Subtitle","Index":5,"Codec":"PGSSUB"}]
+            """#.utf8))
+        let offset = EngineTrackMap.containerIndexOffset(streams: all)
+        XCTAssertEqual(offset, 2)
+        var state = PlaybackEngineState()
+        Self.externalFirstTracks(&state)
+        let map = EngineTrackMap(
+            streams: all.filter { $0.isExternal != true }, tracks: state.audioTracks + state.subtitleTracks,
+            matchesContainerIndex: true, containerIndexOffset: offset
+        )
+
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 3), 1)
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 4), 2)
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 5), 1, "the PGS track")
+        XCTAssertNil(map.engineTrackID(forStreamIndex: 2), "video is not mapped")
+        XCTAssertEqual(map.streamIndex(forEngineTrackID: 2, kind: .audio), 4)
     }
 
     func testExternalsListedLastShiftNothing() throws {

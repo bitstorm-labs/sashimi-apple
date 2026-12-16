@@ -109,6 +109,34 @@ final class TrickplayTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(request.url).absoluteString.contains("api_key"))
     }
 
+    /// The sideloaded subtitle request carries the client's own
+    /// `Authorization` header (as every other request does), never
+    /// `X-Emby-Token` or a token in the URL, and that header is all mpv gets.
+    func testSubtitleRequestCarriesTheClientsAuthorizationHeader() async throws {
+        JellyfinRouteStub.reset()
+        JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
+        defer { JellyfinClient.testURLProtocolClasses = [] }
+        let client = JellyfinClient(
+            serverURL: try XCTUnwrap(URL(string: "http://subtitle-auth.local")), accessToken: "secret", userId: "u1"
+        )
+        _ = try? await client.getItem(itemId: "item1")
+        let normal = try XCTUnwrap(
+            JellyfinRouteStub.recorded.last { $0.host == "subtitle-auth.local" }?.headers["Authorization"]
+        )
+
+        let built = await client.subtitleRequest(itemId: "item1", mediaSourceId: "abc", subtitleIndex: 0)
+        let request = try XCTUnwrap(built)
+
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), normal)
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Emby-Token"))
+        let url = try XCTUnwrap(request.url).absoluteString
+        XCTAssertFalse(url.contains("api_key") || url.contains("secret"), url)
+        XCTAssertEqual(
+            PlayerViewModel.engineAuthHeaders(request.allHTTPHeaderFields ?? [:]), ["Authorization": normal],
+            "mpv gets the Authorization header and nothing else"
+        )
+    }
+
     func testNoTrickplayMeansNoTileRequest() async throws {
         let itemWithoutTrickplay = try Self.item(trickplay: nil)
         XCTAssertNil(TrickplayChoice.info(for: itemWithoutTrickplay, mediaSourceId: "abc"))

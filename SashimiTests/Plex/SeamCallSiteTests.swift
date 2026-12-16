@@ -339,7 +339,7 @@ extension SeamCallSiteTests {
             itemId: "i", subtitleIndex: 3, serverID: jellyfin.id, sessionManager: manager
         )
         XCTAssertEqual(jellyfinRequest?.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
-        XCTAssertEqual(jellyfinRequest?.value(forHTTPHeaderField: "X-Emby-Token"), "scoped-tok")
+        XCTAssertEqual(jellyfinRequest?.value(forHTTPHeaderField: "Authorization"), JellyfinClient.authorizationHeader(token: "scoped-tok"))
 
         // Plex, through the production path (the player passes its server
         // id, or nil for the active server): the server's PlexClient builds

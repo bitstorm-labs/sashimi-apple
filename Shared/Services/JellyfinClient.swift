@@ -511,12 +511,12 @@ actor JellyfinClient {
 
     private let deviceId: String
     #if os(tvOS)
-    private let deviceName = "Sashimi tvOS"
+    private static let deviceName = "Sashimi tvOS"
     #else
-    private let deviceName = "Sashimi iOS"
+    private static let deviceName = "Sashimi iOS"
     #endif
-    private let clientName = "Sashimi"
-    private let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+    private static let clientName = "Sashimi"
+    private static let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
 
     // Internal so SubtitleManager can use the same certificate trust config
     let urlSession: URLSession
@@ -539,7 +539,7 @@ actor JellyfinClient {
 
     static let shared = JellyfinClient()
 
-    private static func deviceIdentifier() -> String {
+    nonisolated private static func deviceIdentifier() -> String {
         if let stored = UserDefaults.standard.string(forKey: "deviceId") {
             return stored
         }
@@ -935,13 +935,21 @@ actor JellyfinClient {
     }
 
     private var authorizationHeader: String {
+        Self.authorizationHeader(token: accessToken, deviceId: deviceId)
+    }
+
+    /// The one `Authorization: MediaBrowser …` value every request carries.
+    /// Static so a request built without a client (`subtitleRequest`) sends
+    /// exactly the same header. Jellyfin 12 accepts only this form on
+    /// authorized routes; the legacy `X-Emby-Token` header gets 401.
+    nonisolated static func authorizationHeader(token: String?, deviceId: String? = nil) -> String {
         var parts = [
             "MediaBrowser Client=\"\(clientName)\"",
             "Device=\"\(deviceName)\"",
-            "DeviceId=\"\(deviceId)\"",
+            "DeviceId=\"\(deviceId ?? deviceIdentifier())\"",
             "Version=\"\(clientVersion)\""
         ]
-        if let token = accessToken {
+        if let token {
             parts.append("Token=\"\(token)\"")
         }
         return parts.joined(separator: ", ")
@@ -2018,7 +2026,8 @@ actor JellyfinClient {
             // api_key stays in the URL here on purpose: this URL is handed to
             // AVPlayer, which fetches the stream (and HLS sub-requests) itself
             // and has no supported way to attach auth headers. Everywhere we
-            // control the fetch (URLSession), the token goes in X-Emby-Token.
+            // control the fetch (URLSession), the token goes in the
+            // `Authorization: MediaBrowser …` header (`authorizationHeader`).
             URLQueryItem(name: "api_key", value: accessToken),
             URLQueryItem(name: "DeviceId", value: deviceId)
         ]
@@ -3457,8 +3466,8 @@ enum JellyfinError: LocalizedError {
 extension JellyfinClient {
     /// The request for one sideloaded subtitle track: the VTT stream under
     /// the item itself (Jellyfin ignores the media source here) with the
-    /// token in `X-Emby-Token`, never in the URL. Nil without a server or
-    /// token.
+    /// client's `Authorization` header, never a token in the URL. Nil
+    /// without a server or token.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) -> URLRequest? {
         guard let serverURL, let accessToken else { return nil }
         return Self.subtitleRequest(serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex)
@@ -3471,7 +3480,7 @@ extension JellyfinClient {
         let url = serverURL
             .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
         var request = URLRequest(url: url)
-        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        request.setValue(authorizationHeader(token: accessToken), forHTTPHeaderField: "Authorization")
         return request
     }
 }

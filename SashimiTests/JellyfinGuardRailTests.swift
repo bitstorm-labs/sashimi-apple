@@ -127,7 +127,7 @@ final class JellyfinGuardRailTests: XCTestCase {
         )
         let scoped = try XCTUnwrap(scopedRequest)
         XCTAssertEqual(scoped.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
-        XCTAssertEqual(scoped.value(forHTTPHeaderField: "X-Emby-Token"), "scoped-tok")
+        XCTAssertEqual(scoped.value(forHTTPHeaderField: "Authorization"), JellyfinClient.authorizationHeader(token: "scoped-tok"))
 
         // A saved server with no credential (and not the active one) yields no
         // request: it never borrows another server's token.
@@ -157,7 +157,7 @@ final class JellyfinGuardRailTests: XCTestCase {
         )
         let unscoped = try XCTUnwrap(unscopedRequest)
         XCTAssertEqual(unscoped.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
-        XCTAssertEqual(unscoped.value(forHTTPHeaderField: "X-Emby-Token"), "scoped-tok", "activation mirrors the server's token into the legacy slot")
+        XCTAssertEqual(unscoped.value(forHTTPHeaderField: "Authorization"), JellyfinClient.authorizationHeader(token: "scoped-tok"), "activation mirrors the server's token into the legacy slot")
         XCTAssertFalse(unscoped.url?.absoluteString.contains("tok") ?? true, "the token never goes into the URL")
         BandwidthMeasurementStore.shared.clearMeasurement(for: server.url)
     }
