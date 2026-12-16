@@ -76,6 +76,10 @@ actor PlexClient: MediaServerClient {
     /// The last timeline report sent, for the 10 s throttle.
     var lastTimeline: PlexTimelineMark?
 
+    /// The play the last `getPlaybackInfo` set up, for `getOwnSession` (the
+    /// player's stream info chip). Cleared when that play stops.
+    var currentPlay: PlexCurrentPlay?
+
     #if DEBUG
     /// Records each item's watch state before the first write (debug builds only).
     var progressJournal: PlexProgressJournal = .shared
