@@ -112,7 +112,10 @@ final class MPVPlaybackPathTests: XCTestCase {
         XCTAssertTrue(calls.dropFirst().contains { $0.contains("engine:avFoundation") }, "\(calls)")
         XCTAssertTrue(calls.last?.contains("engine:avFoundation") == true, "\(calls)")
         XCTAssertEqual(madeEngines, 0)
-        XCTAssertNotNil(vm.player)
+        // Not `vm.player`: the stub URL doesn't exist, so AVPlayer fails the
+        // item and recovery tears the player down to rebuild it; whether it
+        // is set at this line is a race (it lost on CI's slower machines).
+        // The requests above already show the play went to AVPlayer.
         XCTAssertNil(vm.engine)
     }
 
