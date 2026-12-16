@@ -258,12 +258,49 @@ final class MPVPlayerViewControllerTests: XCTestCase {
     func testBarTakesFocusRule() {
         typealias Host = MPVPlayerViewController
         for level: MPVControlsState.Level in [.hidden, .bar, .scrubbing(headSeconds: 10)] {
-            XCTAssertTrue(Host.barTakesFocus(level: level, skipPillOwnsFocus: false, rowFocusSettled: false))
-            XCTAssertFalse(Host.barTakesFocus(level: level, skipPillOwnsFocus: true, rowFocusSettled: true))
+            XCTAssertTrue(Host.barTakesFocus(level: level, skipPillOwnsFocus: false, focusIsOnTab: false))
+            XCTAssertFalse(Host.barTakesFocus(level: level, skipPillOwnsFocus: true, focusIsOnTab: true))
         }
-        XCTAssertFalse(Host.barTakesFocus(level: .topRow(open: nil), skipPillOwnsFocus: false, rowFocusSettled: false))
-        XCTAssertTrue(Host.barTakesFocus(level: .topRow(open: nil), skipPillOwnsFocus: false, rowFocusSettled: true))
-        XCTAssertFalse(Host.barTakesFocus(level: .topRow(open: .audio), skipPillOwnsFocus: false, rowFocusSettled: true))
+        // Menu closed a menu with rows: focus is still on its row.
+        XCTAssertFalse(Host.barTakesFocus(level: .topRow(open: nil), skipPillOwnsFocus: false, focusIsOnTab: false))
+        // Info closed, or select on the open tab: focus never left the tab.
+        XCTAssertTrue(Host.barTakesFocus(level: .topRow(open: nil), skipPillOwnsFocus: false, focusIsOnTab: true))
+        // Info open: focus is on its tab, but the bar stays out.
+        XCTAssertFalse(Host.barTakesFocus(level: .topRow(open: .info), skipPillOwnsFocus: false, focusIsOnTab: true))
+    }
+
+    /// Closing Info (no rows, focus stays on its tab) or select on the open
+    /// tab moves no focus: the bar takes a swipe down at once.
+    func testClosingWithFocusOnTheTabFreesTheBar() throws {
+        vm.currentItem = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Dune","Type":"Movie"}"#.utf8))
+        for close in [MPVControlsState.Input.menu, .select] {
+            let host = host()
+            host.loadViewIfNeeded()
+            host.send(.select)
+            host.send(.up)
+            host.topRow.onTabFocus(true)
+            XCTAssertTrue(host.barAnchor.focusAllowed, "focus on a tab, no menu")
+            host.openTab(.info)
+            XCTAssertFalse(host.barAnchor.focusAllowed)
+            if close == .menu { host.send(.menu) } else { host.openTab(.info) }
+            XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+            XCTAssertTrue(host.barAnchor.focusAllowed, "\(close)")
+        }
+    }
+
+    /// Menu from a menu with rows: the bar opens only once the row reports
+    /// focus back on the tab.
+    func testClosingFromAMenuRowWaitsForTheTab() {
+        let host = host()
+        host.loadViewIfNeeded()
+        host.send(.select)
+        host.send(.up)
+        host.openTab(.speed)
+        host.topRow.onTabFocus(false)
+        host.send(.menu)
+        XCTAssertFalse(host.barAnchor.focusAllowed)
+        host.topRow.onTabFocus(true)
+        XCTAssertTrue(host.barAnchor.focusAllowed)
     }
 
     /// Episodes whose season fails to load (or comes back empty) says so

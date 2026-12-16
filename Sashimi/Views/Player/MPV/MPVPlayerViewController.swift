@@ -37,9 +37,9 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     var topRowHost: UIHostingController<MPVTopRow>?
     /// Whether focus was last sent to the top row (vs the bar).
     var rowOwnsFocus = false
-    /// On the top row with no menu open, focus has landed on a tab since the
-    /// row was entered or a menu last closed (`barTakesFocus`).
-    var rowFocusSettled = false
+    /// The row's SwiftUI focus is on a tab (not a menu row, not outside the
+    /// row), as `MPVTopRow` reports it (`barTakesFocus`).
+    var focusIsOnTab = false
     let viewModes: VideoViewModeStore
     let panRecognizer = UIPanGestureRecognizer()
     /// The scrub preview's thumbnails, from the server behind the view model.
@@ -149,11 +149,6 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// the same as pressing down there.
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
-        if case .topRow(open: nil) = controls.level, let row = topRowHost?.view,
-           context.nextFocusedView?.isDescendant(of: row) == true, !rowFocusSettled {
-            rowFocusSettled = true
-            syncFocus()
-        }
         guard context.nextFocusedView === barAnchor, case .topRow(open: nil) = controls.level else { return }
         DispatchQueue.main.async { [weak self] in self?.send(.down) }
     }

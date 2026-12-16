@@ -11,6 +11,14 @@ extension MPVPlayerViewController {
     func installTopRow() {
         topRow.onOpen = { [weak self] tab in self?.openTab(tab) }
         topRow.onChoose = { [weak self] row in Task { await self?.choose(row) } }
+        // Only arriving on a tab re-syncs: focus leaving one is either into
+        // a menu (the open menu already keeps the bar out) or the swipe down
+        // to the bar itself, which must not lose the bar mid-move.
+        topRow.onTabFocus = { [weak self] onTab in
+            guard let self, self.focusIsOnTab != onTab else { return }
+            self.focusIsOnTab = onTab
+            if onTab { self.syncFocus() }
+        }
         let host = UIHostingController(rootView: MPVTopRow(model: topRow))
         host.view.backgroundColor = .clear
         host.view.isUserInteractionEnabled = false
@@ -79,9 +87,8 @@ extension MPVPlayerViewController {
             menuOpen = open != nil
         }
         topRowHost?.view.isUserInteractionEnabled = inRow
-        if !inRow || menuOpen { rowFocusSettled = false }
         barAnchor.focusAllowed = Self.barTakesFocus(
-            level: controls.level, skipPillOwnsFocus: skipPillOwnsFocus, rowFocusSettled: rowFocusSettled
+            level: controls.level, skipPillOwnsFocus: skipPillOwnsFocus, focusIsOnTab: focusIsOnTab
         )
         // The row's own focus engine moves between tabs and rows.
         panRecognizer.isEnabled = !inRow
@@ -96,14 +103,17 @@ extension MPVPlayerViewController {
     }
 
     /// Whether the bar's anchor may take focus. Never under the Skip pill
-    /// or an open menu; on the top row only once focus has settled on a tab
-    /// (`rowFocusSettled`): while a closing menu's panel is removed, UIKit
-    /// could otherwise re-home focus to the bar, which `didUpdateFocus`
-    /// reads as down, so Menu would skip a level.
-    static func barTakesFocus(level: MPVControlsState.Level, skipPillOwnsFocus: Bool, rowFocusSettled: Bool) -> Bool {
+    /// or an open menu; on the top row only while focus is on a tab
+    /// (`focusIsOnTab`, from the row's own focus state). While a closing
+    /// menu's panel is removed focus is still on one of its rows, so UIKit
+    /// can't re-home it to the bar (which `didUpdateFocus` reads as down,
+    /// skipping a level). Closing with focus already on the tab (Info,
+    /// which has no rows, or select on the open tab) moves no focus, and
+    /// the bar is open to a swipe down straight away.
+    static func barTakesFocus(level: MPVControlsState.Level, skipPillOwnsFocus: Bool, focusIsOnTab: Bool) -> Bool {
         if skipPillOwnsFocus { return false }
         guard case .topRow(let open) = level else { return true }
-        return open == nil && rowFocusSettled
+        return open == nil && focusIsOnTab
     }
 
     func publishTopRow() {

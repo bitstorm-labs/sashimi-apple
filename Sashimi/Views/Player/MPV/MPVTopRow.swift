@@ -17,6 +17,8 @@ final class MPVTopRowModel: ObservableObject {
 
     var onOpen: (MPVMenuTab) -> Void = { _ in }
     var onChoose: (MPVMenuRow) -> Void = { _ in }
+    /// Whether focus is now on a tab (false on a menu row or outside the row).
+    var onTabFocus: (Bool) -> Void = { _ in }
 }
 
 /// The top of mockup 1: Info, Audio, Subtitles, Quality, Speed, Zoom,
@@ -76,6 +78,7 @@ struct MPVTopRow: View {
         // Focus moving along the row only remembers the tab; menus open
         // and close on select alone.
         .onChange(of: focus) { _, new in
+            if case .tab = new { model.onTabFocus(true) } else { model.onTabFocus(false) }
             guard case .tab(let tab) = new else { return }
             lastTab = tab
         }
