@@ -21,6 +21,9 @@ final class MPVFallbackTests: XCTestCase {
         engine.emit { $0.time = 2405 }
         engine.emit { $0.failure = .playbackError("decoder died") }
         await waitUntil { vm.player != nil }
+        // Read before any await: the fake's file does not exist, so AVPlayer's
+        // own recovery can replace (and briefly nil) the player meanwhile.
+        let playerAfterFallback = vm.player
 
         // The fallback asks once for AVPlayer without forcing a transcode.
         // (The fake's file does not exist, so AVPlayer's own recovery may
@@ -30,7 +33,7 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertTrue(calls.first?.contains("engine:mpv") == true, "\(calls)")
         XCTAssertTrue(calls.dropFirst().allSatisfy { $0.contains("engine:avFoundation") }, "\(calls)")
         XCTAssertTrue(calls.dropFirst().first?.contains("forceTranscode:false") == true, "\(calls)")
-        XCTAssertNotNil(vm.player)
+        XCTAssertNotNil(playerAfterFallback)
         XCTAssertNil(vm.engine)
         XCTAssertEqual(engine.stopCount, 1)
         XCTAssertEqual(engines.kinds, [.mpv])
