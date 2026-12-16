@@ -36,8 +36,12 @@ extension MPVPlayerViewController {
 
         let skip = SkipButtonViewController()
         // Weak, as on the Apple screen: the pill must not keep the view
-        // model (and with it the engine) alive.
-        skip.onSkip = { [weak viewModel] in viewModel?.skipCurrentSegment() }
+        // model (and with it the engine) alive. The bar follows the skip
+        // now, as it does an arrow's.
+        skip.onSkip = { [weak self] in
+            guard let self, let target = self.viewModel.skipCurrentSegment() else { return }
+            self.noteSeek(to: target)
+        }
         skip.view.frame = view.bounds
         skip.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         skip.view.isHidden = true

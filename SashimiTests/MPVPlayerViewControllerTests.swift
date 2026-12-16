@@ -204,6 +204,107 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         XCTAssertEqual(engine.seeks, [])
     }
 
+    /// Play/Pause is the screen's on the top row and in a menu: it toggles
+    /// playback and leaves the row (and the open menu) where they are.
+    func testPlayPauseOnTheTopRowAndInAMenuToggles() {
+        let host = host()
+        host.send(.select)
+        host.send(.up)
+        XCTAssertTrue(host.takes(.playPause))
+        host.send(.playPause)
+        XCTAssertEqual(engine.pauseCount, 1)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+        host.openTab(.speed)
+        XCTAssertTrue(host.takes(.playPause))
+        engine.emit { $0.isPlaying = false }
+        host.send(.playPause)
+        XCTAssertEqual(engine.playCount, 1)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: .speed))
+    }
+
+    /// Play/Pause mid-scrub (paused) seeks to the head and plays.
+    func testPlayPauseWhileScrubbingCommitsAndResumes() {
+        let host = host()
+        host.send(.select)
+        host.send(.select)
+        XCTAssertEqual(engine.pauseCount, 1)
+        engine.emit { $0.isPlaying = false }
+        host.send(.pan(fraction: 0.5))
+        host.send(.playPause)
+        XCTAssertEqual(engine.seeks, [280])
+        XCTAssertEqual(engine.playCount, 1)
+        XCTAssertEqual(host.controlsLevel, .bar)
+    }
+
+    /// Menu closing a menu keeps the bar from taking focus until focus is
+    /// back on a tab: otherwise UIKit can re-home focus there while the
+    /// panel goes, which reads as down and skips a level.
+    func testClosingAMenuKeepsTheBarUnfocusable() {
+        let host = host()
+        host.loadViewIfNeeded()
+        host.send(.select)
+        XCTAssertTrue(host.barAnchor.focusAllowed)
+        host.send(.up)
+        host.openTab(.speed)
+        XCTAssertFalse(host.barAnchor.focusAllowed)
+        host.send(.menu)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+        XCTAssertFalse(host.barAnchor.focusAllowed)
+        host.send(.menu)
+        XCTAssertEqual(host.controlsLevel, .bar)
+        XCTAssertTrue(host.barAnchor.focusAllowed)
+    }
+
+    func testBarTakesFocusRule() {
+        typealias Host = MPVPlayerViewController
+        for level: MPVControlsState.Level in [.hidden, .bar, .scrubbing(headSeconds: 10)] {
+            XCTAssertTrue(Host.barTakesFocus(level: level, skipPillOwnsFocus: false, rowFocusSettled: false))
+            XCTAssertFalse(Host.barTakesFocus(level: level, skipPillOwnsFocus: true, rowFocusSettled: true))
+        }
+        XCTAssertFalse(Host.barTakesFocus(level: .topRow(open: nil), skipPillOwnsFocus: false, rowFocusSettled: false))
+        XCTAssertTrue(Host.barTakesFocus(level: .topRow(open: nil), skipPillOwnsFocus: false, rowFocusSettled: true))
+        XCTAssertFalse(Host.barTakesFocus(level: .topRow(open: .audio), skipPillOwnsFocus: false, rowFocusSettled: true))
+    }
+
+    /// Episodes whose season fails to load (or comes back empty) says so
+    /// instead of ignoring the select.
+    func testEpisodesThatFailToLoadShowANotice() async throws {
+        let episode = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"""
+            {"Id":"episode-1","Name":"E1","Type":"Episode","SeasonId":"season-1","IndexNumber":1}
+            """#.utf8))
+        for client in [SeasonClient(episodes: [], fails: true), SeasonClient(episodes: [])] {
+            vm = PlayerViewModel(client: JellyfinClient(), navigationClient: client, reporter: ChannelPlaybackReporter())
+            vm.engine = engine
+            vm.currentItem = episode
+            let host = host()
+            host.send(.select)
+            host.send(.up)
+            host.openTab(.episodes)
+            for _ in 0..<200 where vm.playbackNotice == nil {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(vm.playbackNotice, "Couldn't load episodes")
+            XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+        }
+    }
+
+    /// The Skip pill's seek moves the bar at once, and the bar holds it
+    /// while mpv seeks (no time reported).
+    func testSkipPillMovesTheBar() throws {
+        engine.emit { $0.time = 15; $0.duration = 1400 }
+        let host = host()
+        host.loadViewIfNeeded()
+        host.send(.select)
+        vm.currentSegment = MediaSegmentDto(id: "intro", type: .intro, startSeconds: 10, endSeconds: 70)
+        vm.showingSkipButton = true
+        try XCTUnwrap(host.skipVC?.onSkip)()
+        XCTAssertEqual(engine.seeks, [70])
+        XCTAssertEqual(host.transport.position, 70)
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+        host.refresh()
+        XCTAssertEqual(host.transport.position, 70)
+    }
+
     func testAttachedEngineGetsTheActiveViewMode() throws {
         let suite = "MPVPlayerViewControllerTests-\(UUID().uuidString)"
         let store = VideoViewModeStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
@@ -244,11 +345,16 @@ final class MPVPlayerViewControllerTests: XCTestCase {
 
 private actor SeasonClient: PlayerEpisodeNavigationClient {
     let episodes: [BaseItemDto]
-    init(episodes: [BaseItemDto]) { self.episodes = episodes }
+    let fails: Bool
+    init(episodes: [BaseItemDto], fails: Bool = false) {
+        self.episodes = episodes
+        self.fails = fails
+    }
 
     func getPlayerItems(parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int) async throws -> ItemsResponse {
         // Slow enough that the second select lands mid-load.
         try await Task.sleep(for: .milliseconds(50))
+        if fails { throw URLError(.notConnectedToInternet) }
         return ItemsResponse(items: episodes, totalRecordCount: episodes.count)
     }
 }

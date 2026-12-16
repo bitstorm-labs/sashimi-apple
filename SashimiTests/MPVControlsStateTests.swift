@@ -163,6 +163,30 @@ final class MPVControlsStateTests: XCTestCase {
         XCTAssertEqual(s.level, .bar)
     }
 
+    /// Play/Pause works on the top row and under an open menu, which stay.
+    func testPlayPauseTogglesOnTheTopRowAndInAMenu() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.up)
+        XCTAssertEqual(s.handle(.playPause), .togglePlayPause)
+        XCTAssertEqual(s.level, .topRow(open: nil))
+        s.openMenu(.speed)
+        XCTAssertEqual(s.handle(.playPause), .togglePlayPause)
+        XCTAssertEqual(s.level, .topRow(open: .speed))
+    }
+
+    /// Apple TV: Play/Pause mid-scrub commits the head and plays.
+    func testPlayPauseWhileScrubbingCommitsAndResumes() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
+        XCTAssertEqual(s.handle(.playPause), .resume(seekingTo: 780))
+        XCTAssertEqual(s.level, .bar)
+    }
+
+    func testPlayPauseWhileScrubbingWithNoLengthOnlyResumes() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.pan(fraction: 0.5))
+        s.duration = 0
+        XCTAssertEqual(s.handle(.playPause), .resume(seekingTo: nil))
+        XCTAssertEqual(s.level, .bar)
+    }
+
     func testHiddenUpShowsBar() {
         var s = state()
         XCTAssertEqual(s.handle(.up), .none)

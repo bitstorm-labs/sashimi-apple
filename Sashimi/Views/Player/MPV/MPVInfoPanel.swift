@@ -68,9 +68,7 @@ struct MPVInfoContent: Equatable {
              details.dynamicRange),
             (String(localized: "Decoding", comment: "Info panel: hardware or software decode row label"), details.decodePath),
             (String(localized: "Dropped frames", comment: "Info panel: dropped video frames row label"),
-             details.droppedFrames.map(String.init)),
-            (String(localized: "Fallback", comment: "Info panel: why the player fell back to the Apple player"),
-             details.fallbackReason)
+             details.droppedFrames.map(String.init))
         ]
         return candidates.compactMap { label, value in
             guard let value, !value.isEmpty else { return nil }

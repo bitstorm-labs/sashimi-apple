@@ -34,7 +34,15 @@ extension MPVPlayerViewController {
                 await self?.viewModel.loadSeasonEpisodes()
                 // Opens rather than toggles: a second select made while the
                 // season loaded must not close what the first one opens.
-                guard let self, case .topRow = self.controls.level, !self.needsSeasonEpisodes else { return }
+                guard let self, case .topRow = self.controls.level else { return }
+                // A failed or empty load opens nothing; say so rather than
+                // leave the select looking ignored.
+                guard !self.needsSeasonEpisodes else {
+                    return self.viewModel.showPlaybackNotice(String(
+                        localized: "Couldn't load episodes",
+                        comment: "Player notice: the Episodes menu could not load the season's episodes"
+                    ))
+                }
                 self.controls.openMenu(tab)
                 self.afterStateChange()
             }
@@ -60,8 +68,8 @@ extension MPVPlayerViewController {
     }
 
     /// Who may take focus follows the state: the row's hosting view only on
-    /// the top row; the bar everywhere but under an open menu (so down from
-    /// a tab goes into its menu, never past it). Crossing between the bar
+    /// the top row; the bar as `barTakesFocus` says (so down from a tab
+    /// goes into its menu, never past it). Crossing between the bar
     /// and the row moves focus there now.
     func syncFocus() {
         var inRow = false
@@ -71,7 +79,10 @@ extension MPVPlayerViewController {
             menuOpen = open != nil
         }
         topRowHost?.view.isUserInteractionEnabled = inRow
-        barAnchor.focusAllowed = !menuOpen && !skipPillOwnsFocus
+        if !inRow || menuOpen { rowFocusSettled = false }
+        barAnchor.focusAllowed = Self.barTakesFocus(
+            level: controls.level, skipPillOwnsFocus: skipPillOwnsFocus, rowFocusSettled: rowFocusSettled
+        )
         // The row's own focus engine moves between tabs and rows.
         panRecognizer.isEnabled = !inRow
         guard inRow != rowOwnsFocus else { return }
@@ -82,6 +93,17 @@ extension MPVPlayerViewController {
         guard isViewLoaded else { return }
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
+    }
+
+    /// Whether the bar's anchor may take focus. Never under the Skip pill
+    /// or an open menu; on the top row only once focus has settled on a tab
+    /// (`rowFocusSettled`): while a closing menu's panel is removed, UIKit
+    /// could otherwise re-home focus to the bar, which `didUpdateFocus`
+    /// reads as down, so Menu would skip a level.
+    static func barTakesFocus(level: MPVControlsState.Level, skipPillOwnsFocus: Bool, rowFocusSettled: Bool) -> Bool {
+        if skipPillOwnsFocus { return false }
+        guard case .topRow(let open) = level else { return true }
+        return open == nil && rowFocusSettled
     }
 
     func publishTopRow() {

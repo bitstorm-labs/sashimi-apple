@@ -136,7 +136,9 @@ final class MPVOverlayRulesTests: XCTestCase {
         host.send(.up)
         XCTAssertFalse(host.skipPillShows)
         XCTAssertFalse(host.skipPillOwnsFocus)
-        XCTAssertTrue(host.barAnchor.focusAllowed)
+        // The pill gave focus up; the bar takes it again once focus has
+        // settled on a tab (`barTakesFocus`), which needs real focus.
+        XCTAssertFalse(host.barAnchor.focusAllowed)
 
         host.send(.menu)
         XCTAssertTrue(host.skipPillShows)

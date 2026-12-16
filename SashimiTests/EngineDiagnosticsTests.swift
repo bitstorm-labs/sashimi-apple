@@ -103,12 +103,15 @@ final class EngineDiagnosticsTests: XCTestCase {
         XCTAssertFalse(info.rows.contains { $0.label == "Fallback" })
     }
 
-    func testInfoPanelNamesTheFallback() throws {
+    /// After a fallback the Apple screen shows, never this panel: the
+    /// reason stays in the log fields (`testDiagnosticFieldsCarryDecodeDropsAndFallback`), not a row.
+    func testInfoPanelHasNoFallbackRow() throws {
         vm.currentItem = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Dune","Type":"Movie"}"#.utf8))
         vm.engine = nil
         vm.lastEngineFallbackReason = "decoder died"
         let info = try XCTUnwrap(MPVInfoContent.make(viewModel: vm))
-        XCTAssertEqual(info.rows.first { $0.label == "Fallback" }?.value, "decoder died")
+        XCTAssertFalse(info.rows.contains { $0.value == "decoder died" })
+        XCTAssertEqual(vm.streamDetails.fallbackReason, "decoder died")
         XCTAssertNil(info.meta)
     }
 

@@ -244,41 +244,6 @@
         }
       }
     },
-    "Fallback" : {
-      "comment" : "Info panel: why the player fell back to the Apple player",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ausweichlösung"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternativa"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Repli"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "フォールバック"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternativa"
-          }
-        }
-      }
-    },
     "Hardware (%@)" : {
       "comment" : "Info panel: video decoded by a named hardware decoder",
       "localizations" : {
@@ -12902,6 +12867,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível verificar %@"
+          }
+        }
+      }
+    },
+    "Couldn't load episodes" : {
+      "comment" : "Player notice: the Episodes menu could not load the season's episodes",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folgen konnten nicht geladen werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron cargar los episodios"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de charger les épisodes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エピソードを読み込めませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível carregar os episódios"
           }
         }
       }

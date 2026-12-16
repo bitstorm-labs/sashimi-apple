@@ -23,9 +23,10 @@ struct MPVControlsState: Equatable {
     }
 
     /// `skip(by:)` is relative to the playing position, `seek(to:)` absolute.
+    /// `resume(seekingTo:)` plays (if paused) after an optional seek.
     /// (Distinct base names: Swift cannot pattern-match two cases sharing one.)
     enum Effect: Equatable {
-        case none, togglePlayPause, skip(by: Double), seek(to: Double), exit
+        case none, togglePlayPause, skip(by: Double), seek(to: Double), resume(seekingTo: Double?), exit
     }
 
     static let idleHide: TimeInterval = 5
@@ -125,6 +126,10 @@ struct MPVControlsState: Equatable {
             level = .bar
             // The length went away mid-scrub: never commit a seek to 0.
             return duration > 0 ? .seek(to: head) : .none
+        case .playPause:
+            // Apple TV: Play/Pause mid-scrub commits the head and plays.
+            level = .bar
+            return .resume(seekingTo: duration > 0 ? head : nil)
         case .menu:
             level = .bar
             return .none
@@ -139,6 +144,9 @@ struct MPVControlsState: Equatable {
         case .down where open == nil:
             // Focus left the row for the bar; follow it, so idle hides again.
             level = .bar
+        case .playPause:
+            // Play/Pause works from anywhere; the row and its menu stay.
+            return .togglePlayPause
         default:
             break
         }

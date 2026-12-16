@@ -37,6 +37,9 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     var topRowHost: UIHostingController<MPVTopRow>?
     /// Whether focus was last sent to the top row (vs the bar).
     var rowOwnsFocus = false
+    /// On the top row with no menu open, focus has landed on a tab since the
+    /// row was entered or a menu last closed (`barTakesFocus`).
+    var rowFocusSettled = false
     let viewModes: VideoViewModeStore
     let panRecognizer = UIPanGestureRecognizer()
     /// The scrub preview's thumbnails, from the server behind the view model.
@@ -146,6 +149,11 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// the same as pressing down there.
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        if case .topRow(open: nil) = controls.level, let row = topRowHost?.view,
+           context.nextFocusedView?.isDescendant(of: row) == true, !rowFocusSettled {
+            rowFocusSettled = true
+            syncFocus()
+        }
         guard context.nextFocusedView === barAnchor, case .topRow(open: nil) = controls.level else { return }
         DispatchQueue.main.async { [weak self] in self?.send(.down) }
     }
@@ -228,6 +236,9 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
             seek(to: base + delta)
         case .seek(to: let target):
             seek(to: target)
+        case .resume(seekingTo: let target):
+            if let target { seek(to: target) }
+            if viewModel.playbackIsPaused() == true { viewModel.resumePlayback() }
         case .exit:
             exitOnce()
         }
@@ -346,16 +357,6 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// unhandled Menu would close the cover a second way).
     private var forwarded = Set<UIPress>()
 
-    /// On the top row the focus engine and the row's buttons own the arrows
-    /// and select; this screen keeps Menu (one level back) and down from a
-    /// tab with no menu open (back to the bar).
-    private func takes(_ input: MPVControlsState.Input) -> Bool {
-        // Select on the focused Skip pill is the pill's own (its button).
-        if input == .select, skipPillOwnsFocus { return false }
-        guard case .topRow(let open) = controls.level else { return true }
-        return input == .menu || (input == .down && open == nil)
-    }
-
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var rest = Set<UIPress>()
         for press in presses {
@@ -384,6 +385,29 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         let rest = presses.intersection(forwarded)
         forwarded.subtract(presses)
         if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
+    }
+}
+
+// Same file: these read the controller's private seek and pan state.
+extension MPVPlayerViewController {
+    /// On the top row the focus engine and the row's buttons own the arrows
+    /// and select; this screen keeps Menu (one level back), Play/Pause
+    /// (toggles playback, menus stay) and down from a tab with no menu open
+    /// (back to the bar).
+    func takes(_ input: MPVControlsState.Input) -> Bool {
+        // Select on the focused Skip pill is the pill's own (its button).
+        if input == .select, skipPillOwnsFocus { return false }
+        guard case .topRow(let open) = controls.level else { return true }
+        return input == .menu || input == .playPause || (input == .down && open == nil)
+    }
+
+    /// A seek made elsewhere (the Skip pill): the bar and the next skip
+    /// build on its target until the engine reports a time again.
+    func noteSeek(to target: Double) {
+        guard target.isFinite else { return }
+        pendingSeekTarget = target
+        controls.position = target
+        if controls.level != .hidden { publish() }
     }
 
     /// Horizontal movement scrubs, fed as deltas of the view's width; a
