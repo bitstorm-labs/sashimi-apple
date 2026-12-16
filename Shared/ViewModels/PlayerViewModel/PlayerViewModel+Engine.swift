@@ -134,6 +134,10 @@ extension PlayerViewModel {
             subtitlesOff: engineSubtitlesOff
         )
         engine.play()
+        // The menus from the source right away (a transcode's never change);
+        // a direct play's ticks follow once the engine lists its tracks
+        // (`engineTracksListed`).
+        loadAllTracks()
         return true
     }
 
