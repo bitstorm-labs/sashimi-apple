@@ -119,4 +119,67 @@ final class MPVSubtitleRequestTests: XCTestCase {
 
         XCTAssertEqual(engine.selectedSubtitle.last, .some(1))
     }
+
+    /// The transcode came without a WebVTT rendition: once mpv lists its
+    /// tracks (audio only), the pick fails visibly instead of staying ticked.
+    func testPlexInStreamPickFailsWhenTheTranscodeHasNoRendition() async throws {
+        let play = try await MPVTrackPlay.start(kind: .plex, transcode: true, streams: Self.plexStreams, arrive: nil)
+        let (vm, engine) = (play.vm, play.engine)
+        let before = await play.playbackInfoCalls().count
+
+        vm.selectSubtitleTrack(try XCTUnwrap(vm.subtitleTracks.first { $0.index == 4419 }))
+        await waitForCondition("the rebuild") { await play.playbackInfoCalls().count > before }
+        await waitForCondition("the rebuild to finish") { !vm.transitionState.isTransitioning }
+        XCTAssertEqual(vm.selectedSubtitleTrackId, "4419")
+
+        engine.emit { $0.audioTracks = [MPVTrackPlay.track(1, .audio, ff: 0)] }
+
+        XCTAssertEqual(vm.selectedSubtitleTrackId, "off")
+        XCTAssertNotNil(vm.playbackNotice)
+        XCTAssertTrue(engine.selectedSubtitle.allSatisfy { $0 == nil }, "\(engine.selectedSubtitle)")
+    }
+
+    /// A request that may direct play and comes back a transcode asks only
+    /// once when no in-stream subtitle is wanted.
+    func testTranscodeWithoutASubtitleAsksOnce() async throws {
+        let play = try await MPVTrackPlay.start(transcode: true, arrive: nil)
+        let calls = await play.playbackInfoCalls()
+        XCTAssertEqual(calls.count, 1, "\(calls)")
+    }
+
+    /// An external text pick is drawn by the overlay, never carried by the
+    /// stream: one request.
+    func testTranscodeWithExternalTextPickAsksOnce() async throws {
+        let play = try await MPVTrackPlay.start(transcode: true, arrive: nil) { vm in
+            vm.sessionSubtitlePreference = .init(language: "eng", displayTitle: "English SDH", isExternal: true)
+        }
+        let calls = await play.playbackInfoCalls()
+        XCTAssertEqual(calls.count, 1, "\(calls)")
+        XCTAssertTrue(calls.first?.contains("subtitleStreamIndex:-1") == true, "\(calls)")
+    }
+
+    /// Plex: Settings' preferred embedded text on a transcode is asked for
+    /// (it can only travel in the stream) and selected once mpv lists it.
+    func testPlexTranscodeCarriesThePreferredEmbeddedText() async throws {
+        setTrackSettings(subtitlesEnabled: true, subtitleLanguage: "eng")
+        let play = try await MPVTrackPlay.start(kind: .plex, transcode: true, streams: Self.plexStreams, arrive: nil)
+        let (vm, engine) = (play.vm, play.engine)
+
+        let calls = await play.playbackInfoCalls()
+        XCTAssertTrue(calls.first?.contains("subtitleStreamIndex:-1") == true, "\(calls)")
+        XCTAssertTrue(calls.last?.contains("subtitleStreamIndex:4419") == true, "\(calls)")
+        XCTAssertEqual(vm.selectedSubtitleTrackId, "4419")
+
+        engine.emit {
+            $0.audioTracks = [MPVTrackPlay.track(1, .audio, ff: 0)]
+            $0.subtitleTracks = [MPVTrackPlay.track(1, .subtitle, ff: 2)]
+        }
+        XCTAssertEqual(engine.selectedSubtitle.last, .some(1))
+    }
+
+    private static let plexStreams = #"""
+        {"Type":"Video","Index":4410,"VideoRangeType":"SDR"},
+        {"Type":"Audio","Index":4411,"Language":"eng","Codec":"ac3"},
+        {"Type":"Subtitle","Index":4419,"Codec":"srt","Language":"eng","DisplayTitle":"English SRT"}
+        """#
 }

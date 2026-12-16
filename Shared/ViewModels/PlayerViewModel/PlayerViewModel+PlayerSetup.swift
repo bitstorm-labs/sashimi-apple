@@ -381,11 +381,6 @@ extension PlayerViewModel {
         #endif
     }
 
-    /// The audio and subtitle streams this session wants from the server,
-    /// resolved against `streams` (#590, #595).
-    /// The tracks the stream really carries. A server that reports what it
-    /// applied (Plex, whose track pick can be refused) wins over the
-    /// request; Jellyfin always honours the request, so it stands.
     /// The track request to send again when the response's source resolves
     /// the viewer's choice differently from what was sent; nil otherwise.
     private func resolvedTrackRetry(
@@ -405,6 +400,9 @@ extension PlayerViewModel {
         return needsRetry ? resolved : nil
     }
 
+    /// The tracks the stream really carries. A server that reports what it
+    /// applied (Plex, whose track pick can be refused) wins over the
+    /// request; Jellyfin always honours the request, so it stands.
     static func appliedTracks(requested: StreamTrackRequest, source: MediaSourceInfo) -> StreamTrackRequest {
         guard let subtitle = source.appliedSubtitleStreamIndex else { return requested }
         var applied = requested
@@ -413,6 +411,8 @@ extension PlayerViewModel {
         return applied
     }
 
+    /// The audio and subtitle streams this session wants from the server,
+    /// resolved against `streams` (#590, #595).
     func trackRequest(mediaSourceId: String, streams: [MediaStream], source: MediaSourceInfo? = nil) -> StreamTrackRequest {
         var request = PlaybackSelection.streamTrackRequest(
             mediaSourceId: mediaSourceId,

@@ -218,14 +218,19 @@ extension PlayerViewModel {
     /// the rendition in the track's language, else the only one. None that
     /// fits is said, as on AVPlayer.
     func applyEngineInStreamSubtitle(_ state: PlaybackEngineState) {
-        guard let track = engineInStreamSubtitle, !state.subtitleTracks.isEmpty else { return }
+        // Waits for the track list itself; a list with no subtitle track
+        // means the transcode carries no rendition, which fails below.
+        guard let track = engineInStreamSubtitle,
+              !(state.audioTracks.isEmpty && state.subtitleTracks.isEmpty) else { return }
         engineInStreamSubtitle = nil
         guard selectedSubtitleTrackId == track.id else { return }
         let tracks = state.subtitleTracks
         let match = tracks.first { PlaybackSelection.languagesMatch($0.language, track.languageCode) }
             ?? (tracks.count == 1 ? tracks.first : nil)
         guard let match else {
-            failInStreamSubtitle(track, reason: "no-matching-engine-rendition", options: tracks.count)
+            failInStreamSubtitle(
+                track, reason: tracks.isEmpty ? "no-engine-rendition" : "no-matching-engine-rendition", options: tracks.count
+            )
             return
         }
         engine?.select(subtitleTrackID: match.id)
