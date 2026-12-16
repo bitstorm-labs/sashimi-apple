@@ -86,6 +86,14 @@ final class MPVControlsStateTests: XCTestCase {
         _ = s.handle(.menu); XCTAssertEqual(s.level, .bar)
     }
 
+    func testPickingARowClosesTheMenuOnly() {
+        var s = state(); _ = s.handle(.select); _ = s.handle(.up)
+        s.openMenu(.speed)
+        s.closeMenu(); XCTAssertEqual(s.level, .topRow(open: nil))
+        s.closeMenu(); XCTAssertEqual(s.level, .topRow(open: nil))
+        _ = s.handle(.down); s.closeMenu(); XCTAssertEqual(s.level, .bar)
+    }
+
     func testStationsOwnPressesWhileHidden() {
         for input in [MPVControlsState.Input.up, .down, .left, .right, .playPause, .select] {
             var s = state(); s.stationsActive = true

@@ -83,6 +83,12 @@ final class MPVEngine: PlaybackEngine {
         core.command(["sub-add", url.absoluteString, select ? "select" : "auto", title ?? "", language ?? ""])
     }
 
+    func apply(viewMode: VideoViewMode) {
+        for (name, value) in MPVViewModeOptions.properties(for: viewMode) {
+            core.setProperty(name, value)
+        }
+    }
+
     func stop() {
         guard !isStopped else { return }
         isStopped = true

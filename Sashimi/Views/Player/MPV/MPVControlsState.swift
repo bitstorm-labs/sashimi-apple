@@ -60,6 +60,12 @@ struct MPVControlsState: Equatable {
         level = .topRow(open: tab)
     }
 
+    /// A menu row was picked: the menu closes, focus is back on its tab.
+    mutating func closeMenu() {
+        guard case .topRow(let open) = level, open != nil else { return }
+        level = .topRow(open: nil)
+    }
+
     private mutating func handleHidden(_ input: Input) -> Effect {
         if input == .menu { return .exit }
         if stationsActive { return .none }

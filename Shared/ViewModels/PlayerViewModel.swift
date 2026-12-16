@@ -207,6 +207,10 @@ final class PlayerViewModel: ObservableObject {
     /// The full-screen Up Next card for the episode that just ended (nil
     /// while playing). See `PlayerViewModel+UpNext`.
     @Published var episodeUpNext: EpisodeUpNext?
+    /// The playing episode's season, in order, for the mpv Episodes menu.
+    /// Filled by `loadSeasonEpisodes()` (in `+EpisodeNavigation`, which is
+    /// why the setter is not private).
+    @Published var seasonEpisodes: [BaseItemDto] = []
     /// Items that played to their end in this presentation, in order, each
     /// once. Downloads act on it (Delete after watching) once the player goes.
     @Published var finishedItemIDs: [String] = []

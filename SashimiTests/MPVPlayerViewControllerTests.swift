@@ -141,4 +141,66 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         host.send(.menu)
         XCTAssertEqual(dismissals, 1)
     }
+
+    // MARK: - Top row
+
+    func testUpShowsTheTopRowAndMenuStepsBack() {
+        let host = host()
+        host.send(.select)
+        XCTAssertTrue(host.topRow.isVisible)
+        XCTAssertFalse(host.topRow.isActive)
+        host.send(.up)
+        XCTAssertTrue(host.topRow.isActive)
+        host.openTab(.speed)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: .speed))
+        XCTAssertEqual(host.topRow.rows.map(\.id), ["0.5", "0.75", "1", "1.25", "1.5", "2"])
+        host.send(.menu)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+        XCTAssertTrue(host.topRow.rows.isEmpty)
+        host.send(.menu)
+        XCTAssertEqual(host.controlsLevel, .bar)
+        XCTAssertFalse(host.topRow.isActive)
+        XCTAssertEqual(dismissals, 0)
+    }
+
+    func testPickingARowClosesTheMenuAndApplies() async throws {
+        let host = host()
+        host.send(.select)
+        host.send(.up)
+        host.openTab(.speed)
+        let row = try XCTUnwrap(host.topRow.rows.first { $0.id == "1.5" })
+        await host.choose(row)
+        XCTAssertEqual(engine.rate, 1.5)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+    }
+
+    /// Info lists nothing yet: picking it opens no empty panel.
+    func testTabWithNoRowsOpensNothing() {
+        let host = host()
+        host.send(.select)
+        host.send(.up)
+        host.openTab(.info)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: nil))
+    }
+
+    /// Arrows on the top row move focus between tabs; they must not skip.
+    func testArrowsOnTheTopRowDoNotSkip() {
+        let host = host()
+        host.send(.select)
+        host.send(.up)
+        host.openTab(.speed)
+        host.send(.down)
+        XCTAssertEqual(host.controlsLevel, .topRow(open: .speed))
+        XCTAssertEqual(engine.seeks, [])
+    }
+
+    func testAttachedEngineGetsTheActiveViewMode() throws {
+        let suite = "MPVPlayerViewControllerTests-\(UUID().uuidString)"
+        let store = VideoViewModeStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        store.choose(.stretch)
+        let host = MPVPlayerViewController(viewModel: vm, onDismiss: {}, viewModes: store)
+        host.show(engine: engine, subtitles: vm.subtitleManager)
+        XCTAssertEqual(engine.viewModes, [.stretch])
+    }
 }

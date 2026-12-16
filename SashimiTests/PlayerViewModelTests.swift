@@ -28,7 +28,9 @@ final class PlayerViewModelTests: XCTestCase {
 
     func testQualityOptionAllCases() {
         let allCases = QualityOption.allCases
-        XCTAssertEqual(allCases.count, 7)
+        // Seven Apple-menu tiers plus mpv's Original.
+        XCTAssertEqual(allCases.count, 8)
+        XCTAssertTrue(allCases.contains(.original))
         XCTAssertTrue(allCases.contains(.auto))
         XCTAssertTrue(allCases.contains(.quality1080p))
         XCTAssertTrue(allCases.contains(.quality720p))

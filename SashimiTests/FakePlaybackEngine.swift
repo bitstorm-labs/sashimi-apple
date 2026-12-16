@@ -25,6 +25,7 @@ import UIKit
     private(set) var selectedAudio: [Int?] = []
     private(set) var selectedSubtitle: [Int?] = []
     private(set) var externalSubtitles: [URL] = []
+    private(set) var viewModes: [VideoViewMode] = []
 
     init(kind: PlaybackEngineKind = .mpv) { self.kind = kind }
 
@@ -46,5 +47,6 @@ import UIKit
     func addExternalSubtitle(url: URL, title: String?, language: String?, select: Bool) {
         externalSubtitles.append(url)
     }
+    func apply(viewMode: VideoViewMode) { viewModes.append(viewMode) }
     func stop() { stopCount += 1 }
 }

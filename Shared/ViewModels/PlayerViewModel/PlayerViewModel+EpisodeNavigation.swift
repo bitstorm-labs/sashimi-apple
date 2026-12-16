@@ -111,6 +111,27 @@ extension PlayerViewModel {
         ])
     }
 
+    /// Fills `seasonEpisodes` with the playing episode's season (the same
+    /// query as Next and Previous use). Empty for a non-episode, offline,
+    /// or when the request fails; a result for an item no longer playing is
+    /// dropped.
+    func loadSeasonEpisodes() async {
+        guard let item = currentItem, item.type == .episode, !isOfflinePlayback,
+              let seasonId = item.seasonId else {
+            seasonEpisodes = []
+            return
+        }
+        do {
+            let episodes = try await episodes(in: seasonId)
+            guard currentItem?.id == item.id else { return }
+            seasonEpisodes = episodes
+        } catch {
+            guard currentItem?.id == item.id, !(error is CancellationError) else { return }
+            logger.warning("Season episodes failed to load: \(error.localizedDescription, privacy: .public)")
+            seasonEpisodes = []
+        }
+    }
+
     private static func episode(after index: Int, in episodes: [BaseItemDto]) -> BaseItemDto? {
         episodes.first {
             guard let candidate = $0.indexNumber else { return false }

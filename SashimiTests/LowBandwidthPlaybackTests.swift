@@ -166,4 +166,59 @@ final class LowBandwidthPlaybackTests: XCTestCase {
         XCTAssertNotNil(viewModel.playbackNotice)
         viewModel.clearPlaybackNotice()
     }
+
+    // MARK: - Original (mpv)
+
+    /// "Original" on mpv: the file as it is. No cap (not even Settings'),
+    /// direct play forced, and no Auto constrained retry, even on a remote
+    /// link that would make Auto ask again for a lighter stream.
+    @MainActor
+    func testOriginalForcesDirectPlayWithNoCap() async throws {
+        let calls = try await originalPlaybackInfoCalls(settingsCap: 8_000_000)
+        XCTAssertEqual(calls.count, 1, "\(calls)")
+        XCTAssertTrue(calls.allSatisfy { $0.contains("forceDirectPlay:true") }, "\(calls)")
+        XCTAssertTrue(calls.allSatisfy { $0.contains("maxBitrate:nil") && $0.contains("maxWidth:nil") }, "\(calls)")
+    }
+
+    /// With no Settings cap, Auto would re-ask this 60 Mbps source at a
+    /// lighter 1080p over the 10 Mbps Wi-Fi link; Original must not.
+    @MainActor
+    func testOriginalSkipsAutosConstrainedRetry() async throws {
+        let calls = try await originalPlaybackInfoCalls(settingsCap: 0)
+        XCTAssertEqual(calls.count, 1, "\(calls)")
+        XCTAssertTrue(calls.allSatisfy { $0.contains("maxBitrate:nil") && $0.contains("forceDirectPlay:true") }, "\(calls)")
+    }
+
+    @MainActor
+    private func originalPlaybackInfoCalls(settingsCap: Int) async throws -> [String] {
+        let savedCap = PlaybackSettings.shared.maxBitrate
+        PlaybackSettings.shared.maxBitrate = settingsCap
+        defer { PlaybackSettings.shared.maxBitrate = savedCap }
+        let source = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
+            {"Id":"movie-1","Container":"mkv","Bitrate":60000000,"SupportsDirectPlay":true,
+             "TranscodingUrl":"/videos/movie-1/master.m3u8","MediaStreams":[
+             {"Type":"Video","Index":0,"Width":3840,"VideoRangeType":"SDR"},
+             {"Type":"Audio","Index":1,"Language":"eng","IsDefault":true}]}
+            """#.utf8))
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"""
+            {"Id":"movie-1","Name":"m","Type":"Movie","MediaStreams":[
+             {"Type":"Video","Index":0,"Width":3840,"VideoRangeType":"SDR"},
+             {"Type":"Audio","Index":1,"Language":"eng","IsDefault":true}]}
+            """#.utf8))
+        let fake = FakeMediaServerClient(kind: .jellyfin)
+        await fake.configure {
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "s")
+            $0.bandwidth = JellyfinClient.BandwidthStatus(
+                measuredBitrate: 10_000_000, cap: 10_000_000, isLocalServer: false, isWired: false
+            )
+        }
+        let viewModel = PlayerViewModel(client: fake, reporter: ChannelPlaybackReporter())
+        viewModel.selectedQuality = .original
+
+        try? await viewModel.setupPlayer(for: item)
+
+        XCTAssertNil(viewModel.activeBitrateCap)
+        XCTAssertEqual(viewModel.qualityStatusLabel, "Original")
+        return await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+    }
 }

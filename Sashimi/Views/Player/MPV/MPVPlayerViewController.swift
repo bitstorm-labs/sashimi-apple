@@ -14,7 +14,7 @@ import UIKit
 /// A retry on mpv swaps in a new engine instance, so the host re-attaches
 /// whenever the engine's identity changes, not only when it first appears.
 final class MPVPlayerViewController: UIViewController {
-    private let viewModel: PlayerViewModel
+    let viewModel: PlayerViewModel
     var onDismiss: () -> Void
     var onReadyForDisplay: (Bool) -> Void = { _ in }
 
@@ -23,12 +23,20 @@ final class MPVPlayerViewController: UIViewController {
     private var subtitleHost: UIHostingController<SubtitleOverlay>?
     /// The screen's one focusable view, holding the bar. Presses reach this
     /// controller up the responder chain from it.
-    private let barAnchor = FocusableView()
+    let barAnchor = FocusableView()
     private weak var attachedEngine: (any PlaybackEngine)?
     private var firstFrameCancellable: AnyCancellable?
 
-    private var controls = MPVControlsState(duration: 0, position: 0)
+    /// The extensions (`+TopRow`) open and close menus on it.
+    var controls = MPVControlsState(duration: 0, position: 0)
     let transport = MPVTransportModel()
+    /// The top row and its open menu (mockups 1 and 3).
+    let topRow = MPVTopRowModel()
+    var topRowHost: UIHostingController<MPVTopRow>?
+    /// Whether focus was last sent to the top row (vs the bar).
+    var rowOwnsFocus = false
+    let viewModes: VideoViewModeStore
+    let panRecognizer = UIPanGestureRecognizer()
     /// The scrub preview's thumbnails, from the server behind the view model.
     let trickplay: MPVTrickplayLoader
     /// The trickplay resolution picked for an item and source, so the 0.5 s
@@ -54,8 +62,10 @@ final class MPVPlayerViewController: UIViewController {
     private static let swipeThreshold: CGFloat = 80
 
     init(viewModel: PlayerViewModel, onDismiss: @escaping () -> Void,
-         idleDelay: Duration = .seconds(MPVControlsState.idleHide)) {
+         idleDelay: Duration = .seconds(MPVControlsState.idleHide),
+         viewModes: VideoViewModeStore = .shared) {
         self.viewModel = viewModel
+        self.viewModes = viewModes
         self.onDismiss = onDismiss
         self.idleDelay = idleDelay
         trickplay = MPVTrickplayLoader(client: viewModel.client)
@@ -86,8 +96,10 @@ final class MPVPlayerViewController: UIViewController {
         addChild(bar)
         barAnchor.addSubview(bar.view)
         bar.didMove(toParent: self)
+        installTopRow()
 
-        view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
+        panRecognizer.addTarget(self, action: #selector(handlePan(_:)))
+        view.addGestureRecognizer(panRecognizer)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -103,8 +115,20 @@ final class MPVPlayerViewController: UIViewController {
         idleTask?.cancel()
     }
 
-    /// Default focus is the transport bar (the top row joins in a later task).
-    override var preferredFocusEnvironments: [UIFocusEnvironment] { [barAnchor] }
+    /// Default focus is the transport bar; the top row while the state is there.
+    override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if rowOwnsFocus, let topRowHost { return [topRowHost] }
+        return [barAnchor]
+    }
+
+    /// Keeps the state in step with real focus: focus that reached the bar
+    /// from the top row (a swipe down; only possible with no menu open) is
+    /// the same as pressing down there.
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        guard context.nextFocusedView === barAnchor, case .topRow(open: nil) = controls.level else { return }
+        DispatchQueue.main.async { [weak self] in self?.send(.down) }
+    }
 
     func show(engine: (any PlaybackEngine)?, subtitles: SubtitleManager) {
         loadViewIfNeeded()
@@ -116,6 +140,7 @@ final class MPVPlayerViewController: UIViewController {
         attachedEngine = engine
         pendingSeekTarget = nil
         engine.attach(to: videoContainer)
+        engine.apply(viewMode: viewModes.activeMode)
         // Delivered on the next turn of the main queue: the publisher emits
         // on subscribe, inside SwiftUI's update, where state must not change.
         firstFrameCancellable = engine.statePublisher
@@ -152,12 +177,17 @@ final class MPVPlayerViewController: UIViewController {
         syncFromViewModel()
         let effect = controls.handle(input)
         perform(effect)
-        publish()
-        restartIdle()
+        afterStateChange()
         if !wasVisible, controls.level != .hidden, isViewLoaded {
             setNeedsFocusUpdate()
             updateFocusIfNeeded()
         }
+    }
+
+    func afterStateChange() {
+        publish()
+        restartIdle()
+        syncFocus()
     }
 
     private func perform(_ effect: MPVControlsState.Effect) {
@@ -238,7 +268,7 @@ final class MPVPlayerViewController: UIViewController {
         }
     }
 
-    private func publish() {
+    func publish() {
         assign(\.level, controls.level)
         assign(\.position, controls.position)
         assign(\.duration, controls.duration)
@@ -247,6 +277,7 @@ final class MPVPlayerViewController: UIViewController {
         assign(\.item, viewModel.currentItem)
         assign(\.use24Hour, PlaybackSettings.shared.use24HourTime)
         transport.now = Date()
+        publishTopRow()
         if case .scrubbing(let head) = controls.level {
             isPreviewing = true
             updatePreview(head: head)
@@ -288,33 +319,48 @@ final class MPVPlayerViewController: UIViewController {
         }
     }
 
-    /// Presses this screen handles, so none of them also reaches the
-    /// presentation (an unhandled Menu would close the cover a second way).
-    private func unhandled(_ presses: Set<UIPress>) -> Set<UIPress> {
-        presses.filter { Self.input(for: $0.type) == nil }
+    /// Presses go to `send` unless the top row owns them (`takes`); those,
+    /// and buttons this screen has no input for, continue up the chain, and
+    /// so do their later phases, so a forwarded press is never left half
+    /// delivered. Nothing handled here also reaches the presentation (an
+    /// unhandled Menu would close the cover a second way).
+    private var forwarded = Set<UIPress>()
+
+    /// On the top row the focus engine and the row's buttons own the arrows
+    /// and select; this screen keeps Menu (one level back) and down from a
+    /// tab with no menu open (back to the bar).
+    private func takes(_ input: MPVControlsState.Input) -> Bool {
+        guard case .topRow(let open) = controls.level else { return true }
+        return input == .menu || (input == .down && open == nil)
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        var rest = Set<UIPress>()
         for press in presses {
-            guard let input = Self.input(for: press.type) else { continue }
+            guard let input = Self.input(for: press.type), takes(input) else {
+                rest.insert(press)
+                continue
+            }
             send(input)
         }
-        let rest = unhandled(presses)
+        forwarded.formUnion(rest)
         if !rest.isEmpty { super.pressesBegan(rest, with: event) }
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let rest = unhandled(presses)
+        let rest = presses.intersection(forwarded)
+        forwarded.subtract(presses)
         if !rest.isEmpty { super.pressesEnded(rest, with: event) }
     }
 
     override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let rest = unhandled(presses)
+        let rest = presses.intersection(forwarded)
         if !rest.isEmpty { super.pressesChanged(rest, with: event) }
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let rest = unhandled(presses)
+        let rest = presses.intersection(forwarded)
+        forwarded.subtract(presses)
         if !rest.isEmpty { super.pressesCancelled(rest, with: event) }
     }
 
@@ -347,6 +393,7 @@ final class MPVPlayerViewController: UIViewController {
 
 /// Focusable so the remote's presses are delivered to it (and up the
 /// responder chain to the controller) rather than nowhere.
-private final class FocusableView: UIView {
-    override var canBecomeFocused: Bool { true }
+final class FocusableView: UIView {
+    var focusAllowed = true
+    override var canBecomeFocused: Bool { focusAllowed }
 }

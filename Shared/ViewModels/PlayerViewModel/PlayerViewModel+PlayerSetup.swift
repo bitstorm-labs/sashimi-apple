@@ -20,10 +20,16 @@ extension PlayerViewModel {
         // Bitrate precedence: explicit override (quality menu change) →
         // session quality selection → global Settings cap. QualityOption.auto
         // has a nil bitrate, so "Auto" defers to Settings, where 0 = no cap.
-        let effectiveBitrate = PlaybackSelection.effectiveMaxBitrate(
+        // "Original" (mpv's Quality menu) is the file as it is: no cap at
+        // all, not even Settings', direct play forced, and none of Auto's
+        // bandwidth wait or constrained retry. An explicit override (a
+        // recovery step-down) still wins.
+        let playsOriginal = maxBitrate == nil && maxWidth == nil && selectedQuality == .original
+        let effectiveBitrate = playsOriginal ? nil : PlaybackSelection.effectiveMaxBitrate(
             sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
             settingsMaxBitrate: playbackSettings.maxBitrate
         )
+        let forcesDirectPlay = playbackSettings.forceDirectPlay || playsOriginal
         // The session tier's width travels with its bitrate (the next episode
         // after a pick or a step-down loads through here with no explicit
         // width; the two 720p/480p tiers differ only in bitrate, so a width
@@ -38,7 +44,8 @@ extension PlayerViewModel {
         // renegotiation) is Jellyfin-only. On Plex, Auto sends no cap and
         // Plex's own decision call picks the stream.
         let adaptiveQuality = client.capabilities.adaptiveQuality
-        if effectiveBitrate == nil, adaptiveQuality {
+        let autoCapApplies = adaptiveQuality && !playsOriginal
+        if effectiveBitrate == nil, autoCapApplies {
             // Auto on a remote server whose probe hasn't landed: wait briefly
             // rather than lock the session to the unmeasured default. A later
             // item or quality change reads the measured cap either way.
@@ -51,16 +58,16 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("itemType", item.type?.rawValue),
             PlayerDiagnostics.field("requestedBitrate", effectiveBitrate),
             // Plex has no Auto cap: its (0) bandwidth cap is never in force.
-            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)),
+            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)),
             PlayerDiagnostics.field(
-                "capSource", effectiveBitrate != nil ? "explicit" : (adaptiveQuality ? bandwidth.capSource : "none")
+                "capSource", effectiveBitrate != nil ? "explicit" : (autoCapApplies ? bandwidth.capSource : "none")
             ),
             PlayerDiagnostics.field("measuredBitrate", bandwidth.measuredBitrate),
             PlayerDiagnostics.field("localServer", bandwidth.isLocalServer),
             PlayerDiagnostics.field("sustainedBitrate", bandwidth.sustainedBitrate),
             PlayerDiagnostics.field("maxWidth", maxWidth),
             PlayerDiagnostics.field("forceTranscode", forceTranscode),
-            PlayerDiagnostics.field("forceDirectPlay", playbackSettings.forceDirectPlay),
+            PlayerDiagnostics.field("forceDirectPlay", forcesDirectPlay),
             // Video stream-copy is normally allowed (see getPlaybackInfo): the
             // Apple TV decodes the source codec natively, so the server remuxes
             // + copies rather than re-encodes. False only on the second
@@ -92,7 +99,7 @@ extension PlayerViewModel {
                 maxWidth: maxWidth,
                 // A burn-in is a transcode by definition, so it beats Force
                 // Direct Play the same way an explicit quality pick does.
-                forceDirectPlay: playbackSettings.forceDirectPlay && !tracks.carriesSubtitleInStream,
+                forceDirectPlay: forcesDirectPlay && !tracks.carriesSubtitleInStream,
                 forceTranscode: forceTranscode,
                 allowVideoStreamCopy: allowVideoStreamCopy,
                 allowAudioStreamCopy: audioStreamCopyAllowed,
@@ -148,7 +155,7 @@ extension PlayerViewModel {
         // (no transcodingUrl, or cap >= source), so a wired/fast client keeps
         // native 4K; explicit quality picks and forceTranscode are untouched.
         var requestedBitrateCap: Int?
-        if adaptiveQuality, effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
+        if autoCapApplies, effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
            let source = playbackInfo.mediaSources?.first,
            source.transcodingUrl?.isEmpty == false,
            let override = PlaybackSelection.constrainedAutoOverride(
@@ -178,8 +185,8 @@ extension PlayerViewModel {
         }
 
         // Plex reports no Auto cap (0): its Auto stream is uncapped (nil).
-        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)
-        activeCapIsUnmeasuredDefault = adaptiveQuality && effectiveBitrate == nil && !bandwidth.isMeasured
+        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)
+        activeCapIsUnmeasuredDefault = autoCapApplies && effectiveBitrate == nil && !bandwidth.isMeasured
 
         guard let mediaSource = playbackInfo.mediaSources?.first else {
             diagFailure(.playbackInfoResponse, [

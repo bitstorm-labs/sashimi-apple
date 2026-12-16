@@ -23,6 +23,8 @@ import UIKit
     /// `nil` turns subtitles off.
     func select(subtitleTrackID: Int?)
     func addExternalSubtitle(url: URL, title: String?, language: String?, select: Bool)
+    /// How the picture fills the screen (the Zoom menu, `VideoViewModeStore`).
+    func apply(viewMode: VideoViewMode)
     /// Idempotent; releases the decoder off the main thread.
     func stop()
 }

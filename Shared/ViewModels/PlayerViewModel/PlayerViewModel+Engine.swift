@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Engine choice and the mpv side of a play: which engine a title is
@@ -30,6 +31,23 @@ extension PlayerViewModel {
               PlaybackEngineSelection.hasVideoStream(in: streams) else { return nil }
         let decided = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: streams))
         return decided == chosen ? nil : decided
+    }
+
+    /// The viewer's chosen speed: the engine's rate, else the AVPlayer's
+    /// (its `defaultRate`, so a paused player still answers), else 1.
+    var playbackSpeed: Float {
+        if let engine { return engine.rate }
+        return player.map(PlaybackSpeed.current(of:)) ?? 1
+    }
+
+    /// Sets the speed on whichever engine plays. AVPlayer goes through
+    /// `PlaybackSpeed` so the choice survives a pause.
+    func setPlaybackSpeed(_ speed: Float) {
+        if let engine {
+            engine.rate = speed
+        } else if let player {
+            PlaybackSpeed.apply(speed, to: player)
+        }
     }
 
     /// mpv loads subtitles itself, so its requests never put one in the
