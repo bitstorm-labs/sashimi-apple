@@ -71,6 +71,8 @@ extension PlayerViewModel {
         engineTickCancellable = nil
         engineStateCancellable = nil
         engineDidEnd = false
+        cancelEngineStartDeadline()
+        engineAttemptClock = EngineAttemptClock()
         guard let outgoing = engine else { return }
         engine = nil
         outgoing.stop()

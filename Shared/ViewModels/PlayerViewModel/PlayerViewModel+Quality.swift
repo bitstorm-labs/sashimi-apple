@@ -21,15 +21,20 @@ enum StreamChange: Equatable {
     /// Auto started on an unmeasured default and a measurement has since
     /// landed that carries a better stream (#631).
     case bandwidthMeasured
+    /// mpv failed and the item is rebuilt on mpv again or on AVPlayer
+    /// (`EngineFallbackPolicy`). Nothing is shown: the viewer only sees the
+    /// picture come back.
+    case engineFallback(reason: String)
 
-    /// Shown while the rebuild is in flight.
-    func startNotice(quality: QualityOption) -> String {
+    /// Shown while the rebuild is in flight. Nil shows nothing.
+    func startNotice(quality: QualityOption) -> String? {
         switch self {
         case .quality: return String(localized: "Switching to \(quality.menuTitle)…")
         case .audio(let name): return String(localized: "Switching audio to \(name)…")
         case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Loading subtitles: \(name)…")
         case .removeBurnedInSubtitle, .removeStreamSubtitle: return String(localized: "Switching subtitles…")
         case .bandwidthMeasured: return String(localized: "Improving quality for your connection…")
+        case .engineFallback: return nil
         }
     }
 
@@ -48,6 +53,7 @@ enum StreamChange: Equatable {
         case .removeBurnedInSubtitle: return "subtitle-burn-in-removed"
         case .removeStreamSubtitle: return "subtitle-in-stream-removed"
         case .bandwidthMeasured: return "bandwidth-upgrade"
+        case .engineFallback: return "engine-fallback"
         }
     }
 }
@@ -94,7 +100,9 @@ extension PlayerViewModel {
         let attempt = playbackAttempt
         // Visible confirmation: the rebuild takes seconds and, without this,
         // nothing on screen said the pick had registered.
-        showPlaybackNotice(change.startNotice(quality: quality), duration: nil)
+        if let notice = change.startNotice(quality: quality) {
+            showPlaybackNotice(notice, duration: nil)
+        }
 
         // Stop current playback
         diag(.teardown, [
@@ -234,7 +242,7 @@ extension PlayerViewModel {
         case .quality, .bandwidthMeasured: return String(localized: "Quality: \(qualityStatusLabel)")
         case .audio(let name): return String(localized: "Audio: \(name)")
         case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Subtitles: \(name)")
-        case .removeBurnedInSubtitle, .removeStreamSubtitle: return nil
+        case .removeBurnedInSubtitle, .removeStreamSubtitle, .engineFallback: return nil
         }
     }
 }

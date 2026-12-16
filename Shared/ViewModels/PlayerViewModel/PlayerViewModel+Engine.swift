@@ -13,8 +13,8 @@ extension PlayerViewModel {
             videoRangeType: videoRangeType,
             displaySupportsDolbyVision: displaySupportsDolbyVision(),
             mpvAvailable: mpvAvailable,
-            // Task 7 (fallback) refuses mpv for the rest of a play.
-            mpvRefusedThisPlay: false,
+            // After a fallback, mpv is refused for the rest of this play.
+            mpvRefusedThisPlay: engineFallback.fellBack,
             isOffline: isOfflinePlayback
         )
     }
@@ -61,6 +61,7 @@ extension PlayerViewModel {
     /// The load itself waits for `logAndPlay`, which knows the start point.
     func startEngine(_ engine: any PlaybackEngine, url: URL, headers: [String: String], generation: PlaybackGeneration) {
         engineDidEnd = false
+        engineAttemptClock = EngineAttemptClock()
         self.engine = engine
         pendingEngineURL = (url, headers)
         engineStateCancellable = engine.statePublisher
@@ -78,6 +79,11 @@ extension PlayerViewModel {
 
     func engineStateChanged(_ state: PlaybackEngineState, generation: PlaybackGeneration) {
         guard isCurrentPlaybackGeneration(generation) else { return }
+        noteEngineProgress(state)
+        if let failure = state.failure {
+            handleEngineTrigger(EngineFallbackPolicy.Trigger(failure), generation: generation)
+            return
+        }
         if state.hasRenderedFirstFrame, !isPlayerReady {
             isPlayerReady = true
         }
@@ -94,6 +100,5 @@ extension PlayerViewModel {
         if endedNow {
             Task { await handlePlaybackEnded(itemID: generation.itemID, attempt: generation.attempt) }
         }
-        // `state.failure` is handled by the fallback (Task 7).
     }
 }

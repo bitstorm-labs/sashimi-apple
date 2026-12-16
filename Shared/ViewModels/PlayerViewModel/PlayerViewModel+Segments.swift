@@ -19,10 +19,22 @@ extension PlayerViewModel {
 
     func setupSegmentTracking() {
         if let engine {
+            var lastTime: Double?
+            var wasSeeking = false
             engineTickCancellable = engine.statePublisher
-                .compactMap(\.time)
-                .removeDuplicates()
-                .sink { [weak self] seconds in self?.checkCurrentSegment(at: seconds) }
+                .sink { [weak self] state in
+                    guard let self else { return }
+                    // A seek that has run its course, or an engine error,
+                    // ends the skip guard: a tick still inside the segment
+                    // then means the skip did not land, so offer it again.
+                    if (wasSeeking && !state.isSeeking) || state.failure != nil {
+                        self.engineSkippedSegmentID = nil
+                    }
+                    wasSeeking = state.isSeeking
+                    guard let seconds = state.time, seconds != lastTime else { return }
+                    lastTime = seconds
+                    self.checkCurrentSegment(at: seconds)
+                }
             return
         }
         guard let player else { return }

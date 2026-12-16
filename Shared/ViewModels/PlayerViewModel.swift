@@ -145,6 +145,20 @@ final class PlayerViewModel: ObservableObject {
     /// land inside the segment until mpv applies the seek; those must not
     /// skip it again. Cleared by the first tick outside it.
     var engineSkippedSegmentID: String?
+    /// mpv's failures this play: retry once or fall back to AVPlayer
+    /// (`+EngineFallback`). Reset by `loadMedia`.
+    var engineFallback = EngineFallbackPolicy()
+    /// No first frame by then falls back. Injectable for tests.
+    var engineStartDeadline: TimeInterval = EngineFallbackPolicy.startDeadline
+    var engineStartDeadlineTask: Task<Void, Never>?
+    /// The engine attempt's start clock: its first reported time (the
+    /// deadline is met once it advances) and when it last began playing.
+    var engineAttemptClock = EngineAttemptClock()
+    /// Injectable for tests: the wall clock `engineFallback` counts play by.
+    var engineNow: () -> Date = Date.init
+    /// Why this play left mpv, nil while it has not. A screen that shows
+    /// the engine follows `engine` / `player`; this is for diagnostics.
+    @Published var lastEngineFallbackReason: String?
     @Published var isPlayerReady = false
     @Published var isLoading = true
     @Published var error: Error?

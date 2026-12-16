@@ -24,6 +24,9 @@ extension PlayerViewModel {
         // Fresh item, fresh recovery budget; a watchdog armed for the old
         // player must not fire into the new one.
         resetRecoveryState()
+        // A fallback refuses mpv for this play of this title only.
+        engineFallback = EngineFallbackPolicy()
+        lastEngineFallbackReason = nil
         autoSteppedDown = false
         lastAdaptiveChangeAt = nil
         lastAdaptiveUpgradeAt = nil
@@ -319,8 +322,13 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("engine", activeEngineKind.rawValue)
         ])
         // An engine starts at the resume point itself (`loadfile … start=`)
-        // and has its own start deadline (Task 7), not the AVPlayer watchdog.
-        if loadEngineIfActive() { return }
+        // and has its own start deadline, not the AVPlayer watchdog.
+        if loadEngineIfActive() {
+            if let item = currentItem {
+                armEngineStartDeadline(generation: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt))
+            }
+            return
+        }
         player?.play()
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that
