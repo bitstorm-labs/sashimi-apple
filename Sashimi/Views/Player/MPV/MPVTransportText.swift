@@ -37,12 +37,17 @@ enum MPVTransportText {
             .filter { $0 > 0 && $0 < 1 }
     }
 
-    /// The name of the chapter playing at `seconds`: the last one starting
-    /// at or before it. Nil with no chapters, before the first, or untitled.
-    static func chapterTitle(at seconds: Double, chapters: [EngineChapter]) -> String? {
-        let title = chapters.last { $0.startSeconds <= seconds }?.title?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return title?.isEmpty == false ? title : nil
+    /// Mockup 2's label under the bar while scrubbing: "Chapter 7 · The
+    /// Beetles" for the last chapter starting at or before `seconds`
+    /// (numbered from 1), "Chapter 7" when it has no name, nil before the
+    /// first chapter or with none.
+    static func chapterLabel(at seconds: Double, chapters: [EngineChapter]) -> String? {
+        guard let index = chapters.lastIndex(where: { $0.startSeconds <= seconds }) else { return nil }
+        let number = index + 1
+        let title = chapters[index].title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if title.isEmpty { return String(localized: "Chapter \(number)") }
+        return String(localized: "Chapter \(number) · \(title)",
+                      comment: "Player scrub: chapter number and chapter name, e.g. Chapter 7 · The Beetles")
     }
 
     /// An episode: the series name, then "S2 · E5 · Name". A YouTube upload

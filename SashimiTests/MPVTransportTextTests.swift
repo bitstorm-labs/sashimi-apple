@@ -17,6 +17,20 @@ final class MPVTransportTextTests: XCTestCase {
             .init(title: "C", startSeconds: 4000)], duration: 3600), [0.25])
     }
 
+    /// Mockup 2's label under the bar: "Chapter N · Title", 1-based.
+    func testChapterLabelAtTheHead() {
+        let chapters: [EngineChapter] = [
+            .init(title: "Opening", startSeconds: 30), .init(title: "  ", startSeconds: 600),
+            .init(title: "The Beetles", startSeconds: 1_200)
+        ]
+        XCTAssertNil(MPVTransportText.chapterLabel(at: 10, chapters: chapters), "before the first chapter")
+        XCTAssertEqual(MPVTransportText.chapterLabel(at: 30, chapters: chapters), "Chapter 1 · Opening")
+        XCTAssertEqual(MPVTransportText.chapterLabel(at: 900, chapters: chapters), "Chapter 2", "blank title: number only")
+        XCTAssertEqual(MPVTransportText.chapterLabel(at: 5_000, chapters: chapters), "Chapter 3 · The Beetles")
+        XCTAssertEqual(MPVTransportText.chapterLabel(at: 0, chapters: [.init(title: nil, startSeconds: 0)]), "Chapter 1")
+        XCTAssertNil(MPVTransportText.chapterLabel(at: 10, chapters: []))
+    }
+
     // MARK: - Edges
 
     func testElapsedOfGarbageIsZero() {

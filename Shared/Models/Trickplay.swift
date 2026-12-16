@@ -54,3 +54,34 @@ enum TrickplayChoice {
         return infos.max { $0.width < $1.width }
     }
 }
+
+// MARK: - Lenient decoding
+
+/// `BaseItemDto` decodes with the synthesized `init(from:)`, which reads
+/// `trickplay` through `decodeIfPresent`. This more specific overload is
+/// picked for that one type, so a malformed Trickplay entry drops just that
+/// entry (or the whole map, if its shape is wrong) instead of failing the
+/// item, which detail, playback and stations all need.
+extension KeyedDecodingContainer {
+    func decodeIfPresent(
+        _ type: [String: [String: TrickplayInfo]].Type, forKey key: Key
+    ) throws -> [String: [String: TrickplayInfo]]? {
+        guard let raw = try? decodeIfPresent([String: [String: LenientTrickplayInfo]].self, forKey: key) else {
+            return nil
+        }
+        let valid = raw.compactMapValues { widths -> [String: TrickplayInfo]? in
+            let infos = widths.compactMapValues(\.info)
+            return infos.isEmpty ? nil : infos
+        }
+        return valid.isEmpty ? nil : valid
+    }
+}
+
+/// One width's entry, nil when it doesn't decode.
+private struct LenientTrickplayInfo: Decodable {
+    let info: TrickplayInfo?
+
+    init(from decoder: Decoder) throws {
+        info = try? TrickplayInfo(from: decoder)
+    }
+}

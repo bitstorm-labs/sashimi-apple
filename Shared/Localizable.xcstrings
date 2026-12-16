@@ -10407,6 +10407,41 @@
         }
       }
     },
+    "Chapter %lld · %@" : {
+      "comment" : "Player scrub: chapter number and chapter name, e.g. Chapter 7 · The Beetles",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapitel %1$lld · %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capítulo %1$lld · %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chapitre %1$lld · %2$@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャプター%1$lld · %2$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capítulo %1$lld · %2$@"
+          }
+        }
+      }
+    },
     "Check the connection and try again" : {
       "localizations" : {
         "de" : {

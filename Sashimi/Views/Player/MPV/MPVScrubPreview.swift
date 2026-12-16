@@ -54,20 +54,32 @@ final class MPVTrickplayLoader: ObservableObject {
         tile = nil
     }
 
+    /// The scrub ended: a sheet that failed in it may be tried again next time.
+    func endScrub() {
+        failedSheets = []
+        wanted = nil
+    }
+
+    /// Shows the head's thumbnail. Nothing changes (and nothing redraws)
+    /// while the head stays on the same thumbnail.
     func show(headSeconds: Double) {
         guard let info, let itemId,
               let target = TrickplayTile.locate(seconds: headSeconds, info: info) else {
-            tile = nil
+            wanted = nil
+            if tile != nil { tile = nil }
             return
         }
+        guard target != wanted else { return }
         wanted = target
         if let sheet, sheet.index == target.sheetIndex {
+            // Back on the held sheet: a load for the one just left is moot.
+            cancelLoad()
             tile = Self.crop(sheet.image, target, info)
             return
         }
-        tile = nil
+        if tile != nil { tile = nil }
         guard loadingSheet != target.sheetIndex, !failedSheets.contains(target.sheetIndex) else { return }
-        loadTask?.cancel()
+        cancelLoad()
         loadingSheet = target.sheetIndex
         let index = target.sheetIndex
         let source = mediaSourceId ?? itemId
@@ -81,6 +93,11 @@ final class MPVTrickplayLoader: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.finish(image, sheetIndex: index, generation: generation)
         }
+    }
+
+    private func cancelLoad() {
+        loadTask?.cancel()
+        loadingSheet = nil
     }
 
     private func finish(_ image: CGImage?, sheetIndex: Int, generation: Int) {
@@ -103,49 +120,51 @@ final class MPVTrickplayLoader: ObservableObject {
     }
 }
 
-/// Mockup 2: the thumbnail at the scrub head (when the title has trickplay),
-/// the head's time and the chapter it falls in. Drawn by `MPVTransportBar`
-/// above the head; it never handles input.
+/// Mockup 2: above the scrub head, the head's thumbnail with its time on it,
+/// or the time alone when the title has no trickplay (Plex, or Jellyfin
+/// without tiles). The chapter label goes under the bar, drawn by
+/// `MPVTransportBar`. It draws only; it never handles input.
 struct MPVScrubPreview: View {
     let tile: CGImage?
     /// The title has trickplay: show the frame (grey until its sheet loads).
     let info: TrickplayInfo?
     let time: String
-    let chapter: String?
     let ink: Color
 
     static let frameWidth: CGFloat = 448
-    /// Room for the frame, the time and the chapter; content sits at the bottom.
-    static let height: CGFloat = 360
+    /// Room for a 16:9 frame; content sits at the bottom, just above the bar.
+    static let height: CGFloat = 260
 
     var body: some View {
-        VStack(spacing: 8) {
+        Group {
             if let info {
                 frame(aspect: CGFloat(info.width) / CGFloat(max(info.height, 1)))
-            }
-            Text(time)
-                .font(.system(size: 30, weight: .semibold).monospacedDigit())
-            if let chapter {
-                Text(chapter)
-                    .font(.system(size: 24, weight: .medium))
-                    .lineLimit(1)
-                    .opacity(0.8)
+            } else {
+                timeLabel
             }
         }
         .frame(width: Self.frameWidth, height: Self.height, alignment: .bottom)
         .shadow(color: .black.opacity(0.6), radius: 6)
     }
 
+    private var timeLabel: some View {
+        Text(time)
+            .font(.system(size: 30, weight: .semibold).monospacedDigit())
+    }
+
     private func frame(aspect: CGFloat) -> some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             Color(red: 0x5F / 255, green: 0x5E / 255, blue: 0x5A / 255)
             if let tile {
                 Image(decorative: tile, scale: 1)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             }
+            LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
+            timeLabel
+                .padding(.bottom, 10)
         }
-        .frame(width: Self.frameWidth, height: Self.frameWidth / max(aspect, 0.1))
+        .frame(width: Self.frameWidth, height: min(Self.frameWidth / max(aspect, 0.1), Self.height))
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(ink, lineWidth: 2))
     }

@@ -30,7 +30,7 @@ final class MPVTransportModel: ObservableObject {
 /// The bottom of mockup 1: title (and episode line), "Ends at", the progress
 /// bar with chapter ticks, elapsed on the left and time left on the right.
 /// While scrubbing (mockup 2) the title lines give way to `MPVScrubPreview`
-/// above the head. It draws only; presses and swipes go to
+/// above the head and the chapter label under the bar. It draws only; presses and swipes go to
 /// `MPVPlayerViewController`.
 struct MPVTransportBar: View {
     @ObservedObject var model: MPVTransportModel
@@ -67,15 +67,26 @@ struct MPVTransportBar: View {
             )
             .overlay(alignment: .topLeading) { scrubPreview }
             .padding(.top, 18)
-            HStack {
+            belowBar
+                .font(.system(size: 26, weight: .medium).monospacedDigit())
+                .padding(.top, 10)
+        }
+    }
+
+    /// Elapsed and time left; while scrubbing (mockup 2) the chapter label
+    /// instead, as the head's time is already above the head.
+    private var belowBar: some View {
+        HStack {
+            if model.isScrubbing {
+                Text(MPVTransportText.chapterLabel(at: model.shownPosition, chapters: model.chapters) ?? " ")
+                    .lineLimit(1)
+            } else {
                 Text(MPVTransportText.elapsed(model.shownPosition))
-                Spacer()
-                if model.duration > 0 {
-                    Text(MPVTransportText.remaining(position: model.shownPosition, duration: model.duration))
-                }
             }
-            .font(.system(size: 26, weight: .medium).monospacedDigit())
-            .padding(.top, 10)
+            Spacer()
+            if !model.isScrubbing, model.duration > 0 {
+                Text(MPVTransportText.remaining(position: model.shownPosition, duration: model.duration))
+            }
         }
     }
 
@@ -94,7 +105,6 @@ struct MPVTransportBar: View {
                     tile: preview.tile,
                     info: preview.info,
                     time: MPVTransportText.elapsed(model.shownPosition),
-                    chapter: MPVTransportText.chapterTitle(at: model.shownPosition, chapters: model.chapters),
                     ink: Self.ink
                 )
                 .position(

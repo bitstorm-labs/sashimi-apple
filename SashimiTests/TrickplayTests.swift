@@ -47,6 +47,22 @@ final class TrickplayTests: XCTestCase {
         XCTAssertNil(TrickplayChoice.info(for: item, mediaSourceId: "other"), "another version's tiles never stand in")
     }
 
+    /// One bad entry must not cost the whole item (detail, playback and
+    /// stations all decode it): bad entries drop, good ones stay.
+    func testMalformedTrickplayStillDecodesTheItem() throws {
+        let bad = "{\"Width\":null,\"Height\":180,\"TileWidth\":10}"
+        let mixed = try Self.item(trickplay: "{\"abc\":{\"320\":\(Self.infoJSON(width: 320)),\"640\":\(bad)},\"def\":{\"320\":\(bad)}}")
+        XCTAssertEqual(mixed.name, "Movie")
+        XCTAssertEqual(mixed.trickplay?["abc"].map { Array($0.keys) }, ["320"])
+        XCTAssertNil(mixed.trickplay?["def"], "a source with only bad entries is dropped")
+
+        for garbage in ["\"oops\"", "[1,2]", "null", "{\"abc\":7}"] {
+            let item = try Self.item(trickplay: garbage)
+            XCTAssertEqual(item.id, "item1", garbage)
+            XCTAssertNil(item.trickplay, garbage)
+        }
+    }
+
     func testOnlySmallTilesFallBackToTheWidestOffered() throws {
         let widths = [120, 160].map { "\"\($0)\":\(Self.infoJSON(width: $0))" }.joined(separator: ",")
         let item = try Self.item(trickplay: "{\"abc\":{\(widths)}}")
@@ -131,18 +147,6 @@ final class TrickplayTests: XCTestCase {
 
         let calls = await fake.calls.filter { $0.hasPrefix("trickplayTileRequest") }
         XCTAssertEqual(calls, ["trickplayTileRequest(item1 mediaSourceId:item1 width:320 sheet:0)"])
-    }
-
-    func testChapterAtHeadIsTheLastStartedOne() {
-        let chapters = [
-            EngineChapter(title: "Opening", startSeconds: 0),
-            EngineChapter(title: "The Beetles", startSeconds: 600),
-            EngineChapter(title: "Finale", startSeconds: 1_200)
-        ]
-        XCTAssertEqual(MPVTransportText.chapterTitle(at: 599, chapters: chapters), "Opening")
-        XCTAssertEqual(MPVTransportText.chapterTitle(at: 600, chapters: chapters), "The Beetles")
-        XCTAssertEqual(MPVTransportText.chapterTitle(at: 5_000, chapters: chapters), "Finale")
-        XCTAssertNil(MPVTransportText.chapterTitle(at: 10, chapters: []))
     }
 
     private static func blankImage(width: Int, height: Int) -> CGImage? {

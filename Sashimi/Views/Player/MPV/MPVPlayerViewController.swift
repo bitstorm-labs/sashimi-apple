@@ -31,6 +31,10 @@ final class MPVPlayerViewController: UIViewController {
     let transport = MPVTransportModel()
     /// The scrub preview's thumbnails, from the server behind the view model.
     let trickplay: MPVTrickplayLoader
+    /// The trickplay resolution picked for an item and source, so the 0.5 s
+    /// tick doesn't search the item's map again.
+    private var trickplayChoice: (key: String, info: TrickplayInfo?)?
+    private var isPreviewing = false
     private let idleDelay: Duration
     private var idleTask: Task<Void, Never>?
     private var tickTask: Task<Void, Never>?
@@ -243,18 +247,25 @@ final class MPVPlayerViewController: UIViewController {
         assign(\.item, viewModel.currentItem)
         assign(\.use24Hour, PlaybackSettings.shared.use24HourTime)
         transport.now = Date()
-        if case .scrubbing(let head) = controls.level { updatePreview(head: head) }
+        if case .scrubbing(let head) = controls.level {
+            isPreviewing = true
+            updatePreview(head: head)
+        } else if isPreviewing {
+            isPreviewing = false
+            trickplay.endScrub()
+        }
     }
 
     /// Points the loader at the playing title and source (a no-op while they
     /// stay the same) and asks for the head's thumbnail.
     private func updatePreview(head: Double) {
         let item = viewModel.currentItem
-        let sourceId = viewModel.currentMediaSource?.id
-        trickplay.configure(
-            itemId: item?.id, mediaSourceId: sourceId ?? item?.id,
-            info: item.flatMap { TrickplayChoice.info(for: $0, mediaSourceId: sourceId) }
-        )
+        let sourceId = viewModel.currentMediaSource?.id ?? item?.id
+        let key = "\(item?.id ?? "")|\(sourceId ?? "")"
+        if trickplayChoice?.key != key {
+            trickplayChoice = (key, item.flatMap { TrickplayChoice.info(for: $0, mediaSourceId: sourceId) })
+        }
+        trickplay.configure(itemId: item?.id, mediaSourceId: sourceId, info: trickplayChoice?.info)
         trickplay.show(headSeconds: head)
     }
 
