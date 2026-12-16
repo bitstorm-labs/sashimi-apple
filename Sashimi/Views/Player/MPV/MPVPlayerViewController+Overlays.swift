@@ -45,6 +45,7 @@ extension MPVPlayerViewController {
         view.addSubview(skip.view)
         skip.didMove(toParent: self)
         skipVC = skip
+        transport.onContentHeight = { [weak self] _ in self?.liftSkipPill() }
 
         wireStationControls(
             model: viewModel,
@@ -54,6 +55,42 @@ extension MPVPlayerViewController {
     }
 
     var skipPillShows: Bool { skipVC.map { !$0.view.isHidden } ?? false }
+
+    /// `SkipButtonViewController` pins the pill this far above the safe
+    /// area's bottom (today's spot, kept on the hidden screen).
+    private static let skipPillBottomInset: CGFloat = 80
+    /// Between the pill and the title above the progress line.
+    private static let skipPillGap: CGFloat = 24
+
+    /// The top of the bar's title, progress and time lines, in the host
+    /// view's coordinates.
+    var barContentTop: CGFloat {
+        let measured = transport.contentHeight
+        let height = measured > 0 ? measured : MPVTransportBar.estimatedContentHeight
+        return view.safeAreaLayoutGuide.layoutFrame.maxY - MPVTransportBar.contentBottomPadding - height
+    }
+
+    /// With the bar up the pill rides above its title, right-aligned, as in
+    /// the mockup; with the bar down it is back in today's spot. Moved by
+    /// the pill's own safe area, so `SkipButtonViewController` (shared with
+    /// the Apple screen) is unchanged. Animated with the bar's 0.25 s fade.
+    func liftSkipPill() {
+        guard isViewLoaded, let skipVC else { return }
+        let safeBottom = view.safeAreaLayoutGuide.layoutFrame.maxY
+        let lift = controls.level == .bar
+            ? max(Self.skipPillGap + safeBottom - barContentTop - Self.skipPillBottomInset, 0)
+            : 0
+        guard skipVC.additionalSafeAreaInsets.bottom != lift else { return }
+        let apply = {
+            skipVC.additionalSafeAreaInsets.bottom = lift
+            skipVC.view.layoutIfNeeded()
+        }
+        if skipVC.view.isHidden || view.window == nil {
+            apply()
+        } else {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState], animations: apply)
+        }
+    }
 
     /// Shows or hides the pill and the station overlay for the view model
     /// and the controls' level. Focus moves only when the pill comes or
@@ -71,6 +108,7 @@ extension MPVPlayerViewController {
             stationOverlayHost.rootView = StationOverlay(viewModel: viewModel, controlsVisible: controlsVisible)
         }
 
+        liftSkipPill()
         if shows, let segment {
             skipVC.update(segment: segment) { [weak viewModel] in viewModel?.currentPlaybackSeconds() ?? .nan }
         }

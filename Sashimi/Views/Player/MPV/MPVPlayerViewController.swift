@@ -282,7 +282,10 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// starts from them) and the bar's text while it shows. Runs every
     /// 0.5 s while the screen is up; tests call it directly.
     func refresh() {
+        let before = controls.level
         syncFromViewModel()
+        // The view model moved the state (a station tuned in).
+        guard controls.level == before else { return afterStateChange() }
         if controls.level != .hidden { publish() }
         refreshOverlays()
     }

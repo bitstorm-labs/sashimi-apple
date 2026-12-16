@@ -128,6 +128,8 @@ final class MPVOverlayRulesTests: XCTestCase {
         XCTAssertTrue(host.skipPillOwnsFocus)
         XCTAssertFalse(host.barAnchor.focusAllowed, "Only the pill is focusable while it shows")
 
+        // Stands in for a press that reached the controls before the pill
+        // took focus (with the pill focused, select is the button's).
         host.send(.select)
         XCTAssertEqual(host.controlsLevel, .bar)
         XCTAssertTrue(host.skipPillShows)
@@ -171,6 +173,61 @@ final class MPVOverlayRulesTests: XCTestCase {
         host.onStationExit()
         host.send(.menu)
         XCTAssertEqual(dismissals, 1)
+    }
+
+    /// With the bar up the pill rides above the bar's title, progress and
+    /// times (mockup 1); with the bar down it is back in today's spot.
+    func testPillClearsTheBarAndReturnsWhenItHides() throws {
+        let vm = PlayerViewModel(client: JellyfinClient(), reporter: ChannelPlaybackReporter())
+        let engine = FakePlaybackEngine(kind: .mpv)
+        engine.emit { $0.time = 15; $0.duration = 1400 }
+        vm.engine = engine
+        let host = MPVPlayerViewController(viewModel: vm, onDismiss: {}, idleDelay: .seconds(60))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.layoutIfNeeded()
+        vm.currentSegment = MediaSegmentDto(id: "intro", type: .intro, startSeconds: 10, endSeconds: 70)
+        vm.showingSkipButton = true
+        host.refreshOverlays()
+        let skip = try XCTUnwrap(host.skipVC)
+        func pillBottom() -> CGFloat {
+            skip.view.layoutIfNeeded()
+            return skip.button.convert(skip.button.bounds, to: host.view).maxY
+        }
+        let safeBottom = host.view.safeAreaLayoutGuide.layoutFrame.maxY
+        XCTAssertEqual(pillBottom(), safeBottom - 80, accuracy: 0.5, "Today's spot")
+
+        host.send(.select)
+        XCTAssertEqual(host.controlsLevel, .bar)
+        XCTAssertLessThanOrEqual(pillBottom(), host.barContentTop - 24 + 0.5, "Above the bar's content")
+        XCTAssertLessThan(host.barContentTop, safeBottom - 60)
+
+        host.send(.menu)
+        XCTAssertEqual(host.controlsLevel, .hidden)
+        XCTAssertEqual(pillBottom(), safeBottom - 80, accuracy: 0.5, "Back in today's spot")
+    }
+
+    /// Tuning a station while the bar is up puts it away: the next arrow is
+    /// the station's, not a skip on the live channel.
+    func testStationTunedWithTheBarUpHidesIt() {
+        let vm = PlayerViewModel(client: JellyfinClient(), reporter: ChannelPlaybackReporter())
+        let engine = FakePlaybackEngine(kind: .mpv)
+        engine.emit { $0.time = 100; $0.duration = 1800; $0.isPlaying = true }
+        vm.engine = engine
+        let host = host(vm)
+        host.send(.select)
+        XCTAssertEqual(host.controlsLevel, .bar)
+
+        vm.channelContext = ChannelPlaybackContext(
+            channelID: "channel", startPositionSeconds: 0, endsAt: Date().addingTimeInterval(3600), nextItemID: nil)
+        host.refresh()
+
+        XCTAssertEqual(host.controlsLevel, .hidden)
+        XCTAssertEqual(host.transport.level, .hidden)
+        host.send(.right)
+        XCTAssertEqual(engine.seeks, [])
     }
 
     // MARK: - Fixtures

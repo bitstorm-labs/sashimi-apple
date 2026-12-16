@@ -11,7 +11,10 @@ final class StationStepRecognizer: UIGestureRecognizer {
     private var onStep: (Int) -> Void = { _ in }
 
     /// Its own target, so a host can wire it with a closure (protocol
-    /// extensions cannot hold `@objc` actions).
+    /// extensions cannot hold `@objc` actions). Targeting itself is
+    /// intentional: a recognizer does not retain its targets, and the view
+    /// keeps the recognizer; the closures capture the host weakly, so
+    /// nothing here forms a cycle.
     convenience init(onStep: @escaping (Int) -> Void) {
         self.init(target: nil, action: nil)
         self.onStep = onStep
@@ -58,7 +61,8 @@ final class StationSelectRecognizer: UIGestureRecognizer {
     private var onEnded: (Kind) -> Void = { _ in }
     private var holdTimer: DispatchWorkItem?
 
-    /// Its own target, as `StationStepRecognizer`.
+    /// Its own target, as `StationStepRecognizer` (intentional; the
+    /// closure captures the host weakly).
     convenience init(onEnded: @escaping (Kind) -> Void) {
         self.init(target: nil, action: nil)
         self.onEnded = onEnded

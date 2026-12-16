@@ -115,6 +115,16 @@ final class MPVControlsStateTests: XCTestCase {
         XCTAssertEqual(s.handle(.menu), .exit)
     }
 
+    /// A station tuned in while the bar was up: the bar goes, so the next
+    /// arrow belongs to the station and cannot skip the live channel.
+    func testStationsTurningOnHideTheBar() {
+        var s = state(); _ = s.handle(.select)
+        XCTAssertEqual(s.level, .bar)
+        s.stationsActive = true
+        XCTAssertEqual(s.level, .hidden)
+        XCTAssertEqual(s.handle(.right), .none)
+    }
+
     func testTopRowDownReturnsToBar() {
         var s = state(); _ = s.handle(.select); _ = s.handle(.up)
         XCTAssertEqual(s.handle(.down), .none)

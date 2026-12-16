@@ -34,8 +34,12 @@ struct MPVControlsState: Equatable {
     private(set) var level: Level = .hidden
     var duration: Double
     var position: Double
-    /// A live channel owns arrows, select and play/pause while the bar is hidden.
-    var stationsActive = false
+    /// A live channel owns arrows, select and play/pause while the bar is
+    /// hidden. Turning it on puts the controls away, so an arrow can never
+    /// skip a live channel from a bar that was up before it tuned.
+    var stationsActive = false {
+        didSet { if stationsActive, !oldValue { level = .hidden } }
+    }
 
     init(duration: Double, position: Double) {
         self.duration = duration

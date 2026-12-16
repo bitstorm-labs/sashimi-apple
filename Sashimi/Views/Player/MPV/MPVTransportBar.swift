@@ -12,6 +12,17 @@ final class MPVTransportModel: ObservableObject {
     @Published var item: BaseItemDto?
     @Published var now = Date()
     @Published var use24Hour = false
+    /// The drawn height of the title, progress and time lines, measured
+    /// from layout (0 until then). Not published: only the host reads it,
+    /// through `onContentHeight`, to keep the Skip pill clear of the bar.
+    private(set) var contentHeight: CGFloat = 0
+    var onContentHeight: (CGFloat) -> Void = { _ in }
+
+    func reportContentHeight(_ height: CGFloat) {
+        guard height != contentHeight else { return }
+        contentHeight = height
+        onContentHeight(height)
+    }
 
     var isVisible: Bool { level != .hidden }
 
@@ -37,6 +48,11 @@ struct MPVTransportBar: View {
     @ObservedObject var preview: MPVTrickplayLoader
 
     private static let ink = Color(red: 0xF1 / 255, green: 0xEF / 255, blue: 0xE8 / 255)
+    /// From the safe area's bottom to the time line's bottom.
+    static let contentBottomPadding: CGFloat = 60
+    /// Title, subtitle, "Ends at", progress and time lines at their usual
+    /// sizes; stands in until layout has measured the real height.
+    static let estimatedContentHeight: CGFloat = 190
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,8 +61,14 @@ struct MPVTransportBar: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
                     .frame(height: 420)
                 content
+                    .background {
+                        GeometryReader { geo in
+                            Color.clear.preference(key: MPVBarContentHeightKey.self, value: geo.size.height)
+                        }
+                    }
+                    .onPreferenceChange(MPVBarContentHeightKey.self) { model.reportContentHeight($0) }
                     .padding(.horizontal, 90)
-                    .padding(.bottom, 60)
+                    .padding(.bottom, Self.contentBottomPadding)
             }
         }
         .foregroundStyle(Self.ink)
@@ -140,6 +162,11 @@ struct MPVTransportBar: View {
             }
         }
     }
+}
+
+private struct MPVBarContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// The progress line: played part filled, chapter starts as small ticks.
