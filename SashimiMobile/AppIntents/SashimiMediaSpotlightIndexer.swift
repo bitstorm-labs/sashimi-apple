@@ -106,7 +106,11 @@ final class SashimiMediaSpotlightIndexer {
         guard CSSearchableIndex.isIndexingAvailable() else { return }
         // A refresh can run before launch restore finished, or from a background
         // re-index request: "not signed in yet" must not read as "signed out".
-        await SessionManager.shared.restoreSessionForIntent()
+        // The launch restore, not the intent one: this runs from scenePhase
+        // .active too, before the root view claims the session, and reads every
+        // saved server anyway, so it must not move the app onto the default
+        // server (#958).
+        await SessionManager.shared.restoreSession()
         guard !Task.isCancelled else { return }
 
         let isAuthenticated = SessionManager.shared.isAuthenticated

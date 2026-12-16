@@ -18,7 +18,8 @@ final class PlexServerPickerModel: ObservableObject {
     }
 
     @Published private(set) var state: State = .idle
-    /// Machine identifiers of the servers to add; owned servers start chosen.
+    /// Machine identifiers of the servers to add; owned and online shared
+    /// servers start chosen.
     @Published var selected: Set<String> = []
 
     private let account: PlexAccountProviding
@@ -108,6 +109,12 @@ final class PlexServerPickerModel: ObservableObject {
     /// The primary button: "Add", or "Add N servers" when more than one is chosen.
     var addTitle: String { PlexPickerText.addTitle(count: selected.count) }
 
+    /// Owned servers, and shared servers that are online (#958): a shared
+    /// server was easy to skip when only owned ones started ticked.
+    static func initialSelection(for choices: [PlexServerChoice]) -> Set<String> {
+        Set(choices.filter { $0.isOwned || $0.presence }.map(\.id))
+    }
+
     static func label(for choice: PlexServerChoice) -> String {
         guard !choice.isOwned, let owner = choice.sourceTitle, !owner.isEmpty else { return choice.name }
         return String(localized: "\(choice.name) · Shared by \(owner)")
@@ -185,12 +192,7 @@ final class PlexServerPickerModel: ObservableObject {
             return
         }
         let accountUUID = account.account?.uuid
-        let new = choices.filter { choice in
-            !session.servers.contains { saved in
-                saved.kind == .plex && saved.plex?.machineIdentifier == choice.id
-                    && saved.plex?.accountUUID == accountUUID
-            }
-        }
+        let new = PlexServerChoice.unsaved(choices, saved: session.servers, accountUUID: accountUUID)
         guard !new.isEmpty else {
             // Signed out with every server already saved (its token lost, its
             // own sign-in cancelled): sign back in to one of them rather than
@@ -202,7 +204,7 @@ final class PlexServerPickerModel: ObservableObject {
             state = .failed(PlexPickerText.allAdded)
             return
         }
-        selected = Set(new.filter(\.isOwned).map(\.id))
+        selected = Self.initialSelection(for: new)
         state = .choosing(new)
     }
 

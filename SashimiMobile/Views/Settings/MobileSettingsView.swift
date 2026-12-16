@@ -86,56 +86,7 @@ struct MobileSettingsView: View {
             MobilePlexSettingsSection(model: plexSettings)
 
             // Servers (multi-server switcher; swipe to remove)
-            Section("Servers") {
-                ForEach(sessionManager.servers) { server in
-                    HStack {
-                        Button {
-                            Task { await sessionManager.switchServer(to: server.id) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(alignment: .center, spacing: 6) {
-                                    Text(server.displayName)
-                                        .foregroundStyle(.primary)
-                                    if sessionManager.shouldShowDefaultServerBadge,
-                                       sessionManager.isDefaultServer(server.id) {
-                                        DefaultServerBadge(tint: MobileColors.accent)
-                                    }
-                                }
-                                Text("\(server.username) • \(server.url.absoluteString)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            serverBeingEdited = server
-                        } label: {
-                            Image(systemName: "pencil")
-                                .foregroundStyle(.tint)
-                                .frame(width: 32, height: 32)
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("Edit \(server.displayName)")
-
-                        if server.id == sessionManager.activeServerId {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(.tint)
-                        }
-                    }
-                }
-                .onDelete { offsets in
-                    let ids = offsets.map { sessionManager.servers[$0].id }
-                    Task { for id in ids { await sessionManager.removeServer(id: id) } }
-                }
-
-                Button {
-                    showAddServer = true
-                } label: {
-                    Label("Add Server", systemImage: "plus.circle.fill")
-                }
-            }
+            MobileServersSection(showAddServer: $showAddServer, serverBeingEdited: $serverBeingEdited)
 
             Section {
                 Toggle("Sync Settings Across Devices", isOn: $settingsSyncEnabled)

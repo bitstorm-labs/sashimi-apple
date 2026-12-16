@@ -106,6 +106,10 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         return mine.machineIdentifier == theirs.machineIdentifier && mine.accountUUID == theirs.accountUUID
     }
 
+    /// Only Jellyfin servers have an edit form; a Plex server's address and
+    /// account come from plex.tv.
+    var isEditable: Bool { kind == .jellyfin }
+
     var displayName: String {
         let trimmedOverride = nameOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmedOverride.isEmpty ? name : trimmedOverride
@@ -251,7 +255,14 @@ final class SessionManager: ObservableObject {
     @Published private(set) var serverDashboardDenied = false
     @Published private(set) var serverURL: URL?
     @Published private(set) var servers: [ServerConfig] = []
-    @Published private(set) var activeServerId: String?
+    @Published private(set) var activeServerId: String? {
+        // Any activation after launch is the user's (or an intent's own,
+        // which re-marks below): the launch-only bookkeeping no longer holds.
+        didSet {
+            reopenedLastActiveAtLaunch = false
+            intentHeldLastActiveServerId = nil
+        }
+    }
     @Published private(set) var defaultServerId: String?
     /// Changes only when the active server's connection identity changes, so
     /// the app can rebuild content view models without refreshing for aliases.
@@ -284,6 +295,21 @@ final class SessionManager: ObservableObject {
     /// same operation instead of inspecting partially loaded state.
     private var sessionRestoreTask: Task<Void, Never>?
     private var hasCompletedInitialRestore = false
+    /// The app's own UI has shown this session (`restoreSessionForApp`).
+    /// Until then an App Intent may move it to the default server (#958).
+    private var sessionShownInApp = false
+    /// The launch restore reopened the last active server, not the default.
+    private var reopenedLastActiveAtLaunch = false
+    /// An intent put the session on the default server in a process the app
+    /// never showed: the server the app reopens next is still this one, so
+    /// it is what gets saved as active.
+    private var intentHeldLastActiveServerId: String?
+    /// The intent's move onto the default server while it runs; the app's
+    /// root awaits it before deciding which server to show. Tests await it.
+    private(set) var intentMoveTask: Task<Void, Never>?
+    /// The user picked a server (switch, sign-in, add): an intent's move and
+    /// the app's switch-back never override that.
+    private var userChoseServer = false
     /// The server currently configured in JellyfinClient.shared. This is
     /// deliberately separate from activeServerId because a detail route can
     /// temporarily use another saved server without changing app chrome.
@@ -354,6 +380,12 @@ final class SessionManager: ObservableObject {
         servers.count > 1 && !isDefaultServer(id)
     }
 
+    /// Set as Default in the server list itself, for a server with no edit
+    /// form to offer it (Plex, #958), wherever the edit form would.
+    func shouldOfferSetAsDefaultInList(for server: ServerConfig) -> Bool {
+        !server.isEditable && shouldShowSetAsDefault(for: server.id)
+    }
+
     /// The root content identity. Switching servers already changes the first
     /// component; editing an active URL or credential changes the revision.
     var activeSessionIdentity: String {
@@ -420,7 +452,7 @@ final class SessionManager: ObservableObject {
             return false
         }
         UserDefaults.standard.set(data, forKey: serversKey)
-        UserDefaults.standard.set(activeServerId, forKey: activeServerIdKey)
+        UserDefaults.standard.set(intentHeldLastActiveServerId ?? activeServerId, forKey: activeServerIdKey)
         UserDefaults.standard.set(defaultServerId, forKey: defaultServerIdKey)
         return true
     }
@@ -531,7 +563,7 @@ final class SessionManager: ObservableObject {
 
     /// Restores the persisted launch session once and coalesces callers that
     /// arrive while that restore is in flight. Later view/window lifecycles
-    /// must not repeat the default-server selection over a warm session.
+    /// must not repeat the launch-server selection over a warm session.
     func restoreSession() async {
         if let sessionRestoreTask {
             await sessionRestoreTask.value
@@ -543,18 +575,87 @@ final class SessionManager: ObservableObject {
         await sessionRestoreTask?.value
     }
 
-    /// App Intents may run before SwiftUI's root view exists. Wait for the
-    /// in-flight launch restore when necessary, while leaving an already warm
-    /// session alone so a Siri request cannot switch the user back to default.
+    /// The app's root view: restores the launch session (the last active
+    /// server) and claims it, so a later App Intent leaves it alone. A
+    /// session an intent cold-started on the default server goes back to the
+    /// last active server now that the app shows it.
+    func restoreSessionForApp() async {
+        sessionShownInApp = true
+        await restoreSession()
+        // An intent's move onto the default server may be mid-activation.
+        await intentMoveTask?.value
+        guard !userChoseServer, let heldID = intentHeldLastActiveServerId,
+              let held = servers.first(where: { $0.id == heldID }), token(for: held) != nil else {
+            intentHeldLastActiveServerId = nil
+            return
+        }
+        // This also marks userChoseServer, harmlessly: the move has finished
+        // (awaited above) and an intent never moves a session the app shows.
+        await switchServer(to: heldID)
+    }
+
+    /// The user is choosing a server: recorded before anything suspends,
+    /// then an intent's move in flight is let finish (it stands down).
+    private func noteUserChoseServer() async {
+        userChoseServer = true
+        await intentMoveTask?.value
+    }
+
+    /// App Intents may run before SwiftUI's root view exists. Siri and
+    /// Shortcuts use the default server (#958): once the launch restore is
+    /// done (the singleton starts it as it is created, so one path covers
+    /// every start), a session it put on the last active server is moved
+    /// onto the default, without changing which server the app reopens. A
+    /// session the app is showing is left alone.
     func restoreSessionForIntent() async {
         if let sessionRestoreTask {
             await sessionRestoreTask.value
+        } else if !hasCompletedInitialRestore {
+            beginSessionRestore()
+            await sessionRestoreTask?.value
+        }
+        await moveIntentSessionToDefaultServer()
+    }
+
+    /// Only for a session no one has seen yet that launch put on the last
+    /// active server; the default server must have a credential.
+    private func moveIntentSessionToDefaultServer() async {
+        if let intentMoveTask {
+            await intentMoveTask.value
             return
         }
-        guard !hasCompletedInitialRestore else { return }
-
-        beginSessionRestore()
-        await sessionRestoreTask?.value
+        guard !sessionShownInApp, !userChoseServer, reopenedLastActiveAtLaunch, let lastActiveID = activeServerId,
+              let server = defaultServer, server.id != lastActiveID,
+              let token = token(for: server) else { return }
+        // Held before the activation suspends: the app's root may claim the
+        // session meanwhile, and it reads this to go back.
+        intentHeldLastActiveServerId = lastActiveID
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.activateSaved(server, token: token)
+            if self.userChoseServer {
+                // The user picked a server meanwhile: put the client back on
+                // the one still published, and let their pick proceed.
+                self.intentHeldLastActiveServerId = nil
+                if let current = self.activeServer, let currentToken = self.token(for: current) {
+                    await self.activateSaved(current, token: currentToken)
+                    // Activating the default cancelled a Plex re-pick.
+                    if current.kind == .plex { self.startPlexLaunchReresolve(serverID: current.id) }
+                }
+                // Both activations emptied the Watchlist and Wrapped; if the
+                // user's action leaves this server active (a tap on it, a
+                // failed sign-in), only a new session identity reloads them.
+                self.markActiveConnectionChanged()
+                return
+            }
+            let held = self.intentHeldLastActiveServerId
+            self.activeServerId = server.id
+            self.intentHeldLastActiveServerId = held
+            if server.kind == .plex { self.startPlexLaunchReresolve(serverID: server.id) }
+        }
+        intentMoveTask = task
+        await task.value
+        intentMoveTask = nil
     }
 
     private func beginSessionRestore() {
@@ -577,7 +678,7 @@ final class SessionManager: ObservableObject {
 
         var persistenceChanged = ensureDefaultServer()
 
-        guard let server = defaultServer else {
+        guard let server = launchServer() else {
             if activeServerId != nil {
                 activeServerId = nil
                 persistenceChanged = true
@@ -617,12 +718,31 @@ final class SessionManager: ObservableObject {
             return
         }
         reauthServer = nil
+        reopenedLastActiveAtLaunch = server.id != defaultServerId
+        await activateSaved(server, token: token)
+        if server.kind == .plex { startPlexLaunchReresolve(serverID: server.id) }
+    }
+
+    /// Activates a saved server the way launch does: a Plex server at its
+    /// last good address (the caller starts its re-resolve).
+    private func activateSaved(_ server: ServerConfig, token: String) async {
         if server.kind == .plex {
             await activate(plexServerAtLastGoodAddress(server), token: token)
-            startPlexLaunchReresolve(serverID: server.id)
         } else {
+            plexLaunchResolveTask?.cancel()
             await activate(server, token: token)
         }
+    }
+
+    /// The server launch reopens (#958): the last active one while it is
+    /// still saved and has a credential, else the default server. Siri,
+    /// Shortcuts and actions without a server keep using the default server.
+    private func launchServer() -> ServerConfig? {
+        if let lastActive = activeServer,
+           token(for: lastActive, allowLegacyFallback: lastActive.kind == .jellyfin) != nil {
+            return lastActive
+        }
+        return defaultServer
     }
 
     /// Pre multi-server builds stored one server across three UserDefaults
@@ -727,6 +847,7 @@ final class SessionManager: ObservableObject {
 
     /// Signs into a server and ADDS it to the saved list (making it active).
     func login(serverURL: URL, username: String, password: String) async throws {
+        await noteUserChoseServer()
         await JellyfinClient.shared.configure(serverURL: serverURL)
         let result = try await JellyfinClient.shared.authenticate(username: username, password: password)
         try await saveSignIn(result, serverURL: serverURL)
@@ -736,6 +857,7 @@ final class SessionManager: ObservableObject {
     /// exchange this is the password path exactly: same Keychain token, saved
     /// server and active user, so nothing afterwards can tell them apart.
     func loginWithQuickConnect(serverURL: URL, secret: String) async throws {
+        await noteUserChoseServer()
         await JellyfinClient.shared.configure(serverURL: serverURL)
         let result = try await JellyfinClient.shared.authenticateWithQuickConnect(secret: secret)
         try await saveSignIn(result, serverURL: serverURL)
@@ -880,6 +1002,7 @@ final class SessionManager: ObservableObject {
     }
 
     func switchServer(to id: String) async {
+        await noteUserChoseServer()
         guard id != activeServerId, let server = servers.first(where: { $0.id == id }) else { return }
         guard let token = KeychainHelper.get(forKey: tokenKey(server.id)) else {
             // Token was dropped by a past session expiry (the entry was kept so
@@ -1217,6 +1340,7 @@ extension SessionManager {
     /// throws `duplicateServer` when every choice was already saved. Nothing is
     /// saved when the task is cancelled or the Keychain refuses a token.
     func addPlexServers(_ choices: [PlexServerChoice], account: PlexAccount) async throws -> Int {
+        await noteUserChoseServer()
         let found = await plexCandidates(choices, account: account)
         let (pending, duplicates, unreachable) = (found.pending, found.duplicates, found.unreachable)
         try Task.checkCancellation()
@@ -1258,9 +1382,10 @@ extension SessionManager {
     /// servers, from plex.tv) and makes it the active server. False, changing
     /// nothing, when the server is no longer saved (removed while sign-in
     /// ran), the account no longer lists it, or the Keychain refuses.
-    /// Nothing here suspends before the token is saved, so the one lookup
-    /// below holds until then.
+    /// Nothing suspends between the lookup below and the token save, so it
+    /// holds until then.
     func reauthorizePlexServer(id: String, from choices: [PlexServerChoice]) async -> Bool {
+        await noteUserChoseServer()
         guard let index = servers.firstIndex(where: { $0.id == id }), servers[index].kind == .plex,
               let match = choices.first(where: { $0.id == servers[index].plex?.machineIdentifier }) else { return false }
         guard saveCredential(match.accessToken, tokenKey(id)) else {
