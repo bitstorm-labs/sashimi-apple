@@ -140,6 +140,10 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     /// two match. The A-Z jump matches letters against it, because a grid
     /// sorted by name is ordered by this, not by `name`.
     var sortName: String?
+    /// Trickplay thumbnails: media source id → tile width → sheet layout.
+    /// Jellyfin returns it when the query asks for the Trickplay field;
+    /// Plex items never carry it.
+    var trickplay: [String: [String: TrickplayInfo]]?
 
     /// Resolution chip for cover art: "4K", "HD", or "SD". Nil when the item
     /// has no video stream (series/season) or dimensions are unknown.
@@ -191,10 +195,9 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case parentThumbImageTag = "ParentThumbImageTag"
         case parentLogoItemId = "ParentLogoItemId"
         case parentLogoImageTag = "ParentLogoImageTag"
-        case seriesPrimaryImageTag = "SeriesPrimaryImageTag"
-        case seriesThumbImageTag = "SeriesThumbImageTag"
+        case seriesPrimaryImageTag = "SeriesPrimaryImageTag", seriesThumbImageTag = "SeriesThumbImageTag"
         case playlistItemId = "PlaylistItemId"
-        case providerIds = "ProviderIds", sortName = "SortName"
+        case providerIds = "ProviderIds", sortName = "SortName", trickplay = "Trickplay"
     }
 
     func hash(into hasher: inout Hasher) {

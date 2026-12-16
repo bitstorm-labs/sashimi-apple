@@ -15,6 +15,11 @@ final class MPVTransportModel: ObservableObject {
 
     var isVisible: Bool { level != .hidden }
 
+    var isScrubbing: Bool {
+        if case .scrubbing = level { return true }
+        return false
+    }
+
     /// The scrub head while scrubbing, else the playing position.
     var shownPosition: Double {
         if case .scrubbing(let head) = level { return head }
@@ -24,9 +29,12 @@ final class MPVTransportModel: ObservableObject {
 
 /// The bottom of mockup 1: title (and episode line), "Ends at", the progress
 /// bar with chapter ticks, elapsed on the left and time left on the right.
-/// It draws only; presses and swipes go to `MPVPlayerViewController`.
+/// While scrubbing (mockup 2) the title lines give way to `MPVScrubPreview`
+/// above the head. It draws only; presses and swipes go to
+/// `MPVPlayerViewController`.
 struct MPVTransportBar: View {
     @ObservedObject var model: MPVTransportModel
+    @ObservedObject var preview: MPVTrickplayLoader
 
     private static let ink = Color(red: 0xF1 / 255, green: 0xEF / 255, blue: 0xE8 / 255)
 
@@ -50,6 +58,55 @@ struct MPVTransportBar: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
+            titleLines
+                .opacity(model.isScrubbing ? 0 : 1)
+            MPVProgressTrack(
+                fraction: fraction,
+                ticks: MPVTransportText.chapterFractions(model.chapters, duration: model.duration),
+                ink: Self.ink
+            )
+            .overlay(alignment: .topLeading) { scrubPreview }
+            .padding(.top, 18)
+            HStack {
+                Text(MPVTransportText.elapsed(model.shownPosition))
+                Spacer()
+                if model.duration > 0 {
+                    Text(MPVTransportText.remaining(position: model.shownPosition, duration: model.duration))
+                }
+            }
+            .font(.system(size: 26, weight: .medium).monospacedDigit())
+            .padding(.top, 10)
+        }
+    }
+
+    private var fraction: Double {
+        model.duration > 0 ? min(max(model.shownPosition / model.duration, 0), 1) : 0
+    }
+
+    /// Centred over the head, kept inside the bar's ends, its bottom just
+    /// above the line.
+    @ViewBuilder private var scrubPreview: some View {
+        if model.isScrubbing {
+            GeometryReader { geo in
+                let half = MPVScrubPreview.frameWidth / 2
+                let headX = geo.size.width * fraction
+                MPVScrubPreview(
+                    tile: preview.tile,
+                    info: preview.info,
+                    time: MPVTransportText.elapsed(model.shownPosition),
+                    chapter: MPVTransportText.chapterTitle(at: model.shownPosition, chapters: model.chapters),
+                    ink: Self.ink
+                )
+                .position(
+                    x: min(max(headX, half), max(geo.size.width - half, half)),
+                    y: -MPVScrubPreview.height / 2 - 20
+                )
+            }
+        }
+    }
+
+    @ViewBuilder private var titleLines: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let item = model.item {
                 let lines = MPVTransportText.titleLines(for: item)
                 Text(lines.title)
@@ -71,21 +128,6 @@ struct MPVTransportBar: View {
                 .opacity(0.7)
                 .padding(.top, 6)
             }
-            MPVProgressTrack(
-                fraction: model.duration > 0 ? model.shownPosition / model.duration : 0,
-                ticks: MPVTransportText.chapterFractions(model.chapters, duration: model.duration),
-                ink: Self.ink
-            )
-            .padding(.top, 18)
-            HStack {
-                Text(MPVTransportText.elapsed(model.shownPosition))
-                Spacer()
-                if model.duration > 0 {
-                    Text(MPVTransportText.remaining(position: model.shownPosition, duration: model.duration))
-                }
-            }
-            .font(.system(size: 26, weight: .medium).monospacedDigit())
-            .padding(.top, 10)
         }
     }
 }

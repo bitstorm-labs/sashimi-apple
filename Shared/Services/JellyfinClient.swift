@@ -2539,7 +2539,7 @@ actor JellyfinClient {
         let data = try await request(
             path: "/Users/\(userId)/Items/\(itemId)",
             queryItems: [
-                URLQueryItem(name: "Fields", value: "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,People,UserData,Chapters,ParentBackdropImageTags,RemoteTrailers,LocalTrailerCount,SeriesName,SeriesId,SeasonId,ParentId,IndexNumber,ParentIndexNumber,RunTimeTicks,ProductionYear,PremiereDate,LibraryName,MediaStreams,ProviderIds"),
+                URLQueryItem(name: "Fields", value: "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,People,UserData,Chapters,ParentBackdropImageTags,RemoteTrailers,LocalTrailerCount,SeriesName,SeriesId,SeasonId,ParentId,IndexNumber,ParentIndexNumber,RunTimeTicks,ProductionYear,PremiereDate,LibraryName,MediaStreams,ProviderIds,Trickplay"),
                 URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb")
             ]
         )
@@ -3470,6 +3470,26 @@ extension JellyfinClient {
     nonisolated static func subtitleRequest(serverURL: URL, accessToken: String, itemId: String, subtitleIndex: Int) -> URLRequest {
         let url = serverURL
             .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
+        var request = URLRequest(url: url)
+        request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
+        return request
+    }
+}
+
+// MARK: - Trickplay (PlayerServerClient)
+
+extension JellyfinClient {
+    /// One trickplay sheet, `/Videos/{id}/Trickplay/{width}/{index}.jpg`,
+    /// with the token in `X-Emby-Token`, never in the URL. Nil without a
+    /// server or token.
+    func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) -> URLRequest? {
+        guard let serverURL, let accessToken else { return nil }
+        var components = URLComponents(
+            url: serverURL.appendingPathComponent("Videos/\(itemId)/Trickplay/\(width)/\(sheetIndex).jpg"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [URLQueryItem(name: "MediaSourceId", value: mediaSourceId)]
+        guard let url = components?.url else { return nil }
         var request = URLRequest(url: url)
         request.setValue(accessToken, forHTTPHeaderField: "X-Emby-Token")
         return request

@@ -52,6 +52,7 @@ actor FakeMediaServerClient: MediaServerClient {
     var ownSession: SessionInfoDto?
     var bandwidth = JellyfinClient.BandwidthStatus(measuredBitrate: nil, cap: 0, isLocalServer: true, isWired: true)
     var subtitle: URLRequest?
+    var trickplayRequest: URLRequest?
     var playerItems = ItemsResponse(items: [], totalRecordCount: 0)
     /// `getResumeItems` answers only once `getLatestMedia` has been called
     /// (or after 2 s, noted in `holdTimedOut`): proves the two are in
@@ -295,6 +296,11 @@ actor FakeMediaServerClient: MediaServerClient {
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) async -> URLRequest? {
         calls.append("subtitleRequest(\(itemId) mediaSourceId:\(Self.text(mediaSourceId)) index:\(subtitleIndex))")
         return subtitle
+    }
+
+    func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) async -> URLRequest? {
+        calls.append("trickplayTileRequest(\(itemId) mediaSourceId:\(mediaSourceId) width:\(width) sheet:\(sheetIndex))")
+        return trickplayRequest
     }
 
     // MARK: PlaybackReportingClient

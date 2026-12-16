@@ -29,6 +29,8 @@ final class MPVPlayerViewController: UIViewController {
 
     private var controls = MPVControlsState(duration: 0, position: 0)
     let transport = MPVTransportModel()
+    /// The scrub preview's thumbnails, from the server behind the view model.
+    let trickplay: MPVTrickplayLoader
     private let idleDelay: Duration
     private var idleTask: Task<Void, Never>?
     private var tickTask: Task<Void, Never>?
@@ -52,6 +54,7 @@ final class MPVPlayerViewController: UIViewController {
         self.viewModel = viewModel
         self.onDismiss = onDismiss
         self.idleDelay = idleDelay
+        trickplay = MPVTrickplayLoader(client: viewModel.client)
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -71,7 +74,7 @@ final class MPVPlayerViewController: UIViewController {
         barAnchor.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         barAnchor.backgroundColor = .clear
         view.addSubview(barAnchor)
-        let bar = UIHostingController(rootView: MPVTransportBar(model: transport))
+        let bar = UIHostingController(rootView: MPVTransportBar(model: transport, preview: trickplay))
         bar.view.backgroundColor = .clear
         bar.view.isUserInteractionEnabled = false
         bar.view.frame = barAnchor.bounds
@@ -240,6 +243,19 @@ final class MPVPlayerViewController: UIViewController {
         assign(\.item, viewModel.currentItem)
         assign(\.use24Hour, PlaybackSettings.shared.use24HourTime)
         transport.now = Date()
+        if case .scrubbing(let head) = controls.level { updatePreview(head: head) }
+    }
+
+    /// Points the loader at the playing title and source (a no-op while they
+    /// stay the same) and asks for the head's thumbnail.
+    private func updatePreview(head: Double) {
+        let item = viewModel.currentItem
+        let sourceId = viewModel.currentMediaSource?.id
+        trickplay.configure(
+            itemId: item?.id, mediaSourceId: sourceId ?? item?.id,
+            info: item.flatMap { TrickplayChoice.info(for: $0, mediaSourceId: sourceId) }
+        )
+        trickplay.show(headSeconds: head)
     }
 
     private func assign<Value: Equatable>(_ keyPath: ReferenceWritableKeyPath<MPVTransportModel, Value>, _ value: Value) {

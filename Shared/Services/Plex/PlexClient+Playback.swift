@@ -369,6 +369,12 @@ extension PlexClient {
         return authorizedRequest(url)
     }
 
+    /// Plex has no Jellyfin-style trickplay sheets (its BIF index files are
+    /// a different format), so the scrub preview shows time and chapter only.
+    func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) async -> URLRequest? {
+        nil
+    }
+
     private func lookupStream(_ streamId: Int, mediaSourceId: String?) -> MediaStream? {
         let parts = mediaSourceId.flatMap { partCache[$0] }.map { [$0] } ?? Array(partCache.values)
         return parts.lazy.compactMap { $0.streams.first { $0.type == "Subtitle" && $0.index == streamId } }.first

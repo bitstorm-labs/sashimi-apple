@@ -37,6 +37,14 @@ enum MPVTransportText {
             .filter { $0 > 0 && $0 < 1 }
     }
 
+    /// The name of the chapter playing at `seconds`: the last one starting
+    /// at or before it. Nil with no chapters, before the first, or untitled.
+    static func chapterTitle(at seconds: Double, chapters: [EngineChapter]) -> String? {
+        let title = chapters.last { $0.startSeconds <= seconds }?.title?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return title?.isEmpty == false ? title : nil
+    }
+
     /// An episode: the series name, then "S2 · E5 · Name". A YouTube upload
     /// (Pinchflat's year-and-counter numbering) shows its name alone. A
     /// movie: its name, no second line.
