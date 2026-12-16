@@ -73,6 +73,7 @@ final class ServerSwitcherModel: ObservableObject {
     private var answeredAt: Date?
     /// When plex.tv last failed: `warm()` backs off for 30 s (offline).
     private var failedAt: Date?
+    private var failedAccountUUID: String?
     /// The account a refresh is asking for; another account's refresh
     /// arriving meanwhile runs once this one returns.
     private var refreshingAccountUUID: String?
@@ -109,7 +110,8 @@ final class ServerSwitcherModel: ObservableObject {
     func warm() async {
         if let answeredAt, now().timeIntervalSince(answeredAt) < 60,
            choicesAccountUUID == account.account?.uuid { return }
-        if let failedAt, now().timeIntervalSince(failedAt) < 30 { return }
+        if let failedAt, now().timeIntervalSince(failedAt) < 30,
+           failedAccountUUID == account.account?.uuid { return }
         await refresh()
     }
 
@@ -144,6 +146,7 @@ final class ServerSwitcherModel: ObservableObject {
             choicesAccountUUID = nil
             answeredAt = nil
             failedAt = now()
+            failedAccountUUID = uuid
         }
         refreshingAccountUUID = nil
         if rerunAfterRefresh {

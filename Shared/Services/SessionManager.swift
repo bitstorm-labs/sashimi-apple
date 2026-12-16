@@ -307,6 +307,9 @@ final class SessionManager: ObservableObject {
     /// The intent's move onto the default server while it runs; the app's
     /// root awaits it before deciding which server to show. Tests await it.
     private(set) var intentMoveTask: Task<Void, Never>?
+    /// The user picked a server (switch, sign-in, add): an intent's move and
+    /// the app's switch-back never override that.
+    private var userChoseServer = false
     /// The server currently configured in JellyfinClient.shared. This is
     /// deliberately separate from activeServerId because a detail route can
     /// temporarily use another saved server without changing app chrome.
@@ -581,14 +584,19 @@ final class SessionManager: ObservableObject {
         await restoreSession()
         // An intent's move onto the default server may be mid-activation.
         await intentMoveTask?.value
-        guard let heldID = intentHeldLastActiveServerId,
+        guard !userChoseServer, let heldID = intentHeldLastActiveServerId,
               let held = servers.first(where: { $0.id == heldID }), token(for: held) != nil else {
             intentHeldLastActiveServerId = nil
             return
         }
-        let defaultID = defaultServerId
         await switchServer(to: heldID)
-        if reauthServer?.id == defaultID { reauthServer = nil }
+    }
+
+    /// The user is choosing a server: recorded before anything suspends,
+    /// then an intent's move in flight is let finish (it stands down).
+    private func noteUserChoseServer() async {
+        userChoseServer = true
+        await intentMoveTask?.value
     }
 
     /// App Intents may run before SwiftUI's root view exists. Siri and
@@ -614,7 +622,7 @@ final class SessionManager: ObservableObject {
             await intentMoveTask.value
             return
         }
-        guard !sessionShownInApp, reopenedLastActiveAtLaunch, let lastActiveID = activeServerId,
+        guard !sessionShownInApp, !userChoseServer, reopenedLastActiveAtLaunch, let lastActiveID = activeServerId,
               let server = defaultServer, server.id != lastActiveID,
               let token = token(for: server) else { return }
         // Held before the activation suspends: the app's root may claim the
@@ -623,6 +631,15 @@ final class SessionManager: ObservableObject {
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.activateSaved(server, token: token)
+            if self.userChoseServer {
+                // The user picked a server meanwhile: put the client back on
+                // the one still published, and let their pick proceed.
+                self.intentHeldLastActiveServerId = nil
+                if let current = self.activeServer, let currentToken = self.token(for: current) {
+                    await self.activateSaved(current, token: currentToken)
+                }
+                return
+            }
             let held = self.intentHeldLastActiveServerId
             self.activeServerId = server.id
             self.intentHeldLastActiveServerId = held
@@ -822,6 +839,7 @@ final class SessionManager: ObservableObject {
 
     /// Signs into a server and ADDS it to the saved list (making it active).
     func login(serverURL: URL, username: String, password: String) async throws {
+        await noteUserChoseServer()
         await JellyfinClient.shared.configure(serverURL: serverURL)
         let result = try await JellyfinClient.shared.authenticate(username: username, password: password)
         try await saveSignIn(result, serverURL: serverURL)
@@ -831,6 +849,7 @@ final class SessionManager: ObservableObject {
     /// exchange this is the password path exactly: same Keychain token, saved
     /// server and active user, so nothing afterwards can tell them apart.
     func loginWithQuickConnect(serverURL: URL, secret: String) async throws {
+        await noteUserChoseServer()
         await JellyfinClient.shared.configure(serverURL: serverURL)
         let result = try await JellyfinClient.shared.authenticateWithQuickConnect(secret: secret)
         try await saveSignIn(result, serverURL: serverURL)
@@ -975,6 +994,7 @@ final class SessionManager: ObservableObject {
     }
 
     func switchServer(to id: String) async {
+        await noteUserChoseServer()
         guard id != activeServerId, let server = servers.first(where: { $0.id == id }) else { return }
         guard let token = KeychainHelper.get(forKey: tokenKey(server.id)) else {
             // Token was dropped by a past session expiry (the entry was kept so
@@ -1312,6 +1332,7 @@ extension SessionManager {
     /// throws `duplicateServer` when every choice was already saved. Nothing is
     /// saved when the task is cancelled or the Keychain refuses a token.
     func addPlexServers(_ choices: [PlexServerChoice], account: PlexAccount) async throws -> Int {
+        await noteUserChoseServer()
         let found = await plexCandidates(choices, account: account)
         let (pending, duplicates, unreachable) = (found.pending, found.duplicates, found.unreachable)
         try Task.checkCancellation()
@@ -1353,9 +1374,10 @@ extension SessionManager {
     /// servers, from plex.tv) and makes it the active server. False, changing
     /// nothing, when the server is no longer saved (removed while sign-in
     /// ran), the account no longer lists it, or the Keychain refuses.
-    /// Nothing here suspends before the token is saved, so the one lookup
-    /// below holds until then.
+    /// Nothing suspends between the lookup below and the token save, so it
+    /// holds until then.
     func reauthorizePlexServer(id: String, from choices: [PlexServerChoice]) async -> Bool {
+        await noteUserChoseServer()
         guard let index = servers.firstIndex(where: { $0.id == id }), servers[index].kind == .plex,
               let match = choices.first(where: { $0.id == servers[index].plex?.machineIdentifier }) else { return false }
         guard saveCredential(match.accessToken, tokenKey(id)) else {

@@ -224,6 +224,36 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertNil(manager.reauthServer)
     }
 
+    /// #958 round 3: the user's own pick while an intent's move is in flight
+    /// wins: neither the move nor the app's switch-back overrides it.
+    @MainActor
+    func testUserPickDuringTheIntentsMoveWins() async {
+        let (defaultServer, lastActive) = persistTwoSignedInServers()
+        let picked = makeServer(id: "server-intent-picked")
+        _ = KeychainHelper.save("token-picked", forKey: "accessToken.\(picked.id)")
+        defer {
+            cleanUpTwoSignedInServers()
+            _ = KeychainHelper.delete(forKey: "accessToken.\(picked.id)")
+            BandwidthMeasurementStore.shared.clearMeasurement(for: picked.url)
+        }
+        persist([defaultServer, lastActive, picked], active: lastActive.id, default: defaultServer.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        let intent = Task { await manager.restoreSessionForIntent() }
+        let deadline = Date().addingTimeInterval(5)
+        while manager.intentMoveTask == nil, Date() < deadline { await Task.yield() }
+        XCTAssertNotNil(manager.intentMoveTask, "the intent's move is in flight")
+
+        await manager.switchServer(to: picked.id)
+        await manager.restoreSessionForApp()
+        await intent.value
+        await awaitBandwidthMeasurement(for: picked.url)
+
+        XCTAssertEqual(manager.activeServerId, picked.id)
+        XCTAssertEqual(manager.serverURL, picked.url)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), picked.id)
+    }
+
     /// A cold intent activates only the default server when the last active
     /// one has no credential: launch already fell back to the default.
     @MainActor

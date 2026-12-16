@@ -364,3 +364,21 @@ extension ServerSwitcherTests {
         XCTAssertEqual(account.serverLookups, 3, "opening the switcher still asks")
     }
 }
+
+extension ServerSwitcherTests {
+    /// The back-off is the failing account's: another account asks at once.
+    func testFailureBackOffIsPerAccount() async {
+        let account = FakePlexAccount(token: "account-token")
+        account.serversResult = .failure(PlexError.decoding)
+        let model = ServerSwitcherModel(account: account, session: manager())
+        model.now = { Date(timeIntervalSince1970: 1_000) }
+        await model.warm()
+
+        account.switchAccount(uuid: "second-account")
+        account.serversResult = .success([choice("m3", name: "Second", owner: "friend")])
+        await model.warm()
+
+        XCTAssertEqual(account.serverLookups, 2)
+        XCTAssertEqual(model.sharedPlexChoices.map(\.id), ["m3"])
+    }
+}
