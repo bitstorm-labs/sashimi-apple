@@ -13,6 +13,17 @@ final class DownloadURLBuilderTests: XCTestCase {
         return Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Jellyfin 12 answers `X-Emby-Token` with 401 on the stream and
+    /// `/Download` routes; only `Authorization: MediaBrowser Token=` works.
+    func testAuthorizedRequestUsesTheAuthorizationHeader() throws {
+        let url = try XCTUnwrap(DownloadURLBuilder.downloadURL(itemId: "item1", quality: .original, serverURL: server))
+        let request = try XCTUnwrap(DownloadURLBuilder.authorizedRequest(for: url, accessToken: "secret"))
+
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "MediaBrowser Token=\"secret\"")
+        XCTAssertNil(request.value(forHTTPHeaderField: "X-Emby-Token"))
+        XCTAssertFalse(try XCTUnwrap(request.url).absoluteString.contains("secret"))
+    }
+
     func testTranscodedTiersSendAnExplicitVideoAndAudioBitrate() throws {
         let expected: [(DownloadQuality, video: String, audio: String, width: String, height: String, channels: String)] = [
             (.high, "19616000", "384000", "1920", "1080", "6"),
