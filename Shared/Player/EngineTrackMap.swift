@@ -13,12 +13,15 @@ struct EngineTrackMap {
     private var streamIndexByTrack: [Key: Int] = [:]
 
     /// Jellyfin: match embedded streams on `MediaStream.index == EngineTrack.containerIndex`.
-    /// Plex (indexes are Plex stream ids): match by ordinal within kind, external last.
-    /// External tracks match by ordinal in both modes.
+    /// Plex (indexes are Plex stream ids): match by ordinal within kind, in
+    /// the order the server lists them (file order), external last. A stream
+    /// without an id still holds its ordinal (it is a track in the file), so
+    /// the streams after it keep their tracks; it is just never mapped.
+    /// External tracks match by ordinal in both modes, in the order given:
+    /// pass them in the order they were added to the engine.
     init(streams: [MediaStream], tracks: [EngineTrack], matchesContainerIndex: Bool) {
         for kind in [EngineTrack.Kind.audio, .subtitle] {
-            let kindStreams = streams.filter { Self.kind(of: $0) == kind && $0.index != nil }
-                .sorted { ($0.index ?? 0) < ($1.index ?? 0) }
+            let kindStreams = streams.filter { Self.kind(of: $0) == kind }
             let kindTracks = tracks.filter { $0.kind == kind }
             let embeddedStreams = kindStreams.filter { $0.isExternal != true }
             let externalStreams = kindStreams.filter { $0.isExternal == true }

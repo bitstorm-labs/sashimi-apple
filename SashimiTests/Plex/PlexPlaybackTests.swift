@@ -381,6 +381,34 @@ extension PlexPlaybackTests {
         XCTAssertEqual(try decisionRequest().query["subtitles"], "none")
     }
 
+    /// mpv switches tracks itself, so its picks are stored apart from any
+    /// decision call (review focus 5): Off stores "none" with one PUT, and a
+    /// refused PUT neither throws nor touches playback.
+    func testPlexSubtitleOffStoresNoneOnceAndSurvivesRefusal() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let client = try await makeClient()
+        let off = StreamTrackRequest(
+            mediaSourceId: partId, audioStreamIndex: nil, subtitleStreamIndex: -1, clearsStoredSubtitle: true
+        )
+
+        await client.storeTrackPicks(off, itemId: itemId)
+
+        let puts = JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)")
+        XCTAssertEqual(puts.count, 1)
+        XCTAssertEqual(puts.first?.query["subtitleStreamID"], "0")
+        XCTAssertNil(puts.first?.query["audioStreamID"])
+        XCTAssertNil(puts.first?.query["X-Plex-Token"], "the token travels in a header")
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", decisionPath).isEmpty, "storing a pick asks for no stream")
+
+        JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (403, "")
+        await client.storeTrackPicks(off, itemId: itemId)
+        XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 2)
+
+        // A request naming nothing to store sends nothing.
+        await client.storeTrackPicks(StreamTrackRequest(mediaSourceId: partId), itemId: itemId)
+        XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 2)
+    }
+
     func testAcceptedTrackSelectionReportsThePick() async throws {
         try routeMovie(decision: "decision-transcode")
         let tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530, subtitleStreamIndex: 442_532)

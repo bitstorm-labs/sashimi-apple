@@ -164,6 +164,15 @@ final class PlayerViewModel: ObservableObject {
     var engineDidEnd = false
     /// Whether this load's `phase=engine-media` line has been written.
     var engineMediaLogged = false
+    /// Whether this load's engine has listed its tracks and the session's
+    /// picks were applied to it (`+EngineTracks`).
+    var engineTrackPicksApplied = false
+    /// External subtitle stream indexes added to this load's engine, in the
+    /// order added: the engine numbers external tracks in that order.
+    var engineAddedSubtitleStreams: [Int] = []
+    /// The engine's last reported audio and subtitle track ids, so menu
+    /// ticks follow only a change.
+    var engineLastTrackSelection: (audio: Int?, subtitle: Int?)?
     /// Test seam: sees every diagnostic line `diag` writes.
     var diagObserver: ((PlayerDiagnostics.Stage, [String]) -> Void)?
     /// The segment an engine was just told to skip past. Its ticks can still

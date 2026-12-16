@@ -81,6 +81,9 @@ extension PlayerViewModel {
     func startEngine(_ engine: any PlaybackEngine, url: URL, headers: [String: String], generation: PlaybackGeneration) {
         engineDidEnd = false
         engineMediaLogged = false
+        engineTrackPicksApplied = false
+        engineAddedSubtitleStreams = []
+        engineLastTrackSelection = nil
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine
         engine.rate = sessionPlaybackSpeed
@@ -90,9 +93,9 @@ extension PlayerViewModel {
     }
 
     /// This play's subtitle choice is off: no pick this session and
-    /// subtitles off in Settings (where "Off" in the menu also lands). A
-    /// chosen subtitle leaves the engine's own default until plan 2 wires the
-    /// track menus.
+    /// subtitles off in Settings (where "Off" in the menu also lands). Only
+    /// the load uses it; once the engine lists its tracks the session's picks
+    /// take over (`engineTracksListed`).
     var engineSubtitlesOff: Bool {
         sessionSubtitlePreference == nil && !playbackSettings.subtitlesEnabled
     }
@@ -121,6 +124,8 @@ extension PlayerViewModel {
             return
         }
         engineIsPlaying = state.isPlaying && !state.didEnd
+        followEngineTrackSelection(state)
+        engineTracksListed(state)
         if state.hasRenderedFirstFrame, !isPlayerReady {
             isPlayerReady = true
         }

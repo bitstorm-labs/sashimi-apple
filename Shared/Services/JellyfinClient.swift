@@ -3476,6 +3476,15 @@ extension JellyfinClient {
     }
 }
 
+// MARK: - Track picks (PlayerServerClient)
+
+extension JellyfinClient {
+    /// Nothing to send: Jellyfin keeps no per-part pick. The pick travels in
+    /// the next PlaybackInfo request through the session preference and
+    /// `PlaybackTrackMemory`, as it does for AVPlayer.
+    func storeTrackPicks(_ tracks: StreamTrackRequest, itemId: String) async {}
+}
+
 // MARK: - Trickplay (PlayerServerClient)
 
 extension JellyfinClient {

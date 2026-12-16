@@ -375,6 +375,21 @@ extension PlexClient {
         nil
     }
 
+    /// The pick through the same `PUT /library/parts/{id}` a stream request
+    /// sends (`selectTracks`), against the part's current streams so the
+    /// debug journal records what it replaces. A refusal is logged there; a
+    /// lookup or transport failure is logged here. Neither reaches playback.
+    func storeTrackPicks(_ tracks: StreamTrackRequest, itemId: String) async {
+        guard tracks.audioStreamIndex != nil || tracks.subtitleStreamIndex >= 0 || tracks.clearsStoredSubtitle else { return }
+        do {
+            let (metadata, _) = try await self.metadata(itemId)
+            guard let chosen = Self.chooseSource(in: metadata, mediaSourceId: tracks.mediaSourceId) else { return }
+            _ = try await selectTracks(tracks, itemId: itemId, partId: chosen.source.id, currentStreams: chosen.streams)
+        } catch {
+            logger.error("Plex track pick not stored: \(String(describing: error), privacy: .private)")
+        }
+    }
+
     private func lookupStream(_ streamId: Int, mediaSourceId: String?) -> MediaStream? {
         let parts = mediaSourceId.flatMap { partCache[$0] }.map { [$0] } ?? Array(partCache.values)
         return parts.lazy.compactMap { $0.streams.first { $0.type == "Subtitle" && $0.index == streamId } }.first

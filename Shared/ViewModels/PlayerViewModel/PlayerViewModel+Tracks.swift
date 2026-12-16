@@ -7,6 +7,10 @@ extension PlayerViewModel {
     /// replacement for `mediaSelectionGroup(forMediaCharacteristic:)` is the
     /// async `loadMediaSelectionGroup(for:)`, and there is no sync equivalent.
     func loadAudioTracks() {
+        if usesEngineTrackSelection {
+            loadEngineAudioTracks()
+            return
+        }
         Task { await loadAudioTracksIfCurrent() }
     }
 
@@ -61,7 +65,9 @@ extension PlayerViewModel {
     /// `loadAudioTracks()` -- both view call sites are sync closures (a
     /// `UIAction` handler on tvOS, a `Button` action on mobile).
     func selectAudioTrack(_ track: AudioTrackOption) {
-        if usesServerSideAudioSelection {
+        if usesEngineTrackSelection {
+            selectEngineAudio(track)
+        } else if usesServerSideAudioSelection {
             Task { await changeAudioStream(to: track) }
         } else {
             Task { await selectAudioTrackIfCurrent(track) }
@@ -92,6 +98,13 @@ extension PlayerViewModel {
     }
 
     private func loadServerSideAudioTracks() {
+        audioTracks = sourceAudioTrackOptions()
+        selectedAudioTrackId = activeAudioStreamIndex.map { "\($0)" }
+    }
+
+    /// The source's audio streams as menu options (ids are stream indexes),
+    /// for a transcode and for an engine that plays the file itself.
+    func sourceAudioTrackOptions() -> [AudioTrackOption] {
         let streams = (currentMediaSource?.audioStreams ?? []).filter { $0.index != nil }
         let tracks = streams.map { stream in
             AudioTrackOption(
@@ -101,8 +114,7 @@ extension PlayerViewModel {
                 index: stream.index ?? 0
             )
         }
-        audioTracks = AudioTrackLabels.labelled(tracks, details: streams.map(AudioTrackLabels.details(for:)))
-        selectedAudioTrackId = activeAudioStreamIndex.map { "\($0)" }
+        return AudioTrackLabels.labelled(tracks, details: streams.map(AudioTrackLabels.details(for:)))
     }
 
     /// Switches the audio stream of a transcode: records the pick as the
@@ -300,7 +312,7 @@ extension PlayerViewModel {
     /// Builds a menu option for a Jellyfin subtitle stream using the same
     /// id/display scheme as loadSubtitleTracks(), so selections made through
     /// any path stay consistent with the subtitle menu.
-    private static func subtitleTrackOption(for stream: MediaStream) -> SubtitleTrackOption {
+    static func subtitleTrackOption(for stream: MediaStream) -> SubtitleTrackOption {
         SubtitleTrackOption(
             id: "\(stream.index ?? 0)",
             displayName: PlaybackSelection.subtitleDisplayName(for: stream),
@@ -311,17 +323,23 @@ extension PlayerViewModel {
         )
     }
 
-    func loadSubtitleTracks() {
-        var tracks: [SubtitleTrackOption] = []
-
-        // Add "Off" option first
-        tracks.append(SubtitleTrackOption(
+    static var subtitleOffOption: SubtitleTrackOption {
+        SubtitleTrackOption(
             id: "off",
             displayName: String(localized: "Off", comment: "subtitles off"),
             languageCode: nil,
             index: -1,
             isOffOption: true
-        ))
+        )
+    }
+
+    func loadSubtitleTracks() {
+        if usesEngineTrackSelection {
+            loadEngineSubtitleTracks()
+            return
+        }
+        // "Off" first.
+        var tracks: [SubtitleTrackOption] = [Self.subtitleOffOption]
 
         // Offline playback has no media source, so the downloaded files are the
         // only thing that can populate this menu.
@@ -365,6 +383,10 @@ extension PlayerViewModel {
     /// automatic re-application paths (Settings preference, quality change,
     /// next episode), which must not overwrite the stored preference.
     func selectSubtitleTrack(_ track: SubtitleTrackOption, isUserSelection: Bool = true) {
+        if usesEngineTrackSelection {
+            applyEngineSubtitle(track, isUserSelection: isUserSelection)
+            return
+        }
         // A newer selection supersedes any in-flight subtitle load — racing
         // loads used to call startTracking against a stale player.
         subtitleLoadTask?.cancel()
@@ -426,7 +448,11 @@ extension PlayerViewModel {
             showInStreamSubtitle(track)
             return
         }
+        loadSubtitleOverlay(track)
+    }
 
+    /// A sideloaded text track on AVPlayer: fetched and drawn by the overlay.
+    private func loadSubtitleOverlay(_ track: SubtitleTrackOption) {
         guard let item = currentItem, let player = player else { return }
 
         // Load and display subtitles via our custom overlay. Capture the
@@ -469,6 +495,10 @@ extension PlayerViewModel {
     /// subtitle intent, and it persists the "off" choice — subtitles stay
     /// off across episodes and app launches until re-enabled.
     func disableSubtitles() {
+        if usesEngineTrackSelection {
+            selectEngineSubtitle(nil)
+            return
+        }
         // A burned-in subtitle is part of the picture: turning it off means a
         // new stream, which cannot start while another transition is running.
         let removesBurnIn = burnedInSubtitleIndex != nil

@@ -303,6 +303,13 @@ actor FakeMediaServerClient: MediaServerClient {
         return trickplayRequest
     }
 
+    func storeTrackPicks(_ tracks: StreamTrackRequest, itemId: String) async {
+        calls.append(
+            "storeTrackPicks(\(itemId) source:\(tracks.mediaSourceId) audio:\(Self.text(tracks.audioStreamIndex)) "
+                + "subtitle:\(tracks.subtitleStreamIndex) clears:\(tracks.clearsStoredSubtitle))"
+        )
+    }
+
     // MARK: PlaybackReportingClient
 
     func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {
