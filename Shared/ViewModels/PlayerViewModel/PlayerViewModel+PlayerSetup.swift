@@ -17,13 +17,24 @@ extension PlayerViewModel {
         allowVideoStreamCopy: Bool = true,
         expectedPlaybackGeneration: PlaybackGeneration? = nil
     ) async throws {
+        // The Player setting decides the engine, and with it the device
+        // profile the server negotiates against (`+Engine`).
+        var engine = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams))
+        // Original is mpv's alone (the Apple menus don't offer it); a play on
+        // AVPlayer, such as an engine fallback, goes back to Auto.
+        leaveOriginalQuality(unlessOn: engine)
+
         // Bitrate precedence: explicit override (quality menu change) →
         // session quality selection → global Settings cap. QualityOption.auto
         // has a nil bitrate, so "Auto" defers to Settings, where 0 = no cap.
-        let effectiveBitrate = PlaybackSelection.effectiveMaxBitrate(
-            sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
-            settingsMaxBitrate: playbackSettings.maxBitrate
-        )
+        // "Original" (mpv's Quality menu) is the file as it is: no cap at
+        // all, not even Settings', direct play forced, and none of Auto's
+        // bandwidth wait or constrained retry. An explicit override (a
+        // recovery step-down) still wins. Only ever true on mpv (above);
+        // recomputed if the engine is re-decided below.
+        var (playsOriginal, effectiveBitrate) = requestCaps(maxBitrate: maxBitrate, maxWidth: maxWidth)
+        // Read per request: an engine redecided to AVPlayer drops Original.
+        var forcesDirectPlay: Bool { playbackSettings.forceDirectPlay || (playsOriginal && engine == .mpv) }
         // The session tier's width travels with its bitrate (the next episode
         // after a pick or a step-down loads through here with no explicit
         // width; the two 720p/480p tiers differ only in bitrate, so a width
@@ -38,7 +49,8 @@ extension PlayerViewModel {
         // renegotiation) is Jellyfin-only. On Plex, Auto sends no cap and
         // Plex's own decision call picks the stream.
         let adaptiveQuality = client.capabilities.adaptiveQuality
-        if effectiveBitrate == nil, adaptiveQuality {
+        var autoCapApplies = adaptiveQuality && !playsOriginal
+        if effectiveBitrate == nil, autoCapApplies {
             // Auto on a remote server whose probe hasn't landed: wait briefly
             // rather than lock the session to the unmeasured default. A later
             // item or quality change reads the measured cap either way.
@@ -51,16 +63,16 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("itemType", item.type?.rawValue),
             PlayerDiagnostics.field("requestedBitrate", effectiveBitrate),
             // Plex has no Auto cap: its (0) bandwidth cap is never in force.
-            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)),
+            PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)),
             PlayerDiagnostics.field(
-                "capSource", effectiveBitrate != nil ? "explicit" : (adaptiveQuality ? bandwidth.capSource : "none")
+                "capSource", effectiveBitrate != nil ? "explicit" : (autoCapApplies ? bandwidth.capSource : "none")
             ),
             PlayerDiagnostics.field("measuredBitrate", bandwidth.measuredBitrate),
             PlayerDiagnostics.field("localServer", bandwidth.isLocalServer),
             PlayerDiagnostics.field("sustainedBitrate", bandwidth.sustainedBitrate),
             PlayerDiagnostics.field("maxWidth", maxWidth),
             PlayerDiagnostics.field("forceTranscode", forceTranscode),
-            PlayerDiagnostics.field("forceDirectPlay", playbackSettings.forceDirectPlay),
+            PlayerDiagnostics.field("forceDirectPlay", forcesDirectPlay),
             // Video stream-copy is normally allowed (see getPlaybackInfo): the
             // Apple TV decodes the source codec natively, so the server remuxes
             // + copies rather than re-encodes. False only on the second
@@ -71,14 +83,26 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("allowAudioStreamCopy", audioStreamCopyAllowed)
         ])
 
-        // The Player setting decides the engine, and with it the device
-        // profile the server negotiates against (`+Engine`).
-        var engine = chooseEngine(for: item, videoRangeType: PlaybackEngineSelection.videoRangeType(in: item.mediaStreams))
+        // Whether the server may answer with direct play: anything but a
+        // forced transcode (an explicit tier pick, a burn-in at a tier). On
+        // mpv such a request asks for no in-stream subtitle (mpv loads it
+        // itself, and a subtitle must never force a transcode); a forced
+        // transcode carries it, as on AVPlayer. When a request that may
+        // direct play comes back a transcode anyway (Auto's cap, a tier
+        // carried to the next episode) the subtitle is asked for after all,
+        // below (`engineSubtitleRetry`). Original and Auto's first decision
+        // are never forced transcodes.
+        let mayDirectPlay = !forceTranscode
 
         // Which audio and subtitle streams to ask for (#590). Resolved from
         // the item's own streams so the common case costs no extra request.
-        var tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
+        var tracks = engineTrackRequest(
+            trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine, mayDirectPlay: mayDirectPlay
+        )
+        // The caps of the last request, for the subtitle re-ask.
+        var lastCaps: (maxBitrate: Int?, maxWidth: Int?) = (nil, nil)
         func requestPlaybackInfo(maxBitrate: Int?, maxWidth: Int?) async throws -> PlaybackInfoResponse {
+            lastCaps = (maxBitrate, maxWidth)
             diag(.playbackInfoRequest, [
                 PlayerDiagnostics.field("phase", "tracks"),
                 PlayerDiagnostics.field("audioStreamIndex", tracks.audioStreamIndex),
@@ -92,7 +116,7 @@ extension PlayerViewModel {
                 maxWidth: maxWidth,
                 // A burn-in is a transcode by definition, so it beats Force
                 // Direct Play the same way an explicit quality pick does.
-                forceDirectPlay: playbackSettings.forceDirectPlay && !tracks.carriesSubtitleInStream,
+                forceDirectPlay: forcesDirectPlay && !tracks.carriesSubtitleInStream,
                 forceTranscode: forceTranscode,
                 allowVideoStreamCopy: allowVideoStreamCopy,
                 allowAudioStreamCopy: audioStreamCopyAllowed,
@@ -112,7 +136,15 @@ extension PlayerViewModel {
                 PlayerDiagnostics.field("to", redecided.rawValue)
             ])
             engine = redecided
-            tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
+            // Re-decided off mpv, Original became Auto: ask with Auto's
+            // caps (Settings, the measured cap, the constrained retry), not
+            // the uncapped request Original made.
+            leaveOriginalQuality(unlessOn: engine)
+            (playsOriginal, effectiveBitrate) = requestCaps(maxBitrate: maxBitrate, maxWidth: maxWidth)
+            autoCapApplies = adaptiveQuality && !playsOriginal
+            tracks = engineTrackRequest(
+                trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine, mayDirectPlay: mayDirectPlay
+            )
             playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
             try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
             noteLoadProgress()
@@ -122,21 +154,13 @@ extension PlayerViewModel {
         // names a different source, or its streams resolve the viewer's
         // choice differently from the item's (an item handed over without
         // streams resolves nothing), ask again with the right indexes.
-        if let source = playbackInfo.mediaSources?.first {
-            let resolved = engineTrackRequest(
-                trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source), engine: engine
-            )
-            if PlaybackSelection.needsTrackRetry(
-                sent: tracks,
-                resolved: resolved,
-                serverAudioStreamIndex: source.defaultAudioStreamIndex,
-                sourceIdentifiesStreams: client.kind != .plex
-            ) {
-                tracks = resolved
-                playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
-                try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
-                noteLoadProgress()
-            }
+        if let resolved = resolvedTrackRetry(
+            sent: tracks, source: playbackInfo.mediaSources?.first, engine: engine, mayDirectPlay: mayDirectPlay
+        ) {
+            tracks = resolved
+            playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
+            try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
+            noteLoadProgress()
         }
 
         // Source-aware retry (Auto path only). The source bitrate is only known
@@ -148,7 +172,7 @@ extension PlayerViewModel {
         // (no transcodingUrl, or cap >= source), so a wired/fast client keeps
         // native 4K; explicit quality picks and forceTranscode are untouched.
         var requestedBitrateCap: Int?
-        if adaptiveQuality, effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
+        if autoCapApplies, effectiveBitrate == nil, maxWidth == nil, !forceTranscode,
            let source = playbackInfo.mediaSources?.first,
            source.transcodingUrl?.isEmpty == false,
            let override = PlaybackSelection.constrainedAutoOverride(
@@ -177,9 +201,18 @@ extension PlayerViewModel {
             noteLoadProgress()
         }
 
+        if let retry = engineSubtitleRetry(
+            engine: engine, mayDirectPlay: mayDirectPlay, sent: tracks, source: playbackInfo.mediaSources?.first
+        ) {
+            tracks = retry
+            playbackInfo = try await requestPlaybackInfo(maxBitrate: lastCaps.maxBitrate, maxWidth: lastCaps.maxWidth)
+            try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
+            noteLoadProgress()
+        }
+
         // Plex reports no Auto cap (0): its Auto stream is uncapped (nil).
-        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (adaptiveQuality ? bandwidth.cap : nil)
-        activeCapIsUnmeasuredDefault = adaptiveQuality && effectiveBitrate == nil && !bandwidth.isMeasured
+        activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)
+        activeCapIsUnmeasuredDefault = autoCapApplies && effectiveBitrate == nil && !bandwidth.isMeasured
 
         guard let mediaSource = playbackInfo.mediaSources?.first else {
             diagFailure(.playbackInfoResponse, [
@@ -300,6 +333,7 @@ extension PlayerViewModel {
             }
             return
         }
+        settleDeferredDisplayCriteria()
 
         // NOTE: the full URL deliberately goes no further than AVURLAsset. It
         // used to be retained in a published `attemptedURL` property that
@@ -348,8 +382,6 @@ extension PlayerViewModel {
         #endif
     }
 
-    /// The audio and subtitle streams this session wants from the server,
-    /// resolved against `streams` (#590, #595).
     /// The tracks the stream really carries. A server that reports what it
     /// applied (Plex, whose track pick can be refused) wins over the
     /// request; Jellyfin always honours the request, so it stands.
@@ -361,6 +393,8 @@ extension PlayerViewModel {
         return applied
     }
 
+    /// The audio and subtitle streams this session wants from the server,
+    /// resolved against `streams` (#590, #595).
     func trackRequest(mediaSourceId: String, streams: [MediaStream], source: MediaSourceInfo? = nil) -> StreamTrackRequest {
         var request = PlaybackSelection.streamTrackRequest(
             mediaSourceId: mediaSourceId,

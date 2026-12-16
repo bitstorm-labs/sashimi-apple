@@ -106,6 +106,8 @@ enum PlayerDiagnostics {
         case playbackEnded = "playback.ended"
         case nextEpisode = "next.episode"
         case navigationLookup = "navigation.lookup"
+        /// Every five minutes of an open player, with the engine's fields.
+        case progress = "progress"
 
         // Teardown
         case teardown = "teardown"

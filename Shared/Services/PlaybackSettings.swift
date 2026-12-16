@@ -44,32 +44,10 @@ class PlaybackSettings: ObservableObject {
     // don't carry the series' overall rating, episode cards suppress the badge
     // unless the user opts into per-episode ratings here.
     @AppStorage("useEpisodeRatings") var useEpisodeRatings = false
-    // Which engine plays video (mpv plan 1). Apple until the mpv device
-    // checks pass; stage 3 flips the default. The row stays hidden behind
-    // `showPlayerEngineSetting` until stage 2.
+    // Which engine plays video (mpv plans 1-2). Apple until the mpv device
+    // checks pass; stage 3 flips the default.
     static let defaultPlayerEngine = PlayerEngineSetting.apple
     @AppStorage("playerEngine") var playerEngine: PlayerEngineSetting = PlaybackSettings.defaultPlayerEngine
-
-    /// The UserDefaults key that offers the Player row (launch with
-    /// `-showPlayerEngineSetting YES`).
-    static let playerEngineSettingKey = "showPlayerEngineSetting"
-
-    /// Whether Settings offers the Player row. Off by default until stage 2.
-    nonisolated static func isPlayerEngineSettingOffered(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: playerEngineSettingKey)
-    }
-
-    /// The engine setting playback obeys: the stored choice only while the
-    /// row that set it is offered. A choice made while the row was shown must
-    /// not outlive the row being hidden again.
-    nonisolated static func effectivePlayerEngine(stored: PlayerEngineSetting, isOffered: Bool) -> PlayerEngineSetting {
-        isOffered ? stored : defaultPlayerEngine
-    }
-
-    /// `effectivePlayerEngine(stored:isOffered:)` for this install.
-    var effectivePlayerEngine: PlayerEngineSetting {
-        Self.effectivePlayerEngine(stored: playerEngine, isOffered: Self.isPlayerEngineSettingOffered())
-    }
 
     /// Pure idiom -> default mapping, pulled out of the `@AppStorage`
     /// initializer so a test can exercise the logic for every idiom without

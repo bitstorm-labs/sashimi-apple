@@ -2,7 +2,7 @@ import XCTest
 @testable import Sashimi
 
 final class EngineTrackMapTests: XCTestCase {
-    private func stream(_ type: String, _ index: Int, external: Bool = false) -> MediaStream {
+    private func stream(_ type: String, _ index: Int?, external: Bool = false) -> MediaStream {
         MediaStream(
             type: type, codec: nil, language: nil, displayTitle: nil, title: nil,
             height: nil, width: nil, channels: nil, index: index, isDefault: nil,
@@ -51,5 +51,26 @@ final class EngineTrackMapTests: XCTestCase {
                                  tracks: [track(.audio, 1, ff: 1)], matchesContainerIndex: false)
         XCTAssertEqual(map.engineTrackID(forStreamIndex: 1), 1)
         XCTAssertNil(map.engineTrackID(forStreamIndex: 2))
+    }
+
+    /// A Plex stream without an id is still a track in the file: it holds
+    /// its ordinal, so the streams after it keep their tracks.
+    func testPlexStreamWithoutIndexKeepsLaterOrdinals() {
+        let streams = [stream("Audio", 4411), stream("Audio", nil), stream("Audio", 4413)]
+        let tracks = [track(.audio, 1, ff: 1), track(.audio, 2, ff: 2), track(.audio, 3, ff: 3)]
+        let map = EngineTrackMap(streams: streams, tracks: tracks, matchesContainerIndex: false)
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 4411), 1)
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 4413), 3)
+        XCTAssertNil(map.streamIndex(forEngineTrackID: 2, kind: .audio))
+    }
+
+    /// External tracks are matched in the order given (the order the app
+    /// added them to the engine), not by index.
+    func testExternalTracksMatchInTheGivenOrder() {
+        let streams = [stream("Subtitle", 20, external: true), stream("Subtitle", 10, external: true)]
+        let tracks = [track(.subtitle, 1, ff: nil, external: true), track(.subtitle, 2, ff: nil, external: true)]
+        let map = EngineTrackMap(streams: streams, tracks: tracks, matchesContainerIndex: true)
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 20), 1)
+        XCTAssertEqual(map.engineTrackID(forStreamIndex: 10), 2)
     }
 }

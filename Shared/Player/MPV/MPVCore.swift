@@ -28,6 +28,8 @@ final class MPVCore: @unchecked Sendable {
     /// True between a `loadfile` and its `start-file`: events still in flight
     /// for the replaced file are dropped so they can't leak into the new one.
     private var awaitingStart = false
+    /// This load's `http-header-fields`, by header name, in the order set.
+    private var headerFields = MPVHeaderFields()
 
     private static let observed: [(String, mpv_format)] = [
         ("time-pos", MPV_FORMAT_DOUBLE), ("duration", MPV_FORMAT_DOUBLE), ("pause", MPV_FORMAT_FLAG),
@@ -86,15 +88,33 @@ final class MPVCore: @unchecked Sendable {
             generation += 1
             guard handle != nil else { return }
             awaitingStart = true
-            run(["change-list", "http-header-fields", "clr", ""])
-            for header in headers {
-                run(["change-list", "http-header-fields", "append", header])
-            }
+            headerFields = MPVHeaderFields()
+            headerFields.merge(headers)
+            writeHeaders()
             let status = run(args)
             if status < 0 {
                 awaitingStart = false
                 onEvents?(generation, [.endFile(error: Self.errorString(status))])
             }
+        }
+    }
+
+    /// `sub-add` after merging `headers` into the load's header list (a
+    /// header already set by name takes the new value): mpv fetches the file with the same `http-header-fields` as the
+    /// stream, so the subtitle's token travels in a header, not its URL.
+    func addSubtitle(_ args: [String], headers: [String]) {
+        queue.async { [self] in
+            guard handle != nil else { return }
+            if headerFields.merge(headers) { writeHeaders() }
+            run(args)
+        }
+    }
+
+    /// Rewrites mpv's list from `headerFields`, one `append` per line. On `queue`.
+    private func writeHeaders() {
+        run(["change-list", "http-header-fields", "clr", ""])
+        for line in headerFields.lines {
+            run(["change-list", "http-header-fields", "append", line])
         }
     }
 

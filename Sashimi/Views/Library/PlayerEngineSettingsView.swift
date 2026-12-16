@@ -1,14 +1,8 @@
 import SwiftUI
 
-/// Settings > Playback > Player: which engine plays video. Hidden behind the
-/// `showPlayerEngineSetting` default until the mpv controls exist (stage 2), so
-/// TestFlight users cannot reach the control-less stage-1 screen. Launch with
-/// `-showPlayerEngineSetting YES` to show it.
+/// Settings > Playback > Player: which engine plays video (default Apple).
 struct PlayerEngineSettingsView: View {
     @ObservedObject private var settings = PlaybackSettings.shared
-
-    /// The same gate playback obeys (`PlaybackSettings.effectivePlayerEngine`).
-    static var isOffered: Bool { PlaybackSettings.isPlayerEngineSettingOffered() }
 
     var body: some View {
         SettingsContainer {

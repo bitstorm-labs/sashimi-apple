@@ -14,6 +14,10 @@ enum QualityOption: String, CaseIterable, Identifiable {
     case quality720pLow = "720-2m"
     case quality480pLow = "480-1m"
     case quality360p = "360"
+    /// mpv only: the file as it is, no cap and direct play forced. Declared
+    /// last so the Apple menus' tiers (and `allCases`' order) stay as they
+    /// were; `standardTiers`/`lowBandwidthTiers` leave it out.
+    case original = "original"
 
     var id: String { rawValue }
 
@@ -22,6 +26,7 @@ enum QualityOption: String, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .auto: return String(localized: "Auto")
+        case .original: return String(localized: "Original")
         case .quality1080p: return "1080p"
         case .quality720p, .quality720pLow: return "720p"
         case .quality480p, .quality480pLow: return "480p"
@@ -29,7 +34,8 @@ enum QualityOption: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Menu row text, the Roku OSD form: "720p · 2 Mbps". Auto stays "Auto".
+    /// Menu row text, the Roku OSD form: "720p · 2 Mbps". Auto and Original
+    /// (no bitrate) keep their names.
     var menuTitle: String {
         guard let maxBitrate else { return displayName }
         return "\(displayName) · \(PlaybackSelection.bitrateLabel(maxBitrate))"
@@ -37,7 +43,7 @@ enum QualityOption: String, CaseIterable, Identifiable {
 
     var maxBitrate: Int? {
         switch self {
-        case .auto: return nil  // No limit
+        case .auto, .original: return nil  // No limit
         case .quality1080p: return 20_000_000
         case .quality720p: return 8_000_000
         case .quality480p: return 4_000_000
@@ -55,7 +61,7 @@ enum QualityOption: String, CaseIterable, Identifiable {
     /// 1080p. The width is what actually makes the tier mean what it says.
     var maxWidth: Int? {
         switch self {
-        case .auto: return nil
+        case .auto, .original: return nil
         case .quality1080p: return 1920
         case .quality720p, .quality720pLow: return 1280
         case .quality480p, .quality480pLow: return 854
@@ -72,7 +78,10 @@ enum QualityOption: String, CaseIterable, Identifiable {
     }
 
     /// Auto plus the full-quality tiers, in menu order.
-    static var standardTiers: [QualityOption] { allCases.filter { !$0.isLowBandwidth } }
+    static var standardTiers: [QualityOption] { allCases.filter { !$0.isLowBandwidth && $0 != .original } }
+
+    /// The mpv Quality menu's first section: Original, then the standard tiers.
+    static var mpvTiers: [QualityOption] { [.original] + standardTiers }
 
     /// The "Low bandwidth" section, in menu order.
     static var lowBandwidthTiers: [QualityOption] { allCases.filter(\.isLowBandwidth) }
@@ -90,7 +99,7 @@ enum QualityOption: String, CaseIterable, Identifiable {
         guard bitrate > floorBitrate else { return nil }
         let target = max(bitrate / 2, floorBitrate)
         return allCases
-            .filter { ($0.maxBitrate ?? .max) <= target }
+            .filter { $0.maxBitrate.map { $0 <= target } ?? false }
             .max { ($0.maxBitrate ?? 0) < ($1.maxBitrate ?? 0) }
     }
 }

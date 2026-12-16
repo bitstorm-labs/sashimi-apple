@@ -97,8 +97,12 @@ extension PlayerViewModel {
         }
     }
 
-    func skipCurrentSegment() {
-        guard let segment = currentSegment, hasActivePlayback else { return }
+    /// Returns where the engine was sent (nil: nothing to skip, the
+    /// end-of-playback flow ran, or AVPlayer seeks), so the mpv bar can move
+    /// there at once rather than wait for the seek to land.
+    @discardableResult
+    func skipCurrentSegment() -> Double? {
+        guard let segment = currentSegment, hasActivePlayback else { return nil }
         showingSkipButton = false
         currentSegment = nil
 
@@ -108,10 +112,10 @@ extension PlayerViewModel {
         // so auto-play-next would otherwise never fire (issue #241).
         let duration = playbackDurationSeconds() ?? 0
         if duration.isFinite, duration > 0, segment.endSeconds >= duration - 2.0 {
-            guard let itemID = currentItem?.id else { return }
+            guard let itemID = currentItem?.id else { return nil }
             let attempt = playbackAttempt
             Task { await handlePlaybackEnded(itemID: itemID, attempt: attempt) }
-            return
+            return nil
         }
 
         let targetTime = CMTime(seconds: segment.endSeconds, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
@@ -123,9 +127,10 @@ extension PlayerViewModel {
         if let engine {
             engineSkippedSegmentID = segment.id
             engine.seek(to: segment.endSeconds)
-        } else {
-            player?.seek(to: targetTime)
+            return segment.endSeconds
         }
+        player?.seek(to: targetTime)
+        return nil
     }
 
     func cleanupSegmentTracking() {

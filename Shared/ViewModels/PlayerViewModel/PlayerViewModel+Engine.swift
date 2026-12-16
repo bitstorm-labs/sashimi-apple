@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Engine choice and the mpv side of a play: which engine a title is
@@ -5,11 +6,11 @@ import Foundation
 /// URL, and turning its state into readiness, resume and end of item.
 /// The AVPlayer path never comes through here past `chooseEngine`.
 extension PlayerViewModel {
-    /// The engine this title plays on, from the Player setting (Apple while
-    /// the hidden row is not offered), the title's video range and the display.
+    /// The engine this title plays on, from the Player setting, the
+    /// title's video range and the display.
     func chooseEngine(for item: BaseItemDto, videoRangeType: String?) -> PlaybackEngineKind {
         PlaybackEngineSelection.engine(
-            setting: playbackSettings.effectivePlayerEngine,
+            setting: playbackSettings.playerEngine,
             videoRangeType: videoRangeType,
             displaySupportsDolbyVision: displaySupportsDolbyVision(),
             mpvAvailable: mpvAvailable,
@@ -24,7 +25,7 @@ extension PlayerViewModel {
     /// knows the source: re-decide from it. Non-nil only when the answer
     /// changes, so the caller asks again with that engine's profile.
     func redecidedEngine(for item: BaseItemDto, chosen: PlaybackEngineKind, response: PlaybackInfoResponse) -> PlaybackEngineKind? {
-        guard chosen == .mpv, playbackSettings.effectivePlayerEngine == .automatic,
+        guard chosen == .mpv, playbackSettings.playerEngine == .automatic,
               !PlaybackEngineSelection.hasVideoStream(in: item.mediaStreams),
               let streams = response.mediaSources?.first?.mediaStreams,
               PlaybackEngineSelection.hasVideoStream(in: streams) else { return nil }
@@ -32,13 +33,50 @@ extension PlayerViewModel {
         return decided == chosen ? nil : decided
     }
 
-    /// mpv loads subtitles itself, so its requests never put one in the
-    /// stream: a subtitle must not force a transcode.
-    func engineTrackRequest(_ request: StreamTrackRequest, engine kind: PlaybackEngineKind) -> StreamTrackRequest {
-        guard kind.demuxesEverything else { return request }
+    /// The viewer's chosen speed: the engine's rate, else the AVPlayer's
+    /// (its `defaultRate`, so a paused player still answers), else 1.
+    var playbackSpeed: Float {
+        if let engine { return engine.rate }
+        return player.map(PlaybackSpeed.current(of:)) ?? 1
+    }
+
+    /// Sets the speed on whichever engine plays. AVPlayer goes through
+    /// `PlaybackSpeed` so the choice survives a pause.
+    func setPlaybackSpeed(_ speed: Float) {
+        sessionPlaybackSpeed = speed
+        if let engine {
+            engine.rate = speed
+        } else if let player {
+            PlaybackSpeed.apply(speed, to: player)
+        }
+    }
+
+    /// mpv loads subtitles itself, so a request that may direct play puts
+    /// none in the stream: a subtitle must not force a transcode. A forced
+    /// transcode (`mayDirectPlay` false) keeps it, as AVPlayer's does: the
+    /// stream is re-encoded anyway, and an image track can only be burned in.
+    func engineTrackRequest(
+        _ request: StreamTrackRequest, engine kind: PlaybackEngineKind, mayDirectPlay: Bool
+    ) -> StreamTrackRequest {
+        guard kind.demuxesEverything, mayDirectPlay else { return request }
         var request = request
         request.subtitleStreamIndex = StreamTrackRequest.noSubtitle
         return request
+    }
+
+    /// The request to send again when an mpv request that may direct play
+    /// (so it asked for no subtitle) came back a transcode while the viewer's
+    /// subtitle can only travel in the stream (a burn-in; Plex embedded
+    /// text). Nil when nothing needs asking.
+    func engineSubtitleRetry(
+        engine kind: PlaybackEngineKind, mayDirectPlay: Bool, sent: StreamTrackRequest, source: MediaSourceInfo?
+    ) -> StreamTrackRequest? {
+        guard kind.demuxesEverything, mayDirectPlay, let source, source.transcodingUrl?.isEmpty == false else { return nil }
+        var withSubtitle = sent
+        withSubtitle.subtitleStreamIndex = trackRequest(
+            mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source
+        ).subtitleStreamIndex
+        return withSubtitle.carriesSubtitleInStream ? withSubtitle : nil
     }
 
     /// Builds the engine `setupPlayer` chose and parks the URL for
@@ -62,17 +100,23 @@ extension PlayerViewModel {
     func startEngine(_ engine: any PlaybackEngine, url: URL, headers: [String: String], generation: PlaybackGeneration) {
         engineDidEnd = false
         engineMediaLogged = false
+        engineTrackPicksApplied = false
+        engineAddedSubtitleStreams = []
+        engineAddedSubtitleURLs = [:]
+        engineLastTrackSelection = nil
+        engineInStreamSubtitle = nil
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine
+        engine.rate = sessionPlaybackSpeed
         pendingEngineURL = (url, headers)
         engineStateCancellable = engine.statePublisher
             .sink { [weak self] state in self?.engineStateChanged(state, generation: generation) }
     }
 
     /// This play's subtitle choice is off: no pick this session and
-    /// subtitles off in Settings (where "Off" in the menu also lands). A
-    /// chosen subtitle leaves the engine's own default until plan 2 wires the
-    /// track menus.
+    /// subtitles off in Settings (where "Off" in the menu also lands). Only
+    /// the load uses it; once the engine lists its tracks the session's picks
+    /// take over (`engineTracksListed`).
     var engineSubtitlesOff: Bool {
         sessionSubtitlePreference == nil && !playbackSettings.subtitlesEnabled
     }
@@ -81,6 +125,8 @@ extension PlayerViewModel {
     /// false on the AVPlayer path.
     func loadEngineIfActive() -> Bool {
         guard let engine, let pending = pendingEngineURL else { return false }
+        // The TV's mode first: mpv doesn't ask for one itself.
+        applyDisplayCriteria()
         engine.load(
             url: pending.url,
             startPosition: Double(pendingResumeTicks) / 10_000_000,
@@ -88,6 +134,10 @@ extension PlayerViewModel {
             subtitlesOff: engineSubtitlesOff
         )
         engine.play()
+        // The menus from the source right away (a transcode's never change);
+        // a direct play's ticks follow once the engine lists its tracks
+        // (`engineTracksListed`).
+        loadAllTracks()
         return true
     }
 
@@ -101,6 +151,9 @@ extension PlayerViewModel {
             return
         }
         engineIsPlaying = state.isPlaying && !state.didEnd
+        followEngineTrackSelection(state)
+        applyEngineInStreamSubtitle(state)
+        engineTracksListed(state)
         if state.hasRenderedFirstFrame, !isPlayerReady {
             isPlayerReady = true
         }
@@ -156,5 +209,32 @@ extension PlayerViewModel {
             ])
         }
         pendingResumeTicks = 0
+    }
+}
+
+extension PlayerViewModel {
+    /// The track request to send again when the response's source resolves
+    /// the viewer's choice differently from what was sent; nil otherwise.
+    func resolvedTrackRetry(
+        sent: StreamTrackRequest, source: MediaSourceInfo?, engine: PlaybackEngineKind, mayDirectPlay: Bool
+    ) -> StreamTrackRequest? {
+        guard let source else { return nil }
+        let resolved = engineTrackRequest(
+            trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source),
+            engine: engine, mayDirectPlay: mayDirectPlay
+        )
+        let needsRetry = PlaybackSelection.needsTrackRetry(
+            sent: sent,
+            resolved: resolved,
+            serverAudioStreamIndex: source.defaultAudioStreamIndex,
+            sourceIdentifiesStreams: client.kind != .plex
+        )
+        return needsRetry ? resolved : nil
+    }
+
+    /// Original quality needs mpv; any other engine goes back to Auto.
+    func leaveOriginalQuality(unlessOn engine: PlaybackEngineKind) {
+        guard engine != .mpv else { return }
+        leaveOriginalQuality(reason: "engine-\(engine.rawValue)")
     }
 }

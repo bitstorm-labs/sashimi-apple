@@ -180,8 +180,11 @@ extension PlayerViewModel {
     /// Call after `invalidatePlayerObservers()`: emptying the player changes
     /// its status and time-control state, which the observers would otherwise
     /// report as the viewer pausing.
-    func retirePlayer() {
-        retireEngine()
+    ///
+    /// `forReload`: a new player is built right after (a new item, a stream
+    /// change, recovery), so mpv's display mode waits for it.
+    func retirePlayer(forReload: Bool = false) {
+        retireEngine(forReload: forReload)
         guard let outgoing = player else { return }
         player = nil
         outgoing.pause()

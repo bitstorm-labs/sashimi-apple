@@ -57,6 +57,9 @@ extension PlayerViewModel {
 
         player = AVPlayer(playerItem: playerItem)
         player?.appliesMediaSelectionCriteriaAutomatically = false
+        // A speed picked on mpv survives a fallback to AVPlayer. Only ever
+        // not 1 after an mpv pick, so AVPlayer-only playback is untouched.
+        if sessionPlaybackSpeed != 1, let player { PlaybackSpeed.apply(sessionPlaybackSpeed, to: player) }
 #if targetEnvironment(simulator)
         // Simulator playback must never leak audio to the host. Apply this
         // before any ready-to-play callback can reach logAndPlay().

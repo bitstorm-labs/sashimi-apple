@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import Sashimi
 
@@ -39,6 +40,11 @@ final class MPVPlaybackPathTests: XCTestCase {
         var madeEngines = 0
         let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
         vm.makePlaybackEngine = { _ in madeEngines += 1; return FakePlaybackEngine(kind: .mpv) }
+        // The test file doesn't exist, so AVPlayer can fail and be torn down
+        // before loadMedia returns: record that one was built at all.
+        var builtPlayer = false
+        let watch = vm.$player.sink { if $0 != nil { builtPlayer = true } }
+        defer { watch.cancel() }
 
         await vm.loadMedia(item: item)
 
@@ -46,7 +52,7 @@ final class MPVPlaybackPathTests: XCTestCase {
         XCTAssertTrue(calls.allSatisfy { $0.contains("engine:avFoundation") }, "\(calls)")
         XCTAssertEqual(madeEngines, 0)
         XCTAssertNil(vm.engine)
-        XCTAssertNotNil(vm.player)
+        XCTAssertTrue(builtPlayer)
         XCTAssertEqual(vm.activeEngineKind, .avFoundation)
     }
 
@@ -108,6 +114,32 @@ final class MPVPlaybackPathTests: XCTestCase {
         XCTAssertEqual(madeEngines, 0)
         XCTAssertNotNil(vm.player)
         XCTAssertNil(vm.engine)
+    }
+
+    /// Original picked on mpv, then the response re-decides the play onto
+    /// AVPlayer: the re-decided request must carry Auto's caps (here the
+    /// Settings cap) and no forced direct play, not Original's uncapped ask.
+    func testRedecidedOffMPVOriginalRequestsWithAutoCaps() async throws {
+        setPlayerEngine(.automatic)
+        let savedCap = PlaybackSettings.shared.maxBitrate
+        PlaybackSettings.shared.maxBitrate = 8_000_000
+        defer { PlaybackSettings.shared.maxBitrate = savedCap }
+        let (fake, item) = try await makeClient(itemStreams: nil, sourceRange: "DOVIWithHDR10")
+        let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
+        vm.displaySupportsDolbyVision = { true }
+        vm.selectedQuality = .original
+
+        try? await vm.setupPlayer(for: item)
+
+        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
+        XCTAssertTrue(calls.first?.contains("engine:mpv") == true, "\(calls)")
+        let redecided = calls.dropFirst()
+        XCTAssertFalse(redecided.isEmpty, "\(calls)")
+        XCTAssertTrue(redecided.allSatisfy {
+            $0.contains("engine:avFoundation") && $0.contains("maxBitrate:8000000") && $0.contains("forceDirectPlay:false")
+        }, "\(calls)")
+        XCTAssertEqual(vm.selectedQuality, .auto)
+        XCTAssertEqual(vm.activeBitrateCap, 8_000_000)
     }
 
     /// The same item on a non-DV display stays on mpv after the re-decision.
@@ -235,24 +267,6 @@ final class MPVPlaybackPathTests: XCTestCase {
 
         vm.retireEngine()
         XCTAssertFalse(vm.keepsScreenAwake, "engine gone")
-    }
-
-    /// Final review 4: an mpv choice stored while the hidden row was offered
-    /// does not count once the row is hidden again.
-    func testStoredMPVWithTheRowHiddenPlaysOnApple() async throws {
-        setPlayerEngine(.mpv, offered: false)
-        let (fake, item) = try await makeClient(itemStreams: Self.sdrStreams)
-        var madeEngines = 0
-        let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
-        vm.makePlaybackEngine = { _ in madeEngines += 1; return FakePlaybackEngine(kind: .mpv) }
-
-        await vm.loadMedia(item: item)
-
-        let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
-        XCTAssertTrue(calls.allSatisfy { $0.contains("engine:avFoundation") }, "\(calls)")
-        XCTAssertEqual(madeEngines, 0)
-        XCTAssertNil(vm.engine)
-        XCTAssertEqual(vm.activeEngineKind, .avFoundation)
     }
 
     /// Final review 9: subtitles off for this play loads mpv with them off,

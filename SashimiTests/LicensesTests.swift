@@ -24,13 +24,6 @@ final class LicensesTests: XCTestCase {
         XCTAssertEqual(names.count, Set(names).count)
     }
 
-    func testPlayerRowHiddenUntilEnabled() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "LicensesTests-\(UUID().uuidString)"))
-        XCTAssertFalse(PlaybackSettings.isPlayerEngineSettingOffered(in: defaults))
-        defaults.set(true, forKey: "showPlayerEngineSetting")
-        XCTAssertTrue(PlaybackSettings.isPlayerEngineSettingOffered(in: defaults))
-    }
-
     /// Final review 3: on tvOS one focusable text taller than the screen
     /// cannot be scrolled, so the text is shown a paragraph at a time.
     func testLicenceTextSplitsIntoParagraphsOnBlankLines() {

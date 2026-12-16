@@ -70,6 +70,15 @@ protocol PlayerServerClient: Sendable {
     /// The authenticated request for a sideloaded text subtitle; nil when this
     /// source has none or the client has no credential.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) async -> URLRequest?
+    /// The authenticated request for one trickplay sheet; nil when the
+    /// server has no trickplay (Plex) or the client has no credential.
+    func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) async -> URLRequest?
+    /// Stores a track pick made without a new stream (mpv switches tracks
+    /// itself), so the server keeps it as it does a pick sent with a stream
+    /// request. Plex: `PUT /library/parts/{id}`. Jellyfin: nothing, because its
+    /// pick travels in the next PlaybackInfo request. Never throws: a refused
+    /// or failed store leaves playback alone.
+    func storeTrackPicks(_ tracks: StreamTrackRequest, itemId: String) async
 }
 
 /// One server's whole client surface, whichever software it runs.
@@ -197,8 +206,9 @@ extension PlayerServerClient {
 
 // MARK: - Jellyfin
 
-/// `JellyfinClient` already has every method; `subtitleRequest` lives in
-/// JellyfinClient.swift because it reads the client's private credentials.
+/// `JellyfinClient` already has every method; `subtitleRequest` and
+/// `trickplayTileRequest` live in JellyfinClient.swift because they read the
+/// client's private credentials.
 extension JellyfinClient: MediaServerClient {
     nonisolated var kind: ServerKind { .jellyfin }
     nonisolated var capabilities: ServerCapabilities { .jellyfin }

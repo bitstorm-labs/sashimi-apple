@@ -152,8 +152,9 @@ final class SessionManagerPlexTests: XCTestCase {
     /// The token JellyfinClient.shared would send now. Built, not sent: the
     /// shared client's URLSession predates the test stub.
     private func sharedJellyfinToken() async -> String? {
-        await JellyfinClient.shared.subtitleRequest(itemId: "i", mediaSourceId: nil, subtitleIndex: 0)?
-            .value(forHTTPHeaderField: "X-Emby-Token")
+        let header = await JellyfinClient.shared.subtitleRequest(itemId: "i", mediaSourceId: nil, subtitleIndex: 0)?
+            .value(forHTTPHeaderField: "Authorization")
+        return header?.components(separatedBy: "Token=\"").dropFirst().first?.components(separatedBy: "\"").first
     }
 
     // MARK: - currentClient identity

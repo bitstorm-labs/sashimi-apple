@@ -72,7 +72,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
         // Add content overlay (subtitles, info, clock)
         setupOverlay(on: playerVC, container: container, context: context)
 
-        container.wireStationControls(coordinator: context.coordinator, onExit: onDismiss)
+        container.wireStationControls(coordinator: context.coordinator, model: viewModel, onExit: onDismiss)
 
         return container
     }
@@ -320,13 +320,13 @@ class PlayerContainerVC: UIViewController {
     /// the clickpad flips stations, the way a TV remote's channel buttons do.
     /// Gesture recognisers rather than pressesBegan: the focused AVKit view gets
     /// presses first and the container would never see them.
-    var onStationStep: ((Int) -> Void)?
+    var onStationStep: (Int) -> Void = { _ in }
     var canStepStation: () -> Bool = { false }
-    var onStationInfo: (() -> Void)?
-    var onStationPlayPause: (() -> Void)?
-    var onStationOptions: (() -> Void)?
-    var onStationExit: (() -> Void)?
-    var onStationGuide: (() -> Void)?
+    var onStationInfo: () -> Void = {}
+    var onStationPlayPause: () -> Void = {}
+    var onStationOptions: () -> Void = {}
+    var onStationExit: () -> Void = {}
+    var onStationGuide: () -> Void = {}
 
     /// When the skip button is visible, route the focus engine to it. Otherwise
     /// give focus back to the AVPlayerViewController so the user retains
@@ -378,31 +378,8 @@ struct PlayerContentOverlay: View {
             // Subtitles (always active)
             SubtitleOverlay(manager: viewModel.subtitleManager)
 
-            if let banner = viewModel.stationBanner, !controlsVisible {
-                VStack {
-                    Spacer()
-                    StationBannerView(banner: banner)
-                        // Counted only while visible: hidden behind the transport
-                        // bar the task is cancelled and restarts when it hides.
-                        // A paused channel keeps its bar up — the picture is not
-                        // moving, and "paused, 4 min behind live" is the point.
-                        .task(id: banner.id) {
-                            guard !banner.isPaused else { return }
-                            try? await Task.sleep(nanoseconds: 6 * NSEC_PER_SEC)
-                            guard !Task.isCancelled else { return }
-                            viewModel.dismissStationBanner(banner.id)
-                        }
-                }
-                // The bottom-edge mirror of the top bar, which ignores the top
-                // inset for the same reason: a scrim stopping short of the edge.
-                .ignoresSafeArea(edges: .bottom)
-                .allowsHitTesting(false)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            } else if let mark = viewModel.stationMark, !controlsVisible {
-                StationMarkView(mark: mark)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-            }
+            // The channel's banner, or its mark while the banner is down.
+            StationOverlay(viewModel: viewModel, controlsVisible: controlsVisible)
 
             // Top info bar + clock (only when transport bar is visible)
             if controlsVisible {

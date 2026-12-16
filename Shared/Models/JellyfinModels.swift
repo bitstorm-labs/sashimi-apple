@@ -140,6 +140,10 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     /// two match. The A-Z jump matches letters against it, because a grid
     /// sorted by name is ordered by this, not by `name`.
     var sortName: String?
+    /// Trickplay thumbnails: media source id → tile width → sheet layout.
+    /// Jellyfin returns it when the query asks for the Trickplay field;
+    /// Plex items never carry it.
+    var trickplay: [String: [String: TrickplayInfo]]?
 
     /// Resolution chip for cover art: "4K", "HD", or "SD". Nil when the item
     /// has no video stream (series/season) or dimensions are unknown.
@@ -191,10 +195,9 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case parentThumbImageTag = "ParentThumbImageTag"
         case parentLogoItemId = "ParentLogoItemId"
         case parentLogoImageTag = "ParentLogoImageTag"
-        case seriesPrimaryImageTag = "SeriesPrimaryImageTag"
-        case seriesThumbImageTag = "SeriesThumbImageTag"
+        case seriesPrimaryImageTag = "SeriesPrimaryImageTag", seriesThumbImageTag = "SeriesThumbImageTag"
         case playlistItemId = "PlaylistItemId"
-        case providerIds = "ProviderIds", sortName = "SortName"
+        case providerIds = "ProviderIds", sortName = "SortName", trickplay = "Trickplay"
     }
 
     func hash(into hasher: inout Hasher) {
@@ -348,6 +351,9 @@ struct MediaSourceInfo: Codable {
     /// Plex, where a refused track pick leaves the stored tracks in force. Nil
     /// from Jellyfin, which always honours the request. Not decoded.
     var appliedSubtitleStreamIndex: Int?
+    /// Plex: the decision re-encodes the video to SDR (`transcodeOutputsSDR`).
+    /// Not decoded.
+    var videoTranscodeOutputsSDR = false
 
     /// Why the server decided this source cannot be played as-is
     /// (e.g. "ContainerNotSupported", "VideoCodecNotSupported"). Jellyfin
@@ -356,14 +362,22 @@ struct MediaSourceInfo: Codable {
     /// `TranscodeReasons` query parameter of `TranscodingUrl`. Nil when there
     /// is no transcoding URL or it names no reasons.
     var transcodeReasons: [String]? {
+        transcodingQueryList("TranscodeReasons")
+    }
+
+    /// The comma-separated values of one `TranscodingUrl` query parameter
+    /// (matched case-insensitively), e.g. `VideoCodec=hevc,h264`. Nil with no
+    /// transcoding URL or no such parameter. Only values leave here: the URL
+    /// itself carries the token and is never logged or shown.
+    func transcodingQueryList(_ name: String) -> [String]? {
         guard let transcodingUrl,
               let value = URLComponents(string: transcodingUrl)?.queryItems?
-                .first(where: { $0.name.caseInsensitiveCompare("TranscodeReasons") == .orderedSame })?
+                .first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })?
                 .value else { return nil }
-        let reasons = value.split(separator: ",")
+        let values = value.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
-        return reasons.isEmpty ? nil : reasons
+        return values.isEmpty ? nil : values
     }
 
     var videoCodec: String? {
@@ -487,53 +501,6 @@ struct SessionTranscodingInfo: Codable {
         case isVideoDirect = "IsVideoDirect"
         case isAudioDirect = "IsAudioDirect"
         case transcodeReasons = "TranscodeReasons"
-    }
-}
-
-struct MediaStream: Codable {
-    let type: String?
-    let codec: String?
-    let language: String?
-    let displayTitle: String?
-    let title: String?
-    let height: Int?
-    let width: Int?
-    let channels: Int?
-    let index: Int?
-    let isDefault: Bool?
-    let isExternal: Bool?
-    let isForced: Bool?
-    let videoRangeType: String?
-    let bitRate: Int?
-    /// Server-relative URL for fetching an external (sidecar) subtitle
-    /// stream. Only populated for external streams; the VLC engine attaches
-    /// these as playback children instead of overlaying VTT app-side.
-    let deliveryUrl: String?
-    /// How the server intends the stream to reach the client
-    /// ("Embed", "External", "Encode", "Hls", "Drop").
-    let deliveryMethod: String?
-    /// The codec's profile, e.g. "Dolby Digital Plus + Dolby Atmos" or
-    /// "DTS-HD MA": what tells two same-codec audio tracks apart (#808).
-    var profile: String?
-
-    enum CodingKeys: String, CodingKey {
-        case type = "Type"
-        case codec = "Codec"
-        case language = "Language"
-        case displayTitle = "DisplayTitle"
-        case title = "Title"
-        case height = "Height"
-        case width = "Width"
-        case channels = "Channels"
-        case index = "Index"
-        case isDefault = "IsDefault"
-        case isExternal = "IsExternal"
-        case isForced = "IsForced"
-        case videoRangeType = "VideoRangeType"
-        case bitRate = "BitRate"
-        case deliveryUrl = "DeliveryUrl"
-        case deliveryMethod = "DeliveryMethod"
-        case profile = "Profile"
     }
 }
 

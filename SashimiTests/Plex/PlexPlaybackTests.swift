@@ -150,6 +150,23 @@ final class PlexPlaybackTests: XCTestCase {
         XCTAssertEqual(query["path"], try decisionRequest().query["path"])
     }
 
+    /// The TV is not asked for HDR on a Plex video transcode: the decision
+    /// re-encodes the HDR10 source to 8-bit H.264 with no HDR transfer.
+    func testVideoTranscodeOfHDRSourceOutputsSDR() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let response = try await play(try await makeClient(), engine: .mpv)
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        XCTAssertTrue(source.transcodeOutputsSDR)
+        XCTAssertEqual(DisplayCriteriaPlan.make(for: source)?.transfer, .sdr)
+    }
+
+    func testDirectPlayKeepsTheSourceRange() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let response = try await play(try await makeClient(), engine: .mpv)
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        XCTAssertFalse(source.transcodeOutputsSDR)
+    }
+
     func testDecisionSendsTokenInHeaderAndSessionIdentifier() async throws {
         try routeMovie(decision: "decision-transcode")
         let response = try await play(try await makeClient())
@@ -379,6 +396,48 @@ extension PlexPlaybackTests {
         XCTAssertEqual(source.defaultAudioStreamIndex, 442_529, "the stored (selected) audio plays")
         XCTAssertEqual(source.appliedSubtitleStreamIndex, StreamTrackRequest.noSubtitle)
         XCTAssertEqual(try decisionRequest().query["subtitles"], "none")
+    }
+
+    /// mpv switches tracks itself, so its picks are stored apart from any
+    /// decision call (review focus 5): Off stores "none" with one PUT, and a
+    /// refused PUT neither throws nor touches playback.
+    func testPlexSubtitleOffStoresNoneOnceAndSurvivesRefusal() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let client = try await makeClient()
+        let off = StreamTrackRequest(
+            mediaSourceId: partId, audioStreamIndex: nil, subtitleStreamIndex: -1, clearsStoredSubtitle: true
+        )
+
+        await client.storeTrackPicks(off, itemId: itemId)
+
+        let puts = JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)")
+        XCTAssertEqual(puts.count, 1)
+        XCTAssertEqual(puts.first?.query["subtitleStreamID"], "0")
+        XCTAssertNil(puts.first?.query["audioStreamID"])
+        XCTAssertNil(puts.first?.query["X-Plex-Token"], "the token travels in a header")
+        XCTAssertTrue(JellyfinRouteStub.requests("GET", decisionPath).isEmpty, "storing a pick asks for no stream")
+
+        JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (403, "")
+        await client.storeTrackPicks(off, itemId: itemId)
+        XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 2)
+
+        // A request naming nothing to store sends nothing.
+        await client.storeTrackPicks(StreamTrackRequest(mediaSourceId: partId), itemId: itemId)
+        XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 2)
+    }
+
+    /// An audio pick on mpv stores the audio alone: the viewer's stored
+    /// subtitle is left as it is.
+    func testPlexAudioPickStoresAudioOnly() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let client = try await makeClient()
+
+        await client.storeTrackPicks(StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530), itemId: itemId)
+
+        let puts = JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)")
+        XCTAssertEqual(puts.count, 1)
+        XCTAssertEqual(puts.first?.query["audioStreamID"], "442530")
+        XCTAssertNil(puts.first?.query["subtitleStreamID"])
     }
 
     func testAcceptedTrackSelectionReportsThePick() async throws {

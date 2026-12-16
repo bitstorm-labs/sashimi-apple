@@ -59,6 +59,13 @@ enum StreamChange: Equatable {
 }
 
 extension PlayerViewModel {
+    /// Whether a stream rebuild asks the server for a transcode: a capped
+    /// tier, so the pick takes effect. Never for Auto or Original, nor for an
+    /// engine fallback (which plays the way AVPlayer would have from the start).
+    nonisolated static func rebuildForcesTranscode(quality: QualityOption, change: StreamChange) -> Bool {
+        quality != .auto && quality != .original && !change.isEngineFallback
+    }
+
     func changeQuality(_ quality: QualityOption) async {
         await rebuildStream(for: .quality(quality))
     }
@@ -129,7 +136,7 @@ extension PlayerViewModel {
         }
 
         invalidatePlayerObservers()
-        retirePlayer()
+        retirePlayer(forReload: true)
         isLoading = true
 
         // Armed now, before anything awaits, and applied by the status
@@ -156,6 +163,7 @@ extension PlayerViewModel {
             // An explicit non-Auto pick forces a transcode so the selection
             // visibly takes effect: the tiers are caps, and a direct-played
             // source under the cap would otherwise make the pick a no-op.
+            // Original is no cap: it plays the file directly (setupPlayer).
             // The audio and subtitle streams to ask for are resolved inside
             // setupPlayer, from the session's picks.
             clearsStoredSubtitle = change.removesSubtitle
@@ -167,7 +175,7 @@ extension PlayerViewModel {
                     maxWidth: quality.maxWidth,
                     // An engine fallback plays the item the way AVPlayer
                     // would have from the start: the normal profile.
-                    forceTranscode: quality != .auto && !change.isEngineFallback
+                    forceTranscode: Self.rebuildForcesTranscode(quality: quality, change: change)
                 )
             }
             guard playbackAttempt == attempt, !Task.isCancelled else { return true }
@@ -447,5 +455,31 @@ extension PlayerViewModel {
             guard let self, self.isCurrentPlaybackGeneration(generation) else { return }
             await self.refreshStreamInfo()
         }
+    }
+}
+
+extension PlayerViewModel {
+    /// Original quality is mpv direct play; where that can't hold (AVPlayer,
+    /// a recovery rebuild) the session goes back to Auto's normal path, so
+    /// nothing ever asks for an uncapped transcode.
+    func leaveOriginalQuality(reason: String) {
+        guard selectedQuality == .original else { return }
+        diag(.qualityChange, [
+            PlayerDiagnostics.field("from", QualityOption.original.rawValue),
+            PlayerDiagnostics.field("to", QualityOption.auto.rawValue),
+            PlayerDiagnostics.field("reason", reason)
+        ])
+        selectedQuality = .auto
+    }
+
+    /// The bitrate cap a request carries, and whether it plays Original
+    /// (no cap at all). Otherwise: the explicit override, the session tier,
+    /// then the Settings cap.
+    func requestCaps(maxBitrate: Int?, maxWidth: Int?) -> (playsOriginal: Bool, bitrate: Int?) {
+        if maxBitrate == nil, maxWidth == nil, selectedQuality == .original { return (true, nil) }
+        return (false, PlaybackSelection.effectiveMaxBitrate(
+            sessionOverride: maxBitrate ?? selectedQuality.maxBitrate,
+            settingsMaxBitrate: playbackSettings.maxBitrate
+        ))
     }
 }

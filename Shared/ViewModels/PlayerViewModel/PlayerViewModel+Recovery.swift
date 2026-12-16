@@ -41,6 +41,10 @@ extension PlayerViewModel {
             return
         case .rebuild(let allowVideoCopy, let allowAudioCopy):
             recoveryAttempts += 1
+            // Recovery always transcodes; on Original that would be an
+            // uncapped one. A stall or error on Original takes Auto's normal
+            // path instead (a step-down replaces the tier anyway).
+            leaveOriginalQuality(reason: "recovery")
             recoveryQuality = selectedQuality
             allowVideoStreamCopy = allowVideoCopy
             // Sticky for the rest of this item: a later quality switch or
@@ -132,7 +136,7 @@ extension PlayerViewModel {
             self.endObserver = nil
         }
         invalidatePlayerObservers()
-        retirePlayer()
+        retirePlayer(forReload: true)
         isLoading = true
         // Armed before the first await, not after the rebuild: leaving while
         // the new stream loads must still report where the viewer was (#593).

@@ -164,6 +164,20 @@ final class PlayerViewModel: ObservableObject {
     var engineDidEnd = false
     /// Whether this load's `phase=engine-media` line has been written.
     var engineMediaLogged = false
+    /// Whether this load's engine has listed its tracks and the session's
+    /// picks were applied to it (`+EngineTracks`).
+    var engineTrackPicksApplied = false
+    /// External subtitle stream indexes added to this load's engine, in the
+    /// order added: the engine numbers external tracks in that order.
+    var engineAddedSubtitleStreams: [Int] = []
+    /// The URL each of those was added with (mpv's `external-filename`).
+    var engineAddedSubtitleURLs: [String: Int] = [:]
+    /// The engine's last reported audio and subtitle track ids and subtitle
+    /// count, so menu ticks follow only a change.
+    var engineLastTrackSelection: EngineTrackSelectionSnapshot?
+    /// A subtitle the transcode carries (Plex's WebVTT rendition) waiting
+    /// for the engine to list it (`+EngineTracks`).
+    var engineInStreamSubtitle: SubtitleTrackOption?
     /// Test seam: sees every diagnostic line `diag` writes.
     var diagObserver: ((PlayerDiagnostics.Stage, [String]) -> Void)?
     /// The segment an engine was just told to skip past. Its ticks can still
@@ -184,6 +198,22 @@ final class PlayerViewModel: ObservableObject {
     var engineAttemptClock = EngineAttemptClock()
     /// Injectable for tests: the wall clock `engineFallback` counts play by.
     var engineNow: () -> Date = Date.init
+    /// Asks the TV for the playing title's range and frame rate on mpv. Set
+    /// by the mpv screen, which is built after the load has started: the
+    /// plan in force is handed over on arrival. Tests inject a recorder.
+    var displayCriteria: (any DisplayCriteriaApplying)? {
+        didSet {
+            guard displayCriteria !== oldValue, displayCriteriaRequested else { return }
+            displayCriteria?.apply(displayCriteriaPlan)
+        }
+    }
+    /// The plan the last mpv load asked for; meaningful while requested.
+    var displayCriteriaPlan: DisplayCriteriaPlan?
+    /// An mpv load asked the TV for a mode that has not been let go of.
+    var displayCriteriaRequested = false
+    /// The engine went for a rebuild: the next load replaces the plan, or
+    /// (AVPlayer) clears it, so the TV never drops to its default between.
+    var displayCriteriaClearDeferred = false
     /// Why this play left mpv, nil while it has not. A screen that shows
     /// the engine follows `engine` / `player`; this is for diagnostics.
     @Published var lastEngineFallbackReason: String?
@@ -207,6 +237,15 @@ final class PlayerViewModel: ObservableObject {
     /// The full-screen Up Next card for the episode that just ended (nil
     /// while playing). See `PlayerViewModel+UpNext`.
     @Published var episodeUpNext: EpisodeUpNext?
+    /// The playing episode's season, in order, for the mpv Episodes menu.
+    /// Filled by `loadSeasonEpisodes()` (in `+EpisodeNavigation`, which is
+    /// why the setter is not private).
+    @Published var seasonEpisodes: [BaseItemDto] = []
+    /// The speed picked in the mpv Speed menu, for the rest of this player:
+    /// a rebuilt stream, a retry, a fallback or the next episode starts at it
+    /// (as a view-mode pick does). The Apple menus set AVPlayer directly and
+    /// leave it at 1, so AVPlayer's own behaviour is unchanged.
+    var sessionPlaybackSpeed: Float = 1
     /// Items that played to their end in this presentation, in order, each
     /// once. Downloads act on it (Delete after watching) once the player goes.
     @Published var finishedItemIDs: [String] = []
