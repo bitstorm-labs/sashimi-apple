@@ -1,0 +1,99 @@
+#if os(tvOS) && canImport(Libmpv)
+import Combine
+import UIKit
+
+/// libmpv behind `PlaybackEngine`. `MPVCore` owns the handle and its event
+/// queue; this class reduces the decoded events into one
+/// `PlaybackEngineState` and publishes it on the main actor.
+@MainActor
+final class MPVEngine: PlaybackEngine {
+    let kind: PlaybackEngineKind = .mpv
+
+    private let subject = CurrentValueSubject<PlaybackEngineState, Never>(PlaybackEngineState())
+    private let host = MPVHostView(frame: .zero)
+    private let core: MPVCore
+    /// Matches `MPVCore`'s generation: both step once per `load`, in order,
+    /// so batches drained before the latest load are dropped here.
+    private var loadGeneration = 0
+    private var isStopped = false
+
+    var state: PlaybackEngineState { subject.value }
+    var statePublisher: AnyPublisher<PlaybackEngineState, Never> { subject.eraseToAnyPublisher() }
+
+    var rate: Float = 1 {
+        didSet { core.setProperty("speed", String(rate)) }
+    }
+
+    /// Unused on tvOS, kept for iOS.
+    var volume: Float = 1 {
+        didSet { core.setProperty("volume", String(volume * 100)) }
+    }
+
+    init() {
+        core = MPVCore(layer: host.metalLayer)
+        core.onEvents = { [weak self] generation, events in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.apply(events, generation: generation) }
+            }
+        }
+        core.start()
+    }
+
+    deinit {
+        core.shutdown()
+    }
+
+    func attach(to container: UIView) {
+        host.frame = container.bounds
+        host.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        container.addSubview(host)
+    }
+
+    func load(url: URL, startPosition: Double, headers: [String: String]) {
+        guard !isStopped else { return }
+        loadGeneration += 1
+        // Nothing (fps, first frame, failure) carries over from the last file.
+        var fresh = PlaybackEngineState()
+        if !core.isReady { fresh.failure = .loadFailed("mpv failed to initialize") }
+        subject.send(fresh)
+        var args = ["loadfile", url.absoluteString, "replace", "-1"]
+        if startPosition > 0 { args.append("start=\(startPosition)") }
+        let headerLines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+        core.load(args, headers: headerLines)
+    }
+
+    func play() { core.setProperty("pause", "no") }
+
+    func pause() { core.setProperty("pause", "yes") }
+
+    func seek(to seconds: Double) {
+        core.command(["seek", String(seconds), "absolute"])
+    }
+
+    /// `nil` lets mpv pick (`auto`).
+    func select(audioTrackID: Int?) {
+        core.setProperty("aid", audioTrackID.map(String.init) ?? "auto")
+    }
+
+    func select(subtitleTrackID: Int?) {
+        core.setProperty("sid", subtitleTrackID.map(String.init) ?? "no")
+    }
+
+    func addExternalSubtitle(url: URL, title: String?, language: String?, select: Bool) {
+        core.command(["sub-add", url.absoluteString, select ? "select" : "auto", title ?? "", language ?? ""])
+    }
+
+    func stop() {
+        guard !isStopped else { return }
+        isStopped = true
+        host.removeFromSuperview()
+        core.shutdown()
+    }
+
+    private func apply(_ events: [MPVEvent], generation: Int) {
+        guard !isStopped, generation == loadGeneration else { return }
+        let next = events.reduce(subject.value) { MPVStateReducer.reduce($0, $1) }
+        if next != subject.value { subject.send(next) }
+    }
+}
+#endif
