@@ -351,6 +351,9 @@ struct MediaSourceInfo: Codable {
     /// Plex, where a refused track pick leaves the stored tracks in force. Nil
     /// from Jellyfin, which always honours the request. Not decoded.
     var appliedSubtitleStreamIndex: Int?
+    /// Plex: the decision re-encodes the video to SDR (`transcodeOutputsSDR`).
+    /// Not decoded.
+    var videoTranscodeOutputsSDR = false
 
     /// Why the server decided this source cannot be played as-is
     /// (e.g. "ContainerNotSupported", "VideoCodecNotSupported"). Jellyfin

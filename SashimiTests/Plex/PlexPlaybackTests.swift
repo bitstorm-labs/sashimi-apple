@@ -150,6 +150,23 @@ final class PlexPlaybackTests: XCTestCase {
         XCTAssertEqual(query["path"], try decisionRequest().query["path"])
     }
 
+    /// The TV is not asked for HDR on a Plex video transcode: the decision
+    /// re-encodes the HDR10 source to 8-bit H.264 with no HDR transfer.
+    func testVideoTranscodeOfHDRSourceOutputsSDR() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let response = try await play(try await makeClient(), engine: .mpv)
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        XCTAssertTrue(source.transcodeOutputsSDR)
+        XCTAssertEqual(DisplayCriteriaPlan.make(for: source)?.transfer, .sdr)
+    }
+
+    func testDirectPlayKeepsTheSourceRange() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let response = try await play(try await makeClient(), engine: .mpv)
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        XCTAssertFalse(source.transcodeOutputsSDR)
+    }
+
     func testDecisionSendsTokenInHeaderAndSessionIdentifier() async throws {
         try routeMovie(decision: "decision-transcode")
         let response = try await play(try await makeClient())

@@ -8,8 +8,7 @@ import UIKit
 @MainActor
 final class DisplayCriteriaController: DisplayCriteriaApplying {
     private let window: () -> UIWindow?
-    /// The manager this controller set criteria on, so `clear` lets go of
-    /// its own request only and never one AVPlayer's screen made.
+    /// The manager this controller last set criteria on; nil once cleared.
     private weak var appliedManager: AVDisplayManager?
 
     init(window: @escaping () -> UIWindow?) {
@@ -26,7 +25,15 @@ final class DisplayCriteriaController: DisplayCriteriaApplying {
         appliedManager = manager
     }
 
-    /// Idempotent: a second call finds nothing of its own to clear.
+    /// Nils the criteria this controller set. Idempotent: a second call
+    /// finds nothing to clear.
+    ///
+    /// This does not detect criteria AVPlayerViewController set (it writes to
+    /// the same manager). That they are never wiped comes from ordering in the
+    /// view model: on a fallback, `settleDeferredDisplayCriteria` clears in
+    /// `setupPlayer` before the AVPlayer is built, after which
+    /// `displayCriteriaRequested` is false, so no later `retireEngine` on the
+    /// AVPlayer path calls this again.
     func clear() {
         appliedManager?.preferredDisplayCriteria = nil
         appliedManager = nil

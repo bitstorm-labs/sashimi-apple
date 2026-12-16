@@ -210,6 +210,7 @@ extension PlexClient {
         // Only a subtitle that travels in the stream (burned or segmented);
         // an external one is sideloaded and needs nothing here.
         result.appliedSubtitleStreamIndex = (burn || embeddedText) ? subtitleIndex : StreamTrackRequest.noSubtitle
+        result.videoTranscodeOutputsSDR = !directPlay && Self.videoTranscodeOutputsSDR(decision)
         return PlaybackInfoResponse(mediaSources: [result], playSessionId: playSessionId)
     }
 
@@ -408,6 +409,18 @@ extension PlexClient {
     func waitForAnyBandwidthMeasurement(upTo timeout: Duration) async {}
     func startBandwidthMeasurementIfNeverRun() async {}
     func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async {}
+
+    /// Whether Plex's decision re-encodes the video to SDR: a video
+    /// `transcode` whose output names no PQ or HLG transfer. Plex's
+    /// decisions for HDR sources answer with an 8-bit H.264 output and no
+    /// `colorTrc` (fixture `decision-transcode`), so a missing transfer is
+    /// SDR. A copied video keeps its range.
+    static func videoTranscodeOutputsSDR(_ decision: PlexDecision) -> Bool {
+        let part = decision.metadata?.first?.media?.first?.parts?.first
+        let video = part?.streams?.first { $0.streamType == 1 }
+        guard (video?.decision ?? part?.decision)?.lowercased() == "transcode" else { return false }
+        return !["smpte2084", "arib-std-b67"].contains(video?.colorTrc?.lowercased() ?? "")
+    }
 }
 
 // swiftlint:enable function_parameter_count

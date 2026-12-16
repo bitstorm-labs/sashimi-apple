@@ -30,7 +30,8 @@ final class DisplayCriteriaPlanTests: XCTestCase {
     func testRateSnapsToTheNearestTVRate() {
         let expected: [(Float, Float)] = [
             (23.976025, 23.976), (24, 24), (24.2, 24), (25, 25), (29.97003, 29.97), (30, 30),
-            (50, 50), (59.94006, 59.94), (60, 60)
+            (47.952, 47.952), (48, 48), (50, 50), (59.94006, 59.94), (60, 60),
+            (100, 100), (119.88, 119.88), (120, 120)
         ]
         for (fps, rate) in expected {
             XCTAssertEqual(DisplayCriteriaPlan.make(for: stream(range: "SDR", fps: fps))?.refreshRate, rate, "\(fps)")
@@ -87,6 +88,79 @@ final class DisplayCriteriaPlanTests: XCTestCase {
         let sdr = try XCTUnwrap(DisplayCriteriaPlan.make(for: stream(range: "SDR", fps: 24))?.formatDescription())
         XCTAssertEqual(extensionValue(sdr, kCMFormatDescriptionExtension_TransferFunction),
                        kCMFormatDescriptionTransferFunction_ITU_R_709_2 as String)
+    }
+
+    // MARK: - Transcodes
+
+    /// Review round 1: a server transcode that tone-maps to SDR must not
+    /// ask the TV for HDR. Each signal on its own forces SDR.
+    func testJellyfinToneMapTranscodeIsSDR() throws {
+        let source = try Self.hdrSource(transcodingUrl:
+            "/videos/m/master.m3u8?VideoCodec=hevc&TranscodeReasons=VideoRangeTypeNotSupported")
+        XCTAssertTrue(source.transcodeOutputsSDR)
+        XCTAssertEqual(DisplayCriteriaPlan.make(for: source)?.transfer, .sdr)
+    }
+
+    func testJellyfinH264TranscodeIsSDR() throws {
+        for codec in ["h264", "h264,hevc", "avc"] {
+            let source = try Self.hdrSource(transcodingUrl:
+                "/videos/m/master.m3u8?VideoCodec=\(codec)&TranscodeReasons=ContainerNotSupported")
+            XCTAssertTrue(source.transcodeOutputsSDR, codec)
+            XCTAssertEqual(DisplayCriteriaPlan.make(for: source)?.transfer, .sdr, codec)
+        }
+    }
+
+    func testHEVCTranscodeAndDirectPlayKeepHDR() throws {
+        let hevc = try Self.hdrSource(transcodingUrl:
+            "/videos/m/master.m3u8?VideoCodec=hevc,h264&TranscodeReasons=ContainerNotSupported")
+        XCTAssertFalse(hevc.transcodeOutputsSDR)
+        XCTAssertEqual(DisplayCriteriaPlan.make(for: hevc)?.transfer, .pq)
+        let direct = try Self.hdrSource(transcodingUrl: nil)
+        XCTAssertFalse(direct.transcodeOutputsSDR)
+        XCTAssertEqual(DisplayCriteriaPlan.make(for: direct)?.transfer, .pq)
+    }
+
+    func testPlexVideoTranscodeIsSDRUnlessItsOutputIsHDR() throws {
+        var source = try Self.hdrSource(transcodingUrl: "/video/:/transcode/universal/start.m3u8?path=x")
+        XCTAssertFalse(source.transcodeOutputsSDR, "no Plex flag, no Jellyfin signal")
+        source.videoTranscodeOutputsSDR = true
+        XCTAssertEqual(DisplayCriteriaPlan.make(for: source)?.transfer, .sdr)
+
+        func decision(_ video: String) throws -> PlexDecision {
+            try JSONDecoder().decode(PlexDecision.self, from: Data(#"""
+                {"Metadata":[{"ratingKey":"1","Media":[{"Part":[{"id":5,"decision":"transcode","Stream":[\#(video)]}]}]}]}
+                """#.utf8))
+        }
+        XCTAssertTrue(PlexClient.videoTranscodeOutputsSDR(
+            try decision(#"{"streamType":1,"codec":"h264","decision":"transcode"}"#)))
+        XCTAssertFalse(PlexClient.videoTranscodeOutputsSDR(
+            try decision(#"{"streamType":1,"codec":"hevc","decision":"transcode","colorTrc":"smpte2084"}"#)))
+        XCTAssertFalse(PlexClient.videoTranscodeOutputsSDR(
+            try decision(#"{"streamType":1,"codec":"hevc","decision":"transcode","colorTrc":"arib-std-b67"}"#)))
+        XCTAssertFalse(PlexClient.videoTranscodeOutputsSDR(
+            try decision(#"{"streamType":1,"codec":"hevc","decision":"copy"}"#)), "copied video keeps its range")
+    }
+
+    /// The view model plans from the playing source: a tone-mapped HDR10
+    /// title asks the TV for SDR.
+    func testToneMappedLoadAsksForSDR() async throws {
+        setPlayerEngine(.mpv)
+        fake = try await makeClient()
+        let toneMapped = try Self.hdrSource(transcodingUrl:
+            "/videos/movie-1/master.m3u8?VideoCodec=hevc&TranscodeReasons=VideoRangeTypeNotSupported")
+        await fake.configure {
+            $0.playbackInfo = PlaybackInfoResponse(mediaSources: [toneMapped], playSessionId: "s3")
+            $0.hlsResolution = JellyfinClient.HLSStreamResolution(
+                url: Self.staticURL, pinnedVariant: false, pinnedMultivariantPlaylist: nil
+            )
+        }
+        let recorder = CriteriaRecorder()
+        let vm = makeViewModel(recorder: recorder)
+
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+
+        XCTAssertNotNil(vm.engine)
+        XCTAssertEqual(recorder.events, [.apply(DisplayCriteriaPlan(transfer: .sdr, refreshRate: 24, width: 3840, height: 2160))])
     }
 
     // MARK: - The view model
@@ -167,6 +241,20 @@ final class DisplayCriteriaPlanTests: XCTestCase {
         XCTAssertEqual(recorder.events.last, .clear)
     }
 
+    /// A rebuild that fails after the old engine went (`forReload`) leaves
+    /// the mode for the error screen; its Dismiss lets go of it.
+    func testFailedRebuildThenDismissClears() async throws {
+        let (vm, _, recorder) = try await loadedMovie()
+        await fake.configure { $0.playbackInfoError = URLError(.notConnectedToInternet) }
+
+        _ = await vm.rebuildStream(for: .quality(.quality720p))
+        XCTAssertNil(vm.engine)
+        XCTAssertEqual(recorder.events, [.apply(Self.sdr24)], "deferred while the rebuild runs")
+
+        vm.beginStop(reason: .userStop)
+        XCTAssertEqual(recorder.events, [.apply(Self.sdr24), .clear])
+    }
+
     /// The mpv screen is built after the load starts: the plan in force is
     /// handed to the applier when it arrives.
     func testApplierAttachedAfterTheLoadGetsTheCurrentPlan() async throws {
@@ -244,6 +332,16 @@ final class DisplayCriteriaPlanTests: XCTestCase {
             {"Id":"\#(id)","Name":"m","Type":"Movie","RunTimeTicks":72000000000,
              "UserData":{"PlaybackPositionTicks":24000000000},
              "MediaStreams":[{"Type":"Video","Index":0,"VideoRangeType":"SDR"}]}
+            """#.utf8))
+    }
+
+    /// A 4K HDR10 24 fps source, transcoded when `transcodingUrl` is set.
+    private static func hdrSource(transcodingUrl: String?) throws -> MediaSourceInfo {
+        let url = transcodingUrl.map { #","TranscodingUrl":"\#($0)""# } ?? ""
+        return try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
+            {"Id":"movie-1","Container":"mkv","SupportsDirectPlay":\#(transcodingUrl == nil)\#(url),"MediaStreams":[
+             {"Type":"Video","Index":0,"VideoRangeType":"HDR10","RealFrameRate":24,"Width":3840,"Height":2160},
+             {"Type":"Audio","Index":1,"Language":"eng","IsDefault":true}]}
             """#.utf8))
     }
 

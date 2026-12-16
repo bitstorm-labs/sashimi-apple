@@ -15,7 +15,9 @@ extension PlayerViewModel {
     /// Asks the TV for this load's range and rate. A new plan replaces the
     /// last one directly (the next episode, mpv's retry, a quality change).
     func applyDisplayCriteria() {
-        let plan = DisplayCriteriaPlan.make(for: playingVideoStream)
+        let plan = DisplayCriteriaPlan.make(
+            for: playingVideoStream, transcodeIsSDR: currentMediaSource?.transcodeOutputsSDR ?? false
+        )
         displayCriteriaPlan = plan
         displayCriteriaRequested = true
         displayCriteriaClearDeferred = false
@@ -23,6 +25,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("phase", "display-criteria"),
             PlayerDiagnostics.field("transfer", plan.map { "\($0.transfer)" }),
             PlayerDiagnostics.field("refreshRate", plan.map { Double($0.refreshRate) }),
+            PlayerDiagnostics.field("transcodeSDR", currentMediaSource?.transcodeOutputsSDR),
             PlayerDiagnostics.field("applier", displayCriteria != nil)
         ])
         displayCriteria?.apply(plan)
