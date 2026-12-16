@@ -125,17 +125,21 @@ final class PlexServerPickerModelTests: XCTestCase {
 
     // MARK: - Choosing
 
-    func testOwnedServersPreselected() async {
+    /// #958: owned servers and shared servers that are online start ticked;
+    /// an offline shared server does not.
+    func testOwnedAndOnlineSharedServersPreselected() async {
         let account = FakePlexAccount(token: "REDACTED")
         account.serversResult = .success([
             choice("m1", name: "Home"),
-            choice("m2", name: "Movies", owned: false, owner: "friend")
+            choice("m2", name: "Movies", owned: false, owner: "friend"),
+            choice("m3", name: "Away", owned: false, owner: "friend", online: false),
+            choice("m4", name: "Spare", online: false)
         ])
         let model = model(account: account)
 
         await model.start()
 
-        XCTAssertEqual(model.selected, ["m1"])
+        XCTAssertEqual(model.selected, ["m1", "m2", "m4"])
     }
 
     func testSharedLabelNamesOwner() {
@@ -402,11 +406,13 @@ extension PlexServerPickerModelTests {
 extension PlexServerPickerModelTests {
     private func url(_ string: String) -> URL { URL(string: string) ?? URL(fileURLWithPath: "/") }
 
-    private func choice(_ id: String, name: String, owned: Bool = true, owner: String? = nil) -> PlexServerChoice {
+    private func choice(_ id: String, name: String, owned: Bool = true, owner: String? = nil,
+                        online: Bool = true) -> PlexServerChoice {
         PlexServerChoice(
             id: id, name: name, isOwned: owned, sourceTitle: owner, accessToken: "REDACTED-\(id)",
             connections: [PlexConnectionInfo(uri: url("https://192-0-2-\(id.count).abc.plex.example:32400"),
-                                             isLocal: true, isRelay: false)]
+                                             isLocal: true, isRelay: false)],
+            presence: online
         )
     }
 

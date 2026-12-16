@@ -38,6 +38,36 @@ extension SessionManagerPlexTests {
         await manager.plexLaunchResolveTask?.value
     }
 
+    /// #958: a Plex server the user was on reopens at launch, even though a
+    /// Jellyfin server is the default.
+    func testLaunchReopensLastActivePlexServerOverJellyfinDefault() async throws {
+        let info = PlexServerInfo(
+            machineIdentifier: machineID, accountUUID: account.uuid, isOwned: false, sourceTitle: "friend",
+            connections: [PlexConnectionInfo(uri: url(localURI), isLocal: true, isRelay: false)],
+            lastGoodURI: url(localURI)
+        )
+        let plex = ServerConfig(id: "plex-last-active", name: "Shared", url: url(localURI), username: "owner",
+                                userId: account.uuid, kind: .plex, plex: info)
+        let jellyfin = ServerConfig(id: "jellyfin-default", name: "Jellyfin", url: url("https://jf.example:8920"),
+                                    username: "viewer", userId: "jf-user")
+        saveToken("plex-server-token", for: plex.id)
+        UserDefaults.standard.set(try JSONEncoder().encode([jellyfin, plex]), forKey: "servers")
+        UserDefaults.standard.set(jellyfin.id, forKey: "defaultServerId")
+        UserDefaults.standard.set(plex.id, forKey: "activeServerId")
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        managers.append(manager)
+        manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in true }
+        await manager.restoreSession()
+        await manager.plexLaunchResolveTask?.value
+
+        XCTAssertEqual(manager.activeServerId, plex.id)
+        XCTAssertEqual(manager.defaultServerId, jellyfin.id, "the default server is left alone")
+        XCTAssertTrue(manager.isAuthenticated)
+        XCTAssertNil(manager.reauthServer)
+        XCTAssertTrue(manager.currentClient is PlexClient)
+    }
+
     /// A screen holding the client (the player captures it at init) sees the
     /// refreshed token, and failures still reach SessionManager.
     func testHolderOfClientSeesRefreshedTokenAndKeepsFailureHandler() async throws {

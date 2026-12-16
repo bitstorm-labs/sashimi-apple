@@ -49,6 +49,7 @@ struct PhoneHomeView: View {
                             .foregroundStyle(MobileColors.textPrimary)
                     }
                 }
+                .serverSwitcherFailureAlert(ServerSwitcherModel.shared)
                 Spacer()
             }
             .padding(.horizontal, MobileSpacing.md)

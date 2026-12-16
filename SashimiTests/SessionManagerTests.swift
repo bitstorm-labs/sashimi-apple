@@ -125,22 +125,46 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertFalse(manager.setDefaultServer(to: "missing-server"))
     }
 
+    /// #958: launch reopens the server the user was on, not the default.
     @MainActor
-    func testRestoreSessionUsesDefaultServerInsteadOfPreviouslyActiveServer() async {
-        let defaults = UserDefaults.standard
+    func testRestoreSessionReopensLastActiveServer() async {
+        let keys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
+                    "legacyAccessTokenServerID"]
+        let previousValues = snapshotDefaults(for: keys)
+        let previousToken = KeychainHelper.get(forKey: "accessToken")
+        defer {
+            restoreDefaults(previousValues, for: keys)
+            if let previousToken { _ = KeychainHelper.save(previousToken, forKey: "accessToken") }
+            _ = KeychainHelper.delete(forKey: "accessToken.server-last-active")
+        }
+
+        let defaultServer = makeServer(id: "server-default-at-launch")
+        let lastActive = makeServer(id: "server-last-active")
+        _ = KeychainHelper.save("token-last-active", forKey: "accessToken.server-last-active")
+        persist([defaultServer, lastActive], active: lastActive.id, default: defaultServer.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSession()
+        await awaitBandwidthMeasurement(for: lastActive.url)
+        BandwidthMeasurementStore.shared.clearMeasurement(for: lastActive.url)
+
+        XCTAssertEqual(manager.defaultServerId, defaultServer.id, "the default server is left alone")
+        XCTAssertEqual(manager.activeServerId, lastActive.id)
+        XCTAssertTrue(manager.isAuthenticated)
+        XCTAssertEqual(manager.serverURL, lastActive.url)
+        XCTAssertNil(manager.reauthServer)
+    }
+
+    /// #958: a last active server with no credential falls back to the default.
+    @MainActor
+    func testRestoreSessionFallsBackToDefaultWhenLastActiveHasNoCredential() async {
         let keys = ["servers", "activeServerId", "defaultServerId"]
         let previousValues = snapshotDefaults(for: keys)
         defer { restoreDefaults(previousValues, for: keys) }
 
         let defaultServer = makeServer(id: "server-default-at-launch")
         let previouslyActiveServer = makeServer(id: "server-previous-active")
-        guard let persistedData = try? JSONEncoder().encode([defaultServer, previouslyActiveServer]) else {
-            XCTFail("Could not encode test servers")
-            return
-        }
-        defaults.set(persistedData, forKey: "servers")
-        defaults.set(previouslyActiveServer.id, forKey: "activeServerId")
-        defaults.set(defaultServer.id, forKey: "defaultServerId")
+        persist([defaultServer, previouslyActiveServer], active: previouslyActiveServer.id, default: defaultServer.id)
 
         let manager = SessionManager(restoreOnLaunch: false)
         await manager.restoreSession()
@@ -148,6 +172,52 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertEqual(manager.defaultServerId, defaultServer.id)
         XCTAssertEqual(manager.activeServerId, defaultServer.id)
         XCTAssertEqual(manager.reauthServer, defaultServer)
+    }
+
+    /// #958: a last active server that was removed falls back to the default.
+    @MainActor
+    func testRestoreSessionFallsBackToDefaultWhenLastActiveWasRemoved() async {
+        let keys = ["servers", "activeServerId", "defaultServerId"]
+        let previousValues = snapshotDefaults(for: keys)
+        defer { restoreDefaults(previousValues, for: keys) }
+
+        let defaultServer = makeServer(id: "server-default-at-launch")
+        let otherServer = makeServer(id: "server-other")
+        persist([defaultServer, otherServer], active: "server-removed", default: defaultServer.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSession()
+
+        XCTAssertEqual(manager.defaultServerId, defaultServer.id)
+        XCTAssertEqual(manager.activeServerId, defaultServer.id)
+        XCTAssertEqual(manager.reauthServer, defaultServer)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "activeServerId"), defaultServer.id)
+    }
+
+    /// #958: Set as Default sits in the server list only for servers with no
+    /// edit form (Plex), and only where the edit form would offer it.
+    @MainActor
+    func testListSetAsDefaultOnlyForNonEditableNonDefaultServers() {
+        let jellyfinDefault = makeServer(id: "server-default")
+        let jellyfinOther = makeServer(id: "server-other")
+        let plex = makePlexServer(id: "server-plex")
+        let manager = SessionManager(
+            restoreOnLaunch: false,
+            initialServers: [jellyfinDefault, jellyfinOther, plex],
+            initialActiveServerId: jellyfinDefault.id,
+            initialDefaultServerId: jellyfinDefault.id
+        )
+
+        XCTAssertTrue(manager.shouldOfferSetAsDefaultInList(for: plex))
+        XCTAssertFalse(manager.shouldOfferSetAsDefaultInList(for: jellyfinOther), "the edit form offers it")
+        XCTAssertFalse(manager.shouldOfferSetAsDefaultInList(for: jellyfinDefault))
+
+        XCTAssertTrue(manager.setDefaultServer(to: plex.id))
+        XCTAssertFalse(manager.shouldOfferSetAsDefaultInList(for: plex), "already the default")
+
+        let onlyPlex = SessionManager(restoreOnLaunch: false, initialServers: [plex],
+                                      initialActiveServerId: plex.id, initialDefaultServerId: plex.id)
+        XCTAssertFalse(onlyPlex.shouldOfferSetAsDefaultInList(for: plex), "one server: nothing to choose")
     }
 
     @MainActor
@@ -414,6 +484,21 @@ private extension SessionManagerTests {
         }
         XCTAssertNotNil(BandwidthMeasurementStore.shared.probe(for: url),
                         "activating the server should start a bandwidth probe")
+    }
+
+    func persist(_ servers: [ServerConfig], active: String?, default defaultID: String?) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(servers), forKey: "servers")
+        UserDefaults.standard.set(active, forKey: "activeServerId")
+        UserDefaults.standard.set(defaultID, forKey: "defaultServerId")
+    }
+
+    func makePlexServer(id: String) -> ServerConfig {
+        ServerConfig(
+            id: id, name: id, url: URL(string: "https://\(id).plex.example:32400") ?? URL(fileURLWithPath: "/"),
+            username: "plex-account", userId: "account-uuid", kind: .plex,
+            plex: PlexServerInfo(machineIdentifier: "machine-\(id)", accountUUID: "account-uuid", isOwned: true,
+                                 sourceTitle: nil, connections: [], lastGoodURI: nil)
+        )
     }
 
     func makeServer(id: String) -> ServerConfig {

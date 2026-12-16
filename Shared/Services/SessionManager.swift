@@ -106,6 +106,10 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         return mine.machineIdentifier == theirs.machineIdentifier && mine.accountUUID == theirs.accountUUID
     }
 
+    /// Only Jellyfin servers have an edit form; a Plex server's address and
+    /// account come from plex.tv.
+    var isEditable: Bool { kind == .jellyfin }
+
     var displayName: String {
         let trimmedOverride = nameOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmedOverride.isEmpty ? name : trimmedOverride
@@ -354,6 +358,12 @@ final class SessionManager: ObservableObject {
         servers.count > 1 && !isDefaultServer(id)
     }
 
+    /// Set as Default in the server list itself, for a server with no edit
+    /// form to offer it (Plex, #958), wherever the edit form would.
+    func shouldOfferSetAsDefaultInList(for server: ServerConfig) -> Bool {
+        !server.isEditable && shouldShowSetAsDefault(for: server.id)
+    }
+
     /// The root content identity. Switching servers already changes the first
     /// component; editing an active URL or credential changes the revision.
     var activeSessionIdentity: String {
@@ -531,7 +541,7 @@ final class SessionManager: ObservableObject {
 
     /// Restores the persisted launch session once and coalesces callers that
     /// arrive while that restore is in flight. Later view/window lifecycles
-    /// must not repeat the default-server selection over a warm session.
+    /// must not repeat the launch-server selection over a warm session.
     func restoreSession() async {
         if let sessionRestoreTask {
             await sessionRestoreTask.value
@@ -545,7 +555,8 @@ final class SessionManager: ObservableObject {
 
     /// App Intents may run before SwiftUI's root view exists. Wait for the
     /// in-flight launch restore when necessary, while leaving an already warm
-    /// session alone so a Siri request cannot switch the user back to default.
+    /// session alone so a Siri request cannot switch the user's server. The
+    /// intents themselves still resolve the default server explicitly.
     func restoreSessionForIntent() async {
         if let sessionRestoreTask {
             await sessionRestoreTask.value
@@ -577,7 +588,7 @@ final class SessionManager: ObservableObject {
 
         var persistenceChanged = ensureDefaultServer()
 
-        guard let server = defaultServer else {
+        guard let server = launchServer() else {
             if activeServerId != nil {
                 activeServerId = nil
                 persistenceChanged = true
@@ -623,6 +634,17 @@ final class SessionManager: ObservableObject {
         } else {
             await activate(server, token: token)
         }
+    }
+
+    /// The server launch reopens (#958): the last active one while it is
+    /// still saved and has a credential, else the default server. Siri,
+    /// Shortcuts and actions without a server keep using the default server.
+    private func launchServer() -> ServerConfig? {
+        if let lastActive = activeServer,
+           token(for: lastActive, allowLegacyFallback: lastActive.kind == .jellyfin) != nil {
+            return lastActive
+        }
+        return defaultServer
     }
 
     /// Pre multi-server builds stored one server across three UserDefaults
