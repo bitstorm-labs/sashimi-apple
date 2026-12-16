@@ -51,13 +51,32 @@ extension PlayerViewModel {
         }
     }
 
-    /// mpv loads subtitles itself, so its requests never put one in the
-    /// stream: a subtitle must not force a transcode.
-    func engineTrackRequest(_ request: StreamTrackRequest, engine kind: PlaybackEngineKind) -> StreamTrackRequest {
-        guard kind.demuxesEverything else { return request }
+    /// mpv loads subtitles itself, so a request that may direct play puts
+    /// none in the stream: a subtitle must not force a transcode. A forced
+    /// transcode (`mayDirectPlay` false) keeps it, as AVPlayer's does: the
+    /// stream is re-encoded anyway, and an image track can only be burned in.
+    func engineTrackRequest(
+        _ request: StreamTrackRequest, engine kind: PlaybackEngineKind, mayDirectPlay: Bool
+    ) -> StreamTrackRequest {
+        guard kind.demuxesEverything, mayDirectPlay else { return request }
         var request = request
         request.subtitleStreamIndex = StreamTrackRequest.noSubtitle
         return request
+    }
+
+    /// The request to send again when an mpv request that may direct play
+    /// (so it asked for no subtitle) came back a transcode while the viewer's
+    /// subtitle can only travel in the stream (a burn-in; Plex embedded
+    /// text). Nil when nothing needs asking.
+    func engineSubtitleRetry(
+        engine kind: PlaybackEngineKind, mayDirectPlay: Bool, sent: StreamTrackRequest, source: MediaSourceInfo?
+    ) -> StreamTrackRequest? {
+        guard kind.demuxesEverything, mayDirectPlay, let source, source.transcodingUrl?.isEmpty == false else { return nil }
+        var withSubtitle = sent
+        withSubtitle.subtitleStreamIndex = trackRequest(
+            mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source
+        ).subtitleStreamIndex
+        return withSubtitle.carriesSubtitleInStream ? withSubtitle : nil
     }
 
     /// Builds the engine `setupPlayer` chose and parks the URL for
@@ -85,6 +104,7 @@ extension PlayerViewModel {
         engineAddedSubtitleStreams = []
         engineAddedSubtitleURLs = [:]
         engineLastTrackSelection = nil
+        engineInStreamSubtitle = nil
         engineAttemptClock = EngineAttemptClock()
         self.engine = engine
         engine.rate = sessionPlaybackSpeed
@@ -126,6 +146,7 @@ extension PlayerViewModel {
         }
         engineIsPlaying = state.isPlaying && !state.didEnd
         followEngineTrackSelection(state)
+        applyEngineInStreamSubtitle(state)
         engineTracksListed(state)
         if state.hasRenderedFirstFrame, !isPlayerReady {
             isPlayerReady = true

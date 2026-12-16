@@ -206,6 +206,31 @@ extension PlayerViewModel {
         }
     }
 
+    /// A text track the transcode carries (Plex's segmented WebVTT): the
+    /// engine lists it among its subtitle tracks, which it does once the
+    /// playlist is read, so the pick waits for that.
+    func selectEngineInStreamSubtitle(_ track: SubtitleTrackOption) {
+        engineInStreamSubtitle = track
+        if let engine { applyEngineInStreamSubtitle(engine.state) }
+    }
+
+    /// Selects the waiting in-stream track once the engine lists subtitles:
+    /// the rendition in the track's language, else the only one. None that
+    /// fits is said, as on AVPlayer.
+    func applyEngineInStreamSubtitle(_ state: PlaybackEngineState) {
+        guard let track = engineInStreamSubtitle, !state.subtitleTracks.isEmpty else { return }
+        engineInStreamSubtitle = nil
+        guard selectedSubtitleTrackId == track.id else { return }
+        let tracks = state.subtitleTracks
+        let match = tracks.first { PlaybackSelection.languagesMatch($0.language, track.languageCode) }
+            ?? (tracks.count == 1 ? tracks.first : nil)
+        guard let match else {
+            failInStreamSubtitle(track, reason: "no-matching-engine-rendition", options: tracks.count)
+            return
+        }
+        engine?.select(subtitleTrackID: match.id)
+    }
+
     // MARK: - Engine calls
 
     private func showEngineAudio(streamIndex: Int) {

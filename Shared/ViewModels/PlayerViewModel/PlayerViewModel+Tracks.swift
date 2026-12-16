@@ -589,6 +589,10 @@ extension PlayerViewModel {
     /// doesn't load; only a newer pick or a newer stream (which own the menu
     /// now) ends it quietly.
     func selectInStreamTextSubtitle(_ track: SubtitleTrackOption) async {
+        if engine != nil {
+            selectEngineInStreamSubtitle(track)
+            return
+        }
         guard let playerItem = player?.currentItem, let itemID = currentItem?.id else { return }
         let generation = PlaybackGeneration(itemID: itemID, attempt: playbackAttempt)
         let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible)
@@ -659,7 +663,7 @@ extension PlayerViewModel {
         return ["eia608", "eia708", "cea608", "cea708"].contains(normalized)
     }
 
-    private func failInStreamSubtitle(_ track: SubtitleTrackOption, reason: String, options: Int) {
+    func failInStreamSubtitle(_ track: SubtitleTrackOption, reason: String, options: Int) {
         diag(.tracks, [
             PlayerDiagnostics.field("phase", "in-stream-subtitle"),
             PlayerDiagnostics.field("outcome", reason),

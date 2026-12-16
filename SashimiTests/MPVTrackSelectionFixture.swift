@@ -40,7 +40,7 @@ struct MPVTrackPlay {
     /// Loads the movie on mpv; `arrive` (when given) is the track list mpv
     /// then reports. `before` runs on the view model before the load.
     static func start(
-        kind: ServerKind = .jellyfin, transcode: Bool = false, streams: String = jellyfinStreams,
+        kind: ServerKind = .jellyfin, transcode: Bool = false, streams: String = jellyfinStreams, expectsEngine: Bool = true,
         arrive: ((inout PlaybackEngineState) -> Void)? = jellyfinTracks,
         before: (PlayerViewModel) -> Void = { _ in }
     ) async throws -> MPVTrackPlay {
@@ -71,10 +71,14 @@ struct MPVTrackPlay {
         before(vm)
 
         await vm.loadMedia(item: item)
-        XCTAssertNotNil(vm.engine)
+        XCTAssertEqual(vm.engine != nil, expectsEngine)
         if let arrive { engine.emit(arrive) }
         vm.loadAllTracks()
         return MPVTrackPlay(vm: vm, engine: engine, fake: fake)
+    }
+
+    func playbackInfoCalls() async -> [String] {
+        await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
     }
 
     func storeCalls() async -> [String] {

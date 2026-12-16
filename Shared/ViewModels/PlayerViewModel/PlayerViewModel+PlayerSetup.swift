@@ -83,10 +83,26 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("allowAudioStreamCopy", audioStreamCopyAllowed)
         ])
 
+        // Whether the server may answer with direct play: anything but a
+        // forced transcode (an explicit tier pick, a burn-in at a tier). On
+        // mpv such a request asks for no in-stream subtitle (mpv loads it
+        // itself, and a subtitle must never force a transcode); a forced
+        // transcode carries it, as on AVPlayer. When a request that may
+        // direct play comes back a transcode anyway (Auto's cap, a tier
+        // carried to the next episode) the subtitle is asked for after all,
+        // below (`engineSubtitleRetry`). Original and Auto's first decision
+        // are never forced transcodes.
+        let mayDirectPlay = !forceTranscode
+
         // Which audio and subtitle streams to ask for (#590). Resolved from
         // the item's own streams so the common case costs no extra request.
-        var tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
+        var tracks = engineTrackRequest(
+            trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine, mayDirectPlay: mayDirectPlay
+        )
+        // The caps of the last request, for the subtitle re-ask.
+        var lastCaps: (maxBitrate: Int?, maxWidth: Int?) = (nil, nil)
         func requestPlaybackInfo(maxBitrate: Int?, maxWidth: Int?) async throws -> PlaybackInfoResponse {
+            lastCaps = (maxBitrate, maxWidth)
             diag(.playbackInfoRequest, [
                 PlayerDiagnostics.field("phase", "tracks"),
                 PlayerDiagnostics.field("audioStreamIndex", tracks.audioStreamIndex),
@@ -126,7 +142,9 @@ extension PlayerViewModel {
             leaveOriginalQuality(unlessOn: engine)
             (playsOriginal, effectiveBitrate) = requestCaps(maxBitrate: maxBitrate, maxWidth: maxWidth)
             autoCapApplies = adaptiveQuality && !playsOriginal
-            tracks = engineTrackRequest(trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine)
+            tracks = engineTrackRequest(
+                trackRequest(mediaSourceId: item.id, streams: item.mediaStreams ?? []), engine: engine, mayDirectPlay: mayDirectPlay
+            )
             playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
             try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
             noteLoadProgress()
@@ -136,21 +154,13 @@ extension PlayerViewModel {
         // names a different source, or its streams resolve the viewer's
         // choice differently from the item's (an item handed over without
         // streams resolves nothing), ask again with the right indexes.
-        if let source = playbackInfo.mediaSources?.first {
-            let resolved = engineTrackRequest(
-                trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source), engine: engine
-            )
-            if PlaybackSelection.needsTrackRetry(
-                sent: tracks,
-                resolved: resolved,
-                serverAudioStreamIndex: source.defaultAudioStreamIndex,
-                sourceIdentifiesStreams: client.kind != .plex
-            ) {
-                tracks = resolved
-                playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
-                try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
-                noteLoadProgress()
-            }
+        if let resolved = resolvedTrackRetry(
+            sent: tracks, source: playbackInfo.mediaSources?.first, engine: engine, mayDirectPlay: mayDirectPlay
+        ) {
+            tracks = resolved
+            playbackInfo = try await requestPlaybackInfo(maxBitrate: effectiveBitrate, maxWidth: maxWidth)
+            try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
+            noteLoadProgress()
         }
 
         // Source-aware retry (Auto path only). The source bitrate is only known
@@ -187,6 +197,15 @@ extension PlayerViewModel {
             ])
             requestedBitrateCap = override.maxBitrate
             playbackInfo = try await requestPlaybackInfo(maxBitrate: override.maxBitrate, maxWidth: override.maxWidth)
+            try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
+            noteLoadProgress()
+        }
+
+        if let retry = engineSubtitleRetry(
+            engine: engine, mayDirectPlay: mayDirectPlay, sent: tracks, source: playbackInfo.mediaSources?.first
+        ) {
+            tracks = retry
+            playbackInfo = try await requestPlaybackInfo(maxBitrate: lastCaps.maxBitrate, maxWidth: lastCaps.maxWidth)
             try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
             noteLoadProgress()
         }
@@ -367,6 +386,25 @@ extension PlayerViewModel {
     /// The tracks the stream really carries. A server that reports what it
     /// applied (Plex, whose track pick can be refused) wins over the
     /// request; Jellyfin always honours the request, so it stands.
+    /// The track request to send again when the response's source resolves
+    /// the viewer's choice differently from what was sent; nil otherwise.
+    private func resolvedTrackRetry(
+        sent: StreamTrackRequest, source: MediaSourceInfo?, engine: PlaybackEngineKind, mayDirectPlay: Bool
+    ) -> StreamTrackRequest? {
+        guard let source else { return nil }
+        let resolved = engineTrackRequest(
+            trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source),
+            engine: engine, mayDirectPlay: mayDirectPlay
+        )
+        let needsRetry = PlaybackSelection.needsTrackRetry(
+            sent: sent,
+            resolved: resolved,
+            serverAudioStreamIndex: source.defaultAudioStreamIndex,
+            sourceIdentifiesStreams: client.kind != .plex
+        )
+        return needsRetry ? resolved : nil
+    }
+
     static func appliedTracks(requested: StreamTrackRequest, source: MediaSourceInfo) -> StreamTrackRequest {
         guard let subtitle = source.appliedSubtitleStreamIndex else { return requested }
         var applied = requested

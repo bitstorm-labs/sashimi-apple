@@ -175,6 +175,9 @@ final class PlayerViewModel: ObservableObject {
     /// The engine's last reported audio and subtitle track ids and subtitle
     /// count, so menu ticks follow only a change.
     var engineLastTrackSelection: EngineTrackSelectionSnapshot?
+    /// A subtitle the transcode carries (Plex's WebVTT rendition) waiting
+    /// for the engine to list it (`+EngineTracks`).
+    var engineInStreamSubtitle: SubtitleTrackOption?
     /// Test seam: sees every diagnostic line `diag` writes.
     var diagObserver: ((PlayerDiagnostics.Stage, [String]) -> Void)?
     /// The segment an engine was just told to skip past. Its ticks can still

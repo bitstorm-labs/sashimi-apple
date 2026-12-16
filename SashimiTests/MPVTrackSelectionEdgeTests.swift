@@ -36,12 +36,11 @@ final class MPVTrackSelectionEdgeTests: XCTestCase {
         vm.subtitleManager.urlSession = { session }
 
         vm.selectSubtitleTrack(try XCTUnwrap(vm.subtitleTracks.first { $0.index == 5 }))
-        await waitForCondition("cues") { !vm.subtitleManager.cues.isEmpty }
-        // Tracking starts once the load returns.
-        try await Task.sleep(for: .milliseconds(20))
-
-        engine.emit { $0.time = 2 }
-        XCTAssertEqual(vm.subtitleManager.currentCue?.text, "Hello there")
+        // Tracking starts once the load returns: tick until the cue shows.
+        await waitForCondition("the cue at 2 s") {
+            engine.emit { $0.time = 2 }
+            return vm.subtitleManager.currentCue?.text == "Hello there"
+        }
         engine.emit { $0.time = 5 }
         XCTAssertNil(vm.subtitleManager.currentCue)
         XCTAssertEqual(vm.selectedSubtitleTrackId, "5")
