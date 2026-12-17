@@ -302,6 +302,16 @@ final class PlexTranslatorTests: XCTestCase {
         XCTAssertEqual(segments.first?.startSeconds, 1.5)
     }
 
+    func testABlankTrackNameLeavesItsDetails() throws {
+        let streams = try decode([PlexStream].self, #"""
+        [{"id":1,"streamType":2,"extendedDisplayTitle":" (English EAC3 5.1 + Atmos)"},
+         {"id":2,"streamType":2,"extendedDisplayTitle":"English (TRUEHD 7.1 + Atmos)"},
+         {"id":3,"streamType":3,"displayTitle":"(Forced) English (SRT)"}]
+        """#).map(PlexTranslator.stream)
+        XCTAssertEqual(streams.map(\.displayTitle),
+                       ["English EAC3 5.1 + Atmos", "English (TRUEHD 7.1 + Atmos)", "(Forced) English (SRT)"])
+    }
+
     // MARK: - Image tags
 
     func testImageTagFromPath() {

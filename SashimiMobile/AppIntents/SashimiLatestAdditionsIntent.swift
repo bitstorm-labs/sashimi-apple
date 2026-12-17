@@ -58,7 +58,7 @@ enum SashimiLatestAdditionsResolver {
                 throw SashimiSiriIntentError.authenticationRequired
             }
             guard NetworkMonitor.shared.isConnected,
-                  let server = SessionManager.shared.defaultServer,
+                  let server = SessionManager.shared.defaultJellyfinServer,
                   let accessToken = SessionManager.shared.token(
                       for: server,
                       allowLegacyFallback: true

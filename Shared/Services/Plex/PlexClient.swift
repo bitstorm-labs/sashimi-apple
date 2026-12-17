@@ -161,7 +161,9 @@ actor PlexClient: MediaServerClient {
             logger.error("Plex \(path, privacy: .public) failed")
             switch error {
             case .unauthorized: await onFailure?(.unauthorized)
-            case .network: await onFailure?(.network)
+            case .network:
+                await NetworkMonitor.shared.noteServerRequestFailure(serverURL: baseURL)
+                await onFailure?(.network)
             default: break
             }
             throw error

@@ -235,10 +235,11 @@ struct MainNavigationView: View {
     }
 
     private var railItems: [SidebarSelection] {
-        let available = RailOrder.conditionalDestinations(seerr: seerr.state, canViewDashboard: sessionManager.canViewServerDashboard,
-                                                          hasWatchlist: RailOrder.hasWatchlist(watchlist.availability), hasDownloads: true)
+        let available = RailOrder.mobileConditionalDestinations(
+            seerr: seerr.state, canViewDashboard: sessionManager.canViewServerDashboard, hasWatchlist: RailOrder.hasWatchlist(watchlist.availability),
+            hasSavedDownloads: downloadManager.hasSavedDownloads, capabilities: sessionManager.activeCapabilities)
         return SidebarSelection.railItems(rowConfigs: homeRows.rows, libraries: libraries, hidden: sideMenu.hidden,
-                                          savedOrder: homeRows.sideMenuOrder, available: available)
+                                          savedOrder: homeRows.sideMenuOrder, available: available, capabilities: sessionManager.activeCapabilities)
     }
 
     /// A menu-bar section change (⌘1…⌘9, ⌘F, ⌘,). Unlike a rail tap it never
@@ -368,9 +369,8 @@ struct MainNavigationView: View {
                 )
             Image(systemName: "person.fill")
                 .font(MobileTypography.scaled(17))
-                .foregroundStyle(.white)
-            if let userId = sessionManager.currentUser?.id,
-               let imageURL = JellyfinClient.shared.userImageURL(userId: userId) {
+                .foregroundStyle(MobileColors.onAccent)
+            if let imageURL = sessionManager.avatarURL {
                 LazyImage(url: imageURL) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
@@ -459,7 +459,7 @@ struct MainNavigationView: View {
 
     private func loadLibraries() async {
         do {
-            libraries = try await JellyfinClient.shared.getLibraryViews()
+            libraries = try await SessionManager.shared.currentClient.getLibraryViews()
         } catch {
             // Silently fail
         }

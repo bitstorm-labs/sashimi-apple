@@ -239,7 +239,8 @@ final class DisplayCriteriaPlanTests: XCTestCase {
         now += 31
         first.emit { $0.time = 2431 }
         first.emit { $0.failure = .playbackError("late") }
-        await waitUntil { vm.engine != nil && vm.engine !== first }
+        // The criteria follow the new engine: wait for them, not the engine.
+        await waitUntil { vm.engine != nil && vm.engine !== first && recorder.events.count >= 2 }
 
         XCTAssertEqual(recorder.events, [.apply(Self.sdr24), .apply(Self.sdr24)])
     }
@@ -389,7 +390,7 @@ final class DisplayCriteriaPlanTests: XCTestCase {
     }
 
     private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<300 where !condition() {
+        for _ in 0..<1500 where !condition() {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }

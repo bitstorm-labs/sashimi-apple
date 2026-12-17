@@ -111,12 +111,15 @@ final class NetworkMonitor: ObservableObject {
         requestProbe()
     }
 
-    private func pathDidChange(satisfied: Bool, expensive: Bool, constrained: Bool) {
+    /// Not private for tests.
+    func pathDidChange(satisfied: Bool, expensive: Bool, constrained: Bool) {
         // Only what changed, expense first: a subscriber woken by
         // isConnected then already sees the new path's cost.
         if isExpensive != expensive { isExpensive = expensive }
         if isConstrained != constrained { isConstrained = constrained }
-        isConnected = satisfied
+        // The system reports the same path again and again; publishing each one
+        // redrew every screen under the app's root.
+        if isConnected != satisfied { isConnected = satisfied }
         // Any path change (regained, Wi-Fi to cellular) can change whether
         // the server is reachable. Losing the path drops the in-flight probe
         // instead: it would fail for the wrong reason and count against the

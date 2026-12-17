@@ -62,7 +62,7 @@ struct DownloadsListView: View {
         .background(MobileColors.background)
         .navigationTitle("Downloads")
         .navigationDestination(item: $showRoute) { route in
-            AdaptiveDetailView(item: route.item, serverID: route.serverID)
+            DownloadedTitlePage(item: route.item, serverID: route.serverID)
         }
         .fullScreenPlayer(item: $playingItem, serverID: playingServerID)
         .confirmationDialog("Delete All Downloads?", isPresented: $showingDeleteAll) {

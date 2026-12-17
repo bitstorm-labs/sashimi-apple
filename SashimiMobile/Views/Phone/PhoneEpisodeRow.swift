@@ -97,7 +97,7 @@ struct PhoneEpisodeRow: View {
             let serverURL = serverID.flatMap { id in SessionManager.shared.servers.first { $0.id == id }?.url }
                 ?? (serverID == nil ? SessionManager.shared.serverURL : nil)
             url = serverURL.flatMap {
-                JellyfinClient.shared.syncImageURL(
+                SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
                     itemId: episode.id,
                     imageType: "Primary",
                     maxWidth: ImageSizing.pixelWidth(points: 120),

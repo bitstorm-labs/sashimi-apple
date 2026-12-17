@@ -61,16 +61,8 @@ struct SignOutImpact: Equatable {
 final class PlexAccountStore: ObservableObject, PlexAccountProviding {
     static let shared = PlexAccountStore()
 
-    #if os(tvOS)
-    /// The shared account where v1 offers it: Apple TV has the Plex account
-    /// row and its sign-out.
+    /// The shared account: every app has the Plex account row and its sign-out.
     static let sharedSignIn: PlexAccountStore? = .shared
-    #else
-    /// iOS has no Plex account row or sign-out in v1, so its Requests and
-    /// Watchlist sign-ins neither use nor fill a shared token: they behave
-    /// exactly as before Plex support.
-    static let sharedSignIn: PlexAccountStore? = nil
-    #endif
     static let accountKey = "plex.account"
 
     @Published private(set) var account: PlexAccount?

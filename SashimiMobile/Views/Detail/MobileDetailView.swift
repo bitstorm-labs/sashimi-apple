@@ -56,9 +56,13 @@ struct MobileDetailView: View {
     @State private var channelTarget: ChannelTarget?
     @State private var showingAddToList = false
     @ObservedObject private var session = SessionManager.shared
-    @Environment(\.dismiss) private var dismiss
+    @StateObject private var dismiss = DismissHolder()
     @ObservedObject private var downloadManager = DownloadManager.shared
 
+    /// The client for the server this page's title is on.
+    private var client: any MediaServerClient { session.screenClient(forServerID: serverID) }
+    /// What that server can do; a Plex server hides what it can't.
+    private var capabilities: ServerCapabilities { session.capabilities(forServerID: serverID) }
     private var isSeries: Bool { item.type == .series }
     private var isEpisode: Bool { item.type == .episode }
     private var isMovie: Bool { item.type == .movie }
@@ -167,6 +171,7 @@ struct MobileDetailView: View {
             }
         }
         .themeSong(for: item)
+        .holdsDismiss(in: dismiss)
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
         .playerSheet(item: $showingEpisodeDetail) { episode in
@@ -210,7 +215,7 @@ struct MobileDetailView: View {
         .seerrMissingSeasons(missingSeasons, item: item)
         .task {
             if NetworkMonitor.shared.isOnline,
-               let freshItem = try? await JellyfinClient.shared.getItem(itemId: item.id) {
+               let freshItem = try? await client.getItem(itemId: item.id) {
                 item = freshItem
                 isWatched = freshItem.userData?.played ?? false
                 hasProgress = freshItem.progressPercent > 0
@@ -302,16 +307,20 @@ struct MobileDetailView: View {
             } label: {
                 Label("File Info", systemImage: "info.circle")
             }
-            Button {
-                Task { await refreshMetadata() }
-            } label: {
-                Label(isRefreshing ? "Refreshing..." : "Refresh Metadata", systemImage: "arrow.clockwise")
+            if capabilities.refreshMetadata {
+                Button {
+                    Task { await refreshMetadata() }
+                } label: {
+                    Label(isRefreshing ? "Refreshing..." : "Refresh Metadata", systemImage: "arrow.clockwise")
+                }
+                .disabled(isRefreshing)
             }
-            .disabled(isRefreshing)
-            Button(role: .destructive) {
-                showingDeleteConfirm = true
-            } label: {
-                Label("Delete", systemImage: "trash")
+            if capabilities.deleteItem {
+                Button(role: .destructive) {
+                    showingDeleteConfirm = true
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
             }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -334,7 +343,7 @@ struct MobileDetailView: View {
             // More was opened before that finished.
             Task {
                 if navigateToSeriesItem == nil {
-                    navigateToSeriesItem = try? await JellyfinClient.shared.getItem(itemId: seriesId)
+                    navigateToSeriesItem = try? await client.getItem(itemId: seriesId)
                 }
                 seriesPage = navigateToSeriesItem
             }
@@ -342,7 +351,7 @@ struct MobileDetailView: View {
             if let season = selectedSeason, season.id == seasonId {
                 seasonPage = season
             } else {
-                Task { seasonPage = try? await JellyfinClient.shared.getItem(itemId: seasonId) }
+                Task { seasonPage = try? await client.getItem(itemId: seasonId) }
             }
         case .addToChannel(let target):
             channelTarget = target
@@ -355,13 +364,14 @@ struct MobileDetailView: View {
     }
 
     private func refreshMetadata() async {
+        guard capabilities.refreshMetadata else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         do {
             try await JellyfinClient.shared.refreshMetadata(itemId: item.id)
             // Give the server a beat, then pull the refreshed item.
             try? await Task.sleep(for: .seconds(2))
-            if let fresh = try? await JellyfinClient.shared.getItem(itemId: item.id) {
+            if let fresh = try? await client.getItem(itemId: item.id) {
                 item = fresh
             }
         } catch {
@@ -370,6 +380,7 @@ struct MobileDetailView: View {
     }
 
     private func deleteItem() async {
+        guard capabilities.deleteItem else { return }
         do {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             dismiss()
@@ -769,7 +780,7 @@ struct MobileDetailView: View {
     /// Shuffle: play a random episode of this series.
     private func shuffleEpisode() async {
         let seriesId = isSeries ? item.id : (item.seriesId ?? item.id)
-        if let ep = try? await JellyfinClient.shared.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
+        if let ep = try? await client.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
             DetailAmbience.stopForPlayback()
             playingItem = ep
         }
@@ -801,6 +812,7 @@ struct MobileDetailView: View {
                     Label(epLabel, systemImage: "play.fill")
                         .font(MobileTypography.scaled(14, weight: .semibold))
                         .fixedSize()
+                        .onServerTint()
                 }
                 .buttonStyle(.borderedProminent)
                 .layoutPriority(1)
@@ -843,7 +855,7 @@ struct MobileDetailView: View {
 
             watchedButton
 
-            if (isSeries || !episodes.isEmpty) && NetworkMonitor.shared.isOnline {
+            if (isSeries || !episodes.isEmpty) && NetworkMonitor.shared.isOnline && capabilities.downloads {
                 BulkDownloadMenu(
                     seasonEpisodes: episodes,
                     seasonName: selectedSeason?.name,
@@ -870,6 +882,7 @@ struct MobileDetailView: View {
                 Label(hasProgress ? "Resume" : "Play", systemImage: "play.fill")
                     .font(MobileTypography.scaled(14, weight: .semibold))
                     .fixedSize()
+                    .onServerTint()
             }
             .buttonStyle(.borderedProminent)
             .layoutPriority(1)
@@ -891,7 +904,9 @@ struct MobileDetailView: View {
             watchedButton
 
             if NetworkMonitor.shared.isOnline {
-                DownloadButton(item: item, serverID: serverID, quality: nil, offersBulkOptions: true)
+                if capabilities.downloads {
+                    DownloadButton(item: item, serverID: serverID, quality: nil, offersBulkOptions: true)
+                }
                 addToListButton
                 moreMenu
             }
@@ -909,6 +924,7 @@ struct MobileDetailView: View {
                 Label(hasProgress ? "Resume" : "Play", systemImage: "play.fill")
                     .font(MobileTypography.scaled(14, weight: .semibold))
                     .fixedSize()
+                    .onServerTint()
             }
             .buttonStyle(.borderedProminent)
             .layoutPriority(1)
@@ -943,7 +959,9 @@ struct MobileDetailView: View {
             watchedButton
 
             if NetworkMonitor.shared.isOnline {
-                DownloadButton(item: item, serverID: serverID, quality: nil)
+                if capabilities.downloads {
+                    DownloadButton(item: item, serverID: serverID, quality: nil)
+                }
                 addToListButton
                 moreMenu
             }
@@ -959,7 +977,7 @@ struct MobileDetailView: View {
         // otherwise the theme keeps playing through the whole
         // getLocalTrailers() fetch and never stops at all if it fails.
         DetailAmbience.stopForPlayback()
-        if let trailer = try? await JellyfinClient.shared.getLocalTrailers(itemId: item.id).first {
+        if let trailer = try? await client.getLocalTrailers(itemId: item.id).first {
             playingItem = trailer
         }
     }
@@ -968,7 +986,7 @@ struct MobileDetailView: View {
     /// active server only.
     @ViewBuilder
     private var addToListButton: some View {
-        if serverID == nil || serverID == SessionManager.shared.activeServerId {
+        if capabilities.lists, serverID == nil || serverID == SessionManager.shared.activeServerId {
             Button {
                 showingAddToList = true
             } label: {
@@ -1109,7 +1127,8 @@ struct MobileDetailView: View {
                 LazyHStack(spacing: MobileSpacing.md) {
                     ForEach(cast) { person in
                         MobileCastCard(person: person, serverID: serverID) {
-                            showingPersonDetail = person
+                            // The person page is a filmography, which Plex has no route for.
+                            if capabilities.personFilmography { showingPersonDetail = person }
                         }
                     }
                 }
@@ -1134,13 +1153,13 @@ struct MobileDetailView: View {
         }
 
         if isEpisode, let seriesId = item.seriesId {
-            navigateToSeriesItem = try? await JellyfinClient.shared.getItem(itemId: seriesId)
+            navigateToSeriesItem = try? await client.getItem(itemId: seriesId)
         }
     }
 
     private func loadMediaInfo() async {
         do {
-            let playbackInfo = try await JellyfinClient.shared.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
+            let playbackInfo = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
             mediaInfo = playbackInfo.mediaSources?.first
         } catch {
             // Not critical
@@ -1153,7 +1172,7 @@ struct MobileDetailView: View {
             return
         }
         do {
-            seasons = try await JellyfinClient.shared.getSeasons(seriesId: item.id)
+            seasons = try await client.getSeasons(seriesId: item.id)
             let requestedSeason = initialSeasonID.flatMap { seasonID in
                 seasons.first { $0.id == seasonID }
             }
@@ -1223,17 +1242,17 @@ struct MobileDetailView: View {
         guard let seriesId = item.seriesId else { return }
         do {
             // Get series ratings as fallback
-            let series = try? await JellyfinClient.shared.getItem(itemId: seriesId)
+            let series = try? await client.getItem(itemId: seriesId)
             seriesCommunityRating = series?.communityRating
             seriesCriticRating = series?.criticRating
             seriesStatus = series?.status
 
             // Full season list so episode detail gets the season selector
             // (phone parity), defaulting to this episode's own season.
-            seasons = (try? await JellyfinClient.shared.getSeasons(seriesId: seriesId)) ?? []
+            seasons = (try? await client.getSeasons(seriesId: seriesId)) ?? []
             if let seasonId = item.seasonId {
                 selectedSeason = seasons.first { $0.id == seasonId }
-                episodes = try await JellyfinClient.shared.getEpisodes(seriesId: seriesId, seasonId: seasonId)
+                episodes = try await client.getEpisodes(seriesId: seriesId, seasonId: seasonId)
             }
         } catch {
             // Silently fail
@@ -1244,7 +1263,7 @@ struct MobileDetailView: View {
         isLoadingEpisodes = true
         if NetworkMonitor.shared.isOnline {
             do {
-                episodes = try await JellyfinClient.shared.getEpisodes(seriesId: seriesId, seasonId: season.id)
+                episodes = try await client.getEpisodes(seriesId: seriesId, seasonId: season.id)
                 isLoadingEpisodes = false
                 return
             } catch {
@@ -1261,7 +1280,7 @@ struct MobileDetailView: View {
     private func findNextEpisodeToPlay(preferredSeasonID: String? = nil) async {
         nextEpisodeToPlay = nil
         do {
-            let nextUpItems = try await JellyfinClient.shared.getNextUp(limit: 50)
+            let nextUpItems = try await client.getNextUp(limit: 50)
             if let next = nextUpItems.first(where: {
                 $0.seriesId == contentSeriesId
                     && (preferredSeasonID == nil || $0.seasonId == preferredSeasonID)
@@ -1273,7 +1292,7 @@ struct MobileDetailView: View {
                 .flatMap { seasonID in seasons.filter { $0.id == seasonID } }
                 ?? seasons
             for season in seasonsToCheck.specialsLast {
-                let eps = try await JellyfinClient.shared.getEpisodes(
+                let eps = try await client.getEpisodes(
                     seriesId: contentSeriesId,
                     seasonId: season.id
                 )
@@ -1297,7 +1316,7 @@ struct MobileDetailView: View {
 
     private func applySeasonWatch(_ request: SeasonWatchRequest) async {
         do {
-            try await request.action.apply(seasonId: request.season.id)
+            try await request.action.apply(seasonId: request.season.id, using: client)
         } catch {
             adminError = SeasonWatchAction.failureMessage
             return
@@ -1308,11 +1327,11 @@ struct MobileDetailView: View {
     /// Refresh what a season-wide played change touches (watched badges, the
     /// season list, Next Up / Play), staying on the season on screen.
     private func reloadAfterSeasonWatchChange() async {
-        if let freshItem = try? await JellyfinClient.shared.getItem(itemId: item.id) {
+        if let freshItem = try? await client.getItem(itemId: item.id) {
             isWatched = freshItem.userData?.played ?? false
             hasProgress = freshItem.progressPercent > 0 && !isWatched
         }
-        if let reloaded = try? await JellyfinClient.shared.getSeasons(seriesId: contentSeriesId) {
+        if let reloaded = try? await client.getSeasons(seriesId: contentSeriesId) {
             seasons = reloaded
             selectedSeason = reloaded.first { $0.id == selectedSeason?.id } ?? selectedSeason
         }
@@ -1325,7 +1344,9 @@ struct MobileDetailView: View {
     }
 
     private func refreshPlaybackState() async {
-        guard let freshItem = try? await JellyfinClient.shared.getItem(itemId: item.id) else { return }
+        guard let freshItem = try? await client.getItem(itemId: item.id) else { return }
+        // "Ends at" counts from the item's own position.
+        item = freshItem
         isWatched = freshItem.userData?.played ?? false
         hasProgress = freshItem.progressPercent > 0
         // For series, also refresh next-up episode
@@ -1347,7 +1368,8 @@ struct MobileDetailView: View {
                 showing: episodes,
                 containerIds: [item.id, item.seriesId, item.seasonId],
                 seriesId: contentSeriesId,
-                seasonId: seasonId
+                seasonId: seasonId,
+                client: client
               ),
               selectedSeason?.id == seasonId else { return }
         episodes = fresh
@@ -1361,9 +1383,9 @@ struct MobileDetailView: View {
         }
         do {
             if newState {
-                try await JellyfinClient.shared.markPlayed(itemId: item.id)
+                try await client.markPlayed(itemId: item.id)
             } else {
-                try await JellyfinClient.shared.markUnplayed(itemId: item.id)
+                try await client.markUnplayed(itemId: item.id)
             }
         } catch {
             isWatched = !newState
@@ -1392,7 +1414,7 @@ struct MobileDetailView: View {
 
         // Tagged so a changed server image is a new cache key.
         func url(_ itemId: String, _ type: String, _ maxWidth: Int) -> URL? {
-            JellyfinClient.shared.syncImageURL(
+            client.syncImageURL(
                 itemId: itemId,
                 imageType: type,
                 maxWidth: maxWidth,
@@ -1409,19 +1431,20 @@ struct MobileDetailView: View {
         // Built via the client (not raw UserDefaults) and NOT gated on
         // NetworkMonitor: a false negative at view-build time permanently
         // hid the logo even though every other image loaded fine.
-        JellyfinClient.shared.syncImageURL(
+        client.syncImageURL(
             itemId: itemId,
             imageType: "Logo",
             maxWidth: ImageSizing.mobileLogoWidth,
             // Deliberately untagged: OfflineShowView looks this exact URL up
             // cache-only (`returnCacheDataDontLoad`) with no tag to hand.
+            tag: nil,
             serverURL: detailServerURL
         )
     }
 
     private func channelArtURL(for itemId: String) -> URL? {
         guard NetworkMonitor.shared.isOnline else { return nil }
-        return JellyfinClient.shared.syncImageURL(
+        return client.syncImageURL(
             itemId: itemId,
             imageType: "Primary",
             maxWidth: ImageSizing.pixelWidth(points: 80),
@@ -1474,7 +1497,7 @@ struct MobileEpisodeCard: View {
             serverURL = SessionManager.shared.serverURL
         }
         guard let serverURL else { return nil }
-        return JellyfinClient.shared.syncImageURL(
+        return SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
             itemId: episode.id,
             imageType: "Primary",
             maxWidth: ImageSizing.pixelWidth(points: 180),
@@ -1587,7 +1610,7 @@ struct MobileCastCard: View {
         let serverURL = serverID.flatMap { id in
             SessionManager.shared.servers.first(where: { $0.id == id })?.url
         } ?? SessionManager.shared.serverURL
-        return JellyfinClient.shared.personImageURL(
+        return SessionManager.shared.screenClient(forServerID: serverID).personImageURL(
             personId: person.id,
             maxWidth: ImageSizing.pixelWidth(points: 70),
             tag: person.primaryImageTag,

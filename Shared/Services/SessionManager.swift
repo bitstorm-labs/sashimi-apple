@@ -340,6 +340,9 @@ final class SessionManager: ObservableObject {
     /// Seam for tests. Nil (the app) builds a picker per server whose probe is
     /// that server's authenticated `/identity`.
     var plexConnectionPicker: PlexConnectionPicker?
+    private var plexLocalLookupAt: Date?
+    /// The lookup under way, for tests to await.
+    private(set) var plexLocalLookup: Task<Void, Never>?
     private var plexAccountStoreOverride: PlexAccountStore?
     /// The one Plex account token's store. Tests swap in an in-memory one.
     var plexAccountStore: PlexAccountStore {
@@ -366,6 +369,13 @@ final class SessionManager: ObservableObject {
 
     var defaultServer: ServerConfig? {
         servers.first(where: { $0.id == defaultServerId })
+    }
+
+    /// The server Siri and Shortcuts read by default: the default server, or
+    /// the first Jellyfin server while the default is a Plex one.
+    var defaultJellyfinServer: ServerConfig? {
+        if let defaultServer, defaultServer.kind == .jellyfin { return defaultServer }
+        return servers.first { $0.kind == .jellyfin }
     }
 
     var shouldShowDefaultServerBadge: Bool {
@@ -1295,6 +1305,15 @@ extension SessionManager {
         currentClient.capabilities
     }
 
+    /// The client a screen showing `serverID`'s items calls. The active server
+    /// (or none named): `currentClient`. Another saved server only ever opens
+    /// inside a client scope (`beginServerScope`, Jellyfin only), which points
+    /// `JellyfinClient.shared` at it, also while a Plex server is active.
+    func screenClient(forServerID serverID: String?) -> any MediaServerClient {
+        guard let serverID, serverID != activeServerId else { return currentClient }
+        return JellyfinClient.shared
+    }
+
     /// What a screen showing `serverID`'s items may offer: the active
     /// server's capabilities for nil or the active server, otherwise those of
     /// that saved server's kind.
@@ -1493,6 +1512,35 @@ extension SessionManager {
             await client.repoint(baseURL: picked.uri)
         }
         return true
+    }
+
+    /// Whether the active server answers, for the offline verdict. A Plex
+    /// server that stopped answering at its address (a phone that left home
+    /// Wi-Fi) gets one try at its other connections before it counts as gone.
+    func probeActiveServer() async -> Bool {
+        guard let client = activePlexClient else { return await JellyfinClient.shared.probeReachability() }
+        let probe = PlexConnectionPicker.identityProbe(
+            machineIdentifier: client.machineIdentifier, session: PlexHTTP.session
+        )
+        if await probe(client.baseURL) {
+            lookForLocalPlexConnection(serverID: client.serverID, current: client.baseURL)
+            return true
+        }
+        return await reresolvePlexConnection(serverID: client.serverID)
+    }
+
+    /// Home again after using a remote or relay address: that address still
+    /// answers, so nothing fails and nothing would move back. The probe runs
+    /// on every network change; look for a local address then, at most once a
+    /// minute, behind whatever is on screen.
+    private func lookForLocalPlexConnection(serverID: String, current: URL) {
+        guard let connections = servers.first(where: { $0.id == serverID })?.plex?.connections,
+              connections.contains(where: \.isLocal),
+              !connections.contains(where: { $0.isLocal && $0.uri == current }) else { return }
+        let now = plexNow()
+        if let last = plexLocalLookupAt, now.timeIntervalSince(last) < 60 { return }
+        plexLocalLookupAt = now
+        plexLocalLookup = Task { _ = await reresolvePlexConnection(serverID: serverID) }
     }
 
     /// What the active Plex client reported. Each failure kind is handled at

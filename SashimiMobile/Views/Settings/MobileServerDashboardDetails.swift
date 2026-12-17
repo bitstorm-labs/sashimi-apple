@@ -13,7 +13,7 @@ extension PlayMode {
 }
 
 extension DashboardTone {
-    var mobileColor: Color {
+    @MainActor var mobileColor: Color {
         switch self {
         case .ok, .added: return MobileColors.success
         case .warning: return MobileColors.accentSecondary

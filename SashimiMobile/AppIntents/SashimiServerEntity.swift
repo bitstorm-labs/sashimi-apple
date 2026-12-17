@@ -73,6 +73,6 @@ struct SashimiServerEntityQuery: EntityStringQuery {
     }
 
     private func savedServers() async -> [ServerConfig] {
-        await MainActor.run { SessionManager.shared.servers }
+        await MainActor.run { SessionManager.shared.servers.filter { $0.kind == .jellyfin } }
     }
 }

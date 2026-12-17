@@ -185,11 +185,7 @@ final class PlexAccountStoreTests: XCTestCase {
         XCTAssertNil(defaults.data(forKey: PlexAccountStore.accountKey))
     }
 
-    func testSharedSignInIsOfferedOnAppleTV() {
-        #if os(tvOS)
+    func testSharedSignInIsOffered() {
         XCTAssertTrue(PlexAccountStore.sharedSignIn === PlexAccountStore.shared)
-        #else
-        XCTAssertNil(PlexAccountStore.sharedSignIn)
-        #endif
     }
 }

@@ -170,7 +170,7 @@ struct PhoneHomeView: View {
             }
 
         case .list(let listId, _):
-            if let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
+            if SessionManager.shared.activeCapabilities.lists, let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
                 MobileSharedListRow(row: row, cardWidth: PhoneSizing.posterWidth) { item in
                     PhoneDetailView(item: item, libraryName: item.libraryName)
                 }

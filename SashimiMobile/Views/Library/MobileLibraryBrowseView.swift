@@ -23,7 +23,7 @@ private enum LibrarySort: String, CaseIterable, Identifiable {
 }
 
 /// Watched/favorites filter (mirrors tvOS LibraryFilterOption).
-private enum LibraryFilter: String, CaseIterable, Identifiable {
+enum MobileLibraryFilter: String, CaseIterable, Identifiable {
     case all
     case unwatched
     case watched
@@ -38,6 +38,11 @@ private enum LibraryFilter: String, CaseIterable, Identifiable {
         case .watched: return String(localized: "Watched")
         case .favorites: return String(localized: "Favorites")
         }
+    }
+
+    /// The filters a server can answer: Plex has no favorites.
+    static func available(for capabilities: ServerCapabilities) -> [MobileLibraryFilter] {
+        allCases.filter { $0 != .favorites || capabilities.favorites }
     }
 
     // swiftlint:disable discouraged_optional_boolean
@@ -66,7 +71,7 @@ struct MobileLibraryBrowseView: View {
     @State private var totalCount = 0
     @State private var sort: LibrarySort = .name
     @State private var sortAscending = true
-    @State private var filter: LibraryFilter = .all
+    @State private var filter: MobileLibraryFilter = .all
     /// This library's layout (#497), remembered per library on this device.
     @State private var viewMode: LibraryViewMode = .poster
     @State private var searchText = ""
@@ -95,7 +100,7 @@ struct MobileLibraryBrowseView: View {
             libraryId: libraryId,
             itemTypes: types,
             mode: PlaybackSettings.shared.tvShuffleMode,
-            source: JellyfinClient.shared
+            source: SessionManager.shared.currentClient
         ) {
             DetailAmbience.stopForPlayback()
             shuffleItem = item
@@ -288,7 +293,7 @@ struct MobileLibraryBrowseView: View {
     private var filterMenu: some View {
         Menu {
             Picker("Filter", selection: $filter) {
-                ForEach(LibraryFilter.allCases) { option in
+                ForEach(MobileLibraryFilter.available(for: SessionManager.shared.activeCapabilities)) { option in
                     Text(option.label).tag(option)
                 }
             }
@@ -312,7 +317,7 @@ struct MobileLibraryBrowseView: View {
     private func loadItems() async {
         let generation = loadGeneration
         do {
-            let response = try await JellyfinClient.shared.getItems(
+            let response = try await SessionManager.shared.currentClient.getItems(
                 parentId: libraryId,
                 includeTypes: includeTypes,
                 sortBy: sort.rawValue,
@@ -328,7 +333,7 @@ struct MobileLibraryBrowseView: View {
 
             // Load remaining items in background
             while items.count < totalCount {
-                let more = try await JellyfinClient.shared.getItems(
+                let more = try await SessionManager.shared.currentClient.getItems(
                     parentId: libraryId,
                     includeTypes: includeTypes,
                     sortBy: sort.rawValue,

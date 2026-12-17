@@ -180,7 +180,7 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
         let fallback = DisplayRepresentation.Image(systemName: "play.rectangle")
         await SessionManager.shared.restoreSessionForIntent()
         let serverURL = await MainActor.run {
-            SessionManager.shared.servers.first(where: { $0.id == serverID })?.url
+            SessionManager.shared.servers.first(where: { $0.id == serverID && $0.kind == .jellyfin })?.url
         }
         guard !serverID.isEmpty,
               !itemID.isEmpty,
@@ -241,6 +241,7 @@ enum SashimiMediaEntityQueryError: LocalizedError, Equatable, Sendable {
         case .invalidIdentifier:
             return String(localized: "That Sashimi title reference is invalid.")
         case .unavailableServer:
+            if SavedServers.areOnlyPlex() { return SavedServers.plexNotSupportedHere }
             return String(localized: "The Sashimi server for that title is no longer available.")
         case .authenticationRequired:
             return String(localized: "Sign in to Sashimi to use that title.")
@@ -387,7 +388,8 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
 
     private static func serverConnection(for serverID: String) async -> SashimiMediaServerConnectionResult {
         await MainActor.run {
-            guard let server = SessionManager.shared.servers.first(where: { $0.id == serverID }) else {
+            guard let server = SessionManager.shared.servers.first(where: { $0.id == serverID }),
+                  server.kind == .jellyfin else {
                 return .unavailable
             }
             guard let accessToken = SessionManager.shared.token(for: server, allowLegacyFallback: true) else {

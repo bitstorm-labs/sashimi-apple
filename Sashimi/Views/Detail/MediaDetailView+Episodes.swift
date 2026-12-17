@@ -225,7 +225,8 @@ extension MediaDetailView {
             showing: episodes,
             containerIds: [item.id, item.seriesId, item.seasonId],
             seriesId: isSeries ? item.id : item.seriesId,
-            seasonId: seasonId
+            seasonId: seasonId,
+            client: SessionManager.shared.currentClient
         ), selectedSeason?.id == seasonId else { return }
         episodes = fresh
     }

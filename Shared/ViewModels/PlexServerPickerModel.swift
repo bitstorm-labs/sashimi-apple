@@ -3,13 +3,16 @@ import Foundation
 /// Sign in with Plex, then choose which of the account's servers to add: the
 /// first-run "Sign in with Plex" and Settings › Servers › Add Server › Plex.
 /// With the shared Plex account it skips the code; otherwise it shows the
-/// plex.tv/link code and fills the shared account from the PIN. Never holds
-/// or logs a token beyond the PIN poll.
+/// plex.tv/link code (Apple TV) or Plex's own sign-in page (iPhone, iPad and
+/// Mac) and fills the shared account from the PIN. Never holds or logs a
+/// token beyond the PIN poll.
 @MainActor
 final class PlexServerPickerModel: ObservableObject {
     enum State: Equatable {
         case idle
         case awaitingCode(String)
+        /// Plex's sign-in page should be open for this PIN.
+        case awaitingWebPage(PlexPin)
         case loadingServers
         case choosing([PlexServerChoice])
         case adding
@@ -17,7 +20,12 @@ final class PlexServerPickerModel: ObservableObject {
         case failed(String)
     }
 
+    /// How the person signs in: a code typed at plex.tv/link, or Plex's page.
+    enum SignInStyle { case code, webPage }
+
     @Published private(set) var state: State = .idle
+    /// PIN checks started so far, for `PlexWebSignIn`'s last look.
+    private(set) var pinChecks = 0
     /// Machine identifiers of the servers to add; owned and online shared
     /// servers start chosen.
     @Published var selected: Set<String> = []
@@ -27,6 +35,7 @@ final class PlexServerPickerModel: ObservableObject {
     private let pinClient: PlexPinClient
     private let pollInterval: Duration
     private let pinLifetime: Duration
+    private let signIn: SignInStyle
     /// A saved Plex server that needs Plex sign-in again: after sign-in its
     /// token is refreshed and it becomes active, with no list to choose from.
     let reauthServer: ServerConfig?
@@ -40,13 +49,14 @@ final class PlexServerPickerModel: ObservableObject {
     init(account: PlexAccountProviding = PlexAccountStore.shared, session: SessionManager = .shared,
          pinClient: PlexPinClient = .init(clientIdentifier: PlexClientIdentity.identifier(defaults: .standard)),
          pollInterval: Duration = .seconds(2), pinLifetime: Duration = .seconds(900),
-         reauthServer: ServerConfig? = nil) {
+         reauthServer: ServerConfig? = nil, signIn: SignInStyle = .code) {
         self.reauthServer = reauthServer
         self.account = account
         self.session = session
         self.pinClient = pinClient
         self.pollInterval = pollInterval
         self.pinLifetime = pinLifetime
+        self.signIn = signIn
     }
 
     /// The account's name, once signed in ("Signed in as …").
@@ -106,6 +116,25 @@ final class PlexServerPickerModel: ObservableObject {
         }
     }
 
+    // MARK: Plex's page
+
+    var isAwaitingWebPage: Bool {
+        if case .awaitingWebPage = state { return true }
+        return false
+    }
+
+    func webSignInURL(for pin: PlexPin) -> URL {
+        PlexPinClient.webSignInURL(clientIdentifier: pinClient.clientIdentifier, code: pin.code)
+    }
+
+    /// Returns once the page has done its job: signed in, expired or cancelled.
+    func webPageFinished() async {
+        for await value in $state.values {
+            if case .awaitingWebPage = value { continue }
+            return
+        }
+    }
+
     /// The primary button: "Add", or "Add N servers" when more than one is chosen.
     var addTitle: String { PlexPickerText.addTitle(count: selected.count) }
 
@@ -125,23 +154,24 @@ final class PlexServerPickerModel: ObservableObject {
     private func signInWithCode(epoch current: Int) async {
         let pin: PlexPin
         do {
-            pin = try await pinClient.createPin(strong: false)
+            pin = try await pinClient.createPin(strong: signIn == .webPage)
         } catch {
             if current == epoch { state = .failed(PlexPickerText.couldntReachPlex) }
             return
         }
         guard current == epoch else { return }
-        state = .awaitingCode(pin.code)
+        let waiting: State = signIn == .webPage ? .awaitingWebPage(pin) : .awaitingCode(pin.code)
+        state = waiting
         let token = await pinClient.waitForToken(
             pinId: pin.id,
             deadline: .now + pinLifetime,
             interval: pollInterval,
-            isWaiting: { self.epoch == current && self.state == .awaitingCode(pin.code) },
-            onCheck: {}
+            isWaiting: { self.epoch == current && self.state == waiting },
+            onCheck: { self.pinChecks += 1 }
         )
-        guard current == epoch, state == .awaitingCode(pin.code) else { return }
+        guard current == epoch, state == waiting else { return }
         guard let token else {
-            if !Task.isCancelled { state = .failed(PlexPickerText.codeExpired) }
+            if !Task.isCancelled { state = .failed(signIn == .webPage ? PlexPickerText.signInExpired : PlexPickerText.codeExpired) }
             return
         }
         state = .loadingServers
@@ -240,6 +270,7 @@ enum PlexPickerText {
     static let allAdded = String(localized: "Every server on this Plex account is already added.")
     static let couldntReachPlex = String(localized: "Couldn't reach Plex. Check your connection and try again.")
     static let codeExpired = String(localized: "That code expired. Try again for a new one.")
+    static let signInExpired = String(localized: "That sign-in took too long. Try again.")
     static let rejected = String(localized: "Plex didn't accept that sign-in. Try again.")
     static let notSaved = String(localized: "Sashimi couldn't save your Plex sign-in. Try again.")
     static let yourServer = String(localized: "Your server")

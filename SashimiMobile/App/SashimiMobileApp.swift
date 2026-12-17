@@ -172,6 +172,7 @@ struct ContentView: View {
                     }
                 )
                 .id(sessionManager.activeSessionIdentity)
+                .serverTint()
                 // The one owner of Switch Server's "couldn't add" alert: the
                 // account menus and Settings › Servers all pick from here.
                 .serverSwitcherFailureAlert(ServerSwitcherModel.shared)
@@ -179,38 +180,23 @@ struct ContentView: View {
                     // Re-runs on a server switch (the id above), which starts
                     // the verdict over for the new server.
                     networkMonitor.startServerProbing {
-                        await JellyfinClient.shared.probeReachability()
+                        await SessionManager.shared.probeActiveServer()
                     }
                     await DownloadManager.shared.syncPendingProgress()
                     await DownloadManager.shared.backfillAllSubtitles()
                 }
                 // Re-auth a saved server whose session expired: tapping it in
-                // the switcher raises reauthServer; present a prefilled login.
+                // the switcher raises reauthServer; present its own sign-in.
                 .sheet(item: $sessionManager.reauthServer) { server in
-                    NavigationStack {
-                        MobileAuthView(
-                            onCancel: { sessionManager.reauthServer = nil },
-                            onComplete: { sessionManager.reauthServer = nil },
-                            prefillServerURL: server.url,
-                            prefillUsername: server.username
-                        )
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
-                    .onDisappear {
-                        Task { await sessionManager.restoreActiveClient() }
-                    }
-                    .dismissesOnOutsideTap()
+                    MobileReauthSheet(server: server)
+                        .dismissesOnOutsideTap()
                 }
             } else {
-                NavigationStack {
-                    MobileAuthView(
-                        prefillServerURL: sessionManager.reauthServer?.url,
-                        prefillUsername: sessionManager.reauthServer?.username
-                    )
-                    .id(sessionManager.reauthServer?.id)
-                }
+                MobileSignedOutRoot()
             }
         }
+        // A Plex server plex.tv no longer lists: Remove or Not now.
+        .plexServerUnavailableAlert()
         .task {
             // A saved Seerr session is checked once at launch; without one,
             // nothing about requests shows anywhere.
@@ -310,7 +296,8 @@ struct ContentView: View {
         .onChange(of: itemActions.episodeDownload?.id) { _, _ in
             guard let request = itemActions.episodeDownload else { return }
             itemActions.episodeDownload = nil
-            episodeDownloadFlow.serverID = nil
+            // This server, even if the user switches while the episodes load.
+            episodeDownloadFlow.serverID = sessionManager.activeServerId
             switch request.action {
             case .scope(let scope): episodeDownloadFlow.begin(scope, for: request.episode)
             case .keepNext(let count):
@@ -436,7 +423,7 @@ struct ContentView: View {
         deepLinkTask?.cancel()
         deepLinkTask = Task {
             let serverID = sessionManager.activeServerId
-            let client = serverID.flatMap { sessionManager.makeClient(for: $0) } ?? JellyfinClient.shared
+            let client = serverID.flatMap { sessionManager.makeMediaClient(for: $0) } ?? sessionManager.currentClient
             guard let item = try? await client.getItem(itemId: link.itemId),
                   !Task.isCancelled else { return }
             switch link.action {

@@ -26,3 +26,15 @@ struct PlexServerInfo: Codable, Equatable, Sendable {
     var connections: [PlexConnectionInfo]
     var lastGoodURI: URL?
 }
+
+/// Siri, Shortcuts and Spotlight read Jellyfin servers only. Their error
+/// texts ask this from any isolation, so it reads the saved list itself.
+enum SavedServers {
+    static func areOnlyPlex(defaults: UserDefaults = .standard) -> Bool {
+        guard let data = defaults.data(forKey: "servers"),
+              let servers = try? JSONDecoder().decode([ServerConfig].self, from: data) else { return false }
+        return !servers.isEmpty && servers.allSatisfy { $0.kind == .plex }
+    }
+
+    static let plexNotSupportedHere = String(localized: "Siri and Shortcuts work with your Jellyfin servers. Plex servers aren't supported yet.")
+}
