@@ -81,6 +81,9 @@ final class NetworkMonitor: ObservableObject {
         recheckTask = nil
         tracker.reset()
         isServerReachable = true
+        // The failure window was the old server's too: a request failing on
+        // the new one within 10 s of the last must still probe.
+        lastRequestFailureProbe = nil
         requestProbe()
     }
 

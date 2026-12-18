@@ -45,18 +45,28 @@ final class HomeLibraryRowsTests: XCTestCase {
             rootView: HomeView(viewModel: viewModel).environmentObject(SessionManager(restoreOnLaunch: false))
         )
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
 
         let started = Date()
         func libraryRows() -> Set<String> {
             Set(HomeScreenSettings.shared.rowConfigs.compactMap(\.libraryId))
         }
-        while libraryRows().isEmpty, Date().timeIntervalSince(started) < 3 {
+        // Wait on this Home's own libraries: the shared settings alone can be
+        // filled by a Home an earlier run left loading (the nightly repeats
+        // each test, and the repeat failed in under a second).
+        while viewModel.libraries.isEmpty || libraryRows().isEmpty, Date().timeIntervalSince(started) < 5 {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(viewModel.libraries.map(\.id), ["lib-fast", "lib-slow"])
         XCTAssertTrue(viewModel.isLoading, "the slow library is still loading")
         XCTAssertEqual(libraryRows(), ["lib-fast", "lib-slow"], "rows have their config while the load runs")
+
+        // Let this Home finish and take it down, so it writes nothing to the
+        // shared settings after tearDown restores them.
         await fake.configure { $0.holdLatestFor = [] }
+        while viewModel.isLoading, Date().timeIntervalSince(started) < 10 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        window.rootViewController = nil
+        window.isHidden = true
     }
 }

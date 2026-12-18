@@ -284,6 +284,19 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     /// The Plex server going away mid-session asks for a probe, so the app can
     /// turn to its offline screens.
     func testALostPlexServerAsksForAnOfflineProbe() async throws {
+        try await assertALostServerAsksForAProbe()
+    }
+
+    /// Starting over (a server switch) starts the failure window over too: a
+    /// failure there within 10 s of the last one still probes. The nightly
+    /// run repeats each test and failed on the repeat.
+    func testAServerSwitchStartsTheFailureWindowOver() async throws {
+        try await assertALostServerAsksForAProbe()
+        PlexHostStub.isUnreachable = false
+        try await assertALostServerAsksForAProbe()
+    }
+
+    private func assertALostServerAsksForAProbe(file: StaticString = #filePath, line: UInt = #line) async throws {
         let probes = Probes()
         NetworkMonitor.shared.startServerProbing { await probes.add(); return true }
         for _ in 0..<100 where await probes.count == 0 { try await Task.sleep(for: .milliseconds(20)) }
@@ -295,7 +308,7 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
 
         for _ in 0..<100 where await probes.count == before { try await Task.sleep(for: .milliseconds(20)) }
         let after = await probes.count
-        XCTAssertGreaterThan(after, before)
+        XCTAssertGreaterThan(after, before, file: file, line: line)
     }
 
     private actor Probes {
