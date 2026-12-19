@@ -72,6 +72,16 @@ enum SidebarSelection: Hashable {
         }
     }
 
+    /// The section to show once the rail changes to `railItems`.
+    static func kept(_ selection: SidebarSelection, railItems: [SidebarSelection]) -> SidebarSelection {
+        // Signed out of Seerr, or no longer an administrator, while
+        // on that page: it has left the rail, so go Home.
+        if [.requests, .dashboard].contains(selection), !railItems.contains(selection) {
+            return .home
+        }
+        return selection
+    }
+
     var icon: String {
         switch self {
         case .home: return "house"
@@ -210,11 +220,8 @@ struct MainNavigationView: View {
         }
         .onChange(of: railItems, initial: true) { _, items in
             commandCenter.updateRailItems(items)
-            // Signed out of Seerr, or no longer an administrator, while
-            // on that page: it has left the rail, so go Home.
-            if [.requests, .dashboard].contains(selection), !items.contains(selection) {
-                selection = .home
-            }
+            let kept = SidebarSelection.kept(selection, railItems: items)
+            if kept != selection { selection = kept }
         }
         .onDisappear {
             commandCenter.updateRailItems([])

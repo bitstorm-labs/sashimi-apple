@@ -232,8 +232,7 @@ struct MobileAuthView: View {
             }
 
             do {
-                // Test connection by configuring and trying to get libraries
-                await JellyfinClient.shared.configure(serverURL: url)
+                try await MobileServerCheck.verify(url)
 
                 await MainActor.run {
                     isConnecting = false
@@ -286,6 +285,13 @@ struct MobileAuthView: View {
         signInTask = nil
         isConnecting = false
         errorMessage = nil
+    }
+}
+
+/// Connect's check of a typed address, before the sign-in step.
+enum MobileServerCheck {
+    static func verify(_ url: URL, client: JellyfinClient = .shared) async throws {
+        await client.configure(serverURL: url)
     }
 }
 

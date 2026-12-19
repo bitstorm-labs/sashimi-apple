@@ -26,6 +26,13 @@ private enum RecentSearches {
     }
 }
 
+/// Whether a settled query goes into Recent Searches.
+enum SearchHistoryCommit {
+    static func shouldRecord(query: String, currentQuery: String, resultsQuery: String?, hasResults: Bool) -> Bool {
+        currentQuery == query && !query.isEmpty && hasResults
+    }
+}
+
 /// "2024 · Movie" secondary line under each result card.
 private func searchResultSubtitle(_ item: BaseItemDto) -> String {
     var parts: [String] = []
@@ -48,6 +55,8 @@ struct MobileSearchView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
     @State private var searchResults: [ServerMediaResultGroup] = []
+    /// The query `searchResults` answer.
+    @State private var resultsQuery: String?
     @State private var isSearching = false
     @State private var selectedGroup: ServerMediaResultGroup?
     @State private var selectedSource: ServerMediaResult?
@@ -176,10 +185,7 @@ struct MobileSearchView: View {
             historyTask?.cancel()
             historyTask = Task {
                 try? await Task.sleep(for: .seconds(1.5))
-                guard !Task.isCancelled,
-                      currentQuery == query,
-                      !query.isEmpty,
-                      !searchResults.isEmpty else { return }
+                guard !Task.isCancelled, recordsHistory(query) else { return }
                 recentSearches = RecentSearches.add(query)
             }
         }
@@ -334,6 +340,7 @@ struct MobileSearchView: View {
         guard !query.isEmpty else {
             if currentQuery == query {
                 searchResults = []
+                resultsQuery = nil
                 searchServerWarning = nil
                 isSearching = false
                 seerr.clear()
@@ -358,6 +365,7 @@ struct MobileSearchView: View {
             from: search.results,
             preferredServerID: activeServerID
         )
+        resultsQuery = query
         searchServerWarning = search.warning
         // After the library results are up: Seerr's row leaves out anything
         // they already show.
@@ -371,9 +379,14 @@ struct MobileSearchView: View {
         historyTask?.cancel()
         searchTask = Task {
             await performSearch(query: submitted)
-            guard !Task.isCancelled, currentQuery == submitted, !searchResults.isEmpty else { return }
+            guard !Task.isCancelled, recordsHistory(submitted) else { return }
             recentSearches = RecentSearches.add(submitted)
         }
+    }
+
+    private func recordsHistory(_ query: String) -> Bool {
+        SearchHistoryCommit.shouldRecord(query: query, currentQuery: currentQuery,
+                                         resultsQuery: resultsQuery, hasResults: !searchResults.isEmpty)
     }
 
     private func select(_ group: ServerMediaResultGroup) {

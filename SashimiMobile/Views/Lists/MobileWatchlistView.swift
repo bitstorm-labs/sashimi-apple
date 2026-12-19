@@ -328,8 +328,13 @@ struct WatchlistTileView: View {
                     .frame(width: width, height: titleFontSize + 5, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(tile.entry.title), \(tile.missingTag?.label ?? "")")
+            .accessibilityLabel(Self.accessibilityLabel(for: tile))
         }
+    }
+
+    /// VoiceOver's name for a missing title's poster: the title and its tag.
+    static func accessibilityLabel(for tile: WatchlistTile) -> String {
+        "\(tile.entry.title), \(tile.missingTag?.label ?? "")"
     }
 }
 

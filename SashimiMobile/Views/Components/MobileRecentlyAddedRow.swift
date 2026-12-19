@@ -134,8 +134,6 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
     }
 
     private func loadUnplayedCounts(for items: [BaseItemDto]) async {
-        var counts: [String: Int] = [:]
-
         let seriesIds = Set(items.compactMap { item -> String? in
             if item.type == .episode { return item.seriesId }
             if item.type == .video { return item.seriesId }
@@ -143,18 +141,9 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
             return nil
         })
 
-        for seriesId in seriesIds {
-            do {
-                let series = try await SessionManager.shared.currentClient.getItem(itemId: seriesId)
-                if let unplayedCount = series.userData?.unplayedItemCount, unplayedCount >= 1 {
-                    counts[seriesId] = unplayedCount
-                }
-            } catch {
-                // Ignore
-            }
-        }
-
-        episodeCounts = counts
+        episodeCounts = await SeriesUnplayedCounts.load(
+            seriesIds: Array(seriesIds), client: SessionManager.shared.currentClient
+        )
     }
 
     private func deduplicateBySeries(_ items: [BaseItemDto]) -> [BaseItemDto] {
