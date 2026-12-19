@@ -1,0 +1,85 @@
+import XCTest
+@testable import Sashimi
+
+/// The library grid's paging against a scripted client (#994): a sort or
+/// filter change while a page is in flight.
+@MainActor
+final class LibraryGridLoaderTests: XCTestCase {
+    private let byName = LibraryGridLoader.Query(sortBy: "SortName", sortOrder: "Ascending", isPlayed: nil, isFavorite: nil)
+    private let byDate = LibraryGridLoader.Query(sortBy: "DateCreated", sortOrder: "Descending", isPlayed: nil, isFavorite: nil)
+
+    private func items(_ ids: [String], total: Int) throws -> ItemsResponse {
+        let json = ids.map { "{\"Id\":\"\($0)\",\"Name\":\"\($0)\",\"Type\":\"Movie\"}" }.joined(separator: ",")
+        return try JSONDecoder().decode(ItemsResponse.self, from: Data("{\"Items\":[\(json)],\"TotalRecordCount\":\(total)}".utf8))
+    }
+
+    private func loader(_ client: FakeMediaServerClient) -> LibraryGridLoader {
+        LibraryGridLoader(parentId: "lib", includeTypes: [.movie], pageSize: 2,
+                          clientProvider: { client }, showError: { _ in })
+    }
+
+    /// A page that comes back after the sort changed is dropped -- and must
+    /// still clear `isLoadingMore`, or paging stops for good and the bottom
+    /// spinner never goes away.
+    func testAStaleNextPageStillEndsTheLoadingState() async throws {
+        let client = FakeMediaServerClient()
+        let first = try items(["a", "b"], total: 4)
+        let stalePage = try items(["c", "d"], total: 4)
+        let resorted = try items(["d", "c"], total: 4)
+        await client.configure {
+            $0.itemsScript = [(.zero, first), (.milliseconds(300), stalePage), (.zero, resorted)]
+        }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+
+        let paging = Task { await grid.loadMoreItems(byName) }
+        try await Task.sleep(for: .milliseconds(50))
+        await grid.reload(byDate)
+        await paging.value
+
+        XCTAssertEqual(grid.items.map(\.id), ["d", "c"], "the stale page is dropped")
+        XCTAssertFalse(grid.isLoadingMore, "a dropped page must not leave paging switched off")
+    }
+
+    /// Same for the A-Z jump's "load the rest" fetch.
+    func testAStaleRemainderStillEndsTheLoadingState() async throws {
+        let client = FakeMediaServerClient()
+        let first = try items(["a", "b"], total: 4)
+        let staleRest = try items(["c", "d"], total: 4)
+        let resorted = try items(["d", "c"], total: 4)
+        await client.configure {
+            $0.itemsScript = [(.zero, first), (.milliseconds(300), staleRest), (.zero, resorted)]
+        }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+
+        let jump = Task { await grid.loadAllRemainingItems(byName) }
+        try await Task.sleep(for: .milliseconds(50))
+        await grid.reload(byDate)
+        await jump.value
+
+        XCTAssertFalse(grid.isLoadingMore)
+    }
+
+    /// Two quick Sort presses: the first request answers last. The grid must
+    /// show the second ordering, not whichever answer landed last.
+    func testTheOlderOfTwoReloadsCannotOverwriteTheNewer() async throws {
+        let client = FakeMediaServerClient()
+        let initial = try items(["a", "b"], total: 2)
+        let oldOrder = try items(["a", "b"], total: 2)
+        let newOrder = try items(["b", "a"], total: 2)
+        await client.configure {
+            $0.itemsScript = [(.zero, initial), (.milliseconds(300), oldOrder), (.zero, newOrder)]
+        }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+
+        let firstPress = Task { await grid.reload(byName) }
+        try await Task.sleep(for: .milliseconds(50))
+        await grid.reload(byDate)
+        await firstPress.value
+
+        XCTAssertEqual(grid.items.map(\.id), ["b", "a"], "the newer sort's answer stays")
+        XCTAssertFalse(grid.isLoading)
+    }
+}

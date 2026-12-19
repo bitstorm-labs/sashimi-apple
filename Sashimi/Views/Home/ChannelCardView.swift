@@ -68,7 +68,10 @@ struct ChannelCard_View: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .opacity(card.isOffAir ? 0.5 : 1)
-        .disabled(card.isOffAir || isTuning)
+        // Not disabled while tuning: disabling the focused card makes the
+        // focus engine move focus off it. ChannelTuner ignores the repeat
+        // press instead.
+        .disabled(card.isOffAir)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(card.isOffAir
             ? String(localized: "\(card.channel.name), off air")

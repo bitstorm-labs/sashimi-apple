@@ -18,6 +18,11 @@ final class HomeViewModel: ObservableObject {
     @Published var libraries: [JellyfinLibrary] = []
     @Published var isLoading = false
     @Published var error: Error?
+    /// Bumped by every reload that got through. Rows that fetch their own
+    /// items (Recently Added) reload on it, so they follow the same refreshes
+    /// as the rest of Home: back from the player, the timer, a watched mark.
+    @Published private(set) var contentRevision = 0
+    private var hasLoadedOnce = false
 
     /// The outcome of the last "Remove from Continue Watching", for the
     /// view's confirmation toast (and its Undo).
@@ -91,18 +96,38 @@ final class HomeViewModel: ObservableObject {
                 librariesTask.cancel()
                 latestTask.cancel()
             }
-            continueWatchingItems = try await loadContinueWatching(using: client)
+            // Continue Watching is one row, not Home: when only its requests
+            // fail, the libraries and hero still load and the row keeps what
+            // it showed. Throwing here used to leave Home on its error state
+            // with libraries that had loaded fine.
+            var continueWatchingLoaded = true
+            do {
+                continueWatchingItems = try await loadContinueWatching(using: client)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                continueWatchingLoaded = false
+                logger.error("Continue Watching failed to load: \(error.localizedDescription, privacy: .public)")
+            }
             let loadedLibraries = try await librariesTask.value
             libraries = loadedLibraries
 
             #if os(tvOS)
-            saveContinueWatchingForTopShelf(using: client)
+            if continueWatchingLoaded { saveContinueWatchingForTopShelf(using: client) }
             #endif
             async let names: Void = loadContinueWatchingLibraryNames(using: client)
             applyHeroItems((try? await latestTask.value) ?? [], libraries: loadedLibraries)
             await names
-            lastLoadedAt = now()
-            saveSnapshot(snapshotKey)
+            // Not on the first load: the rows load themselves as they appear,
+            // and a bump at its end would fetch every row a second time.
+            if hasLoadedOnce { contentRevision &+= 1 }
+            hasLoadedOnce = true
+            // A failed row is still stale: the next return to Home retries it,
+            // and the snapshot keeps the last complete Home.
+            if continueWatchingLoaded {
+                lastLoadedAt = now()
+                saveSnapshot(snapshotKey)
+            }
         } catch {
             self.error = error
         }
@@ -265,6 +290,12 @@ final class HomeViewModel: ObservableObject {
     func isStale(maxAge: TimeInterval = HomeViewModel.staleAfter) -> Bool {
         guard let lastLoadedAt else { return true }
         return now().timeIntervalSince(lastLoadedAt) >= maxAge
+    }
+
+    /// What Home shows is out of date (a watched mark made over it): the next
+    /// `refreshIfStale` reloads, however recent the last load.
+    func markStale() {
+        lastLoadedAt = nil
     }
 
     /// Test hook: pretend Home last loaded at `date`.

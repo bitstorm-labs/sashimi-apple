@@ -24,20 +24,27 @@ struct AsyncItemImage: View {
     }
 
     private var currentURL: URL? {
-        guard currentTypeIndex < allImageTypes.count else { return nil }
+        guard currentTypeIndex < allImageTypes.count, let server = resolvedServerURL else { return nil }
         let type = allImageTypes[currentTypeIndex]
         return SessionManager.shared.currentClient.syncImageURL(
             itemId: itemId,
             imageType: type,
             maxWidth: maxWidth,
             tag: tagSource?.imageTag(for: type, itemId: itemId),
-            serverURL: resolvedServerURL
+            serverURL: server
         )
     }
 
-    private var resolvedServerURL: URL? {
-        guard let serverID else { return nil }
-        return SessionManager.shared.servers.first(where: { $0.id == serverID })?.url
+    /// nil: no image to ask for. A saved server this device no longer has
+    /// used to fall back to the active server, asking it for ids it never had.
+    private var resolvedServerURL: URL?? {
+        ImageServerResolution.resolve(serverURL: nil, serverID: serverID,
+                                      servers: SessionManager.shared.servers).urlArgument
+    }
+
+    /// What the fallback walk starts from; see SmartPosterImage.inputs.
+    private var inputs: [String] {
+        [itemId] + allImageTypes + ["|", serverID ?? "", "\(maxWidth)"]
     }
 
     var body: some View {
@@ -66,6 +73,11 @@ struct AsyncItemImage: View {
             } else {
                 placeholderView
             }
+        }
+        .onChange(of: inputs) { _, _ in
+            currentTypeIndex = 0
+            loadFailed = false
+            attemptId = UUID()
         }
     }
 

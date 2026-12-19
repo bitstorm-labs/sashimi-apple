@@ -412,7 +412,8 @@ class HomeScreenSettings: ObservableObject {
 
     func saveSettings() {
         do {
-            let data = try JSONEncoder().encode(rowConfigs)
+            let saved = defaults.data(forKey: userDefaultsKey).flatMap(decodeSavedConfigs) ?? []
+            let data = try JSONEncoder().encode(Self.keepingOtherLibraries(rowConfigs, saved: saved))
             defaults.set(data, forKey: userDefaultsKey)
         } catch {
             // The user's row layout is silently dropped if this throws.
@@ -421,7 +422,28 @@ class HomeScreenSettings: ObservableObject {
         needsRefresh = true
     }
 
+    /// `rows` plus the saved library rows they lack, each after the saved
+    /// row it followed.
+    ///
+    /// One layout is saved for every server, and `rowConfigs` holds only the
+    /// active server's libraries (or none, after a load that failed). Saving
+    /// just those dropped every other server's rows, so switching back showed
+    /// its hidden rows again in the default order.
+    static func keepingOtherLibraries(_ rows: [HomeRowConfig], saved: [HomeRowConfig]) -> [HomeRowConfig] {
+        var result = rows
+        for (index, row) in saved.enumerated()
+        where row.libraryId != nil && !result.contains(where: { $0.id == row.id }) {
+            let previous = saved[..<index].last { candidate in result.contains { $0.id == candidate.id } }
+            let position = previous.flatMap { candidate in result.firstIndex { $0.id == candidate.id } }.map { $0 + 1 } ?? 0
+            result.insert(row, at: position)
+        }
+        return result
+    }
+
     func updateWithLibraries(_ libraries: [JellyfinLibrary]) {
+        // The saved rows, for a library this session has not shown yet: it
+        // keeps the visibility it was given on an earlier visit to its server.
+        let saved = defaults.data(forKey: userDefaultsKey).flatMap(decodeSavedConfigs) ?? []
         var newConfigs: [HomeRowConfig] = []
 
         // Add built-in rows if not already present. Requests follows the
@@ -437,7 +459,8 @@ class HomeScreenSettings: ObservableObject {
 
         // Add library rows
         for library in libraries {
-            if let existing = rowConfigs.first(where: { $0.libraryId == library.id }) {
+            if let existing = rowConfigs.first(where: { $0.libraryId == library.id })
+                ?? saved.first(where: { $0.libraryId == library.id }) {
                 // Update name in case it changed
                 var updated = existing
                 if updated.libraryName != library.name {
@@ -1055,11 +1078,7 @@ struct PlaybackSettingsView: View {
     }
 
     private var resumeLabel: String {
-        let seconds = settings.resumeThresholdSeconds
-        if seconds == 0 { return String(localized: "Always ask") }
-        if seconds >= 120 { return String(localized: "\(seconds / 60) minutes") }
-        if seconds >= 60 { return String(localized: "1 minute") }
-        return String(localized: "\(seconds) seconds")
+        ResumeThresholdSettingsView.label(for: settings.resumeThresholdSeconds)
     }
 
     private var audioLanguageLabel: String {
@@ -1216,8 +1235,12 @@ struct SettingsPickerOptionRow: View {
 struct ResumeThresholdSettingsView: View {
     @AppStorage("resumeThresholdSeconds") private var resumeThresholdSeconds = 30
 
-    let thresholdOptions = [
-        (label: String(localized: "Always ask"), value: 0),
+    /// The player never asks: past the threshold it resumes on its own,
+    /// below it it starts over, and 0 resumes from any saved position. 0 was
+    /// labelled "Always ask", which promised a prompt that never came; the
+    /// stored values are unchanged.
+    static let thresholdOptions = [
+        (label: String(localized: "Always resume"), value: 0),
         (label: String(localized: "10 seconds"), value: 10),
         (label: String(localized: "30 seconds"), value: 30),
         (label: String(localized: "1 minute"), value: 60),
@@ -1225,6 +1248,17 @@ struct ResumeThresholdSettingsView: View {
         (label: String(localized: "5 minutes"), value: 300),
         (label: String(localized: "10 minutes"), value: 600),
     ]
+
+    /// What the screen says the threshold does.
+    static let caption = String(localized: "Resume where you left off once you've watched more than this. Anything less starts from the beginning.")
+
+    /// A threshold's name, in the picker and on the Settings row.
+    static func label(for seconds: Int) -> String {
+        if let option = thresholdOptions.first(where: { $0.value == seconds }) { return option.label }
+        if seconds >= 120 { return String(localized: "\(seconds / 60) minutes") }
+        if seconds >= 60 { return String(localized: "1 minute") }
+        return String(localized: "\(seconds) seconds")
+    }
 
     var body: some View {
         SettingsContainer {
@@ -1234,12 +1268,12 @@ struct ResumeThresholdSettingsView: View {
                     .foregroundStyle(SashimiTheme.textPrimary)
                     .padding(.bottom, 8)
 
-                Text("Only ask to resume if watched more than this amount")
+                Text(Self.caption)
                     .font(Typography.caption)
                     .foregroundStyle(SashimiTheme.textSecondary)
                     .padding(.bottom, 16)
 
-                ForEach(thresholdOptions, id: \.value) { option in
+                ForEach(Self.thresholdOptions, id: \.value) { option in
                     SettingsPickerOptionRow(
                         title: option.label,
                         isSelected: resumeThresholdSeconds == option.value
