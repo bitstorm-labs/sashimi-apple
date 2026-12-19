@@ -2,7 +2,7 @@ import Foundation
 
 /// What a server kind supports. Screens ask the active client's capabilities
 /// before offering a feature, so a Plex server never shows a Jellyfin-only
-/// control. Jellyfin supports everything; Plex v1 supports none of these.
+/// control. Jellyfin supports everything; Plex only adaptive quality.
 struct ServerCapabilities: Equatable, Sendable {
     var channels: Bool
     var wrapped: Bool
@@ -44,5 +44,11 @@ struct ServerCapabilities: Equatable, Sendable {
     }
 
     static let jellyfin = ServerCapabilities(all: true)
-    static let plex = ServerCapabilities(all: false)
+    /// Plex measures its link and adapts Auto like Jellyfin
+    /// (PlexClient+Bandwidth.swift); everything else stays off.
+    static let plex: ServerCapabilities = {
+        var plex = ServerCapabilities(all: false)
+        plex.adaptiveQuality = true
+        return plex
+    }()
 }

@@ -214,11 +214,13 @@ struct PlexPart: Decodable, Sendable {
     let key: String?
     let container: String?
     let duration: Int?
+    /// The file's size in bytes.
+    let size: Int?
     let streams: [PlexStream]?
     let decision: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, key, container, duration, decision
+        case id, key, container, duration, size, decision
         case streams = "Stream"
     }
 
@@ -228,6 +230,7 @@ struct PlexPart: Decodable, Sendable {
         key = c.lossyString(.key)
         container = c.lossyString(.container)
         duration = c.lossyInt(.duration)
+        size = c.lossyInt(.size)
         streams = c.lossy(.streams)
         decision = c.lossyString(.decision)
     }

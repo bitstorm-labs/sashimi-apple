@@ -57,7 +57,7 @@ final class MediaSourceTranscodeReasonsTests: XCTestCase {
         let override = PlaybackSelection.autoReencodeOverride(
             cap: 4_000_000,
             sourceWidth: source.mediaStreams?.first(where: { $0.type == "Video" })?.width,
-            transcodeReasons: source.transcodeReasons
+            reencodesVideo: source.reencodesVideo
         )
         XCTAssertNotNil(override, "a 4K re-encode on a 4 Mbps cap must be re-requested narrower")
         XCTAssertLessThan(override?.maxWidth ?? .max, 3840)
@@ -67,7 +67,7 @@ final class MediaSourceTranscodeReasonsTests: XCTestCase {
         let source = try source(transcodingUrl: reencodeURL)
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
             isTranscode: source.transcodingUrl?.isEmpty == false,
-            transcodeReasons: source.transcodeReasons,
+            reencodesVideo: source.reencodesVideo,
             carriesSubtitleInStream: false,
             allowVideoStreamCopy: true
         ))
@@ -78,7 +78,7 @@ final class MediaSourceTranscodeReasonsTests: XCTestCase {
         let source = try source(transcodingUrl: remux)
         XCTAssertTrue(PlaybackSelection.readingsMeasureLink(
             isTranscode: true,
-            transcodeReasons: source.transcodeReasons,
+            reencodesVideo: source.reencodesVideo,
             carriesSubtitleInStream: false,
             allowVideoStreamCopy: true
         ))

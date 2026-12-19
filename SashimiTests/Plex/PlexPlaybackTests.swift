@@ -33,10 +33,18 @@ final class PlexPlaybackTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeClient(base: String? = nil) async throws -> PlexClient {
+    /// `bandwidthStore` defaults to an isolated store that measured a fast
+    /// link, so Auto's cap only decides where a test gives its own store.
+    private func makeClient(
+        base: String? = nil, bandwidthStore: BandwidthMeasurementStore? = nil
+    ) async throws -> PlexClient {
+        let baseURL = try XCTUnwrap(URL(string: base ?? self.base))
+        let fastLink = BandwidthMeasurementStore(defaults: defaults)
+        fastLink.record(bitsPerSecond: 500_000_000, for: baseURL)
         let client = PlexClient(
-            serverID: "server-1", baseURL: try XCTUnwrap(URL(string: base ?? self.base)), token: token,
-            accountUUID: "account-uuid", machineIdentifier: "machine-1", defaults: defaults
+            serverID: "server-1", baseURL: baseURL, token: token,
+            accountUUID: "account-uuid", machineIdentifier: "machine-1", defaults: defaults,
+            bandwidthStore: bandwidthStore ?? fastLink
         )
         #if DEBUG
         // Track picks are journaled; keep that out of the simulator's real Caches.
@@ -197,12 +205,78 @@ final class PlexPlaybackTests: XCTestCase {
         XCTAssertEqual(response.mediaSources?.first?.supportsDirectPlay, false)
     }
 
-    func testNoCapSendsNoCapParameters() async throws {
+    /// Auto (no explicit cap) asks for the measured bandwidth with
+    /// headroom, as on Jellyfin. It used to send no cap at all, so a weak
+    /// remote link got the full-bitrate stream and stalled.
+    func testAutoSendsTheMeasuredCap() async throws {
         try routeMovie(decision: "decision-transcode")
-        _ = try await play(try await makeClient())
+        let store = BandwidthMeasurementStore(defaults: defaults)
+        store.record(bitsPerSecond: 10_000_000, for: try XCTUnwrap(URL(string: base)))
+        let response = try await play(try await makeClient(bandwidthStore: store))
         let query = try decisionRequest().query
-        XCTAssertNil(query["maxVideoBitrate"])
+        XCTAssertEqual(query["maxVideoBitrate"], "8500", "85% of the 10 Mbps measured")
+        // No width on Auto's first request (the player's second pass adds one).
         XCTAssertNil(query["videoResolution"])
+        // The 33 Mbps source doesn't fit under the measured cap.
+        XCTAssertEqual(query["directPlay"], "0")
+        let url = try XCTUnwrap(response.mediaSources?.first?.transcodingUrl)
+        XCTAssertTrue(url.contains("maxVideoBitrate=8500"), "the stream asks for the same cap")
+    }
+
+    func testAutoWithAFastMeasurementStillDirectPlays() async throws {
+        try routeMovie(decision: "decision-directplay")
+        let store = BandwidthMeasurementStore(defaults: defaults)
+        store.record(bitsPerSecond: 90_000_000, for: try XCTUnwrap(URL(string: base)))
+        let response = try await play(try await makeClient(bandwidthStore: store), engine: .vlc)
+        XCTAssertEqual(try decisionRequest().query["directPlay"], "1", "the 33 Mbps source fits a 76 Mbps cap")
+        XCTAssertEqual(response.mediaSources?.first?.supportsDirectPlay, true)
+    }
+
+    /// Plex's decision says whether the video is re-encoded; the player reads
+    /// it where Jellyfin has TranscodeReasons (link readings, Auto's width).
+    func testDecisionReportsAVideoReencode() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let transcode = try await play(try await makeClient(), engine: .vlc, maxBitrate: 8_000_000)
+        XCTAssertEqual(transcode.mediaSources?.first?.videoIsReencoded, true)
+        XCTAssertEqual(transcode.mediaSources?.first?.reencodesVideo, true)
+
+        JellyfinRouteStub.reset()
+        try routeMovie(decision: "decision-directplay")
+        let direct = try await play(try await makeClient())
+        XCTAssertEqual(direct.mediaSources?.first?.reencodesVideo, false)
+    }
+
+    // MARK: - Surround audio profile
+
+    /// Plex's stock iOS profile turned every 5.1 AC3/E-AC3 source into quiet
+    /// stereo MP3. Every request now lets the stream keep AC3/E-AC3.
+    func testEveryRequestLetsTheStreamKeepSurroundAudio() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let response = try await play(try await makeClient(), engine: .vlc, maxBitrate: 8_000_000)
+        let extra = try XCTUnwrap(try decisionRequest().query["X-Plex-Client-Profile-Extra"])
+        XCTAssertEqual(extra, PlexClient.surroundAudioProfile)
+        XCTAssertTrue(extra.hasPrefix("append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls"), extra)
+        XCTAssertTrue(extra.contains("audioCodec=ac3,eac3"), extra)
+        // The start URL is built from the same query, so the stream follows
+        // the profile the decision was made with.
+        let url = try XCTUnwrap(response.mediaSources?.first?.transcodingUrl)
+        let start = try XCTUnwrap(URLComponents(string: url)?.queryItems?.first { $0.name == "X-Plex-Client-Profile-Extra" }?.value)
+        XCTAssertEqual(start, extra)
+    }
+
+    /// Plex rejects a second streaming HLS video target ("already exists"),
+    /// and an appended video codec makes it encode to that codec.
+    func testSurroundAudioNeverAddsAVideoTargetOrCodec() {
+        for segmented in [false, true] {
+            let extra = PlexClient.clientProfileExtra(segmentedSubtitles: segmented)
+            XCTAssertFalse(extra.contains("add-transcode-target(type=videoProfile"), extra)
+            XCTAssertFalse(extra.contains("videoCodec="), extra)
+            XCTAssertTrue(extra.hasPrefix(PlexClient.surroundAudioProfile), extra)
+        }
+        XCTAssertEqual(
+            PlexClient.clientProfileExtra(segmentedSubtitles: true).components(separatedBy: "+"),
+            [PlexClient.surroundAudioProfile, PlexClient.webVTTSubtitleProfile]
+        )
     }
 
     func testForceDirectPlaySkipsTheCap() async throws {
@@ -288,7 +362,7 @@ extension PlexPlaybackTests {
         let query = try decisionRequest().query
         XCTAssertEqual(query["subtitles"], "burn")
         XCTAssertEqual(query["directPlay"], "0", "a burned-in subtitle can't direct play")
-        XCTAssertNil(query["X-Plex-Client-Profile-Extra"])
+        XCTAssertEqual(query["X-Plex-Client-Profile-Extra"], PlexClient.surroundAudioProfile, "no WebVTT clause for a burn-in")
         XCTAssertNotNil(response.mediaSources?.first?.transcodingUrl)
         // The track change lands before the decision is asked for.
         let order = JellyfinRouteStub.recorded.map(\.path)
@@ -313,6 +387,9 @@ extension PlexPlaybackTests {
         let extra = try XCTUnwrap(query["X-Plex-Client-Profile-Extra"])
         XCTAssertTrue(extra.contains("type=subtitleProfile"), extra)
         XCTAssertTrue(extra.contains("subtitleCodec=webvtt"), extra)
+        // Both additions, in Plex's `+`-joined form: the surround audio one
+        // must not be dropped when a subtitle needs its own.
+        XCTAssertEqual(extra, PlexClient.surroundAudioProfile + "+" + PlexClient.webVTTSubtitleProfile)
         let url = try XCTUnwrap(response.mediaSources?.first?.transcodingUrl)
         XCTAssertTrue(url.contains("subtitles=segmented"), url)
         XCTAssertTrue(url.contains("X-Plex-Client-Profile-Extra="), url)
@@ -610,12 +687,17 @@ extension PlexPlaybackTests {
         XCTAssertEqual(try XCTUnwrap(JellyfinRouteStub.requests("GET", metadataPath).first).query["includeMarkers"], "1")
     }
 
-    func testBandwidthIsUnmeasuredWithNoAutoCap() async throws {
-        let client = try await makeClient()
-        let status = await client.bandwidthStatus
+    func testBandwidthStatusIsTheMeasuredAutoCap() async throws {
+        let store = BandwidthMeasurementStore(defaults: defaults)
+        let client = try await makeClient(bandwidthStore: store)
+        var status = await client.bandwidthStatus
         XCTAssertNil(status.measuredBitrate)
-        XCTAssertEqual(status.cap, 0)
+        XCTAssertGreaterThan(status.cap, 0, "an unmeasured default, never Plex's old 0")
         XCTAssertFalse(status.isLocalServer)
+        store.record(bitsPerSecond: 10_000_000, for: try XCTUnwrap(URL(string: base)))
+        status = await client.bandwidthStatus
+        XCTAssertEqual(status.measuredBitrate, 10_000_000)
+        XCTAssertEqual(status.cap, 8_500_000)
         let session = try await client.getOwnSession()
         XCTAssertNil(session)
     }

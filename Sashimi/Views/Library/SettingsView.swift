@@ -1026,12 +1026,12 @@ struct PlaybackSettingsView: View {
         }
         .task {
             guard Self.showsAutoLimit else { return }
-            bandwidthStatus = await JellyfinClient.shared.bandwidthStatus
+            bandwidthStatus = await SessionManager.shared.currentClient.bandwidthStatus
         }
     }
 
-    /// The Auto Limit readout measures the Jellyfin server; a Plex server has
-    /// a fixed cap and no measurement.
+    /// The Auto Limit readout: the active server's measured cap, wherever
+    /// adaptive quality runs.
     @MainActor private static var showsAutoLimit: Bool {
         SessionManager.shared.activeCapabilities.adaptiveQuality
     }

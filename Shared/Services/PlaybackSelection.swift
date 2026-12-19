@@ -311,8 +311,10 @@ enum PlaybackSelection {
     /// remote link's few Mbps. Re-request at the width the cap carries.
     /// Nil when the video is only remuxed (copied), when the cap needs no
     /// downscale, or when the source is already that narrow.
-    static func autoReencodeOverride(cap: Int, sourceWidth: Int?, transcodeReasons: [String]?) -> (maxWidth: Int, maxBitrate: Int)? {
-        guard reencodesVideo(transcodeReasons),
+    /// `reencodesVideo`: `MediaSourceInfo.reencodesVideo` (Jellyfin's
+    /// TranscodeReasons, or Plex's decision).
+    static func autoReencodeOverride(cap: Int, sourceWidth: Int?, reencodesVideo: Bool) -> (maxWidth: Int, maxBitrate: Int)? {
+        guard reencodesVideo,
               let width = autoMaxWidth(forBitrateCap: cap),
               let sourceWidth, sourceWidth > width else { return nil }
         return (maxWidth: width, maxBitrate: cap)
@@ -336,11 +338,12 @@ enum PlaybackSelection {
     /// times stream bitrate -- floors, not the link's rate.
     /// `carriesSubtitleInStream`: the stream carries a subtitle (a burn-in,
     /// or on Plex an in-stream text rendition), so it is not a plain copy.
+    /// `reencodesVideo`: `MediaSourceInfo.reencodesVideo`.
     static func readingsMeasureLink(
-        isTranscode: Bool, transcodeReasons: [String]?, carriesSubtitleInStream: Bool, allowVideoStreamCopy: Bool
+        isTranscode: Bool, reencodesVideo: Bool, carriesSubtitleInStream: Bool, allowVideoStreamCopy: Bool
     ) -> Bool {
         guard isTranscode else { return true }
-        return !carriesSubtitleInStream && allowVideoStreamCopy && !reencodesVideo(transcodeReasons)
+        return !carriesSubtitleInStream && allowVideoStreamCopy && !reencodesVideo
     }
 
     /// Viewer-facing bitrate: "20 Mbps", "9.5 Mbps", "720 kbps".

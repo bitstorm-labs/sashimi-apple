@@ -94,11 +94,11 @@ final class BandwidthProbeTests: XCTestCase {
     }
 
     func testRetriesStopOnceTheDataBudgetIsSpent() {
-        XCTAssertTrue(JellyfinClient.bandwidthProbeBudgetAllowsAnotherAttempt(bytesSpent: 0))
-        XCTAssertTrue(JellyfinClient.bandwidthProbeBudgetAllowsAnotherAttempt(bytesSpent: 20_000_000))
-        XCTAssertFalse(JellyfinClient.bandwidthProbeBudgetAllowsAnotherAttempt(bytesSpent: 30_000_000))
+        XCTAssertTrue(ServerBandwidth.probeBudgetAllowsAnotherAttempt(bytesSpent: 0))
+        XCTAssertTrue(ServerBandwidth.probeBudgetAllowsAnotherAttempt(bytesSpent: 20_000_000))
+        XCTAssertFalse(ServerBandwidth.probeBudgetAllowsAnotherAttempt(bytesSpent: 30_000_000))
         // The old behaviour: four 50 MB probes. The budget never allows that.
-        XCTAssertLessThanOrEqual(JellyfinClient.bandwidthProbeByteBudget, 50_000_000)
+        XCTAssertLessThanOrEqual(ServerBandwidth.probeByteBudget, 50_000_000)
     }
 
     // MARK: - Metered networks (#602)

@@ -31,7 +31,6 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/ViewModels/ServerDashboardViewModel.swift:shared": "capabilities.dashboard",
         "Shared/ViewModels/ServerPluginsViewModel.swift:shared": "capabilities.dashboard",
         "Shared/ViewModels/QuickConnectApprovalViewModel.swift:shared": "capabilities.quickConnect",
-        "Sashimi/Views/Library/SettingsView.swift:bandwidthStatus": "capabilities.adaptiveQuality",
         "Shared/Services/WatchlistService.swift:default": "capabilities.lists",
         "Shared/Services/SharedListsService.swift:default": "capabilities.lists",
         "Shared/Services/WrappedService.swift:default": "capabilities.wrapped",
@@ -42,7 +41,6 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Services/RemoteControlCoordinator.swift:shared": "Task 17 launch gate: capabilities.remoteControl",
         "Shared/Services/RemoteControlCoordinator.swift:registerRemoteControlCapabilities":
             "Task 17 launch gate: capabilities.remoteControl",
-        "Shared/Services/NetworkConnectionMonitor.swift:shared": "Task 17 launch gate: capabilities.adaptiveQuality",
         // Plex branch beside it: the Plex account's avatar on a Plex server.
         "Shared/Services/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
         // Not Plex-reachable: Jellyfin sign-in and the shared client's own
@@ -83,7 +81,6 @@ final class TVSeamAuditTests: XCTestCase {
                       "Shared/ViewModels/ServerPluginsViewModel.swift"],
         // Approval is an iOS screen (Plex is tvOS-only in v1), gated anyway.
         "quickConnect": ["SashimiMobile/Views/Settings/MobileSettingsView.swift"],
-        "adaptiveQuality": ["Sashimi/Views/Library/SettingsView.swift", "Shared/Services/NetworkConnectionMonitor.swift"],
         "settingsSync": ["Shared/Services/SettingsSyncService.swift"],
         // Not an allowlist entry (WrappedService takes the client), gated anyway.
         "wrapped": ["Shared/ViewModels/WrappedStore.swift"],

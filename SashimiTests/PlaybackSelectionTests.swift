@@ -201,7 +201,7 @@ final class PlaybackSelectionTests: XCTestCase {
         // An AV1 4K source under a 4 Mbps remote cap: the cap covers the
         // bitrate, but the video is re-encoded — at 854, not at 4K.
         let override = PlaybackSelection.autoReencodeOverride(
-            cap: 4_000_000, sourceWidth: 3840, transcodeReasons: ["VideoCodecNotSupported"])
+            cap: 4_000_000, sourceWidth: 3840, reencodesVideo: PlaybackSelection.reencodesVideo(["VideoCodecNotSupported"]))
         XCTAssertEqual(override?.maxWidth, 854)
         XCTAssertEqual(override?.maxBitrate, 4_000_000)
     }
@@ -210,14 +210,14 @@ final class PlaybackSelectionTests: XCTestCase {
         // Container/audio-only reasons copy the video: no width condition, or
         // a 4K HEVC MKV that fits the link would be needlessly re-encoded.
         XCTAssertNil(PlaybackSelection.autoReencodeOverride(
-            cap: 20_000_000, sourceWidth: 3840, transcodeReasons: ["ContainerNotSupported", "AudioCodecNotSupported"]))
+            cap: 20_000_000, sourceWidth: 3840, reencodesVideo: PlaybackSelection.reencodesVideo(["ContainerNotSupported", "AudioCodecNotSupported"])))
     }
 
     func testFastCapNeedsNoDownscale() {
         XCTAssertNil(PlaybackSelection.autoReencodeOverride(
-            cap: 40_000_000, sourceWidth: 3840, transcodeReasons: ["VideoCodecNotSupported"]))
+            cap: 40_000_000, sourceWidth: 3840, reencodesVideo: PlaybackSelection.reencodesVideo(["VideoCodecNotSupported"])))
         XCTAssertNil(PlaybackSelection.autoReencodeOverride(
-            cap: 4_000_000, sourceWidth: 640, transcodeReasons: ["VideoCodecNotSupported"]))
+            cap: 4_000_000, sourceWidth: 640, reencodesVideo: PlaybackSelection.reencodesVideo(["VideoCodecNotSupported"])))
     }
 
     func testWirelessNeverCopiesHeavy4KEvenWhenProbeReadsHigh() {
@@ -283,22 +283,22 @@ final class PlaybackSelectionTests: XCTestCase {
         // #717: direct play and a remux deliver the file's own video, so a
         // reading is the link's rate.
         XCTAssertTrue(PlaybackSelection.readingsMeasureLink(
-            isTranscode: false, transcodeReasons: nil, carriesSubtitleInStream: false, allowVideoStreamCopy: true))
+            isTranscode: false, reencodesVideo: PlaybackSelection.reencodesVideo(nil), carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         XCTAssertTrue(PlaybackSelection.readingsMeasureLink(
-            isTranscode: true, transcodeReasons: ["ContainerNotSupported", "AudioCodecNotSupported"],
+            isTranscode: true, reencodesVideo: PlaybackSelection.reencodesVideo(["ContainerNotSupported", "AudioCodecNotSupported"]),
             carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         // A re-encode, a burn-in or a copy-disallowed rebuild is encoder-paced.
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
-            isTranscode: true, transcodeReasons: ["VideoCodecNotSupported"],
+            isTranscode: true, reencodesVideo: PlaybackSelection.reencodesVideo(["VideoCodecNotSupported"]),
             carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
-            isTranscode: true, transcodeReasons: ["ContainerBitrateExceedsLimit"],
+            isTranscode: true, reencodesVideo: PlaybackSelection.reencodesVideo(["ContainerBitrateExceedsLimit"]),
             carriesSubtitleInStream: false, allowVideoStreamCopy: true))
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
-            isTranscode: true, transcodeReasons: ["SubtitleCodecNotSupported"],
+            isTranscode: true, reencodesVideo: PlaybackSelection.reencodesVideo(["SubtitleCodecNotSupported"]),
             carriesSubtitleInStream: true, allowVideoStreamCopy: true))
         XCTAssertFalse(PlaybackSelection.readingsMeasureLink(
-            isTranscode: true, transcodeReasons: ["ContainerNotSupported"],
+            isTranscode: true, reencodesVideo: PlaybackSelection.reencodesVideo(["ContainerNotSupported"]),
             carriesSubtitleInStream: false, allowVideoStreamCopy: false))
     }
 

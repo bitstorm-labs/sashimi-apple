@@ -46,8 +46,8 @@ extension PlayerViewModel {
         // almost always this value, and it was previously only visible in the
         // JellyfinClient log, disconnected from the play attempt it belonged to.
         // Adaptive Auto (measured caps, constrained retries, upward
-        // renegotiation) is Jellyfin-only. On Plex, Auto sends no cap and
-        // Plex's own decision call picks the stream.
+        // renegotiation) runs wherever the server kind supports it: Jellyfin
+        // and Plex both measure their link.
         let adaptiveQuality = client.capabilities.adaptiveQuality
         var autoCapApplies = adaptiveQuality && !playsOriginal
         if effectiveBitrate == nil, autoCapApplies {
@@ -62,7 +62,6 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("item", item.id),
             PlayerDiagnostics.field("itemType", item.type?.rawValue),
             PlayerDiagnostics.field("requestedBitrate", effectiveBitrate),
-            // Plex has no Auto cap: its (0) bandwidth cap is never in force.
             PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)),
             PlayerDiagnostics.field(
                 "capSource", effectiveBitrate != nil ? "explicit" : (autoCapApplies ? bandwidth.capSource : "none")
@@ -184,7 +183,7 @@ extension PlayerViewModel {
             ?? PlaybackSelection.autoReencodeOverride(
                 cap: bandwidth.cap,
                 sourceWidth: source.mediaStreams?.first(where: { $0.type == "Video" })?.width,
-                transcodeReasons: source.transcodeReasons
+                reencodesVideo: source.reencodesVideo
             ) {
             diag(.playbackInfoRequest, [
                 PlayerDiagnostics.field("phase", "constrained-retry"),
@@ -210,7 +209,6 @@ extension PlayerViewModel {
             noteLoadProgress()
         }
 
-        // Plex reports no Auto cap (0): its Auto stream is uncapped (nil).
         activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)
         activeCapIsUnmeasuredDefault = autoCapApplies && effectiveBitrate == nil && !bandwidth.isMeasured
 
@@ -298,7 +296,7 @@ extension PlayerViewModel {
         }
         readingsMeasureLink = PlaybackSelection.readingsMeasureLink(
             isTranscode: mediaSource.transcodingUrl?.isEmpty == false,
-            transcodeReasons: mediaSource.transcodeReasons,
+            reencodesVideo: mediaSource.reencodesVideo,
             carriesSubtitleInStream: tracks.carriesSubtitleInStream,
             allowVideoStreamCopy: allowVideoStreamCopy
         )

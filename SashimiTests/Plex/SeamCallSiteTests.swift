@@ -214,8 +214,8 @@ final class SeamCallSiteTests: XCTestCase {
         """)
     }
 
-    private func playerCalls(capabilities: ServerCapabilities) async throws -> (PlayerViewModel, [String]) {
-        let fake = FakeMediaServerClient(kind: capabilities.adaptiveQuality ? .jellyfin : .plex, capabilities: capabilities)
+    private func playerCalls(kind: ServerKind) async throws -> (PlayerViewModel, [String]) {
+        let fake = FakeMediaServerClient(kind: kind)
         let info = try transcodingInfo()
         await fake.configure {
             $0.playbackInfo = info
@@ -227,36 +227,30 @@ final class SeamCallSiteTests: XCTestCase {
         return (viewModel, await fake.calls)
     }
 
-    /// Ruling F8: Auto on Plex sends no cap, retries nothing and never
-    /// renegotiates; Plex's decision call decides.
-    func testPlexPlaybackAutoQualitySendsNoCap() async throws {
+    /// Auto on Plex is measured and adaptive like Jellyfin's (it used to send
+    /// no cap at all, ruling F8, and stalled on weak remote links): it waits
+    /// for the probe, starts from the measured cap, takes the constrained
+    /// retry and watches for a better measurement.
+    func testPlexAutoQualityStartsFromTheMeasuredCapLikeJellyfin() async throws {
         try XCTSkipIf(PlaybackSettings.shared.maxBitrate != 0, "Settings cap set on this host")
         try XCTSkipIf(PlaybackSettings.shared.forceDirectPlay, "Force Direct Play set on this host")
 
-        // Control: the same answer on Jellyfin takes the constrained-Auto retry.
-        let (_, jellyfinCalls) = try await playerCalls(capabilities: .jellyfin)
-        XCTAssertTrue(
-            jellyfinCalls.contains { $0.hasPrefix("getPlaybackInfo(") && !$0.contains("maxBitrate:nil") },
-            "Jellyfin re-requests a lighter, capped stream"
-        )
+        for kind in [ServerKind.jellyfin, .plex] {
+            let (viewModel, calls) = try await playerCalls(kind: kind)
+            XCTAssertTrue(
+                calls.contains { $0.hasPrefix("getPlaybackInfo(") && !$0.contains("maxBitrate:nil") },
+                "\(kind): re-requests a lighter, capped stream: \(calls)"
+            )
+            XCTAssertTrue(calls.contains("waitForBandwidthMeasurement"), "\(kind)")
+            XCTAssertNotNil(viewModel.activeBitrateCap, "\(kind): the stream runs under a cap")
+            XCTAssertLessThanOrEqual(viewModel.activeBitrateCap ?? .max, 4_000_000, "\(kind)")
 
-        let (viewModel, calls) = try await playerCalls(capabilities: .plex)
-        let infoCalls = calls.filter { $0.hasPrefix("getPlaybackInfo(") }
-        XCTAssertFalse(infoCalls.isEmpty)
-        // (A second, identical request is the track-resolution pass, which
-        // runs on any server.)
-        XCTAssertTrue(infoCalls.allSatisfy { $0.contains("maxBitrate:nil maxWidth:nil") }, "no capped re-request: \(infoCalls)")
-        XCTAssertFalse(calls.contains("waitForBandwidthMeasurement"))
-        XCTAssertNil(viewModel.activeBitrateCap, "a Plex cap of 0 is never taken as the stream's cap")
-        XCTAssertFalse(viewModel.activeCapIsUnmeasuredDefault)
-
-        viewModel.watchForMeasuredBandwidth(generation: PlayerViewModel.PlaybackGeneration(itemID: movie, attempt: viewModel.playbackAttempt))
-        XCTAssertNil(viewModel.bandwidthUpgradeTask, "no upward renegotiation on Plex")
-        viewModel.considerSustainedUpgrade()
-        XCTAssertFalse(viewModel.adaptiveUpgradeInFlight)
-        await Task.yield()
-        let after = await (viewModel.client as? FakeMediaServerClient)?.calls ?? []
-        XCTAssertFalse(after.contains("startBandwidthMeasurementIfNeverRun"))
+            viewModel.watchForMeasuredBandwidth(
+                generation: PlayerViewModel.PlaybackGeneration(itemID: movie, attempt: viewModel.playbackAttempt)
+            )
+            XCTAssertNotNil(viewModel.bandwidthUpgradeTask, "\(kind): watches for a measurement")
+            viewModel.bandwidthUpgradeTask?.cancel()
+        }
     }
 
     // MARK: - Durable reports
