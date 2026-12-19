@@ -129,42 +129,8 @@ struct RecentlyAddedLibraryRow: View {
     }
 
     private func loadUnplayedCounts(for items: [BaseItemDto]) async {
-        var counts: [String: Int] = [:]
-
-        // Collect unique series IDs (handles both regular TV episodes and YouTube videos)
-        let seriesIds = Set(items.compactMap { item -> String? in
-            if item.type == .episode { return item.seriesId }
-            if item.type == .video { return item.seriesId }
-            if item.type == .series { return item.id }
-            return nil
-        })
-
-        // Fetch each series' unplayed count CONCURRENTLY. Serially this was up
-        // to 20 round-trips per Recently-Added row, per TV library, purely to
-        // decorate a badge -- and it re-ran on every return to Home, delaying
-        // the images the user is actually looking at.
-        let fetched = await withTaskGroup(of: (String, Int)?.self) { group in
-            for seriesId in seriesIds {
-                group.addTask {
-                    do {
-                        let series = try await SessionManager.shared.currentClient.getItem(itemId: seriesId)
-                        guard let unplayedCount = series.userData?.unplayedItemCount, unplayedCount > 0 else { return nil }
-                        return (seriesId, unplayedCount)
-                    } catch {
-                        // Ignore errors for individual series
-                        return nil
-                    }
-                }
-            }
-            var out: [String: Int] = [:]
-            for await result in group {
-                if let (seriesId, count) = result { out[seriesId] = count }
-            }
-            return out
-        }
-        counts.merge(fetched) { _, new in new }
-
-        episodeCounts = counts
+        episodeCounts = await RecentlyAddedCounts.unplayedCounts(
+            for: items, client: SessionManager.shared.currentClient)
     }
 
     /// Resolve each channel's most recently added video, so selecting a card in a
@@ -223,5 +189,45 @@ struct RecentlyAddedLibraryRow: View {
         }
 
         return Array(result.prefix(20))
+    }
+}
+
+/// The "N new" badges of a Recently Added row: each series' unwatched
+/// episode count.
+enum RecentlyAddedCounts {
+    /// Series id -> unwatched episodes, for the series among `items` (an
+    /// episode or video counts for its series). Series with none are left out.
+    static func unplayedCounts(for items: [BaseItemDto], client: any MediaLibraryClient) async -> [String: Int] {
+        // Collect unique series IDs (handles both regular TV episodes and YouTube videos)
+        let seriesIds = Set(items.compactMap { item -> String? in
+            if item.type == .episode { return item.seriesId }
+            if item.type == .video { return item.seriesId }
+            if item.type == .series { return item.id }
+            return nil
+        })
+
+        // Fetch each series' unplayed count CONCURRENTLY. Serially this was up
+        // to 20 round-trips per Recently-Added row, per TV library, purely to
+        // decorate a badge -- and it re-ran on every return to Home, delaying
+        // the images the user is actually looking at.
+        return await withTaskGroup(of: (String, Int)?.self) { group in
+            for seriesId in seriesIds {
+                group.addTask {
+                    do {
+                        let series = try await client.getItem(itemId: seriesId)
+                        guard let unplayedCount = series.userData?.unplayedItemCount, unplayedCount > 0 else { return nil }
+                        return (seriesId, unplayedCount)
+                    } catch {
+                        // Ignore errors for individual series
+                        return nil
+                    }
+                }
+            }
+            var out: [String: Int] = [:]
+            for await result in group {
+                if let (seriesId, count) = result { out[seriesId] = count }
+            }
+            return out
+        }
     }
 }

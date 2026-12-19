@@ -88,20 +88,15 @@ enum LibraryFilterOption: String, CaseIterable {
 }
 
 // MARK: - Library Detail View
-// swiftlint:disable type_body_length
-// LibraryDetailView manages grid display, pagination, filtering, sorting, and alphabet navigation
+// LibraryDetailView manages grid display, filtering, sorting, and alphabet navigation;
+// the pages themselves are LibraryGridLoader's.
 struct LibraryDetailView: View {
     let library: LibraryView_Model
 
-    @State private var items: [BaseItemDto] = []
-    @State private var isLoading = true
-    @State private var isLoadingMore = false
-    /// Bumped whenever the sort/filter changes, so a page that was already in
-    /// flight can tell it belongs to a superseded ordering.
-    @State private var loadGeneration = 0
+    /// The grid's pages (see `LibraryGridLoader`).
+    @StateObject private var grid: LibraryGridLoader
     @State private var selectedItem: BaseItemDto?
     @State private var selectedItemIsYouTube = false
-    @State private var totalCount = 0
     @State private var selectedLetter: String?
     @State private var sortOption: LibrarySortOption = .name
     @State private var sortOrder: SortOrder = .ascending
@@ -118,7 +113,19 @@ struct LibraryDetailView: View {
     /// jump to an as-yet-unloaded letter. Drives a loading overlay so the jump
     /// doesn't read as "nothing happened" during the fetch.
     @State private var isJumping = false
-    private let pageSize = 50
+
+    init(library: LibraryView_Model) {
+        self.library = library
+        _grid = StateObject(wrappedValue: LibraryGridLoader(
+            parentId: library.id,
+            includeTypes: Self.includeTypes(for: library.collectionType)
+        ))
+    }
+
+    private var items: [BaseItemDto] { grid.items }
+    private var totalCount: Int { grid.totalCount }
+    private var isLoading: Bool { grid.isLoading }
+    private var isLoadingMore: Bool { grid.isLoadingMore }
 
     // Alphabet for fast scroll
     private let alphabet = ["#"] + "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map { String($0) }
@@ -128,8 +135,13 @@ struct LibraryDetailView: View {
         library.name.lowercased().contains("youtube")
     }
 
-    private var hasMore: Bool {
-        items.count < totalCount
+    private var hasMore: Bool { grid.hasMore }
+
+    /// The current sort and filter, as every page asks for them.
+    private var query: LibraryGridLoader.Query {
+        let filter = filterParams
+        return LibraryGridLoader.Query(sortBy: sortOption.rawValue, sortOrder: sortOrder.rawValue,
+                                       isPlayed: filter.isPlayed, isFavorite: filter.isFavorite)
     }
 
     private var gridColumns: [GridItem] {
@@ -189,7 +201,7 @@ struct LibraryDetailView: View {
                                 onSelect: { option in
                                     if sortOption != option {
                                         sortOption = option
-                                        Task { await reloadWithNewSort() }
+                                        Task { await grid.reload(query) }
                                     }
                                 }
                             )
@@ -198,7 +210,7 @@ struct LibraryDetailView: View {
                                 sortOrder: sortOrder,
                                 onToggle: {
                                     sortOrder = sortOrder == .ascending ? .descending : .ascending
-                                    Task { await reloadWithNewSort() }
+                                    Task { await grid.reload(query) }
                                 }
                             )
 
@@ -208,7 +220,7 @@ struct LibraryDetailView: View {
                                 onSelect: { filter in
                                     if filterOption != filter {
                                         filterOption = filter
-                                        Task { await reloadWithNewSort() }
+                                        Task { await grid.reload(query) }
                                     }
                                 }
                             )
@@ -247,7 +259,7 @@ struct LibraryDetailView: View {
                                 actionTitle: filterOption == .all ? nil : String(localized: "Clear Filter"),
                                 action: filterOption == .all ? nil : {
                                     filterOption = .all
-                                    Task { await reloadWithNewSort() }
+                                    Task { await grid.reload(query) }
                                 }
                             )
                             .frame(maxWidth: .infinity)
@@ -262,7 +274,7 @@ struct LibraryDetailView: View {
                                         .onAppear {
                                             // Load more when approaching the end
                                             if item.id == items.last?.id && hasMore && !isLoadingMore {
-                                                Task { await loadMoreItems() }
+                                                Task { await grid.loadMoreItems(query) }
                                             }
                                         }
                                 }
@@ -347,7 +359,7 @@ struct LibraryDetailView: View {
         .ignoresSafeArea(edges: .bottom)
         .task {
             viewMode = LibraryViewModeStore.mode(for: library.id)
-            await loadItems()
+            await grid.loadItems(query)
         }
         .fullScreenCover(item: $selectedItem) { item in
             MediaDetailView(item: item, forceYouTubeStyle: selectedItemIsYouTube)
@@ -355,7 +367,7 @@ struct LibraryDetailView: View {
         .onChange(of: selectedItem) { oldValue, newValue in
             // Refresh only the item that was open, not the whole grid.
             if let dismissed = oldValue, newValue == nil {
-                Task { await refreshItem(id: dismissed.id) }
+                Task { await grid.refreshItem(id: dismissed.id) }
             }
         }
     }
@@ -388,7 +400,7 @@ struct LibraryDetailView: View {
         guard items.count < totalCount else { return }
         Task {
             isJumping = true
-            await loadAllRemainingItems()
+            await grid.loadAllRemainingItems(query)
             if let item = findItem(for: letter) {
                 focusGridItem(item, proxy: proxy)
             }
@@ -455,32 +467,6 @@ struct LibraryDetailView: View {
         }
     }
 
-    private func loadAllRemainingItems() async {
-        guard !isLoadingMore && items.count < totalCount else { return }
-        isLoadingMore = true
-        let generation = loadGeneration
-        do {
-            let includeTypes = Self.includeTypes(for: library.collectionType)
-            let filter = filterParams
-            let response = try await SessionManager.shared.currentClient.getItems(
-                parentId: library.id,
-                includeTypes: includeTypes,
-                sortBy: sortOption.rawValue,
-                sortOrder: sortOrder.rawValue,
-                limit: totalCount - items.count,
-                startIndex: items.count,
-                isPlayed: filter.isPlayed,
-                isFavorite: filter.isFavorite
-            )
-            // Sort/filter changed mid-flight -- this page is from the old ordering.
-            guard generation == loadGeneration else { return }
-            items.append(contentsOf: response.items)
-        } catch {
-            // Silent fail — alphabet jump is best-effort
-        }
-        isLoadingMore = false
-    }
-
     // Convert filter option to API parameters (nil = no filter, true/false = filter value)
     // swiftlint:disable:next discouraged_optional_boolean
     private var filterParams: (isPlayed: Bool?, isFavorite: Bool?) { // swiftlint:disable:this discouraged_optional_boolean
@@ -495,103 +481,7 @@ struct LibraryDetailView: View {
             return (nil, true)
         }
     }
-
-    private func loadItems() async {
-        guard items.isEmpty else { return }
-
-        isLoading = true
-        do {
-            let includeTypes = Self.includeTypes(for: library.collectionType)
-
-            let filter = filterParams
-            let response = try await SessionManager.shared.currentClient.getItems(
-                parentId: library.id,
-                includeTypes: includeTypes,
-                sortBy: sortOption.rawValue,
-                sortOrder: sortOrder.rawValue,
-                limit: pageSize,
-                startIndex: 0,
-                isPlayed: filter.isPlayed,
-                isFavorite: filter.isFavorite
-            )
-            items = response.items
-            totalCount = response.totalRecordCount
-        } catch is CancellationError {
-            // Ignore
-        } catch {
-            ToastManager.shared.show(String(localized: "Failed to load library items"))
-        }
-        isLoading = false
-    }
-
-    private func reloadWithNewSort() async {
-        // Invalidate any page already in flight: its startIndex was computed
-        // from the pre-reset count and against the OLD ordering, so appending
-        // it would interleave two sorts and duplicate rows.
-        loadGeneration &+= 1
-        items = []
-        totalCount = 0
-        await loadItems()
-    }
-
-    private func loadMoreItems() async {
-        guard !isLoadingMore && hasMore else { return }
-
-        isLoadingMore = true
-        let generation = loadGeneration
-        do {
-            let includeTypes = Self.includeTypes(for: library.collectionType)
-
-            let filter = filterParams
-            let response = try await SessionManager.shared.currentClient.getItems(
-                parentId: library.id,
-                includeTypes: includeTypes,
-                sortBy: sortOption.rawValue,
-                sortOrder: sortOrder.rawValue,
-                limit: pageSize,
-                startIndex: items.count,
-                isPlayed: filter.isPlayed,
-                isFavorite: filter.isFavorite
-            )
-            // Sort/filter changed while this page was in flight -- discard it.
-            guard generation == loadGeneration else { return }
-            items.append(contentsOf: response.items)
-        } catch is CancellationError {
-            // Ignore
-        } catch {
-            ToastManager.shared.show(String(localized: "Failed to load more items"))
-        }
-        isLoadingMore = false
-    }
-
-    /// Refresh the single item the user just came back from.
-    ///
-    /// This used to do what its comment said it didn't: request `limit:
-    /// items.count, startIndex: 0` -- the entire loaded grid, with
-    /// `Fields=...,MediaStreams` -- and replace the whole array. With 500 items
-    /// scrolled in, backing out of a detail view issued one request for 500 full
-    /// items and made every `BaseItemDto` a new value, so every cell re-evaluated
-    /// and every visible image reloaded. That is the most repeated interaction in
-    /// the app.
-    ///
-    /// Only watched/favourite state can have changed, and only for the item that
-    /// was open, so fetch just that one and patch it in place.
-    private func refreshItem(id: String) async {
-        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
-        do {
-            let refreshed = try await SessionManager.shared.currentClient.getItem(itemId: id)
-            // The index can move if a load landed while the detail view was up.
-            if let current = items.firstIndex(where: { $0.id == id }) {
-                items[current] = refreshed
-            } else {
-                items[index] = refreshed
-            }
-        } catch {
-            // Silent fail - non-critical refresh
-        }
-    }
 }
-// swiftlint:enable type_body_length
 
 // MARK: - Alphabet Scroll Bar
 struct AlphabetScrollBar: View {

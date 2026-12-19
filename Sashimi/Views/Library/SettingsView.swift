@@ -1055,11 +1055,7 @@ struct PlaybackSettingsView: View {
     }
 
     private var resumeLabel: String {
-        let seconds = settings.resumeThresholdSeconds
-        if seconds == 0 { return String(localized: "Always ask") }
-        if seconds >= 120 { return String(localized: "\(seconds / 60) minutes") }
-        if seconds >= 60 { return String(localized: "1 minute") }
-        return String(localized: "\(seconds) seconds")
+        ResumeThresholdSettingsView.label(for: settings.resumeThresholdSeconds)
     }
 
     private var audioLanguageLabel: String {
@@ -1216,7 +1212,7 @@ struct SettingsPickerOptionRow: View {
 struct ResumeThresholdSettingsView: View {
     @AppStorage("resumeThresholdSeconds") private var resumeThresholdSeconds = 30
 
-    let thresholdOptions = [
+    static let thresholdOptions = [
         (label: String(localized: "Always ask"), value: 0),
         (label: String(localized: "10 seconds"), value: 10),
         (label: String(localized: "30 seconds"), value: 30),
@@ -1226,6 +1222,17 @@ struct ResumeThresholdSettingsView: View {
         (label: String(localized: "10 minutes"), value: 600),
     ]
 
+    /// What the screen says the threshold does.
+    static let caption = String(localized: "Only ask to resume if watched more than this amount")
+
+    /// A threshold's name, in the picker and on the Settings row.
+    static func label(for seconds: Int) -> String {
+        if let option = thresholdOptions.first(where: { $0.value == seconds }) { return option.label }
+        if seconds >= 120 { return String(localized: "\(seconds / 60) minutes") }
+        if seconds >= 60 { return String(localized: "1 minute") }
+        return String(localized: "\(seconds) seconds")
+    }
+
     var body: some View {
         SettingsContainer {
             VStack(alignment: .leading, spacing: 16) {
@@ -1234,12 +1241,12 @@ struct ResumeThresholdSettingsView: View {
                     .foregroundStyle(SashimiTheme.textPrimary)
                     .padding(.bottom, 8)
 
-                Text("Only ask to resume if watched more than this amount")
+                Text(Self.caption)
                     .font(Typography.caption)
                     .foregroundStyle(SashimiTheme.textSecondary)
                     .padding(.bottom, 16)
 
-                ForEach(thresholdOptions, id: \.value) { option in
+                ForEach(Self.thresholdOptions, id: \.value) { option in
                     SettingsPickerOptionRow(
                         title: option.label,
                         isSelected: resumeThresholdSeconds == option.value

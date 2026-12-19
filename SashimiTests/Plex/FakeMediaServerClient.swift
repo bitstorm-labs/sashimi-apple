@@ -27,6 +27,12 @@ actor FakeMediaServerClient: MediaServerClient {
     var userId: String?
     var libraryViews: [JellyfinLibrary] = []
     var itemsResponse = ItemsResponse(items: [], totalRecordCount: 0)
+    /// Answers for `getItems` in call order, each after its delay, before
+    /// `itemsResponse`: lets a test have an older request land last.
+    var itemsScript: [(delay: Duration, response: ItemsResponse)] = []
+    /// Thrown by `getResumeItems` and `getNextUp` alone when set: the
+    /// Continue Watching row fails while the rest of Home loads.
+    var continueWatchingError: Error?
     var items: [String: BaseItemDto] = [:]
     var seasons: [BaseItemDto] = []
     var episodes: [BaseItemDto] = []
@@ -112,6 +118,11 @@ actor FakeMediaServerClient: MediaServerClient {
             "isResumable:\(Self.text(isResumable))", "personId:\(Self.text(personId))"
         ]
         try record("getItems(\(args.joined(separator: " ")))")
+        if !itemsScript.isEmpty {
+            let (delay, response) = itemsScript.removeFirst()
+            try await Task.sleep(for: delay)
+            return response
+        }
         return itemsResponse
     }
 
@@ -133,11 +144,13 @@ actor FakeMediaServerClient: MediaServerClient {
 
     func getNextUp(seriesId: String?, limit: Int) async throws -> [BaseItemDto] {
         try record("getNextUp(seriesId:\(Self.text(seriesId)) limit:\(limit))")
+        if let continueWatchingError { throw continueWatchingError }
         return nextUp
     }
 
     func getResumeItems(limit: Int) async throws -> [BaseItemDto] {
         try record("getResumeItems(limit:\(limit))")
+        if let continueWatchingError { throw continueWatchingError }
         if holdResumeUntilLatest {
             let deadline = Date().addingTimeInterval(2)
             while !latestCalled, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }

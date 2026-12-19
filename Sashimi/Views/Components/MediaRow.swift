@@ -337,16 +337,27 @@ struct MediaPosterButton: View {
     }
 
     private func toggleWatched() async {
+        await Self.setPlayed(!(item.userData?.played == true), itemId: item.id,
+                                 client: SessionManager.shared.currentClient)
+    }
+
+    /// Marks `itemId` watched or unwatched from the context menu. False when
+    /// the server refused it.
+    @MainActor
+    @discardableResult
+    static func setPlayed(_ played: Bool, itemId: String, client: any MediaLibraryClient) async -> Bool {
         do {
-            if item.userData?.played == true {
-                try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
-                ToastManager.shared.show(String(localized: "Marked as unwatched"), type: .success)
-            } else {
-                try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
+            if played {
+                try await client.markPlayed(itemId: itemId)
                 ToastManager.shared.show(String(localized: "Marked as watched"), type: .success)
+            } else {
+                try await client.markUnplayed(itemId: itemId)
+                ToastManager.shared.show(String(localized: "Marked as unwatched"), type: .success)
             }
+            return true
         } catch {
             ToastManager.shared.show(String(localized: "Failed to update watch status"))
+            return false
         }
     }
 
