@@ -39,7 +39,8 @@ final class PlaybackEdgeCaseTests: XCTestCase {
         let session = stubbedSession()
         manager.urlSession = { session }
 
-        let old = Task { await manager.loadSubtitles(request: try request("/old.vtt"), itemId: "i", subtitleIndex: 1) }
+        let oldRequest = try request("/old.vtt")
+        let old = Task { await manager.loadSubtitles(request: oldRequest, itemId: "i", subtitleIndex: 1) }
         try await waitForRequest("/old.vtt")
         let loadedNew = await manager.loadSubtitles(request: try request("/new.vtt"), itemId: "i", subtitleIndex: 2)
         _ = await old.value
@@ -58,7 +59,8 @@ final class PlaybackEdgeCaseTests: XCTestCase {
         let session = stubbedSession()
         manager.urlSession = { session }
 
-        let load = Task { await manager.loadSubtitles(request: try request("/slow.vtt"), itemId: "i", subtitleIndex: 1) }
+        let slowRequest = try request("/slow.vtt")
+        let load = Task { await manager.loadSubtitles(request: slowRequest, itemId: "i", subtitleIndex: 1) }
         try await waitForRequest("/slow.vtt")
         manager.clear()
         _ = await load.value
