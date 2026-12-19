@@ -18,6 +18,9 @@ final class JellyfinRouteStub: URLProtocol {
     nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
     /// Answers given in turn, before `routes`; the last one repeats.
     nonisolated(unsafe) static var sequences: [String: [(Int, String)]] = [:]
+    /// A status in `sequences` meaning "no response": the request fails at
+    /// the transport level (a lost answer), as `transportFailures` does.
+    static let transportFailure = 0
     /// Seconds to hold the answer to "METHOD /path", so a test can change state while a call is in flight.
     nonisolated(unsafe) static var delays: [String: TimeInterval] = [:]
     /// "METHOD /path" routes that fail at the transport level (no response).
@@ -63,6 +66,10 @@ final class JellyfinRouteStub: URLProtocol {
                 return first
             }
             return Self.routes[key] ?? (404, "")
+        }
+        if status == Self.transportFailure {
+            client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
         }
         let answer = { [self] in
             if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) {

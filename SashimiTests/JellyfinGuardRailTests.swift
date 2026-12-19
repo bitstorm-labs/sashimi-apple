@@ -90,7 +90,7 @@ final class JellyfinGuardRailTests: XCTestCase {
 
     // MARK: - Image credentials
 
-    func testImagePipelineSendsEmbyTokenForJellyfinServer() throws {
+    func testImagePipelineSendsJellyfinTokenForJellyfinServer() throws {
         // Servers saved today carry no "kind" key.
         let data = try JSONEncoder().encode([makeServer(id: "s1")])
         UserDefaults.standard.set(data, forKey: "servers")
@@ -98,11 +98,11 @@ final class JellyfinGuardRailTests: XCTestCase {
 
         let url = try XCTUnwrap(URL(string: "https://jf.example:8920/base/Items/a/Images/Primary"))
         let unscoped = SashimiImagePipeline.request(url: url)
-        XCTAssertEqual(unscoped.urlRequest?.value(forHTTPHeaderField: "X-Emby-Token"), "tok")
+        XCTAssertEqual(unscoped.urlRequest?.jellyfinImageToken, "tok")
         XCTAssertNil(unscoped.urlRequest?.value(forHTTPHeaderField: "X-Plex-Token"))
 
         let scoped = SashimiImagePipeline.request(url: url, serverID: "s1")
-        XCTAssertEqual(scoped.urlRequest?.value(forHTTPHeaderField: "X-Emby-Token"), "tok")
+        XCTAssertEqual(scoped.urlRequest?.jellyfinImageToken, "tok")
         XCTAssertNil(scoped.urlRequest?.value(forHTTPHeaderField: "X-Plex-Token"))
         XCTAssertFalse(url.absoluteString.contains("tok"), "the token never goes into the URL")
     }

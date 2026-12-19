@@ -188,14 +188,6 @@ final class ContinueWatchingHideStoreTests: XCTestCase {
         XCTAssertEqual(kept.count, ContinueWatchingHideStore.maxEntries)
         XCTAssertEqual(kept.first?.seriesId, "s1")
     }
-
-    func testRemovingASeriesReturnsWhatWasHidden() {
-        let store = ContinueWatchingHideStore(defaults: defaults)
-        store.add(entry("s", "e1"), scope: "x")
-        store.add(entry("t", "e9"), scope: "x")
-        XCTAssertEqual(store.removeSeries("s", scope: "x").map(\.episodeId), ["e1"])
-        XCTAssertEqual(store.entries(scope: "x").map(\.seriesId), ["t"])
-    }
 }
 
 // MARK: - Against a server
@@ -315,5 +307,24 @@ final class ContinueWatchingRemovalServerTests: XCTestCase {
 
         XCTAssertTrue(store.entries(scope: "http://stub.local|u1").isEmpty)
         XCTAssertTrue(RemovalStubServer.routesAsked.contains("DELETE /ContinueWatching/Hidden/e5"), "the plugin's hide is lifted too")
+    }
+
+    /// #999: the unhide failed, so the server still hides the series. The
+    /// local entry stays as the record to retry from; it used to be removed
+    /// first, leaving the show hidden everywhere with nothing to retry.
+    func testAFailedUnhideKeepsTheLocalEntryToRetry() async throws {
+        let store = ContinueWatchingHideStore(defaults: defaults)
+        let scope = "http://stub.local|u1"
+        store.add(HiddenContinueWatchingEntry(seriesId: "s", episodeId: "e5", hiddenAt: Date(), isOnServer: true), scope: scope)
+        store.add(HiddenContinueWatchingEntry(seriesId: "t", episodeId: "x1", hiddenAt: Date(), isOnServer: false), scope: scope)
+        RemovalStubServer.set("DELETE /ContinueWatching/Hidden/e5", 403)
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "t", userId: user)
+
+        await store.playbackStarted(of: try item(Entry(id: "e3", series: "s")), client: client)
+        XCTAssertEqual(store.entries(scope: scope).map(\.episodeId).sorted(), ["e5", "x1"], "kept until the server agrees")
+
+        RemovalStubServer.set("DELETE /ContinueWatching/Hidden/e5", 204)
+        await store.playbackStarted(of: try item(Entry(id: "e3", series: "s")), client: client)
+        XCTAssertEqual(store.entries(scope: scope).map(\.episodeId), ["x1"], "the next play retries and clears it")
     }
 }
