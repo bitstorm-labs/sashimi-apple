@@ -234,11 +234,12 @@ final class SeerrSession: ObservableObject {
         let client = SeerrClient(baseURL: serverURL, cookie: cookie)
         do {
             let user = try await client.currentUser()
-            signedIn(user, cookie: cookie, client: client)
+            signedIn(user, cookie: cookie, client: client, boundTo: serverURL)
         } catch SeerrError.unauthorized {
+            guard self.serverURL == serverURL else { return }
             expire()
         } catch {
-            guard let id = defaults.object(forKey: Keys.userId) as? Int else { return }
+            guard self.serverURL == serverURL, let id = defaults.object(forKey: Keys.userId) as? Int else { return }
             self.client = client
             state = .signedIn(SeerrUser(
                 id: id,
@@ -246,17 +247,6 @@ final class SeerrSession: ObservableObject {
                 permissions: defaults.object(forKey: Keys.permissions) as? Int
             ))
         }
-    }
-
-    func refreshPublicSettings() async {
-        guard let serverURL,
-              let settings = try? await SeerrClient(baseURL: serverURL, cookie: nil).publicSettings() else { return }
-        if let title = settings.applicationTitle, !title.isEmpty {
-            applicationTitle = title
-            defaults.set(title, forKey: Keys.title)
-        }
-        partialRequestsEnabled = settings.partialRequestsEnabled ?? true
-        localLoginEnabled = settings.localLogin ?? true
     }
 
     // MARK: Sign in
@@ -269,7 +259,7 @@ final class SeerrSession: ObservableObject {
         let client = SeerrClient(baseURL: serverURL, cookie: nil)
         do {
             let result = try await client.signInLocal(email: email.trimmingCharacters(in: .whitespaces), password: password)
-            signedIn(result.user, cookie: result.cookie, client: client)
+            guard signedIn(result.user, cookie: result.cookie, client: client, boundTo: serverURL) else { return }
             setSignedInWithPlex(false)
             await refreshPublicSettings()
         } catch {
@@ -364,7 +354,7 @@ final class SeerrSession: ObservableObject {
         let client = SeerrClient(baseURL: serverURL, cookie: nil)
         do {
             let result = try await client.signInWithPlex(authToken: token)
-            signedIn(result.user, cookie: result.cookie, client: client)
+            guard signedIn(result.user, cookie: result.cookie, client: client, boundTo: serverURL) else { return }
             setSignedInWithPlex(true)
             await refreshPublicSettings()
             if let observer = plexTokenObserver {
@@ -416,10 +406,17 @@ final class SeerrSession: ObservableObject {
         requestsRevision += 1
     }
 
-    private func signedIn(_ user: SeerrUser, cookie: String, client: SeerrClient) {
-        if let serverURL {
-            credentials.setCookie(cookie, forKey: Self.cookieKey(for: serverURL))
+    /// Saves a session for `address`, the server the sign-in was sent to.
+    /// The address in use can change while a sign-in awaits (the Jellyfin
+    /// server sets a new one); a session for the old address is then dropped,
+    /// never saved or shown as the new server's.
+    @discardableResult
+    private func signedIn(_ user: SeerrUser, cookie: String, client: SeerrClient, boundTo address: URL) -> Bool {
+        guard serverURL == address else {
+            logger.warning("Dropped a Seerr sign-in: the request server changed while it was in flight")
+            return false
         }
+        credentials.setCookie(cookie, forKey: Self.cookieKey(for: address))
         defaults.set(user.id, forKey: Keys.userId)
         defaults.set(user.name, forKey: Keys.userName)
         defaults.set(user.permissions, forKey: Keys.permissions)
@@ -427,6 +424,7 @@ final class SeerrSession: ObservableObject {
         errorMessage = nil
         state = .signedIn(user)
         logger.info("Signed in to Seerr")
+        return true
     }
 
     private func expire() {
@@ -459,6 +457,17 @@ final class SeerrSession: ObservableObject {
 // MARK: Server-set addresses
 
 extension SeerrSession {
+    func refreshPublicSettings() async {
+        guard let serverURL,
+              let settings = try? await SeerrClient(baseURL: serverURL, cookie: nil).publicSettings() else { return }
+        if let title = settings.applicationTitle, !title.isEmpty {
+            applicationTitle = title
+            defaults.set(title, forKey: Keys.title)
+        }
+        partialRequestsEnabled = settings.partialRequestsEnabled ?? true
+        localLoginEnabled = settings.localLogin ?? true
+    }
+
     /// Whether an address the Jellyfin server sets may be used at all. The
     /// person's Plex token or Seerr password goes to it, and the Jellyfin
     /// server may be someone else's, so plain http is accepted only when the

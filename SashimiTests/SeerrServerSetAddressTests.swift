@@ -120,7 +120,8 @@ final class SeerrServerSetAddressTests: XCTestCase {
     /// local by its own form, never one that merely resolves locally.
     func testOnlyLiteralLocalAddressesMayUsePlainHttp() throws {
         let refused = [
-            "http://2130706433", "http://0x7f000001", "http://017700000001", "http://010.0.0.1",
+            "http://2130706433", "http://0x7f000001", "http://017700000001", "http://010.0.0.1", "http://0177.0.0.1",
+            "http://192.168.01.5", "http://10.0.0.01",
             "http://user@evil.example", "http://user:pw@192.168.1.5", "http://192.168.1.5.evil.example",
             "http://192.168.1.5.local", "http://evil.example", "http://seerr", "http://localhost.evil.example",
             "http://8.8.8.8", "http://169.254.1.1", "http://172.32.0.1", "http://[2001:db8::1]", "http://[::ffff:8.8.8.8]",
@@ -137,6 +138,30 @@ final class SeerrServerSetAddressTests: XCTestCase {
         for text in accepted {
             XCTAssertTrue(SeerrSession.acceptsServerSetAddress(try XCTUnwrap(URL(string: text))), text)
         }
+    }
+
+    /// The server sets a new address while a sign-in is in flight: the
+    /// session that comes back belongs to the old address and is dropped, not
+    /// saved as the new one's.
+    func testASignInThatLandsAfterTheAddressChangedIsDropped() async throws {
+        stubSignIns()
+        SeerrStubServer.delays["POST /api/v1/auth/local"] = 0.3
+        let session = session()
+        await session.setServerManagedAddress(SeerrFixtures.server)
+        session.confirmServerAddress(SeerrFixtures.server)
+
+        let signIn = Task { await session.signInLocal(email: "mom@example.com", password: "pw") }
+        while SeerrStubServer.requests("POST", "/api/v1/auth/local").isEmpty {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let other = try XCTUnwrap(URL(string: "https://other.example.com"))
+        await session.setServerManagedAddress(other)
+        await signIn.value
+
+        XCTAssertEqual(session.serverURL, other)
+        XCTAssertFalse(session.isActive)
+        XCTAssertNil(credentials.cookie(forKey: SeerrSession.cookieKey(for: other)), "no session saved for the new address")
+        XCTAssertNil(credentials.cookie(forKey: SeerrSession.cookieKey(for: SeerrFixtures.server)))
     }
 
     func testAnAddressTheViewerTypedNeedsNoQuestion() async {
