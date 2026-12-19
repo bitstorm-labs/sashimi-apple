@@ -4,6 +4,7 @@ import XCTest
 
 /// A downloads database that can't be opened must never stop the app from
 /// launching (it used to end in fatalError, every launch).
+@MainActor
 final class DownloadStoreLoaderTests: XCTestCase {
     private struct Broken: Error {}
 
