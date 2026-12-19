@@ -263,14 +263,18 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
 
     /// Per-host allowance lookup with legacy fallback: if the old global Bool
     /// is still set (settings object never initialized to migrate it), honor
-    /// it once and migrate it to this host so it becomes host-scoped.
+    /// it once and migrate it to this host so it becomes host-scoped -- but
+    /// only for the host of the server the old build was signed in to
+    /// (`serverURL`), the one host the flag was ever meant for. Any other
+    /// host failing trust (an artwork host, another server) gets nothing.
     static func hostAllowance(host: String, listKey: String, legacyKey: String) -> Bool {
         let defaults = UserDefaults.standard
         var hosts = (defaults.array(forKey: listKey) as? [String]) ?? []
         if hosts.contains(host) {
             return true
         }
-        if defaults.bool(forKey: legacyKey) {
+        let legacyServerHost = defaults.string(forKey: "serverURL").flatMap(URL.init(string:))?.host?.lowercased()
+        if defaults.bool(forKey: legacyKey), legacyServerHost == host.lowercased() {
             hosts.append(host)
             defaults.set(hosts, forKey: listKey)
             defaults.removeObject(forKey: legacyKey)

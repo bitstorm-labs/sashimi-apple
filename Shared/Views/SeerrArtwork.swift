@@ -91,7 +91,11 @@ struct SeerrArtwork: View {
 
 /// A YouTube trailer link from Seerr's related videos.
 enum SeerrTrailer {
+    /// Nil unless `key` looks like a YouTube video id (letters, digits, `-`
+    /// and `_`): Seerr's answer is built into the address unencoded.
     static func url(key: String) -> URL? {
+        guard (6...20).contains(key.count),
+              key.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
         #if os(tvOS)
         // The YouTube app; tvOS has no browser to fall back on.
         return URL(string: "youtube://watch/\(key)")

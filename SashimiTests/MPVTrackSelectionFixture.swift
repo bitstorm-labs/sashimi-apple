@@ -11,6 +11,14 @@ struct MPVTrackPlay {
 
     static let staticURL = URL(fileURLWithPath: "/nonexistent/sashimi-mpv-tracks.mkv")
 
+    /// The local copy the stand-in subtitle fetch "downloads" `url` to.
+    nonisolated static func localFile(for url: URL) -> URL {
+        URL(fileURLWithPath: "/nonexistent/engine-subtitles/\(url.lastPathComponent)")
+    }
+
+    /// Every request the stand-in subtitle fetch was given.
+    let subtitleFetches: SubtitleFetchLog
+
     /// Jellyfin: video 0, audio 1 (TrueHD), 2 (AC-3), 3 (commentary),
     /// external SRT 4, embedded SRT 5.
     static let jellyfinStreams = #"""
@@ -67,6 +75,11 @@ struct MPVTrackPlay {
         let vm = PlayerViewModel(client: fake)
         vm.trackMemory = PlaybackTrackMemory(defaults: UserDefaults(suiteName: "MPVTrackPlay-\(UUID())") ?? .standard)
         vm.makePlaybackEngine = { _ in engine }
+        let fetches = SubtitleFetchLog()
+        vm.fetchEngineSubtitle = { request in
+            fetches.append(request)
+            return request.url.map(localFile(for:))
+        }
         vm.mpvAvailable = true
         vm.displaySupportsDolbyVision = { false }
         before(vm)
@@ -76,7 +89,7 @@ struct MPVTrackPlay {
         // No `loadAllTracks()` here: the view model fills the menus itself
         // when the engine lists its tracks, as on the device.
         if let arrive { engine.emit(arrive) }
-        return MPVTrackPlay(vm: vm, engine: engine, fake: fake)
+        return MPVTrackPlay(vm: vm, engine: engine, fake: fake, subtitleFetches: fetches)
     }
 
     func playbackInfoCalls() async -> [String] {
@@ -116,5 +129,17 @@ extension XCTestCase {
             settings.preferredSubtitleLanguage = saved.1
             settings.preferredAudioLanguage = saved.2
         }
+    }
+}
+
+/// The subtitle requests a test's fetch was handed (any thread).
+final class SubtitleFetchLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [URLRequest] = []
+
+    var requests: [URLRequest] { lock.withLock { stored } }
+
+    func append(_ request: URLRequest) {
+        lock.withLock { stored.append(request) }
     }
 }

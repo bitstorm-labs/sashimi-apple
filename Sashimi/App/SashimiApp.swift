@@ -164,7 +164,7 @@ struct ContentView: View {
     @MainActor
     private func handleDeepLink(_ url: URL) {
         guard let link = DeepLink(url: url) else {
-            logger.debug("Ignoring malformed deep link: \(url.absoluteString)")
+            logger.debug("Ignoring a malformed deep link")
             return
         }
         guard sessionManager.isAuthenticated else {

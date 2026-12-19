@@ -86,6 +86,11 @@ enum PlexLiveAddresses {
 /// The pipeline therefore loads through a session carrying the *same* delegate
 /// instance as `JellyfinClient`, so there is exactly one trust policy.
 enum SashimiImagePipeline {
+    /// The loader's session delegate: `JellyfinClient`'s trust policy, and no
+    /// token header on a redirect to another server (an artwork URL may
+    /// redirect anywhere; the header would otherwise follow it).
+    static let sessionDelegate = CredentialRedirectGuard(trust: JellyfinClient.shared.certificateDelegate)
+
     static let shared: ImagePipeline = {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
@@ -97,7 +102,7 @@ enum SashimiImagePipeline {
 
         let dataLoader = JellyfinImageDataLoader(
             configuration: configuration,
-            delegate: JellyfinClient.shared.certificateDelegate
+            delegate: sessionDelegate
         )
 
         return ImagePipeline {

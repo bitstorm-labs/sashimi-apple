@@ -122,9 +122,10 @@ struct SeerrRequestUser: Decodable, Equatable, Sendable {
     /// The avatar, resolved against the Seerr server for a server path.
     func avatarURL(server: URL) -> URL? {
         guard let avatar, !avatar.isEmpty else { return nil }
-        if avatar.hasPrefix("http://") || avatar.hasPrefix("https://") { return URL(string: avatar) }
-        guard avatar.hasPrefix("/") else { return nil }
-        return URL(string: server.absoluteString + avatar)
+        if avatar.hasPrefix("http://") || avatar.hasPrefix("https://") { return RemoteImageURL.parse(avatar) }
+        guard avatar.hasPrefix("/"), !avatar.hasPrefix("//") else { return nil }
+        let base = server.absoluteString.hasSuffix("/") ? String(server.absoluteString.dropLast()) : server.absoluteString
+        return RemoteImageURL.parse(base + avatar)
     }
 }
 

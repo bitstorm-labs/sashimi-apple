@@ -154,6 +154,9 @@ final class PlayerViewModel: ObservableObject {
     var activeEngineKind: PlaybackEngineKind { engine?.kind ?? .avFoundation }
     /// Injectable for tests: builds the engine `setupPlayer` chose.
     var makePlaybackEngine: @MainActor (PlaybackEngineKind) -> (any PlaybackEngine)? = PlaybackEngineFactory.makeEngine
+    /// Injectable for tests: downloads a sideloaded subtitle for the engine
+    /// and returns the local file (`EngineSubtitleFiles`).
+    var fetchEngineSubtitle: @Sendable (URLRequest) async -> URL? = { await EngineSubtitleFiles.fetch($0) }
     /// Whether this build links libmpv (the tvOS app).
     var mpvAvailable: Bool = PlaybackEngineFactory.isMPVAvailable
     /// Injectable for tests: whether the connected display plays Dolby Vision.
@@ -170,7 +173,7 @@ final class PlayerViewModel: ObservableObject {
     /// External subtitle stream indexes added to this load's engine, in the
     /// order added: the engine numbers external tracks in that order.
     var engineAddedSubtitleStreams: [Int] = []
-    /// The URL each of those was added with (mpv's `external-filename`).
+    /// The local file each of those was added with (mpv's `external-filename`).
     var engineAddedSubtitleURLs: [String: Int] = [:]
     /// The engine's last reported audio and subtitle track ids and subtitle
     /// count, so menu ticks follow only a change.

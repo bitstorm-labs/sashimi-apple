@@ -20,13 +20,26 @@ struct DeepLink: Equatable {
             return nil
         }
 
-        // First real path component is the Jellyfin item id
-        guard let itemId = url.pathComponents.first(where: { $0 != "/" }), !itemId.isEmpty else {
+        // First real path component is the item id. Any app or web page can
+        // open the scheme, so only an id shaped like a real one is accepted,
+        // before any request is made with it.
+        guard let itemId = url.pathComponents.first(where: { $0 != "/" }), Self.isItemId(itemId) else {
             return nil
         }
 
         self.action = action
         self.itemId = itemId
+    }
+
+    /// A Jellyfin item id (32 hex digits, with or without the GUID dashes) or
+    /// a Plex rating key (digits). The same rule as Roku and Android.
+    static func isItemId(_ id: String) -> Bool {
+        let hex = "0123456789abcdefABCDEF"
+        let isHex: (Substring) -> Bool = { part in part.allSatisfy { hex.contains($0) } }
+        if id.count == 32 { return isHex(Substring(id)) }
+        let groups = id.split(separator: "-", omittingEmptySubsequences: false)
+        if groups.map(\.count) == [8, 4, 4, 4, 12] { return groups.allSatisfy(isHex) }
+        return (1...12).contains(id.count) && id.allSatisfy { ("0"..."9").contains($0) }
     }
 }
 
