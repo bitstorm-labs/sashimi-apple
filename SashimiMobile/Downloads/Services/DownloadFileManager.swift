@@ -11,11 +11,11 @@ enum DownloadFileManager {
     static func itemDirectory(for itemId: String, serverID: String? = nil) -> URL {
         guard let serverID, !serverID.isEmpty else {
             // Preserve the path used by pre-multi-server downloads.
-            return downloadsRoot.appendingPathComponent(itemId, isDirectory: true)
+            return downloadsRoot.appendingPathComponent(safePathComponent(itemId), isDirectory: true)
         }
         return downloadsRoot
             .appendingPathComponent("server-\(safePathComponent(serverID))", isDirectory: true)
-            .appendingPathComponent(itemId, isDirectory: true)
+            .appendingPathComponent(safePathComponent(itemId), isDirectory: true)
     }
 
     static func subtitlesDirectory(for itemId: String, serverID: String? = nil) -> URL {
@@ -23,9 +23,30 @@ enum DownloadFileManager {
             .appendingPathComponent("subtitles", isDirectory: true)
     }
 
-    private static func safePathComponent(_ value: String) -> String {
-        value.replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "\\", with: "_")
+    private static let pathSafe = CharacterSet(charactersIn:
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+
+    /// One path component built from a string the server sent (an id, a
+    /// track's language or title). Anything but ASCII letters, digits, `-`,
+    /// `_` and `.` becomes `_`, and `.`/`..` can't survive, so no server value
+    /// can climb out of its directory or create one. Jellyfin and Plex ids are
+    /// hex or digits, so existing download folders keep their names.
+    static func safePathComponent(_ value: String) -> String {
+        let mapped = String(String.UnicodeScalarView(value.unicodeScalars.map { pathSafe.contains($0) ? $0 : "_" }))
+        if mapped.isEmpty || mapped.allSatisfy({ $0 == "." }) {
+            return String(repeating: "_", count: max(mapped.count, 1))
+        }
+        return mapped
+    }
+
+    /// A container or file extension from the server: short and alphanumeric,
+    /// else the default.
+    static func safeExtension(_ value: String?, default fallback: String = "mp4") -> String {
+        guard let value = value?.lowercased(), (1...8).contains(value.count),
+              value.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) && $0.isASCII }) else {
+            return fallback
+        }
+        return value
     }
 
     // MARK: - Directory Management
@@ -78,7 +99,7 @@ enum DownloadFileManager {
     // MARK: - File Paths
 
     static func videoPath(for itemId: String, container: String, serverID: String? = nil) -> URL {
-        let ext = container.isEmpty ? "mp4" : container
+        let ext = safeExtension(container)
         return itemDirectory(for: itemId, serverID: serverID).appendingPathComponent("video.\(ext)")
     }
 
@@ -92,7 +113,25 @@ enum DownloadFileManager {
 
     static func subtitlePath(for itemId: String, index: Int, language: String, serverID: String? = nil) -> URL {
         subtitlesDirectory(for: itemId, serverID: serverID)
-            .appendingPathComponent("\(index)_\(language).vtt")
+            .appendingPathComponent(subtitleFileName(index: index, language: language))
+    }
+
+    /// The language (or, without one, the track's title) comes from the
+    /// server, so it is made path-safe and kept short; the index alone keeps
+    /// names unique.
+    static func subtitleFileName(index: Int, language: String) -> String {
+        "\(index)_\(safePathComponent(String(language.prefix(32)))).vtt"
+    }
+
+    /// A stored subtitle file name resolved inside the item's subtitles
+    /// folder, or nil if it would land outside it. Names saved before
+    /// `subtitleFileName` may hold a `/` ("Spanish / Forced"): those still
+    /// resolve inside and keep working; a `..` that escapes does not.
+    static func storedSubtitleURL(fileName: String, itemId: String, serverID: String? = nil) -> URL? {
+        let directory = subtitlesDirectory(for: itemId, serverID: serverID).standardizedFileURL
+        let url = directory.appendingPathComponent(fileName).standardizedFileURL
+        guard url.path.hasPrefix(directory.path + "/") else { return nil }
+        return url
     }
 
     // MARK: - File Operations

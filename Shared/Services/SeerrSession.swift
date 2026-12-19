@@ -108,6 +108,8 @@ final class SeerrSession: ObservableObject {
         static let permissions = "seerr.user.permissions"
         static let title = "seerr.applicationTitle"
         static let signedInWithPlex = "seerr.signedInWithPlex"
+        /// Server-set addresses the person agreed to sign in to (lowercased).
+        static let confirmedAddresses = "seerr.confirmedServerAddresses"
     }
 
     init(defaults: UserDefaults, credentials: SeerrCredentialStore, pollInterval: Duration,
@@ -119,7 +121,9 @@ final class SeerrSession: ObservableObject {
         self.plexPinLifetime = plexPinLifetime
         self.plexAccount = plexAccount
         signedInWithPlex = defaults.bool(forKey: Keys.signedInWithPlex)
-        let managed = defaults.string(forKey: Keys.managedServer).flatMap(Self.normalizedServerURL)
+        let managed = defaults.string(forKey: Keys.managedServer)
+            .flatMap(Self.normalizedServerURL)
+            .flatMap { Self.acceptsServerSetAddress($0) ? $0 : nil }
         serverURL = managed ?? defaults.string(forKey: Keys.server).flatMap(Self.normalizedServerURL)
         isServerAddressManaged = managed != nil
         applicationTitle = defaults.string(forKey: Keys.title) ?? "Seerr"
@@ -175,7 +179,11 @@ final class SeerrSession: ObservableObject {
     /// plugin is too old). When the address in use changes, this device's
     /// session for the old one is set aside (its cookie stays, keyed by that
     /// server) and a saved session for the new one is restored.
-    func setServerManagedAddress(_ url: URL?) async {
+    func setServerManagedAddress(_ suggested: URL?) async {
+        let url = suggested.flatMap { Self.acceptsServerSetAddress($0) ? $0 : nil }
+        if suggested != nil, url == nil {
+            logger.warning("Ignored a server-set Requests address: plain http off the local network")
+        }
         if let url {
             defaults.set(url.absoluteString, forKey: Keys.managedServer)
         } else {
@@ -201,11 +209,17 @@ final class SeerrSession: ObservableObject {
     /// can change it in Requests. Nothing else changes.
     func releaseManagedAddress() {
         guard isServerAddressManaged else { return }
-        if let managed = defaults.string(forKey: Keys.managedServer) {
+        // Only an address the person agreed to (or is signed in to) becomes
+        // theirs; otherwise it would skip the question as a "typed" one.
+        let adopt = isActive || !needsAddressConfirmation
+        if adopt, let managed = defaults.string(forKey: Keys.managedServer) {
             defaults.set(managed, forKey: Keys.server)
         }
         defaults.removeObject(forKey: Keys.managedServer)
         isServerAddressManaged = false
+        if !adopt {
+            serverURL = defaults.string(forKey: Keys.server).flatMap(Self.normalizedServerURL)
+        }
     }
 
     // MARK: Launch
@@ -248,7 +262,7 @@ final class SeerrSession: ObservableObject {
     // MARK: Sign in
 
     func signInLocal(email: String, password: String) async {
-        guard let serverURL else { return }
+        guard let serverURL, !refusesUnconfirmedAddress() else { return }
         errorMessage = nil
         let previous = state
         state = .signingIn
@@ -268,7 +282,7 @@ final class SeerrSession: ObservableObject {
     /// (`strong: false`, four characters for plex.tv/link); the phone opens
     /// Plex's sign-in page with it (`strong: true`).
     func beginPlexSignIn(strong: Bool) async -> PlexPin? {
-        guard canSignIn else { return nil }
+        guard canSignIn, !refusesUnconfirmedAddress() else { return nil }
         errorMessage = nil
         do {
             let pin = try await plexClient.createPin(strong: strong)
@@ -325,7 +339,8 @@ final class SeerrSession: ObservableObject {
     /// then signed out locally): the caller falls back to the code. True once
     /// the token was tried, whatever Seerr answered.
     func signInWithSharedPlexAccount() async -> Bool {
-        guard canSignIn, let plexAccount, let token = plexAccount.token() else { return false }
+        guard canSignIn, !refusesUnconfirmedAddress(),
+              let plexAccount, let token = plexAccount.token() else { return false }
         errorMessage = nil
         await exchangePlexToken(token)
         if isActive { return true }
@@ -341,7 +356,7 @@ final class SeerrSession: ObservableObject {
     }
 
     private func exchangePlexToken(_ token: String) async {
-        guard let serverURL else {
+        guard let serverURL, !refusesUnconfirmedAddress() else {
             state = .notConfigured
             return
         }
@@ -439,4 +454,77 @@ final class SeerrSession: ObservableObject {
             defaults.removeObject(forKey: Keys.signedInWithPlex)
         }
     }
+}
+
+// MARK: Server-set addresses
+
+extension SeerrSession {
+    /// Whether an address the Jellyfin server sets may be used at all. The
+    /// person's Plex token or Seerr password goes to it, and the Jellyfin
+    /// server may be someone else's: plain http is accepted only on the local
+    /// network, where it never crosses the internet in the clear.
+    nonisolated static func acceptsServerSetAddress(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" || PlaybackSelection.isLocalServer(url)
+    }
+
+    /// A server-set address the person hasn't agreed to yet: sign-in must
+    /// show it and ask first (`confirmServerAddress`), because the Jellyfin
+    /// server, not the person, chose where their Plex token or password goes.
+    /// An address the person typed needs no question.
+    var needsAddressConfirmation: Bool {
+        guard isServerAddressManaged, let serverURL else { return false }
+        return !confirmedAddresses.contains(Self.confirmationKey(for: serverURL))
+    }
+
+    /// The person agreed to sign in to the server-set address in use; kept
+    /// per address, so a different one asks again.
+    func confirmServerAddress() {
+        guard let serverURL else { return }
+        var confirmed = confirmedAddresses
+        confirmed.insert(Self.confirmationKey(for: serverURL))
+        defaults.set(confirmed.sorted(), forKey: Keys.confirmedAddresses)
+    }
+
+    fileprivate var confirmedAddresses: Set<String> {
+        Set(defaults.stringArray(forKey: Keys.confirmedAddresses) ?? [])
+    }
+
+    fileprivate static func confirmationKey(for url: URL) -> String {
+        url.absoluteString.lowercased()
+    }
+
+    /// Every path that sends a Plex token or password checks this: the
+    /// screens ask first, so reaching it unconfirmed is a bug, never a prompt.
+    func refusesUnconfirmedAddress() -> Bool {
+        guard needsAddressConfirmation else { return false }
+        logger.warning("Refused a Seerr sign-in to an unconfirmed server-set address")
+        errorMessage = String(localized: "Confirm the request server before signing in.")
+        return true
+    }
+}
+
+/// The question Settings › Requests asks before the first sign-in to an
+/// address the Jellyfin server set (`SeerrSession.needsAddressConfirmation`).
+/// Cancel is the default answer.
+enum SeerrAddressText {
+    static func title(_ url: URL) -> String {
+        String(localized: "Sign in to \(displayHost(url))?")
+    }
+
+    static func message(_ url: URL) -> String {
+        String(localized: "Your Jellyfin server chose this request server. Signing in sends your Plex sign-in or Seerr password to \(displayHost(url)). Only continue if you trust it.")
+    }
+
+    /// Host and port, so a look-alike address on another port still shows.
+    static func displayHost(_ url: URL) -> String {
+        guard let host = url.host else { return url.absoluteString }
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
+}
+
+/// A sign-in waiting on the person's answer to `SeerrAddressText`.
+struct PendingSeerrSignIn: Identifiable {
+    let id = UUID()
+    let address: URL
+    let run: @MainActor () -> Void
 }

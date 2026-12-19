@@ -196,6 +196,15 @@ final class WatchlistStore: ObservableObject {
         return true
     }
 
+    /// The Requests sign-in's hand-off (`SeerrSession.plexTokenObserver`).
+    /// Only on a Jellyfin server this person administers: the token goes to
+    /// the server's plugin, which on someone else's server is theirs to read.
+    /// Elsewhere the Watchlist's own Connect Plex asks first. Same rule as Roku.
+    func autoLinkAfterRequestsSignIn(token: String, isAdministrator: Bool) async {
+        guard isAdministrator else { return }
+        await autoLink(token: token)
+    }
+
     /// Links the Plex account the user just signed into Requests with. Silent
     /// unless it newly links or finds a different account already linked.
     func autoLink(token: String) async {

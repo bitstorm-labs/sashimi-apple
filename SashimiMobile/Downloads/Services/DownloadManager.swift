@@ -1041,9 +1041,9 @@ final class DownloadManager: NSObject, ObservableObject {
     func offlineSubtitles(for itemId: String, serverID: String? = nil) -> [OfflineSubtitle] {
         guard let record = downloadStatus(for: itemId, serverID: serverID) else { return [] }
         return record.subtitles.compactMap { subtitle in
-            let url = DownloadFileManager.subtitlesDirectory(for: itemId, serverID: record.serverID)
-                .appendingPathComponent(subtitle.fileName)
-            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            guard let url = DownloadFileManager.storedSubtitleURL(
+                fileName: subtitle.fileName, itemId: itemId, serverID: record.serverID),
+                  FileManager.default.fileExists(atPath: url.path) else { return nil }
             return OfflineSubtitle(
                 index: subtitle.subtitleIndex,
                 language: subtitle.language,
@@ -1463,7 +1463,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 continue
             }
 
-            let fileName = "\(index)_\(language).vtt"
+            let fileName = DownloadFileManager.subtitleFileName(index: index, language: language)
             let destination = DownloadFileManager.subtitlePath(
                 for: itemId,
                 index: index,
@@ -1550,7 +1550,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
         didFinishDownloadingTo location: URL
     ) {
         let taskId = downloadTask.taskIdentifier
-        let ext = downloadTask.response?.suggestedFilename?.components(separatedBy: ".").last ?? "mp4"
+        // The server names the file: only a plain extension is taken from it.
+        let ext = DownloadFileManager.safeExtension(
+            (downloadTask.response?.suggestedFilename).map { ($0 as NSString).pathExtension })
 
         // MUST move file synchronously — temp file at `location` is deleted when this callback returns
         let itemId: String? = UserDefaults.standard.dictionary(forKey: Self.taskMapKey)?[String(taskId)] as? String

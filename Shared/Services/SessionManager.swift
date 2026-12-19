@@ -325,6 +325,8 @@ final class SessionManager: ObservableObject {
     /// The teardown the last `logout` started; tests await it so it can't
     /// land in the next test.
     private(set) var pendingTeardown: Task<Void, Never>?
+    /// The last server-side sign-out (`revokeServerSession`); tests await it.
+    private(set) var lastSessionRevocation: Task<Void, Never>?
 
     // MARK: Plex
 
@@ -1094,6 +1096,7 @@ final class SessionManager: ObservableObject {
     func removeServer(id: String) async {
         guard let idx = servers.firstIndex(where: { $0.id == id }) else { return }
         let removedDefault = defaultServerId == id
+        revokeServerSession(id)
         KeychainHelper.delete(forKey: tokenKey(id))
         servers.remove(at: idx)
         forgetPlexServerState(id)
@@ -1169,6 +1172,17 @@ final class SessionManager: ObservableObject {
         pendingTeardown = Task { await teardownSession(reason: reason) }
     }
 
+    /// Ends a Jellyfin server's session on the server before its token is
+    /// forgotten here, so "Sign Out" or "Remove" really ends it: the token
+    /// stops working and the device leaves the server's Devices list. Runs on
+    /// its own (best effort, short timeout); nothing waits on it. A Plex token
+    /// is the person's plex.tv account token, shared with their other servers,
+    /// so it is not revoked.
+    private func revokeServerSession(_ serverID: String) {
+        guard let client = makeClient(for: serverID) else { return }
+        lastSessionRevocation = Task { await client.revokeSession() }
+    }
+
     /// Signed out: nothing of the last account's Watchlist or Wrapped stays on screen or in memory.
     private func forgetSessionStores() {
         WatchlistStore.shared.reset()
@@ -1187,6 +1201,7 @@ final class SessionManager: ObservableObject {
                 // That behaviour is right for "remove this server" in Settings,
                 // but signing out should sign out, not hop to another account.
                 if let idx = servers.firstIndex(where: { $0.id == active }) {
+                    revokeServerSession(active)
                     KeychainHelper.delete(forKey: tokenKey(active))
                     servers.remove(at: idx)
                     forgetPlexServerState(active)
