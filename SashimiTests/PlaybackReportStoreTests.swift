@@ -121,6 +121,33 @@ final class PlaybackReportStoreTests: XCTestCase {
         XCTAssertTrue(store.reports.isEmpty)
     }
 
+    /// The last progress sample failed on a flaky link, then the stop got
+    /// through: the stale sample must not be replayed after the stop (it would
+    /// mark the title playing again and rewind the resume point).
+    func testAStopDropsTheItemsQueuedProgress() async {
+        let store = PlaybackReportStore(defaults: testDefaults)
+        let delivery = PlaybackReportDelivery(store: store)
+        let client = FakePlaybackReportingClient(failAll: true)
+        let start = Date()
+        await delivery.sendProgress(PendingPlaybackReport(
+            serverID: "server-a", itemID: "item-a", playSessionID: "session-a", kind: .progress,
+            positionTicks: 500, createdAt: start), client: client)
+        await delivery.sendProgress(PendingPlaybackReport(
+            serverID: "server-a", itemID: "item-b", playSessionID: "session-b", kind: .progress,
+            positionTicks: 700, createdAt: start), client: client)
+        XCTAssertEqual(store.reports.count, 2)
+
+        await client.setFailAll(false)
+        await delivery.sendStopped(PendingPlaybackReport(
+            serverID: "server-a", itemID: "item-a", playSessionID: "session-a", kind: .stopped,
+            positionTicks: 900, createdAt: start.addingTimeInterval(5)), client: client)
+
+        XCTAssertFalse(store.reports.contains { $0.itemID == "item-a" && $0.kind == .progress })
+        XCTAssertEqual(store.reports.filter { $0.kind == .progress }.map(\.itemID), ["item-b"], "another item's sample stays")
+        XCTAssertEqual(PlaybackReportStore(defaults: testDefaults).reports.filter { $0.kind == .progress }.map(\.itemID), ["item-b"],
+                       "and the drop is persisted")
+    }
+
     func testTwoServerSessionsUseTheirOwnInjectedClients() async {
         let store = PlaybackReportStore(defaults: testDefaults)
         let delivery = PlaybackReportDelivery(store: store)

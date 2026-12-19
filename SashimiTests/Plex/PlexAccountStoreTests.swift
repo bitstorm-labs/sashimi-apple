@@ -46,6 +46,44 @@ final class PlexAccountStoreTests: XCTestCase {
         JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, try XCTUnwrap(String(bytes: data, encoding: .utf8)))
     }
 
+    /// A Keychain that can't answer at launch (locked after a reboot) is not
+    /// a missing token: the account stays, and a later read gets the token.
+    func testALockedKeychainAtLaunchKeepsThePlexSignIn() throws {
+        final class LockedThenOpen: PlexTokenStore {
+            var locked = true
+            private(set) var writes = 0
+            func get() -> String? { locked ? nil : "t" }
+            /// -25308 is errSecInteractionNotAllowed.
+            func lookup() -> KeychainHelper.Lookup { locked ? .unavailable(-25_308) : .found("t") }
+            func set(_ token: String?) -> Bool {
+                writes += 1
+                return true
+            }
+        }
+        let account = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
+        defaults.set(try JSONEncoder().encode(account), forKey: PlexAccountStore.accountKey)
+        let tokens = LockedThenOpen()
+
+        let store = PlexAccountStore(defaults: defaults, keychain: tokens)
+
+        XCTAssertEqual(store.account?.username, "owner")
+        XCTAssertNotNil(defaults.data(forKey: PlexAccountStore.accountKey), "the saved account is not deleted")
+        XCTAssertEqual(tokens.writes, 0, "the token is not deleted")
+        tokens.locked = false
+        XCTAssertEqual(store.token(), "t")
+        XCTAssertEqual(PlexAccountStore(defaults: defaults, keychain: tokens).account?.username, "owner", "next launch too")
+    }
+
+    func testAMissingTokenStillClearsAHalfFinishedSignIn() throws {
+        let account = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
+        defaults.set(try JSONEncoder().encode(account), forKey: PlexAccountStore.accountKey)
+
+        let store = PlexAccountStore(defaults: defaults, keychain: MemoryTokenStore())
+
+        XCTAssertNil(store.account)
+        XCTAssertNil(defaults.data(forKey: PlexAccountStore.accountKey))
+    }
+
     func testAdoptSavesTokenAndAccount() async throws {
         try stubUser()
         let tokens = MemoryTokenStore()

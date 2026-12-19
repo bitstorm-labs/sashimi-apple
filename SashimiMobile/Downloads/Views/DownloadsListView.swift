@@ -59,6 +59,7 @@ struct DownloadsListView: View {
                 downloadsList
             }
         }
+        .safeAreaInset(edge: .top) { DownloadStoreNotice(recovery: downloadManager.storeRecovery) }
         .background(MobileColors.background)
         .navigationTitle("Downloads")
         .navigationDestination(item: $showRoute) { route in

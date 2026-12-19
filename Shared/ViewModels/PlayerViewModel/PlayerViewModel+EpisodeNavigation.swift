@@ -43,15 +43,9 @@ extension PlayerViewModel {
         }
 
         do {
-            let response = try await navigationClient.getPlayerItems(
-                parentId: seasonId,
-                includeTypes: [.episode],
-                sortBy: "IndexNumber",
-                limit: 100
-            )
+            let episodes = try await episodes(in: seasonId)
             guard currentItem?.id == item.id else { return }
 
-            let episodes = response.items.sorted(by: episodeComesBefore)
             var previous = episodes.last {
                 guard let index = $0.indexNumber else { return false }
                 return index < currentIndex
@@ -177,23 +171,13 @@ extension PlayerViewModel {
     }
 
     private func orderedSeasons(for seriesId: String) async throws -> [BaseItemDto] {
-        let response = try await navigationClient.getPlayerItems(
-            parentId: seriesId,
-            includeTypes: [.season],
-            sortBy: "IndexNumber",
-            limit: 100
-        )
-        return response.items.sorted(by: seasonComesBefore)
+        try await navigationClient.allPlayerItems(parentId: seriesId, includeTypes: [.season], sortBy: "IndexNumber")
+            .sorted(by: seasonComesBefore)
     }
 
     private func episodes(in seasonId: String) async throws -> [BaseItemDto] {
-        let response = try await navigationClient.getPlayerItems(
-            parentId: seasonId,
-            includeTypes: [.episode],
-            sortBy: "IndexNumber",
-            limit: 100
-        )
-        return response.items.sorted(by: episodeComesBefore)
+        try await navigationClient.allPlayerItems(parentId: seasonId, includeTypes: [.episode], sortBy: "IndexNumber")
+            .sorted(by: episodeComesBefore)
     }
 
     /// After a season finale, find the first episode in the next non-empty
@@ -262,13 +246,8 @@ extension PlayerViewModel {
         guard let parentId = item.seasonId ?? item.seriesId ?? item.parentId,
               let currentIndex = item.indexNumber else { return nil }
         do {
-            let response = try await client.getItems(
-                parentId: parentId,
-                includeTypes: [.video],
-                sortBy: "IndexNumber",
-                limit: 100
-            )
-            return response.items
+            // Every page: a folder of more than 100 videos stopped advancing.
+            return try await client.allPlayerItems(parentId: parentId, includeTypes: [.video], sortBy: "IndexNumber")
                 .sorted { ($0.indexNumber ?? 0) < ($1.indexNumber ?? 0) }
                 .first { ($0.indexNumber ?? 0) > currentIndex }
         } catch {

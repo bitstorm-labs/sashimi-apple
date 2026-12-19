@@ -658,6 +658,74 @@
         }
       }
     },
+    "Your downloads list couldn't be opened this time. Restart the app to try again; nothing was deleted." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Downloadliste konnte diesmal nicht geöffnet werden. Starte die App neu, um es erneut zu versuchen; es wurde nichts gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo abrir tu lista de descargas esta vez. Reinicia la app para volver a intentarlo; no se eliminó nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre liste de téléchargements n’a pas pu être ouverte cette fois. Redémarrez l’app pour réessayer ; rien n’a été supprimé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今回はダウンロードリストを開けませんでした。アプリを再起動してもう一度お試しください。何も削除されていません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível abrir sua lista de downloads desta vez. Reinicie o app para tentar de novo; nada foi apagado."
+          }
+        }
+      }
+    },
+    "Your downloads list was damaged and has been reset. Downloaded files are still on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Downloadliste war beschädigt und wurde zurückgesetzt. Die geladenen Dateien sind noch auf diesem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu lista de descargas estaba dañada y se ha restablecido. Los archivos descargados siguen en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre liste de téléchargements était endommagée et a été réinitialisée. Les fichiers téléchargés sont toujours sur cet appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードリストが破損していたためリセットしました。ダウンロードしたファイルはこのデバイスに残っています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sua lista de downloads estava danificada e foi redefinida. Os arquivos baixados continuam neste dispositivo."
+          }
+        }
+      }
+    },
     "Your Jellyfin server chose this request server. Signing in sends your Plex sign-in or Seerr password to %@. Only continue if you trust it." : {
       "localizations" : {
         "de" : {

@@ -3,6 +3,8 @@ import Foundation
 /// Where the one Plex account token lives: the Keychain in the app, memory in tests.
 protocol PlexTokenStore: AnyObject {
     func get() -> String?
+    /// Like `get`, but says when the store couldn't answer at all.
+    func lookup() -> KeychainHelper.Lookup
     /// False when the store refused the write.
     @discardableResult func set(_ token: String?) -> Bool
 }
@@ -12,10 +14,17 @@ final class KeychainPlexTokenStore: PlexTokenStore {
 
     func get() -> String? { KeychainHelper.get(forKey: Self.key) }
 
+    func lookup() -> KeychainHelper.Lookup { KeychainHelper.lookup(forKey: Self.key) }
+
     @discardableResult func set(_ token: String?) -> Bool {
         if let token { return KeychainHelper.save(token, forKey: Self.key) }
         return KeychainHelper.delete(forKey: Self.key)
     }
+}
+
+extension PlexTokenStore {
+    /// Stores that always answer (memory) never report `.unavailable`.
+    func lookup() -> KeychainHelper.Lookup { get().map { .found($0) } ?? .notFound }
 }
 
 /// What plex.tv said about a token, so a sign-in screen can tell "no
@@ -72,15 +81,25 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
     /// A token without a readable account (or an account without a token) is
     /// a half-finished sign-in: it counts as signed out and the leftover
     /// token is removed, so "Signed in as" never disagrees with `token()`.
+    /// A Keychain that can't answer (locked after a reboot, an extension
+    /// launched early) is not "no token": the account is kept and nothing
+    /// is deleted, or one bad read signs the person out of Plex for good.
     init(defaults: UserDefaults = .standard, keychain: PlexTokenStore = KeychainPlexTokenStore()) {
         self.defaults = defaults
         self.keychain = keychain
         let saved = defaults.data(forKey: Self.accountKey).flatMap { try? JSONDecoder().decode(PlexAccount.self, from: $0) }
-        if keychain.get() != nil, let saved {
-            account = saved
-        } else {
-            if keychain.get() != nil { keychain.set(nil) }
+        switch keychain.lookup() {
+        case .found:
+            if let saved {
+                account = saved
+            } else {
+                keychain.set(nil)
+                defaults.removeObject(forKey: Self.accountKey)
+            }
+        case .notFound:
             defaults.removeObject(forKey: Self.accountKey)
+        case .unavailable:
+            account = saved
         }
     }
 

@@ -23,6 +23,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Republished with `activeDownloads` on the progress timer.
     @Published private(set) var progressDetails: [String: DownloadProgressDetail] = [:]
     @Published var stateVersion: Int = 0 // bumped on any download state change
+    /// How the downloads list opened this launch (`DownloadStoreLoader`);
+    /// the Downloads screen explains anything but `.none`.
+    @Published var storeRecovery: DownloadStoreLoader.Recovery = .none
     @Published var downloadSpeed: String = "" // human-readable bandwidth
 
     // swiftlint:disable:next implicitly_unwrapped_optional

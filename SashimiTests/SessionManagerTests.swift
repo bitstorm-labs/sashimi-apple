@@ -489,6 +489,44 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertTrue(sessionLogouts().first?.headers["Authorization"]?.contains("Token=\"token-signout\"") ?? false)
     }
 
+    /// Removing the active server hands over to the first remaining server
+    /// that can sign in, not to the first one in the list, whose session may
+    /// have expired. That used to sign the person out with a usable server saved.
+    @MainActor
+    func testRemovingTheActiveServerSkipsAnExpiredOneForAUsableOne() async {
+        let keys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
+                    "legacyAccessTokenServerID"]
+        let previousValues = snapshotDefaults(for: keys)
+        let previousToken = KeychainHelper.get(forKey: "accessToken")
+        defer {
+            restoreDefaults(previousValues, for: keys)
+            if let previousToken { _ = KeychainHelper.save(previousToken, forKey: "accessToken") }
+            _ = KeychainHelper.delete(forKey: "accessToken.server-usable")
+            _ = KeychainHelper.delete(forKey: "accessToken.server-removed")
+        }
+        let removed = makeServer(id: "server-removed")
+        let expired = makeServer(id: "server-expired")
+        let usable = makeServer(id: "server-usable")
+        _ = KeychainHelper.delete(forKey: "accessToken.server-expired")
+        _ = KeychainHelper.save("token-removed", forKey: "accessToken.server-removed")
+        _ = KeychainHelper.save("token-usable", forKey: "accessToken.server-usable")
+        JellyfinRouteStub.routes["GET /Users/user-server-usable"] = (200, #"{"Id":"user-server-usable","Name":"tester"}"#)
+        JellyfinRouteStub.routes["POST /Sessions/Logout"] = (204, "")
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: [removed, expired, usable],
+                                     initialActiveServerId: removed.id, initialDefaultServerId: removed.id)
+
+        await manager.removeServer(id: removed.id)
+        await manager.lastSessionRevocation?.value
+        await awaitBandwidthMeasurement(for: usable.url)
+        BandwidthMeasurementStore.shared.clearMeasurement(for: usable.url)
+
+        XCTAssertEqual(manager.activeServerId, usable.id)
+        XCTAssertNil(manager.logoutReason, "not a sign-out")
+        XCTAssertEqual(manager.servers.map(\.id), [expired.id, usable.id], "the expired server stays saved for re-auth")
+        // Removing it also ended its session on that server (#982), and only that one.
+        XCTAssertEqual(sessionLogouts().map(\.host), ["server-removed.example"])
+    }
+
     // MARK: - LogoutReason Tests
 
     func testLogoutReasonEnum() {

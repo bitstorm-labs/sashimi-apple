@@ -88,6 +88,38 @@ enum KeychainHelper {
         return false
     }
 
+    /// A read that tells "there is no such item" from "the Keychain could
+    /// not answer" (locked before first unlock after a reboot, interaction
+    /// not allowed in an extension). `get` folds both into nil; a caller that
+    /// cleans up on a missing item must use this, or a transient failure
+    /// deletes a real sign-in.
+    enum Lookup: Equatable {
+        case found(String)
+        case notFound
+        case unavailable(OSStatus)
+    }
+
+    static func lookup(forKey key: String) -> Lookup {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: key,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) {
+            return .found(value)
+        }
+        if let value = get(forKey: key) { return .found(value) } // the simulator's fallback store
+        if status == errSecItemNotFound { return .notFound }
+#if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement { return .notFound }
+#endif
+        return .unavailable(status)
+    }
+
     static func get(forKey key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

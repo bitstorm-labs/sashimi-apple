@@ -23,13 +23,10 @@ struct SashimiMobileApp: App {
     let modelContainer: ModelContainer
 
     init() {
-        let container: ModelContainer
-        do {
-            container = try ModelContainer(for: DownloadedItem.self, DownloadedSubtitle.self)
-        } catch {
-            fatalError("Failed to create ModelContainer: \(error)")
-        }
+        // Never a crash at launch: a store that can't open is set aside.
+        let (container, recovery) = DownloadStoreLoader.load()
         self.modelContainer = container
+        DownloadManager.shared.storeRecovery = recovery
         DownloadManager.shared.setModelContainer(container)
         KeepNextEpisodesService.shared.start()
         SashimiImagePipeline.configureCaches()

@@ -7,6 +7,23 @@ import XCTest
 
 @MainActor
 final class PlayerTransitionPathTests: XCTestCase {
+    /// A season longer than one page (dailies, anime, YouTube channels):
+    /// past the 100th episode, Previous used to land on the 100th and Next on
+    /// nothing, so the season ended early.
+    func testASeasonLongerThanOnePageNavigatesPastTheHundredthEpisode() async {
+        let episodes = (1...250).map { (number: Int) -> BaseItemDto in
+            makeItem(id: "e\(number)", type: .episode, seriesId: "series", seasonId: "season-1",
+                     seasonNumber: 1, episodeNumber: number)
+        }
+        let viewModel = PlayerViewModel(navigationClient: PagingNavigationClient(itemsByParent: ["season-1": episodes]))
+        viewModel.currentItem = episodes[149]
+
+        await viewModel.refreshEpisodeNavigation()
+
+        XCTAssertEqual(viewModel.transitionState.previousEpisode?.id, "e149")
+        XCTAssertEqual(viewModel.transitionState.nextEpisode?.id, "e151")
+    }
+
     func testNavigationUsesOrderedNonAdjacentSeasonsForBothDirections() async {
         let current = makeItem(
             id: "season-3-episode-1",
@@ -749,6 +766,27 @@ private actor FakePlayerEpisodeNavigationClient: PlayerEpisodeNavigationClient {
         if let error { throw error }
         let items = itemsByParent[parentId] ?? []
         return ItemsResponse(items: items, totalRecordCount: items.count)
+    }
+}
+
+/// Answers like a server: at most `limit` items from `startIndex`, with the
+/// full count.
+private actor PagingNavigationClient: PlayerEpisodeNavigationClient {
+    private let itemsByParent: [String: [BaseItemDto]]
+
+    init(itemsByParent: [String: [BaseItemDto]]) {
+        self.itemsByParent = itemsByParent
+    }
+
+    func getPlayerItems(parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int) async throws -> ItemsResponse {
+        try await getPlayerItems(parentId: parentId, includeTypes: includeTypes, sortBy: sortBy, limit: limit, startIndex: 0)
+    }
+
+    func getPlayerItems(
+        parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int, startIndex: Int
+    ) async throws -> ItemsResponse {
+        let all = itemsByParent[parentId] ?? []
+        return ItemsResponse(items: Array(all.dropFirst(startIndex).prefix(limit)), totalRecordCount: all.count)
     }
 }
 
