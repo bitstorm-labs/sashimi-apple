@@ -7,7 +7,12 @@ extension View {
     }
 }
 
-private struct PlexServerUnavailableAlert: ViewModifier {
+struct PlexServerUnavailableAlert: ViewModifier {
+    /// The question waits until a re-auth sheet has finished going away.
+    static func isShown(unavailable: ServerConfig?, reauthSheetIsUp: Bool) -> Bool {
+        unavailable != nil && !reauthSheetIsUp
+    }
+
     @EnvironmentObject private var sessionManager: SessionManager
 
     func body(content: Content) -> some View {
@@ -15,7 +20,10 @@ private struct PlexServerUnavailableAlert: ViewModifier {
             .alert(
                 PlexPickerText.noLongerShared(sessionManager.plexServerUnavailable?.displayName ?? String(localized: "This server")),
                 isPresented: Binding(
-                    get: { sessionManager.plexServerUnavailable != nil },
+                    get: {
+                        PlexServerUnavailableAlert.isShown(
+                            unavailable: sessionManager.plexServerUnavailable, reauthSheetIsUp: sessionManager.reauthSheetIsUp)
+                    },
                     set: { if !$0 { sessionManager.dismissPlexServerUnavailable() } }
                 )
             ) {
