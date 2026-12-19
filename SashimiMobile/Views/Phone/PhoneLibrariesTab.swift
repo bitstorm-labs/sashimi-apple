@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct PhoneLibrariesTab: View {
-    @State private var libraries: [JellyfinLibrary] = []
+    @StateObject private var libraryViews = LibraryViewsModel()
     @ObservedObject private var seerr = SeerrSession.shared
     @ObservedObject private var sessionManager = SessionManager.shared
     @ObservedObject private var watchlist = WatchlistStore.shared
@@ -60,7 +60,18 @@ struct PhoneLibrariesTab: View {
                 .listRowBackground(MobileColors.cardBackground)
             }
 
-            ForEach(libraries) { library in
+            if libraryViews.loadFailed {
+                // An unreachable server used to leave this list silently short.
+                Button {
+                    Task { await libraryViews.load() }
+                } label: {
+                    Label("Couldn't load libraries. Retry", systemImage: "arrow.clockwise")
+                        .foregroundStyle(MobileColors.warning)
+                }
+                .listRowBackground(MobileColors.cardBackground)
+            }
+
+            ForEach(libraryViews.libraries) { library in
                 NavigationLink {
                     MobileLibraryBrowseView(
                         libraryId: library.id,
@@ -78,13 +89,7 @@ struct PhoneLibrariesTab: View {
         .scrollContentBackground(.hidden)
         .background(MobileColors.background)
         .navigationTitle("Libraries")
-        .task {
-            do {
-                libraries = try await SessionManager.shared.currentClient.getLibraryViews()
-            } catch {
-                // Silently fail
-            }
-        }
+        .task { await libraryViews.load() }
     }
 
     private func iconFor(_ collectionType: String?) -> String {

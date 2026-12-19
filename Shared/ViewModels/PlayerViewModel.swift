@@ -244,10 +244,11 @@ final class PlayerViewModel: ObservableObject {
     /// Filled by `loadSeasonEpisodes()` (in `+EpisodeNavigation`, which is
     /// why the setter is not private).
     @Published var seasonEpisodes: [BaseItemDto] = []
-    /// The speed picked in the mpv Speed menu, for the rest of this player:
-    /// a rebuilt stream, a retry, a fallback or the next episode starts at it
-    /// (as a view-mode pick does). The Apple menus set AVPlayer directly and
-    /// leave it at 1, so AVPlayer's own behaviour is unchanged.
+    /// The speed picked in the mpv Speed menu or the iPhone/iPad Speed pill
+    /// (both through `setPlaybackSpeed`), for the rest of this player: a
+    /// rebuilt stream, a retry, a fallback or the next episode starts at it
+    /// (as a view-mode pick does). The Apple TV menus set AVPlayer directly
+    /// and leave it at 1.
     var sessionPlaybackSpeed: Float = 1
     /// Items that played to their end in this presentation, in order, each
     /// once. Downloads act on it (Delete after watching) once the player goes.

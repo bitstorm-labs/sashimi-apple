@@ -151,8 +151,7 @@ struct MobilePlayerPillRow: View {
             ForEach(Self.speeds, id: \.self) { speed in
                 checkButton(Self.speedName(speed), isOn: playbackSpeed == speed) {
                     playbackSpeed = speed
-                    // defaultRate keeps the speed across pause/play
-                    if let player = viewModel.player { PlaybackSpeed.apply(speed, to: player) }
+                    Self.applySpeed(speed, to: viewModel)
                 }
             }
         } label: {
@@ -163,6 +162,13 @@ struct MobilePlayerPillRow: View {
             )
         }
         .accessibilityLabel("Playback Speed")
+    }
+
+    /// A Speed pick. Through the view model, not straight onto AVPlayer: it
+    /// keeps the pick for the session, so a quality change, a retry or the
+    /// next episode starts at it rather than back at 1×.
+    static func applySpeed(_ speed: Float, to viewModel: PlayerViewModel) {
+        viewModel.setPlaybackSpeed(speed)
     }
 
     static func speedName(_ speed: Float) -> String {

@@ -72,6 +72,22 @@ enum SidebarSelection: Hashable {
         }
     }
 
+    /// The section to show once the rail changes to `railItems`. A section
+    /// that has left the rail goes Home: signed out of Seerr or no longer an
+    /// administrator on Requests or Dashboard, and as much a library or
+    /// SashimiTV hidden from Home & Side Menu while open.
+    /// Search stays: a Siri or Shortcuts search opens it even when it is
+    /// hidden from the menu. A library matches by id, so one renamed on the
+    /// server is still the same section.
+    static func kept(_ selection: SidebarSelection, railItems: [SidebarSelection]) -> SidebarSelection {
+        guard selection != .search, !railItems.contains(selection) else { return selection }
+        if let destination = selection.railDestination,
+           railItems.contains(where: { $0.railDestination == destination }) {
+            return selection
+        }
+        return .home
+    }
+
     var icon: String {
         switch self {
         case .home: return "house"
@@ -97,7 +113,7 @@ struct MainNavigationView: View {
     /// The rail is always on screen; this is whether it is expanded to
     /// icon + label over the content.
     @State private var railExpanded = false
-    @State private var libraries: [JellyfinLibrary] = []
+    @StateObject private var libraryViews = LibraryViewsModel()
     @State private var navigationResetId: Int = 0
     @ObservedObject private var sessionManager = SessionManager.shared
     @State private var showAddServer = false
@@ -163,13 +179,20 @@ struct MainNavigationView: View {
                 isExpanded: $railExpanded,
                 onSelect: select
             ) { expanded in
-                accountMenu(showsName: expanded)
+                VStack(alignment: expanded ? .leading : .center, spacing: 12) {
+                    if libraryViews.loadFailed && networkMonitor.isOnline {
+                        RailRetryLibrariesButton(showsLabel: expanded) {
+                            Task { await libraryViews.load() }
+                        }
+                    }
+                    accountMenu(showsName: expanded)
+                }
             }
         }
         // Behind the status bar, now that the content stops below it.
         .background(MobileColors.background.ignoresSafeArea())
         .task {
-            await loadLibraries()
+            await libraryViews.load()
         }
         .sheet(isPresented: $showAddServer) {
             MobileAddServerSheet()
@@ -201,8 +224,8 @@ struct MainNavigationView: View {
         .onChange(of: networkMonitor.isOnline) { _, isOnline in
             if isOnline {
                 // Launched offline, the rail has no libraries yet.
-                if libraries.isEmpty {
-                    Task { await loadLibraries() }
+                if libraryViews.libraries.isEmpty {
+                    Task { await libraryViews.load() }
                 }
             } else {
                 leaveUnavailableSection()
@@ -210,11 +233,8 @@ struct MainNavigationView: View {
         }
         .onChange(of: railItems, initial: true) { _, items in
             commandCenter.updateRailItems(items)
-            // Signed out of Seerr, or no longer an administrator, while
-            // on that page: it has left the rail, so go Home.
-            if [.requests, .dashboard].contains(selection), !items.contains(selection) {
-                selection = .home
-            }
+            let kept = SidebarSelection.kept(selection, railItems: items)
+            if kept != selection { selection = kept }
         }
         .onDisappear {
             commandCenter.updateRailItems([])
@@ -238,7 +258,7 @@ struct MainNavigationView: View {
         let available = RailOrder.mobileConditionalDestinations(
             seerr: seerr.state, canViewDashboard: sessionManager.canViewServerDashboard, hasWatchlist: RailOrder.hasWatchlist(watchlist.availability),
             hasSavedDownloads: downloadManager.hasSavedDownloads, capabilities: sessionManager.activeCapabilities)
-        return SidebarSelection.railItems(rowConfigs: homeRows.rows, libraries: libraries, hidden: sideMenu.hidden,
+        return SidebarSelection.railItems(rowConfigs: homeRows.rows, libraries: libraryViews.libraries, hidden: sideMenu.hidden,
                                           savedOrder: homeRows.sideMenuOrder, available: available, capabilities: sessionManager.activeCapabilities)
     }
 
@@ -455,14 +475,6 @@ struct MainNavigationView: View {
         let predicate = #Predicate<DownloadedItem> { $0.statusRaw == "failed" }
         let descriptor = FetchDescriptor<DownloadedItem>(predicate: predicate)
         return (try? context.fetchCount(descriptor)) ?? 0
-    }
-
-    private func loadLibraries() async {
-        do {
-            libraries = try await SessionManager.shared.currentClient.getLibraryViews()
-        } catch {
-            // Silently fail
-        }
     }
 }
 

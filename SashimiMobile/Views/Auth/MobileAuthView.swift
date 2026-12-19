@@ -232,8 +232,7 @@ struct MobileAuthView: View {
             }
 
             do {
-                // Test connection by configuring and trying to get libraries
-                await JellyfinClient.shared.configure(serverURL: url)
+                try await MobileServerCheck.verify(url)
 
                 await MainActor.run {
                     isConnecting = false
@@ -243,7 +242,8 @@ struct MobileAuthView: View {
             } catch {
                 await MainActor.run {
                     isConnecting = false
-                    errorMessage = String(localized: "Connection failed: \(error.localizedDescription)")
+                    errorMessage = SignInFailure.message(for: error)
+                        ?? String(localized: "Connection failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -286,6 +286,26 @@ struct MobileAuthView: View {
         signInTask = nil
         isConnecting = false
         errorMessage = nil
+    }
+}
+
+/// Connect's check of a typed address, before the sign-in step.
+enum MobileServerCheck {
+    struct NotJellyfin: LocalizedError {
+        var errorDescription: String? { String(localized: "That address isn't a Jellyfin server.") }
+    }
+
+    /// Pointing the client at the address can't fail, so a wrong address used
+    /// to go on to the password step and fail only at sign-in. Ask the server
+    /// itself, unauthenticated, before that step.
+    static func verify(_ url: URL, client: JellyfinClient = .shared) async throws {
+        await client.configure(serverURL: url)
+        do {
+            _ = try await client.getPublicSystemInfo()
+        } catch is DecodingError {
+            // It answered, but with a web page (a router, a captive portal).
+            throw NotJellyfin()
+        }
     }
 }
 

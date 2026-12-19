@@ -77,6 +77,8 @@ struct MobileLibraryBrowseView: View {
     @State private var searchText = ""
     /// Invalidates the in-flight load loop when sort/filter changes mid-fetch.
     @State private var loadGeneration = 0
+    /// The last load stopped on an error: nothing, or only part of the library, arrived.
+    @State private var loadFailed = false
     /// Set by the Shuffle button to present the player on a random item.
     @State private var shuffleItem: BaseItemDto?
 
@@ -135,6 +137,15 @@ struct MobileLibraryBrowseView: View {
             if isLoading && items.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 300)
+            } else if loadFailed && items.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn't Load This Library", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Check your connection to the server.")
+                } actions: {
+                    Button("Retry") { reload() }
+                }
+                .frame(maxWidth: .infinity, minHeight: 300)
             } else if displayedItems.isEmpty {
                 emptyState
             } else {
@@ -144,6 +155,10 @@ struct MobileLibraryBrowseView: View {
                         .font(MobileTypography.captionSmall)
                         .foregroundStyle(MobileColors.textTertiary)
                         .padding(.horizontal, MobileSpacing.md)
+
+                    if loadFailed {
+                        partialLoadNotice
+                    }
 
                     if viewMode.isList {
                         LazyVStack(spacing: 0) {
@@ -222,6 +237,18 @@ struct MobileLibraryBrowseView: View {
             return String(localized: "\(displayedItems.count) of \(totalCount) items")
         }
         return totalCount == 1 ? String(localized: "1 item") : String(localized: "\(totalCount) items")
+    }
+
+    /// Only part of the library arrived: the count above is the full one.
+    private var partialLoadNotice: some View {
+        HStack(spacing: MobileSpacing.sm) {
+            Label("Couldn't load every item.", systemImage: "exclamationmark.triangle")
+                .font(MobileTypography.caption)
+                .foregroundStyle(MobileColors.warning)
+            Button("Retry") { reload() }
+                .font(MobileTypography.caption.weight(.semibold))
+        }
+        .padding(.horizontal, MobileSpacing.md)
     }
 
     @ViewBuilder
@@ -310,48 +337,80 @@ struct MobileLibraryBrowseView: View {
         loadGeneration += 1
         items = []
         totalCount = 0
+        loadFailed = false
         isLoading = true
         Task { await loadItems() }
     }
 
     private func loadItems() async {
         let generation = loadGeneration
-        do {
-            let response = try await SessionManager.shared.currentClient.getItems(
-                parentId: libraryId,
-                includeTypes: includeTypes,
-                sortBy: sort.rawValue,
-                sortOrder: sortAscending ? "Ascending" : "Descending",
-                limit: 100,
-                startIndex: 0,
-                isPlayed: filter.isPlayed,
-                isFavorite: filter.isFavorite
-            )
-            guard generation == loadGeneration else { return }
-            items = response.items
-            totalCount = response.totalRecordCount
-
-            // Load remaining items in background
-            while items.count < totalCount {
-                let more = try await SessionManager.shared.currentClient.getItems(
+        let client = SessionManager.shared.currentClient
+        let sortBy = sort.rawValue
+        let sortOrder = sortAscending ? "Ascending" : "Descending"
+        let filter = filter
+        let includeTypes = includeTypes
+        let outcome = await LibraryPageLoader.loadAll(
+            fetch: { startIndex in
+                try await client.getItems(
                     parentId: libraryId,
                     includeTypes: includeTypes,
-                    sortBy: sort.rawValue,
-                    sortOrder: sortAscending ? "Ascending" : "Descending",
-                    limit: 100,
-                    startIndex: items.count,
+                    sortBy: sortBy,
+                    sortOrder: sortOrder,
+                    limit: LibraryPageLoader.pageSize,
+                    startIndex: startIndex,
                     isPlayed: filter.isPlayed,
                     isFavorite: filter.isFavorite
                 )
-                guard generation == loadGeneration else { return }
-                guard !more.items.isEmpty else { break }
-                items.append(contentsOf: more.items)
+            },
+            isCurrent: { generation == loadGeneration },
+            onPage: { loaded, total in
+                items = loaded
+                totalCount = total
             }
-        } catch {
-            // Show what we have
-        }
+        )
         if generation == loadGeneration {
+            loadFailed = outcome == .failed
             isLoading = false
         }
+    }
+}
+
+/// Fetches a whole library a page at a time for the browse view, handing
+/// over what has arrived after every page so the grid fills in as it loads.
+@MainActor
+enum LibraryPageLoader {
+    enum Outcome: Equatable {
+        case finished
+        case failed
+        /// A newer load (another sort or filter) took over.
+        case superseded
+    }
+
+    static let pageSize = 100
+
+    static func loadAll(
+        fetch: (_ startIndex: Int) async throws -> ItemsResponse,
+        isCurrent: () -> Bool,
+        onPage: (_ loaded: [BaseItemDto], _ totalCount: Int) -> Void
+    ) async -> Outcome {
+        do {
+            let first = try await fetch(0)
+            guard isCurrent() else { return .superseded }
+            var loaded = first.items
+            onPage(loaded, first.totalRecordCount)
+            while loaded.count < first.totalRecordCount {
+                let more = try await fetch(loaded.count)
+                guard isCurrent() else { return .superseded }
+                guard !more.items.isEmpty else { break }
+                loaded.append(contentsOf: more.items)
+                onPage(loaded, first.totalRecordCount)
+            }
+        } catch {
+            // Keep what arrived, but say the rest didn't: a swallowed error
+            // read as "This library is empty." or a short list under the
+            // full count.
+            return isCurrent() ? .failed : .superseded
+        }
+        return .finished
     }
 }

@@ -14,6 +14,13 @@ struct GuideJump: Identifiable, Equatable {
 
     static let primeTimeHour = 18
 
+    /// Whether `chip` is the one picked (nil: Now). By kind and moment, never
+    /// by label: labels are localized, and a day's label is only its weekday.
+    static func isPicked(_ chip: GuideJump, picked: GuideJump?) -> Bool {
+        guard let picked else { return chip.kind == .now }
+        return chip.kind == picked.kind && (chip.kind == .now || chip.target == picked.target)
+    }
+
     static func chips(now: Date, calendar: Calendar = .current) -> [GuideJump] {
         var chips = [GuideJump(kind: .now, label: String(localized: "Now", comment: "guide jump chip"), target: now)]
 

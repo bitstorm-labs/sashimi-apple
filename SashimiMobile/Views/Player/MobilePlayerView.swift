@@ -281,6 +281,7 @@ struct MobilePlayerView: View {
         }
         .onChange(of: pictureInPicture.isActive) { _, active in
             viewModel.isPictureInPictureActive = active
+            if !active { pictureInPictureDidEnd() }
         }
         // The delivery chip is refreshed each time the controls come up (the
         // transcode session may register or change after playback starts).
@@ -602,6 +603,23 @@ extension MobilePlayerView {
             isPictureInPictureActive: pictureInPicture.isActive,
             isMac: MacPlatform.isMac
         ) else { return }
+        stopForLeavingTheApp()
+    }
+
+    /// Picture in Picture closed with its X while the app is in the
+    /// background: nothing will bring this player back, so it stops as
+    /// leaving the app without PiP does (a stopped report, the resume
+    /// position saved) instead of sitting paused with the session open.
+    private func pictureInPictureDidEnd() {
+        guard PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
+            restored: pictureInPicture.endedByRestore,
+            appIsInBackground: UIApplication.shared.applicationState == .background,
+            isMac: MacPlatform.isMac
+        ) else { return }
+        stopForLeavingTheApp()
+    }
+
+    private func stopForLeavingTheApp() {
         viewModel.player?.pause()
         saveOfflinePositionIfNeeded()
         viewModel.beginStop(reason: .sceneBackground)
@@ -621,52 +639,12 @@ enum PlayerBackgroundPolicy {
     static func stopsPlayback(phase: ScenePhase, isPictureInPictureActive: Bool, isMac: Bool) -> Bool {
         phase == .background && !isPictureInPictureActive && !isMac
     }
-}
 
-// MARK: - Full Screen Player Presentation
-
-struct FullScreenPlayerModifier: ViewModifier {
-    @Binding var item: BaseItemDto?
-    var serverID: String?
-    var startFromBeginning: Bool = false
-    /// Set inside a sheet (#781): a cover presented from there stays inside
-    /// the sheet (on the Mac, a small window), so the request goes to the
-    /// view that showed the sheet.
-    @Environment(\.playerHandoff) private var handoff
-
-    private var route: PlayerPresentationRoute {
-        .route(insideSheet: handoff != nil)
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .fullScreenCover(item: route == .presentHere ? $item : .constant(nil)) { mediaItem in
-                MobilePlayerView(
-                    item: mediaItem,
-                    serverID: serverID,
-                    startFromBeginning: startFromBeginning
-                )
-            }
-            .onChange(of: item?.id) { _, _ in
-                guard route == .handOffToPresenter, let mediaItem = item, let handoff else { return }
-                item = nil
-                handoff.send(PlayerRequest(item: mediaItem, serverID: serverID, startFromBeginning: startFromBeginning))
-            }
-    }
-}
-
-extension View {
-    func fullScreenPlayer(
-        item: Binding<BaseItemDto?>,
-        serverID: String? = nil,
-        startFromBeginning: Bool = false
-    ) -> some View {
-        modifier(
-            FullScreenPlayerModifier(
-                item: item,
-                serverID: serverID,
-                startFromBeginning: startFromBeginning
-            )
-        )
+    /// PiP just stopped. Only its X, with the app in the background, leaves
+    /// a player nothing will bring back. A restore can report the stop while
+    /// the app is still in the background, so it is told apart by AVKit's
+    /// restore callback, not by the app state.
+    static func stopsWhenPictureInPictureEnds(restored: Bool, appIsInBackground: Bool, isMac: Bool) -> Bool {
+        !restored && appIsInBackground && !isMac
     }
 }

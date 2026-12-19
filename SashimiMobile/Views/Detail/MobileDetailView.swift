@@ -1265,13 +1265,17 @@ struct MobileDetailView: View {
         isLoadingEpisodes = true
         if NetworkMonitor.shared.isOnline {
             do {
-                episodes = try await client.getEpisodes(seriesId: seriesId, seasonId: season.id)
+                let loaded = try await client.getEpisodes(seriesId: seriesId, seasonId: season.id)
+                // Another chip was tapped meanwhile: its own load fills the list.
+                guard SeasonEpisodesLoad.applies(loadedSeasonID: season.id, selectedSeasonID: selectedSeason?.id) else { return }
+                episodes = loaded
                 isLoadingEpisodes = false
                 return
             } catch {
                 // Fall through to offline
             }
         }
+        guard SeasonEpisodesLoad.applies(loadedSeasonID: season.id, selectedSeasonID: selectedSeason?.id) else { return }
         let downloaded = offlineEpisodes(for: seriesId)
         episodes = downloaded
             .filter { $0.seasonNumber == season.indexNumber }
@@ -1445,8 +1449,10 @@ struct MobileDetailView: View {
     }
 
     private func channelArtURL(for itemId: String) -> URL? {
-        guard NetworkMonitor.shared.isOnline else { return nil }
-        return client.syncImageURL(
+        // Not gated on NetworkMonitor, for the logo's reason above: a false
+        // "offline" at view-build time hid the art for good. Offline, the
+        // image simply comes from the cache or shows its placeholder.
+        client.syncImageURL(
             itemId: itemId,
             imageType: "Primary",
             maxWidth: ImageSizing.pixelWidth(points: 80),

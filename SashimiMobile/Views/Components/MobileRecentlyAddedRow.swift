@@ -134,8 +134,6 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
     }
 
     private func loadUnplayedCounts(for items: [BaseItemDto]) async {
-        var counts: [String: Int] = [:]
-
         let seriesIds = Set(items.compactMap { item -> String? in
             if item.type == .episode { return item.seriesId }
             if item.type == .video { return item.seriesId }
@@ -143,18 +141,9 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
             return nil
         })
 
-        for seriesId in seriesIds {
-            do {
-                let series = try await SessionManager.shared.currentClient.getItem(itemId: seriesId)
-                if let unplayedCount = series.userData?.unplayedItemCount, unplayedCount >= 1 {
-                    counts[seriesId] = unplayedCount
-                }
-            } catch {
-                // Ignore
-            }
-        }
-
-        episodeCounts = counts
+        episodeCounts = await SeriesUnplayedCounts.load(
+            seriesIds: Array(seriesIds), client: SessionManager.shared.currentClient
+        )
     }
 
     private func deduplicateBySeries(_ items: [BaseItemDto]) -> [BaseItemDto] {
@@ -195,6 +184,7 @@ struct MobileRecentlyAddedCard: View {
     @AppStorage("showQualityBadges") private var showQualityBadges = true
     @AppStorage("showReviewRatings") private var showReviewRatings = true
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
+    @ObservedObject private var overrides = ItemStateOverrides.shared
 
     private var isYouTube: Bool {
         if let name = libraryName, name.lowercased().contains("youtube") {
@@ -276,8 +266,8 @@ struct MobileRecentlyAddedCard: View {
                     .frame(width: width, height: height)
                     .clipShape(isCircular ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: MobileCornerRadius.medium)))
 
-                // Watched checkmark
-                if item.userData?.played == true {
+                // Watched checkmark, following a mark made in this session
+                if overrides.isPlayed(item) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(MobileTypography.scaled(20))
                         .symbolRenderingMode(.palette)
