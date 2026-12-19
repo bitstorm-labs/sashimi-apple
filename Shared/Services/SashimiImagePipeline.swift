@@ -175,6 +175,16 @@ enum SashimiImagePipeline {
         let legacyToken: String?
         /// Saved servers' tokens by server id.
         let tokens: [String: String]
+        /// This install's device id, for the `Authorization` header.
+        let deviceId: String?
+
+        /// The header a Jellyfin token travels in: the client's own
+        /// `Authorization: MediaBrowser … Token="…"`. Jellyfin 12 answers the
+        /// legacy `X-Emby-Token` with 401 on authorized routes; every Jellyfin
+        /// version the app supports accepts this form (all API calls use it).
+        func jellyfin(_ token: String) -> (header: String, token: String) {
+            ("Authorization", JellyfinClient.authorizationHeader(token: token, deviceId: deviceId))
+        }
     }
 
     private static let snapshotLock = NSLock()
@@ -218,21 +228,14 @@ enum SashimiImagePipeline {
             activeServerID: defaults.string(forKey: "activeServerId"),
             legacyServerURL: defaults.string(forKey: "serverURL").flatMap(URL.init(string:)),
             legacyToken: KeychainHelper.get(forKey: "accessToken"),
-            tokens: tokens
+            tokens: tokens,
+            deviceId: defaults.string(forKey: "deviceId")
         )
         snapshotLock.withLock {
             snapshotBuilds += 1
             if snapshotGeneration == generation { cachedSnapshot = built }
         }
         return built
-    }
-
-    /// The header a Jellyfin token travels in: the client's own
-    /// `Authorization: MediaBrowser … Token="…"`. Jellyfin 12 answers the
-    /// legacy `X-Emby-Token` with 401 on authorized routes; every Jellyfin
-    /// version the app supports accepts this form (all API calls use it).
-    private static func jellyfinCredential(_ token: String) -> (header: String, token: String) {
-        ("Authorization", JellyfinClient.authorizationHeader(token: token))
     }
 
     /// Resolve credentials from the URL's saved server rather than from the
@@ -250,7 +253,7 @@ enum SashimiImagePipeline {
     /// choice would be a guess (see `preferredMatch`).
     fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
         let snapshot = snapshot()
-        guard let url else { return snapshot.legacyToken.map(jellyfinCredential) }
+        guard let url else { return snapshot.legacyToken.map(snapshot.jellyfin) }
         let servers = snapshot.servers ?? []
 
         var best: (depth: Int, servers: [ServerConfig]) = (-1, [])
@@ -271,7 +274,7 @@ enum SashimiImagePipeline {
             // Once the URL identifies a saved server, fail closed if that
             // server's scoped credential is unavailable.
             return snapshot.tokens[match.id].map {
-                match.kind == .plex ? ("X-Plex-Token", $0) : jellyfinCredential($0)
+                match.kind == .plex ? ("X-Plex-Token", $0) : snapshot.jellyfin($0)
             }
         }
         return legacyCredential(for: url, snapshot: snapshot)
@@ -299,7 +302,7 @@ enum SashimiImagePipeline {
               legacy.host?.lowercased() == host,
               effectivePort(for: legacy) == effectivePort(for: url),
               let token = snapshot.legacyToken else { return nil }
-        return jellyfinCredential(token)
+        return snapshot.jellyfin(token)
     }
 
     private static func isPlexHost(_ host: String) -> Bool {
@@ -326,11 +329,11 @@ enum SashimiImagePipeline {
             // Not in the list (or no list): the rare legacy path, read directly.
             guard let host = url.host?.lowercased(), !isPlexHost(host),
                   let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
-            return jellyfinCredential(token)
+            return snapshot.jellyfin(token)
         }
         guard let token = snapshot.tokens[serverID],
               serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }
-        return server.kind == .plex ? ("X-Plex-Token", token) : jellyfinCredential(token)
+        return server.kind == .plex ? ("X-Plex-Token", token) : snapshot.jellyfin(token)
     }
 
     private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {
