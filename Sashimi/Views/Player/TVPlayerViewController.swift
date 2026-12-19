@@ -133,16 +133,12 @@ struct TVPlayerView: UIViewControllerRepresentable {
                 }
                 if wasHidden {
                     skipVC.view.isHidden = false
-                    skipVC.setGuideEnabled(true)
-                    container.setNeedsFocusUpdate()
-                    container.updateFocusIfNeeded()
+                    container.updateSkipPillFocus { $0.pillShows = true }
                 }
             } else if !wasHidden {
                 skipVC.view.isHidden = true
                 skipVC.update(segment: nil)
-                skipVC.setGuideEnabled(false)
-                container.setNeedsFocusUpdate()
-                container.updateFocusIfNeeded()
+                container.updateSkipPillFocus { $0.pillShows = false }
             }
         }
     }
@@ -231,6 +227,8 @@ struct TVPlayerView: UIViewControllerRepresentable {
 
         container.skipVC = skipVC
         container.playerVC = playerVC
+        container.wireSkipPill(model: viewModel)
+        context.coordinator.container = container
         context.coordinator.skipVC = skipVC
 
         let navigationVC = EpisodeNavigationViewController()
@@ -264,6 +262,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
         var playerVC: AVPlayerViewController?
         var hostingController: UIHostingController<PlayerContentOverlay>?
         var skipVC: SkipButtonViewController?
+        weak var container: PlayerContainerVC?
         var navigationVC: EpisodeNavigationViewController?
         var onReadyForDisplay: (Bool) -> Void = { _ in }
         var readyForDisplayObservation: NSKeyValueObservation?
@@ -296,6 +295,7 @@ struct TVPlayerView: UIViewControllerRepresentable {
                 self.controlsVisible = visible
                 self.updateOverlay()
                 self.placeSkipPill()
+                self.container?.transportBarWillChange(visible: visible)
             }, completion: nil)
         }
 
@@ -328,6 +328,18 @@ class PlayerContainerVC: UIViewController {
     var skipVC: SkipButtonViewController?
     var navigationVC: EpisodeNavigationViewController?
     weak var playerVC: AVPlayerViewController?
+    /// Whether the Skip pill or AVKit's controls have the remote (#971).
+    var skipPillFocus = SkipPillFocus()
+    /// When the remote was last pressed or touched, to tell a transport bar
+    /// the viewer asked for from the one AVKit shows by itself.
+    let remoteInputWatcher = RemoteInputWatcher(target: nil, action: nil)
+    /// Play/Pause while the pill has the remote and the bar is down.
+    var onSkipPillPlayPause: () -> Void = {}
+    /// Menu on the pill while the transport bar is up, ahead of the
+    /// presentation's own dismissal.
+    private(set) lazy var skipMenuRouter = MPVMenuPressRouter { [weak self] in
+        self?.updateSkipPillFocus { $0.handBackToControls() }
+    }
 
     /// Channel up/down while watching a station. A click on the top or bottom of
     /// the clickpad flips stations, the way a TV remote's channel buttons do.
@@ -341,11 +353,11 @@ class PlayerContainerVC: UIViewController {
     var onStationExit: () -> Void = {}
     var onStationGuide: () -> Void = {}
 
-    /// When the skip button is visible, route the focus engine to it. Otherwise
+    /// While the Skip pill has the remote, route the focus engine to it. Otherwise
     /// give focus back to the AVPlayerViewController so the user retains
     /// normal playback controls.
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
-        if let skipVC, !skipVC.view.isHidden {
+        if let skipVC, !skipVC.view.isHidden, skipPillFocus.pillOwnsFocus {
             return [skipVC.view]
         }
         if let navigationVC,
