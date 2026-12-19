@@ -24,8 +24,9 @@ struct SashimiMobileApp: App {
 
     init() {
         // Never a crash at launch: a store that can't open is set aside.
-        let container = DownloadStoreLoader.load().container
+        let (container, recovery) = DownloadStoreLoader.load()
         self.modelContainer = container
+        DownloadManager.shared.storeRecovery = recovery
         DownloadManager.shared.setModelContainer(container)
         KeepNextEpisodesService.shared.start()
         SashimiImagePipeline.configureCaches()
