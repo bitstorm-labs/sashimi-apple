@@ -51,6 +51,10 @@ struct PlayerSurface: UIViewRepresentable {
 final class PictureInPictureModel: NSObject, ObservableObject {
     @Published private(set) var isPossible = false
     @Published private(set) var isActive = false
+    /// The last PiP ended through its restore button rather than its X.
+    /// AVKit asks to restore the interface before it reports the stop, so
+    /// this is set by the time `isActive` turns false.
+    private(set) var endedByRestore = false
 
     private var controller: AVPictureInPictureController?
     private var possibleObservation: NSKeyValueObservation?
@@ -93,7 +97,10 @@ extension PictureInPictureModel: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(
         _ controller: AVPictureInPictureController
     ) {
-        MainActor.assumeIsolated { self.isActive = true }
+        MainActor.assumeIsolated {
+            self.endedByRestore = false
+            self.isActive = true
+        }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
@@ -110,11 +117,14 @@ extension PictureInPictureModel: AVPictureInPictureControllerDelegate {
     }
 
     // The player never leaves the screen while PiP runs (it is a full-screen
-    // cover that stays presented), so there is nothing to rebuild.
+    // cover that stays presented), so there is nothing to rebuild. Noted so
+    // the stop that follows is not taken for the X: the restore can report
+    // the stop before the app is back in front.
     nonisolated func pictureInPictureController(
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
+        MainActor.assumeIsolated { self.endedByRestore = true }
         completionHandler(true)
     }
 }

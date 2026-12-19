@@ -612,6 +612,7 @@ extension MobilePlayerView {
     /// position saved) instead of sitting paused with the session open.
     private func pictureInPictureDidEnd() {
         guard PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
+            restored: pictureInPicture.endedByRestore,
             appIsInBackground: UIApplication.shared.applicationState == .background,
             isMac: MacPlatform.isMac
         ) else { return }
@@ -639,9 +640,11 @@ enum PlayerBackgroundPolicy {
         phase == .background && !isPictureInPictureActive && !isMac
     }
 
-    /// PiP just stopped. Restoring it brings the app to the front first, so
-    /// only an app still in the background was closed with the X.
-    static func stopsWhenPictureInPictureEnds(appIsInBackground: Bool, isMac: Bool) -> Bool {
-        appIsInBackground && !isMac
+    /// PiP just stopped. Only its X, with the app in the background, leaves
+    /// a player nothing will bring back. A restore can report the stop while
+    /// the app is still in the background, so it is told apart by AVKit's
+    /// restore callback, not by the app state.
+    static func stopsWhenPictureInPictureEnds(restored: Bool, appIsInBackground: Bool, isMac: Bool) -> Bool {
+        !restored && appIsInBackground && !isMac
     }
 }

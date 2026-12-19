@@ -1,3 +1,4 @@
+import AVKit
 import XCTest
 @testable import SashimiMobile
 
@@ -122,16 +123,48 @@ final class MobileAuditFixesTests: XCTestCase {
     /// PiP closed with its X while the app is in the background: nothing will
     /// bring the player back, so it stops (and reports) as leaving the app does.
     func testClosingPictureInPictureInTheBackgroundStops() {
-        XCTAssertTrue(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(appIsInBackground: true, isMac: false))
+        XCTAssertTrue(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
+            restored: false, appIsInBackground: true, isMac: false))
     }
 
     /// Restoring PiP brings the app forward: the player carries on.
     func testRestoringPictureInPictureKeepsPlaying() {
-        XCTAssertFalse(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(appIsInBackground: false, isMac: false))
+        XCTAssertFalse(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
+            restored: false, appIsInBackground: false, isMac: false))
+    }
+
+    /// The restore button can report the stop before the app is in front;
+    /// that must not stop the player the viewer is bringing back.
+    func testRestoreReportedInTheBackgroundKeepsPlaying() {
+        XCTAssertFalse(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
+            restored: true, appIsInBackground: true, isMac: false))
     }
 
     func testTheMacKeepsThePlayerWhenPictureInPictureEnds() {
-        XCTAssertFalse(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(appIsInBackground: true, isMac: true))
+        XCTAssertFalse(PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
+            restored: false, appIsInBackground: true, isMac: true))
+    }
+
+    /// AVKit's restore callback marks the stop that follows as a restore;
+    /// the next PiP starts clean, so a later X is still a close.
+    func testThePictureInPictureModelTellsRestoreFromClose() throws {
+        let model = PictureInPictureModel()
+        let layer = AVPlayerLayer(player: AVPlayer())
+        guard let controller = AVPictureInPictureController(playerLayer: layer) else {
+            throw XCTSkip("Picture in Picture is not available here")
+        }
+        model.pictureInPictureControllerWillStartPictureInPicture(controller)
+        var completed = false
+        model.pictureInPictureController(
+            controller, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: { completed = $0 })
+        model.pictureInPictureControllerDidStopPictureInPicture(controller)
+        XCTAssertTrue(completed)
+        XCTAssertTrue(model.endedByRestore)
+        XCTAssertFalse(model.isActive)
+
+        model.pictureInPictureControllerWillStartPictureInPicture(controller)
+        model.pictureInPictureControllerDidStopPictureInPicture(controller)
+        XCTAssertFalse(model.endedByRestore, "Closed with the X")
     }
 
     // MARK: Offline show page
