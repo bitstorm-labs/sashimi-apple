@@ -77,6 +77,9 @@ enum DownloadStoreLoader {
         134_160, // NSMigrationManagerDestinationStoreError
         134_170  // NSEntityMigrationPolicyError
     ]
+    /// Core Data's NSDetailedErrorsKey, spelled out: newer SDKs no longer
+    /// bring CoreData's constants in with SwiftData.
+    private static let detailedErrorsKey = "NSDetailedErrors"
     /// SQLITE_CORRUPT, SQLITE_NOTADB.
     private static let unrecoverableSQLiteCodes: Set<Int> = [11, 26]
 
@@ -94,7 +97,7 @@ enum DownloadStoreLoader {
                 return .unrecoverable
             }
             if let underlying = next.userInfo[NSUnderlyingErrorKey] as? NSError { pending.append(underlying) }
-            if let detailed = next.userInfo[NSDetailedErrorsKey] as? [NSError] { pending += detailed }
+            if let detailed = next.userInfo[Self.detailedErrorsKey] as? [NSError] { pending += detailed }
         }
         return .transient
     }

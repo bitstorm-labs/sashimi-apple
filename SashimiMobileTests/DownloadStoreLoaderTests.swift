@@ -31,7 +31,7 @@ final class DownloadStoreLoaderTests: XCTestCase {
         XCTAssertEqual(DownloadStoreLoader.classify(NSError(domain: "SwiftData.SwiftDataError", code: 1,
                                                             userInfo: [NSUnderlyingErrorKey: cocoa(134_130)])), .unrecoverable)
         XCTAssertEqual(DownloadStoreLoader.classify(NSError(domain: NSCocoaErrorDomain, code: 134_060,
-                                                            userInfo: [NSDetailedErrorsKey: [cocoa(134_140)]])), .unrecoverable)
+                                                            userInfo: ["NSDetailedErrors": [cocoa(134_140)]])), .unrecoverable)
 
         XCTAssertEqual(DownloadStoreLoader.classify(cocoa(257)), .transient, "no permission: file protection before first unlock")
         XCTAssertEqual(DownloadStoreLoader.classify(cocoa(640)), .transient, "disk full")
