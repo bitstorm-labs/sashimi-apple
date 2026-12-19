@@ -96,7 +96,9 @@ final class PlayerAuditLogicTests: XCTestCase {
             preferredAudioLanguage: "en",
             subtitle: nil
         )
-        XCTAssertEqual(request, StreamTrackRequest(mediaSourceId: "source", audioStreamIndex: 2, subtitleStreamIndex: -1))
+        XCTAssertEqual(request, StreamTrackRequest(
+            mediaSourceId: "source", audioStreamIndex: 2, subtitleStreamIndex: -1, audioFromPreference: true
+        ))
     }
 
     // MARK: - #590 second pass

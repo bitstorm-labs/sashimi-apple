@@ -576,6 +576,8 @@ final class PlayerViewModel: ObservableObject {
     /// view models each loading once (SwiftUI recreating the player view).
     /// Tagging every line with the instance is what tells them apart.
     nonisolated let sessionTag = String(UUID().uuidString.prefix(8))
+    /// This view model's own handlers on the shared remote command center.
+    nonisolated let remoteCommandRegistration = RemoteCommandRegistration()
 
     /// Incremented by every path that builds a player (loadMedia,
     /// changeQuality). Two `load.begin` lines with the same `vm` and different

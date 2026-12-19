@@ -450,6 +450,40 @@
         }
       }
     },
+    "Play %@, starts automatically" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ abspielen, startet automatisch"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproducir %@, empieza automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire %@, démarre automatiquement"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を再生、自動的に開始"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reproduzir %@, começa automaticamente"
+          }
+        }
+      }
+    },
     "Range" : {
       "comment" : "Info panel: dynamic range row label (HDR10, Dolby Vision, SDR)",
       "localizations" : {
@@ -585,6 +619,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Software"
+          }
+        }
+      }
+    },
+    "Still switching. Try again in a moment." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird noch umgestellt. Versuche es gleich noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía se está cambiando. Inténtalo de nuevo en un momento."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changement en cours. Réessayez dans un instant."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まだ切り替え中です。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ainda trocando. Tente novamente em um momento."
           }
         }
       }
@@ -31051,46 +31119,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reproduzir %@"
-          }
-        }
-      }
-    },
-    "Play %@, starts in %lld seconds" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ abspielen, startet in %2$lld Sekunden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Play %1$@, starts in %2$lld seconds"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reproducir %1$@, empieza en %2$lld segundos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lire %1$@, démarre dans %2$lld secondes"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@を再生、%2$lld秒後に開始"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reproduzir %1$@, começa em %2$lld segundos"
           }
         }
       }

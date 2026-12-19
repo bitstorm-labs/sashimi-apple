@@ -12,8 +12,10 @@ extension PlexClient {
     /// The smallest file the probe reads. A file smaller than this can end
     /// inside the probe's warm-up, and a short read times the ramp, not the link.
     static let probePartMinimumBytes = 16_000_000
-    /// How many items of each section the probe looks through for one.
-    static let probeListingSize = 5
+    /// How many items of each section the probe looks through for one. Five
+    /// often held no file big enough in a library of short clips, and the
+    /// probe then found nothing at all (#998).
+    static let probeListingSize = 20
     /// The most the read asks for, the same upper bound Jellyfin's BitrateTest
     /// request sends. The probe stops at its own byte and time caps long
     /// before a fast link gets here.
@@ -26,9 +28,11 @@ extension PlexClient {
     }
 
     /// The listings that hold playable files: each movie section's movies
-    /// (`type=1`) and each show section's episodes (`type=4`), in section order.
+    /// (`type=1`) and each show section's episodes (`type=4`), in section
+    /// order, then each music section's tracks (`type=10`). Music comes last:
+    /// its files are small, so it is only read when nothing else is there.
     static func probeListings(sections: [PlexDirectory]) -> [(path: String, type: String)] {
-        sections.compactMap { section in
+        let video: [(path: String, type: String)] = sections.compactMap { section in
             guard let key = section.key, !key.isEmpty else { return nil }
             switch section.type {
             case "movie": return ("/library/sections/\(key)/all", "1")
@@ -36,6 +40,11 @@ extension PlexClient {
             default: return nil
             }
         }
+        let music: [(path: String, type: String)] = sections.compactMap { section in
+            guard let key = section.key, !key.isEmpty, section.type == "artist" else { return nil }
+            return ("/library/sections/\(key)/all", "10")
+        }
+        return video + music
     }
 
     /// The first part in `items` with a server path and at least
@@ -51,6 +60,26 @@ extension PlexClient {
             }
         }
         return nil
+    }
+
+    /// The largest part in `items` with a server path that is still big
+    /// enough to time whole (`SustainedBandwidthProbe.minimumWholeTransferBytes`).
+    /// The fallback when no file reaches `probePartMinimumBytes`: a short read
+    /// times some of the ramp, so it can only under-read the link, which is
+    /// still a measurement where the alternative was none for the session.
+    static func fallbackProbePart(in items: [PlexMetadata]) -> ProbePart? {
+        var best: ProbePart?
+        for item in items {
+            for media in item.media ?? [] {
+                for part in media.parts ?? [] {
+                    guard let key = part.key, key.hasPrefix("/"), let size = part.size,
+                          size >= SustainedBandwidthProbe.minimumWholeTransferBytes,
+                          size > (best?.size ?? 0) else { continue }
+                    best = ProbePart(key: key, size: size)
+                }
+            }
+        }
+        return best
     }
 
     /// The read's `Range`: the file's first `probeRequestBytes`, or all of a
@@ -72,14 +101,19 @@ extension PlexClient {
     /// Looks through the movie and show sections for a file to read.
     func findProbePart() async -> ProbePart? {
         guard let sections = try? await fetch("/library/sections").directories else { return nil }
+        var fallback: ProbePart?
         for listing in Self.probeListings(sections: sections) {
             guard let container = try? await fetch(
                 listing.path, query: [URLQueryItem(name: "type", value: listing.type)],
                 start: 0, size: Self.probeListingSize
             ) else { continue }
-            if let part = Self.probePart(in: container.metadata ?? []) { return part }
+            let items = container.metadata ?? []
+            if let part = Self.probePart(in: items) { return part }
+            if let smaller = Self.fallbackProbePart(in: items), smaller.size > (fallback?.size ?? 0) {
+                fallback = smaller
+            }
         }
-        return nil
+        return fallback
     }
 
     /// One timed ranged read, sized and timed like Jellyfin's probe.

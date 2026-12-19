@@ -42,8 +42,12 @@ struct ChannelPlaybackContext: Equatable {
         )
     }
 
+    /// Clamped before the conversion: `Int64(_:)` traps on NaN or a value
+    /// past its range, and the offset is whatever the server sent.
     var startPositionTicks: Int64 {
-        Int64(startPositionSeconds * 10_000_000)
+        guard startPositionSeconds.isFinite, startPositionSeconds > 0 else { return 0 }
+        // Int64.max ticks is about 29,000 years; stay well inside it.
+        return Int64(min(startPositionSeconds, 900_000_000_000) * 10_000_000)
     }
 }
 

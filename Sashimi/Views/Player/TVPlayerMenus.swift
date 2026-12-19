@@ -4,6 +4,9 @@ import SwiftUI
 extension TVPlayerView {
     // MARK: - Transport Bar Menus
 
+    /// Every action captures the view model and player weakly, never this
+    /// struct: the menus live on the controllers, and nothing that outlives
+    /// the screen may keep the AVPlayer alive (dismantleUIViewController).
     func buildMenus(includeAudio: Bool = false) -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
 
@@ -17,7 +20,8 @@ extension TVPlayerView {
             UIAction(
                 title: title,
                 state: currentRate == rate ? .on : .off
-            ) { _ in
+            ) { [weak player = self.player] _ in
+                guard let player else { return }
                 PlaybackSpeed.apply(rate, to: player)
             }
         }
@@ -35,8 +39,8 @@ extension TVPlayerView {
             UIAction(
                 title: track.displayName,
                 state: track.id == viewModel.selectedSubtitleTrackId ? .on : .off
-            ) { _ in
-                viewModel.selectSubtitleTrack(track)
+            ) { [weak viewModel = self.viewModel] _ in
+                viewModel?.selectSubtitleTrack(track)
             }
         }
         if !subtitleActions.isEmpty {
@@ -55,8 +59,8 @@ extension TVPlayerView {
                 UIAction(
                     title: quality.menuTitle,
                     state: viewModel.selectedQuality == quality ? .on : .off
-                ) { _ in
-                    Task { await viewModel.changeQuality(quality) }
+                ) { [weak viewModel = self.viewModel] _ in
+                    Task { await viewModel?.changeQuality(quality) }
                 }
             }
         }
@@ -115,8 +119,8 @@ extension TVPlayerView {
             UIAction(
                 title: track.menuLabel,
                 state: track.id == viewModel.selectedAudioTrackId ? .on : .off
-            ) { _ in
-                viewModel.selectAudioTrack(track)
+            ) { [weak viewModel = self.viewModel] _ in
+                viewModel?.selectAudioTrack(track)
             }
         }
         return UIMenu(title: String(localized: "Audio"), image: UIImage(systemName: "speaker.wave.2"), children: actions)

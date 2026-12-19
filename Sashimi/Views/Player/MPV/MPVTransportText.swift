@@ -4,9 +4,14 @@ import Foundation
 /// The strings and tick positions the mpv transport bar shows, apart from the
 /// view so they are tested. Fed from `PlayerViewModel`, never from an engine.
 enum MPVTransportText {
+    /// Far past any real runtime (over 30 years), and well inside `Int`.
+    static let maxDisplayedSeconds: Double = 1_000_000_000
+
     /// "59:12" under an hour, "1:02:03" from one. Garbage reads as "0:00".
     static func elapsed(_ seconds: Double) -> String {
-        let total = seconds.isFinite ? Int(max(seconds, 0)) : 0
+        // Clamped before the conversion: `Int(_:)` traps on a finite value
+        // past Int's range, and a server can send any duration it likes.
+        let total = seconds.isFinite ? Int(min(max(seconds, 0), maxDisplayedSeconds)) : 0
         let hours = total / 3600
         let minutes = (total % 3600) / 60
         let secs = total % 60

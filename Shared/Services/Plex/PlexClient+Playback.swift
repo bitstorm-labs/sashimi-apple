@@ -268,7 +268,10 @@ extension PlexClient {
             tracks, itemId: itemId, partId: chosen.source.id, currentStreams: chosen.streams
         )
         guard accepted else { return stored }
-        return (tracks.audioStreamIndex ?? stored.audio, tracks.subtitleStreamIndex)
+        // A Settings-language audio index was not stored (`selectTracks`),
+        // so the server's stored track is what plays.
+        let audio = tracks.audioFromPreference ? stored.audio : (tracks.audioStreamIndex ?? stored.audio)
+        return (audio, tracks.subtitleStreamIndex)
     }
 
     /// `PUT /library/parts/{id}` when the request names an audio or subtitle
@@ -285,10 +288,14 @@ extension PlexClient {
         let subtitleChoice: Int? = tracks.subtitleStreamIndex >= 0
             ? tracks.subtitleStreamIndex
             : (tracks.clearsStoredSubtitle ? 0 : nil)
-        guard tracks.audioStreamIndex != nil || subtitleChoice != nil else { return true }
+        // Plex stores the pick on the viewer's account, for every Plex app:
+        // only a track the viewer chose goes there, never one this app
+        // derived from its own language setting.
+        let audioChoice = tracks.audioFromPreference ? nil : tracks.audioStreamIndex
+        guard audioChoice != nil || subtitleChoice != nil else { return true }
         try await journalBeforeTrackPick(itemId: itemId, partId: partId, streams: currentStreams)
         var query: [(String, String)] = []
-        if let audio = tracks.audioStreamIndex { query.append(("audioStreamID", String(audio))) }
+        if let audio = audioChoice { query.append(("audioStreamID", String(audio))) }
         // Only a subtitle choice is stored: an audio-only pick leaves the
         // viewer's stored subtitle alone (0 = an explicit "none").
         if let subtitleChoice { query.append(("subtitleStreamID", String(subtitleChoice))) }

@@ -23,6 +23,12 @@ struct StreamTrackRequest: Equatable {
     /// track picks (Plex) is told "no subtitle". Without it, a request naming
     /// no subtitle leaves the server's stored subtitle pick alone.
     var clearsStoredSubtitle = false
+    /// The audio index came from the Settings language, not a pick the
+    /// viewer made. A server that stores picks per account (Plex) is not
+    /// told: storing it would overwrite the track the viewer chose for this
+    /// title in every other Plex app (#998). Jellyfin takes the index per
+    /// request either way.
+    var audioFromPreference = false
 
     /// Whether the server is being asked to put a subtitle into the stream:
     /// burned into the picture, or (Plex) a segmented WebVTT rendition.
@@ -84,9 +90,20 @@ extension PlaybackSelection {
         return firstAudioStream(in: audio, language: preferredLanguage)?.index
     }
 
+    /// A commentary or audio-description track is never the one to start
+    /// on by language alone: a file that lists it first, with no default
+    /// flag on the main mix, otherwise played the commentary. It is still
+    /// taken when it is the only stream in the language.
     private static func firstAudioStream(in audio: [MediaStream], language: String?) -> MediaStream? {
         let matches = audio.filter { languagesMatch($0.language, language) }
-        return matches.first { $0.isDefault == true } ?? matches.first
+        let main = matches.filter { !isCommentaryOrDescriptive($0) }
+        let pool = main.isEmpty ? matches : main
+        return pool.first { $0.isDefault == true } ?? pool.first
+    }
+
+    static func isCommentaryOrDescriptive(_ stream: MediaStream) -> Bool {
+        let text = [stream.title, stream.displayTitle].compactMap { $0 }.joined(separator: " ").lowercased()
+        return ["commentary", "descriptive", "audio description"].contains { text.contains($0) }
     }
 
     /// The name an audio stream carries in the player's Audio menu.
@@ -132,10 +149,14 @@ extension PlaybackSelection {
         subtitle: SubtitleIntent?,
         burnsIn: (MediaStream) -> Bool = isImageSubtitle
     ) -> StreamTrackRequest {
-        StreamTrackRequest(
+        let audioIndex = audioStreamIndex(in: streams, session: audio, preferredLanguage: preferredAudioLanguage)
+        // Only the session's pick, resolved without the Settings fallback.
+        let picked = audioStreamIndex(in: streams, session: audio, preferredLanguage: "")
+        return StreamTrackRequest(
             mediaSourceId: mediaSourceId,
-            audioStreamIndex: audioStreamIndex(in: streams, session: audio, preferredLanguage: preferredAudioLanguage),
-            subtitleStreamIndex: burnInSubtitleIndex(in: streams, session: subtitle, burnsIn: burnsIn)
+            audioStreamIndex: audioIndex,
+            subtitleStreamIndex: burnInSubtitleIndex(in: streams, session: subtitle, burnsIn: burnsIn),
+            audioFromPreference: audioIndex != nil && picked == nil
         )
     }
 

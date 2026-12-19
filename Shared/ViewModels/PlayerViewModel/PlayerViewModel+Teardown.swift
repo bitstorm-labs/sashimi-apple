@@ -136,7 +136,11 @@ extension PlayerViewModel {
                 audio: sessionAudioPreference
             )
         }
+        // Both picks, not only the subtitle: remembered above, and a view
+        // model asked to play again must start from that memory (or
+        // Settings), never from the stopped session's audio pick.
         sessionSubtitlePreference = nil
+        sessionAudioPreference = nil
         hasRestoredRememberedTracks = false
 
         if let endObserver {

@@ -120,9 +120,19 @@ extension PlayerViewModel {
     /// Join `station` where it is now. False when it is off air or its
     /// programme cannot be fetched, so channel up/down can skip past it.
     private func tune(_ station: VirtualChannel, kind: String) async -> Bool {
+        let tunedFrom = currentItem?.id
+        let attempt = playbackAttempt
+        // A rebuild of the same programme (a quality pick) is still this
+        // player; Done or another tune is not.
+        func stillTuning() -> Bool {
+            !Task.isCancelled && (playbackAttempt == attempt
+                || tunedFrom.map { isCurrentPlaybackAttempt(itemID: $0, attempt: attempt) } == true)
+        }
         guard let now = try? await jellyfinClient?.getChannelNowPlaying(channelId: station.id),
               let item = try? await client.getItem(itemId: now.itemId) else { return false }
-        guard !Task.isCancelled else { return true }
+        // True ends the search either way: a player left (Done) or replaced
+        // while the guide was asked must not be handed a new stream.
+        guard stillTuning() else { return true }
         channelContext = ChannelPlaybackContext(channelID: station.id, now: now)
         diag(.nextEpisode, [
             PlayerDiagnostics.field("item", item.id),
@@ -133,6 +143,7 @@ extension PlayerViewModel {
         // The new station's bar goes up before its stream loads: the station
         // should answer the press at once, the picture can take a moment.
         await announceStation()
+        guard stillTuning() else { return true }
         await loadMedia(item: item)
         return true
     }
@@ -250,7 +261,7 @@ extension PlayerViewModel {
     }
 
     func rollToNextChannelProgramme(attempt: Int) async {
-        guard let channel = channelContext else { return }
+        guard let channel = channelContext, let finishedID = currentItem?.id else { return }
 
         do {
             guard let next = try await nowPlayingAfterBoundary(channelID: channel.channelID) else {
@@ -265,7 +276,9 @@ extension PlayerViewModel {
             }
 
             let item = try await client.getItem(itemId: next.itemId)
-            guard !Task.isCancelled else { return }
+            // Done during the boundary wait (up to a minute) leaves nothing to
+            // roll: loading now would start a stream behind a closed player.
+            guard isCurrentPlaybackAttempt(itemID: finishedID, attempt: attempt), !Task.isCancelled else { return }
 
             channelContext = ChannelPlaybackContext(channelID: channel.channelID, now: next)
             diag(.nextEpisode, [

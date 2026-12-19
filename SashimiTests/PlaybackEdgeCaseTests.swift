@@ -78,7 +78,7 @@ final class PlaybackEdgeCaseTests: XCTestCase {
         let streams = try JSONDecoder().decode([MediaStream].self, from: Data("""
             [{"Type":"Audio","Index":1,"Language":"eng","Title":"Director's Commentary"},
              {"Type":"Audio","Index":2,"Language":"eng","Title":"English 5.1"},
-             {"Type":"Audio","Index":3,"Language":"fre","DisplayTitle":"French - Descriptive Audio"}]
+             {"Type":"Audio","Index":3,"Language":"fra","DisplayTitle":"French - Descriptive Audio"}]
             """.utf8))
         XCTAssertEqual(PlaybackSelection.audioStreamIndex(in: streams, session: nil, preferredLanguage: "en"), 2)
         XCTAssertEqual(PlaybackSelection.audioStreamIndex(in: streams, session: nil, preferredLanguage: "fr"), 3)

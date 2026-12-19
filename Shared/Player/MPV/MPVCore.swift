@@ -30,6 +30,9 @@ final class MPVCore: @unchecked Sendable {
     private var awaitingStart = false
     /// This load's `http-header-fields`, by header name, in the order set.
     private var headerFields = MPVHeaderFields()
+    /// Keeps the per-frame properties to ~10 Hz (`MPVEventThrottle`).
+    private var throttle = MPVEventThrottle()
+    private var flushScheduled = false
 
     private static let observed: [(String, mpv_format)] = [
         ("time-pos", MPV_FORMAT_DOUBLE), ("duration", MPV_FORMAT_DOUBLE), ("pause", MPV_FORMAT_FLAG),
@@ -89,6 +92,7 @@ final class MPVCore: @unchecked Sendable {
     func load(_ args: [String], headers: [String]) {
         queue.async { [self] in
             generation += 1
+            throttle.reset()
             guard handle != nil else { return }
             awaitingStart = true
             headerFields = MPVHeaderFields()
@@ -149,19 +153,42 @@ final class MPVCore: @unchecked Sendable {
 
     private func drain() {
         guard let handle else { return }
-        var events: [MPVEvent] = []
+        var decoded: [(event: MPVEvent, throttle: Bool)] = []
         while let event = mpv_wait_event(handle, 0)?.pointee, event.event_id != MPV_EVENT_NONE {
             if event.event_id == MPV_EVENT_START_FILE {
                 awaitingStart = false
                 continue
             }
             guard !awaitingStart else { continue }
-            events += decode(event)
+            decoded += decode(event)
         }
+        let events = throttle.admit(decoded, now: Self.now())
         if !events.isEmpty { onEvents?(generation, events) }
+        scheduleThrottleFlush()
     }
 
-    private func decode(_ event: mpv_event) -> [MPVEvent] {
+    /// Lets out what the throttle still holds once its window closes, so the
+    /// last position before mpv goes quiet (a pause) still arrives. On `queue`.
+    private func scheduleThrottleFlush() {
+        guard throttle.isHolding, !flushScheduled else { return }
+        flushScheduled = true
+        let delay = max(throttle.nextRelease - Self.now(), 0)
+        queue.asyncAfter(deadline: .now() + delay) { [self] in
+            flushScheduled = false
+            guard handle != nil else { return }
+            let events = throttle.flush(now: Self.now())
+            if !events.isEmpty { onEvents?(generation, events) }
+            scheduleThrottleFlush()
+        }
+    }
+
+    private static func now() -> TimeInterval {
+        TimeInterval(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
+    }
+
+    /// Property changes are throttled; the position read on purpose (a seek
+    /// landing, the first frame) and every other event pass straight through.
+    private func decode(_ event: mpv_event) -> [(event: MPVEvent, throttle: Bool)] {
         switch event.event_id {
         case MPV_EVENT_PROPERTY_CHANGE:
             guard let data = event.data else { return [] }
@@ -169,19 +196,19 @@ final class MPVCore: @unchecked Sendable {
             guard let mapped = Self.decode(property) else { return [] }
             // After a seek lands mpv may not send a new time-pos (paused), so
             // read it once the seek is over.
-            if mapped == .seeking(false) { return [mapped, .timePos(readDouble("time-pos"))] }
-            return [mapped]
+            if mapped == .seeking(false) { return [(mapped, false), (.timePos(readDouble("time-pos")), false)] }
+            return [(mapped, true)]
         case MPV_EVENT_FILE_LOADED:
             // The engine's state was reset on load, and mpv doesn't re-send a
             // property whose value matches the last one it delivered (pause,
             // or the same track list on the next episode), so read them all.
-            return [.fileLoaded] + snapshot()
+            return ([.fileLoaded] + snapshot()).map { ($0, false) }
         case MPV_EVENT_PLAYBACK_RESTART:
-            return [.playbackRestart, .timePos(readDouble("time-pos"))]
+            return [(.playbackRestart, false), (.timePos(readDouble("time-pos")), false)]
         case MPV_EVENT_END_FILE:
             guard let data = event.data else { return [] }
             let info = data.assumingMemoryBound(to: mpv_event_end_file.self).pointee
-            return Self.endFileEvent(reason: info.reason, error: info.error).map { [$0] } ?? []
+            return Self.endFileEvent(reason: info.reason, error: info.error).map { [($0, false)] } ?? []
         default:
             return []
         }

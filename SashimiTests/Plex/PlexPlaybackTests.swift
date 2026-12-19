@@ -449,6 +449,17 @@ extension PlexPlaybackTests {
         XCTAssertEqual(response.mediaSources?.first?.defaultAudioStreamIndex, 442_530)
     }
 
+    /// An audio index the app derived from its own language setting is not
+    /// a pick: Plex stores picks on the viewer's account for every Plex app,
+    /// so it is not sent, and the stream plays the track Plex has stored.
+    func testASettingsLanguageAudioIndexIsNotStoredOnTheAccount() async throws {
+        try routeMovie(decision: "decision-transcode")
+        var tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530)
+        tracks.audioFromPreference = true
+        _ = try await play(try await makeClient(), tracks: tracks)
+        XCTAssertTrue(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").isEmpty)
+    }
+
     /// Turning an in-stream subtitle off is a choice: Plex stores "none".
     func testExplicitSubtitleOffStoresNone() async throws {
         try routeMovie(decision: "decision-transcode")
