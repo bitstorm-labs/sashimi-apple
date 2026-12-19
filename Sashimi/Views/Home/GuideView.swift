@@ -19,6 +19,9 @@ struct GuideView: View {
 
     @StateObject private var viewModel = GuideViewModel(hours: 168)
     @State private var tuned: TunedChannel?
+    /// One tune at a time: a second Select during the round trips used to
+    /// start another and replace the player the first had opened.
+    @StateObject private var tuner = ChannelTuner()
     @State private var selected: GuideSelection?
 
     /// Each row's first visible programme, by channel id. Per row on purpose:
@@ -372,12 +375,21 @@ struct GuideView: View {
             return
         }
         Task {
-            guard let result = await viewModel.tuneIn(to: row.channel.id),
-                  let item = try? await JellyfinClient.shared.getItem(itemId: result.itemID) else {
+            let outcome = await tuner.tune(
+                channelID: row.channel.id,
+                resolve: { await viewModel.tuneIn(to: row.channel.id) },
+                item: { try await JellyfinClient.shared.getItem(itemId: $0) }
+            )
+            switch outcome {
+            case .tuned(let result):
+                tuned = result
+            case .offAir:
                 await viewModel.load()
-                return
+            case .failed:
+                ToastManager.shared.show(ChannelTuner.failureMessage(channelName: row.channel.name))
+            case .busy:
+                break
             }
-            tuned = TunedChannel(item: item, context: result.context)
         }
     }
 }

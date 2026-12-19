@@ -10,9 +10,14 @@ struct HomeView: View {
     /// Hands focus to Home's default through the parent's rail-drift guard;
     /// used when "Hide Wrapped" removes the focused Wrapped row.
     var onFocusHomeDefault: (() -> Void)?
+    /// A deep-linked player or detail is presented over everything, Home
+    /// included (MainTabView's `deepLinkCovering`).
+    var deepLinkCovering = false
     @StateObject private var viewModel: HomeViewModel
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var channelsViewModel = ChannelsViewModel()
+    /// One channel tune at a time; drives the tuning card's spinner.
+    @StateObject private var channelTuner = ChannelTuner()
     @StateObject private var homeSettings = HomeScreenSettings.shared
     /// Subscribed shared lists. Loaded beside Home, never ahead of it.
     @ObservedObject private var sharedLists = SharedListsStore.shared
@@ -182,9 +187,13 @@ struct HomeView: View {
                 tunedChannel = TunedChannel(item: item, context: tuned.context)
             }
             #endif
+            // Back from a detail view: reload only if Home has gone stale. A
+            // played item reloads through .playbackDidEnd and a watched mark
+            // marks Home stale (below); refreshing here as well made closing
+            // the player reload Home three times.
             .onChange(of: selectedItem) { oldValue, newValue in
                 if oldValue != nil && newValue == nil {
-                    Task { await viewModel.refresh() }
+                    Task { await viewModel.refreshIfStale() }
                 }
             }
             .onChange(of: openList) { oldValue, newValue in
@@ -194,7 +203,7 @@ struct HomeView: View {
             }
             .onChange(of: playingItem) { oldValue, newValue in
                 if oldValue != nil && newValue == nil {
-                    Task { await viewModel.refresh() }
+                    Task { await viewModel.refreshIfStale() }
                 }
             }
         }
@@ -202,7 +211,14 @@ struct HomeView: View {
             // Lists load on their own; each row appears when its list has.
             // A server without Lists (Plex) has none to load.
             if listsAllowed { Task { await sharedLists.refresh() } }
-            await viewModel.loadContent()
+            // MainTabView keeps the view model while another section is
+            // shown, so a return to Home finds its rows already loaded and
+            // only refreshes them when stale, with no loading overlay.
+            if viewModel.lastLoadedAt == nil && !viewModel.isLoading {
+                await viewModel.loadContent()
+            } else {
+                await viewModel.refreshIfStale()
+            }
             homeSettings.updateWithLibraries(viewModel.libraries)
             syncListRows()
             if !viewModel.heroItems.isEmpty { onHeroReady?() }
@@ -223,19 +239,24 @@ struct HomeView: View {
             if count > 0 { onHeroReady?() }
         }
         .onAppear {
-            // Initial load happens in .task above. Home stays in the hierarchy
-            // when another section is shown, so .task does not re-run on the
-            // way back; reload then only if what is on screen has gone stale
-            // (e.g. something was watched on another device).
+            // Loading happens in .task above, which runs again each time Home
+            // comes back: the rail's content switch rebuilds HomeView, but
+            // MainTabView keeps its view model, so the rows are still there.
             startAutoRefresh()
-            Task { await viewModel.refreshIfStale() }
             Task { await sharedLists.refresh() }
         }
         .onChange(of: scenePhase) { _, phase in
             // Back from the screensaver, sleep or another app: the 30 s timer
-            // does not run while suspended, so reload now if stale.
-            guard phase == .active, selectedItem == nil, playingItem == nil else { return }
+            // does not run while suspended, so reload now if stale -- unless
+            // something is playing or open over Home.
+            guard phase == .active, !isCovered else { return }
             Task { await viewModel.refreshIfStale() }
+        }
+        .onChange(of: isCovered) { _, covered in
+            // No timer at all while something is over Home: the tick's own
+            // guard cannot see a change in `deepLinkCovering`, which the
+            // timer's closure captured when it was scheduled.
+            if covered { stopAutoRefresh() } else { startAutoRefresh() }
         }
         .onDisappear {
             stopAutoRefresh()
@@ -261,6 +282,12 @@ struct HomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidEnd)) { _ in
             Task { await viewModel.refresh() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { _ in
+            // A watched mark: from a poster's menu on Home, reload now; from a
+            // detail view over Home, when it closes (refreshIfStale above).
+            viewModel.markStale()
+            if !isCovered { Task { await viewModel.refreshIfStale() } }
         }
         .onReceive(NotificationCenter.default.publisher(for: .sashimiChannelsDidChange)) { _ in
             Task { await channelsViewModel.load() }
@@ -311,24 +338,6 @@ struct HomeView: View {
         HeroRotation.slides(libraryItems: viewModel.heroItems, channels: channelsViewModel.cards, hidden: homeSettings.heroHidden(itemLibraryIds: viewModel.heroItemLibraryIds))
     }
 
-    /// Resolve what the channel is airing and open the player on it.
-    ///
-    /// Resolved fresh at the moment of tuning rather than reusing the card's
-    /// data: the row may have been on screen for a while, and a channel moves
-    /// on whether or not anyone is looking at it.
-    private func tuneToChannel(_ card: ChannelCard) {
-        Task {
-            guard let tuned = await channelsViewModel.tuneIn(to: card.channel) else {
-                // Went off air between rendering and pressing. Refresh so the
-                // row tells the truth rather than silently doing nothing.
-                await channelsViewModel.load()
-                return
-            }
-            guard let item = try? await JellyfinClient.shared.getItem(itemId: tuned.itemID) else { return }
-            tunedChannel = TunedChannel(item: item, context: tuned.context)
-        }
-    }
-
     @ViewBuilder
     private func rowView(for config: HomeRowConfig) -> some View {
         if let type = config.type {
@@ -346,7 +355,7 @@ struct HomeView: View {
                 }
             case .channels:
                 if !channelsViewModel.cards.isEmpty {
-                    ChannelsRow(cards: channelsViewModel.cards) { card in
+                    ChannelsRow(cards: channelsViewModel.cards, tuningChannelID: channelTuner.tuningChannelID) { card in
                         tuneToChannel(card)
                     }
                 }
@@ -386,11 +395,42 @@ struct HomeView: View {
             }
         } else if let libraryId = config.libraryId,
                   let library = viewModel.libraries.first(where: { $0.id == libraryId }) {
-            RecentlyAddedLibraryRow(library: library, onSelect: { item in
+            RecentlyAddedLibraryRow(library: library, refreshToken: viewModel.contentRevision, onSelect: { item in
                 selectedItemIsYouTube = library.name.lowercased().contains("youtube")
                 selectedItem = item
             })
             .focusSection()
+        }
+    }
+}
+
+// MARK: - Refreshing and tuning
+
+extension HomeView {
+    /// Resolve what the channel is airing and open the player on it.
+    ///
+    /// Resolved fresh at the moment of tuning rather than reusing the card's
+    /// data: the row may have been on screen for a while, and a channel moves
+    /// on whether or not anyone is looking at it.
+    private func tuneToChannel(_ card: ChannelCard) {
+        Task {
+            let outcome = await channelTuner.tune(
+                channelID: card.channel.id,
+                resolve: { await channelsViewModel.tuneIn(to: card.channel) },
+                item: { try await JellyfinClient.shared.getItem(itemId: $0) }
+            )
+            switch outcome {
+            case .tuned(let tuned):
+                tunedChannel = tuned
+            case .offAir:
+                // Went off air between rendering and pressing. Refresh so the
+                // row tells the truth rather than silently doing nothing.
+                await channelsViewModel.load()
+            case .failed:
+                ToastManager.shared.show(ChannelTuner.failureMessage(channelName: card.channel.name))
+            case .busy:
+                break
+            }
         }
     }
 
@@ -404,7 +444,7 @@ struct HomeView: View {
             // requests every 30 seconds at the same server that is transcoding
             // it. Each tick also republished every @Published on the view model,
             // re-evaluating the whole LazyVStack behind the cover.
-            guard selectedItem == nil, playingItem == nil else { return }
+            guard !isCovered else { return }
             Task {
                 await viewModel.refresh()
             }
@@ -425,6 +465,16 @@ extension HomeView {
         HomeDefaultFocusRow.id(in: homeSettings.rowConfigs,
                                wrappedShows: wrappedStore.showsHomeRow && wrappedStore.wrapped != nil,
                                isOnScreen: rowIsOnScreen)
+    }
+
+    /// Something is presented over Home: a detail view, a player (an item,
+    /// a SashimiTV channel or a deep link), a list, a Seerr request page or
+    /// the Wrapped story. Home stays in the hierarchy under each of them, so
+    /// its refreshes would otherwise keep hitting the server, including the
+    /// one transcoding what is playing.
+    private var isCovered: Bool {
+        selectedItem != nil || playingItem != nil || tunedChannel != nil || openList != nil
+            || seerrTarget != nil || wrappedStore.isStoryPresented || deepLinkCovering
     }
 
     /// Shared-list rows are the Sashimi Lists plugin's: not on Plex, and
@@ -463,16 +513,19 @@ extension HeroLayout {
 }
 
 extension HomeView {
-    /// `viewModel`: tests only; the app always builds its own.
+    /// `viewModel`: the one MainTabView keeps across rail sections (tests
+    /// pass their own); nil builds a fresh one.
     init(
         focusNamespace: Namespace.ID? = nil,
         onHeroReady: (() -> Void)? = nil,
         onFocusHomeDefault: (() -> Void)? = nil,
+        deepLinkCovering: Bool = false,
         viewModel: HomeViewModel? = nil
     ) {
         self.focusNamespace = focusNamespace
         self.onHeroReady = onHeroReady
         self.onFocusHomeDefault = onFocusHomeDefault
+        self.deepLinkCovering = deepLinkCovering
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
     }
 }

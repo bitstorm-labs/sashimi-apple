@@ -20,7 +20,8 @@ struct SmartPosterImage: View {
     @State private var attemptId = UUID()
 
     private var currentURL: URL? {
-        guard currentIndex < itemIds.count, currentTypeIndex < imageTypes.count else { return nil }
+        guard currentIndex < itemIds.count, currentTypeIndex < imageTypes.count,
+              let server = resolvedServerURL else { return nil }
         let itemId = itemIds[currentIndex]
         let type = imageTypes[currentTypeIndex]
         return SessionManager.shared.currentClient.syncImageURL(
@@ -28,14 +29,27 @@ struct SmartPosterImage: View {
             imageType: type,
             maxWidth: maxWidth,
             tag: tagSource?.imageTag(for: type, itemId: itemId),
-            serverURL: resolvedServerURL
+            serverURL: server
         )
     }
 
-    private var resolvedServerURL: URL? {
-        if let serverURL { return serverURL }
-        guard let serverID else { return nil }
-        return SessionManager.shared.servers.first(where: { $0.id == serverID })?.url
+    /// nil: no image to ask for (a saved server that is gone).
+    private var resolvedServerURL: URL?? {
+        ImageServerResolution.resolve(serverURL: serverURL, serverID: serverID,
+                                      servers: SessionManager.shared.servers).urlArgument
+    }
+
+    /// What the fallback walk below starts from. A reused view (a recycled
+    /// grid cell, a row refreshed with other items) gets new inputs but keeps
+    /// its @State, so it showed the last item's placeholder for good.
+    private var inputs: [String] {
+        // Built step by step: as one `+` chain the tvOS compiler gave up type-checking it.
+        var key: [String] = itemIds
+        key.append("|")
+        key.append(contentsOf: imageTypes)
+        let server: [String] = ["|", serverID ?? "", serverURL?.absoluteString ?? "", String(maxWidth)]
+        key.append(contentsOf: server)
+        return key
     }
 
     private var currentRequest: ImageRequest? {
@@ -70,13 +84,22 @@ struct SmartPosterImage: View {
                 placeholderView
             }
         }
+        .onChange(of: inputs) { _, _ in
+            currentTypeIndex = 0
+            loadFailed = false
+            attemptId = UUID()
+            currentIndex = 0
+        }
     }
 
     private func advanceToNext() {
         // Add small delay before fallback to allow slow images to load
+        let attempt = attemptId
         Task {
             try? await Task.sleep(for: .milliseconds(500))
             await MainActor.run {
+                // The inputs changed meanwhile: this failure was the old item's.
+                guard attemptId == attempt else { return }
                 // Try next image type for current item
                 if currentTypeIndex < imageTypes.count - 1 {
                     currentTypeIndex += 1

@@ -235,6 +235,11 @@ struct MainTabView: View {
     @Environment(\.resetFocus) private var resetFocus
     @State private var selection: NavID = .home
     @State private var libraries: [JellyfinLibrary] = []
+    /// Home's rows, kept while another rail section is shown. The content
+    /// switch below rebuilds HomeView on the way back, and with its own view
+    /// model that meant a full reload under the loading overlay every time.
+    /// MainTabView itself is rebuilt per session, so this is per server too.
+    @StateObject private var homeViewModel = HomeViewModel()
     // The rail's order comes from here; HomeView owns the same singleton.
     @ObservedObject private var homeSettings = HomeScreenSettings.shared
     /// What the user took out of the rail (#753); the rail follows it live.
@@ -382,11 +387,18 @@ struct MainTabView: View {
         }
     }
 
+    /// Rebuilt by the switch below whenever Home comes back; its rows live in
+    /// `homeViewModel`. Scroll position and focus still start over.
+    private var homeView: some View {
+        HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
+                 deepLinkCovering: deepLinkCovering, viewModel: homeViewModel)
+    }
+
     @ViewBuilder
     private var content: some View {
         switch selection {
         case .home, .avatar:
-            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
+            homeView
         case .finTV:
             GuideView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
         case .search:
@@ -406,7 +418,7 @@ struct MainTabView: View {
                 LibraryDetailView(library: LibraryView_Model(from: lib))
                     .id(id)  // rebuild the grid when switching libraries
             } else {
-                HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault)
+                homeView
             }
         }
     }
