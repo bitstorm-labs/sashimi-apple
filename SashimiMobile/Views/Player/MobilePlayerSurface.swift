@@ -80,6 +80,17 @@ final class PictureInPictureModel: NSObject, ObservableObject {
         self.controller = controller
     }
 
+    /// A new PiP starts clean: its end is a close until a restore says not.
+    func pictureInPictureWillStart() {
+        endedByRestore = false
+        isActive = true
+    }
+
+    /// AVKit is about to restore the player from PiP.
+    func pictureInPictureWillRestore() {
+        endedByRestore = true
+    }
+
     func toggle() {
         guard let controller else { return }
         if controller.isPictureInPictureActive {
@@ -97,10 +108,7 @@ extension PictureInPictureModel: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerWillStartPictureInPicture(
         _ controller: AVPictureInPictureController
     ) {
-        MainActor.assumeIsolated {
-            self.endedByRestore = false
-            self.isActive = true
-        }
+        MainActor.assumeIsolated { self.pictureInPictureWillStart() }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
@@ -124,7 +132,7 @@ extension PictureInPictureModel: AVPictureInPictureControllerDelegate {
         _ controller: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
-        MainActor.assumeIsolated { self.endedByRestore = true }
+        MainActor.assumeIsolated { self.pictureInPictureWillRestore() }
         completionHandler(true)
     }
 }

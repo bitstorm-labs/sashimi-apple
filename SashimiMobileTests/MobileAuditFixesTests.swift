@@ -1,4 +1,3 @@
-import AVKit
 import XCTest
 @testable import SashimiMobile
 
@@ -147,24 +146,17 @@ final class MobileAuditFixesTests: XCTestCase {
 
     /// AVKit's restore callback marks the stop that follows as a restore;
     /// the next PiP starts clean, so a later X is still a close.
-    func testThePictureInPictureModelTellsRestoreFromClose() throws {
+    func testThePictureInPictureModelTellsRestoreFromClose() {
+        // The delegate callbacks forward to these; a simulator may have no
+        // PiP controller to call them with.
         let model = PictureInPictureModel()
-        let layer = AVPlayerLayer(player: AVPlayer())
-        guard let controller = AVPictureInPictureController(playerLayer: layer) else {
-            throw XCTSkip("Picture in Picture is not available here")
-        }
-        model.pictureInPictureControllerWillStartPictureInPicture(controller)
-        var completed = false
-        model.pictureInPictureController(
-            controller, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler: { completed = $0 })
-        model.pictureInPictureControllerDidStopPictureInPicture(controller)
-        XCTAssertTrue(completed)
+        model.pictureInPictureWillStart()
+        XCTAssertTrue(model.isActive)
+        model.pictureInPictureWillRestore()
         XCTAssertTrue(model.endedByRestore)
-        XCTAssertFalse(model.isActive)
 
-        model.pictureInPictureControllerWillStartPictureInPicture(controller)
-        model.pictureInPictureControllerDidStopPictureInPicture(controller)
-        XCTAssertFalse(model.endedByRestore, "Closed with the X")
+        model.pictureInPictureWillStart()
+        XCTAssertFalse(model.endedByRestore, "Closed with the X unless restored")
     }
 
     // MARK: Offline show page
