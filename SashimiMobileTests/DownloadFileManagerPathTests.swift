@@ -14,20 +14,21 @@ final class DownloadFileManagerPathTests: XCTestCase {
         for language in ["../../../escape", "Spanish / Forced", "..", "a\\b", "日本語"] {
             let path = DownloadFileManager.subtitlePath(for: "abc123", index: 3, language: language, serverID: "srv")
             XCTAssertTrue(isInside(path, folder), language)
-            XCTAssertEqual(path.deletingLastPathComponent().standardizedFileURL, folder.standardizedFileURL,
+            XCTAssertEqual(path.deletingLastPathComponent().standardizedFileURL.path, folder.standardizedFileURL.path,
                            "\(language): no subfolder either")
         }
         XCTAssertEqual(DownloadFileManager.subtitleFileName(index: 2, language: "eng"), "2_eng.vtt")
     }
 
     func testAnItemIdIsAlwaysExactlyOneFolderUnderItsServer() {
-        let root = DownloadFileManager.downloadsRoot.standardizedFileURL
-        let serverFolder = root.appendingPathComponent("server-srv").standardizedFileURL
+        // Compared as paths: a directory URL may or may not carry a trailing slash.
+        let root = DownloadFileManager.downloadsRoot.standardizedFileURL.path
+        let serverFolder = DownloadFileManager.downloadsRoot.appendingPathComponent("server-srv").standardizedFileURL.path
         for itemId in ["..", "../..", "a/../../b", ".", "a/b"] {
             let scoped = DownloadFileManager.itemDirectory(for: itemId, serverID: "srv").standardizedFileURL
-            XCTAssertEqual(scoped.deletingLastPathComponent(), serverFolder, itemId)
+            XCTAssertEqual(scoped.deletingLastPathComponent().path, serverFolder, itemId)
             let legacy = DownloadFileManager.itemDirectory(for: itemId).standardizedFileURL
-            XCTAssertEqual(legacy.deletingLastPathComponent(), root, itemId)
+            XCTAssertEqual(legacy.deletingLastPathComponent().path, root, itemId)
         }
     }
 
