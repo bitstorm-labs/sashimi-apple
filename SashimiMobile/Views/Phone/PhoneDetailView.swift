@@ -66,6 +66,8 @@ struct PhoneDetailView: View {
     private var client: any MediaServerClient { session.screenClient(forServerID: serverID) }
     /// What that server can do; a Plex server hides what it can't.
     private var capabilities: ServerCapabilities { session.capabilities(forServerID: serverID) }
+    /// Refresh Metadata / Delete for this viewer (administrators; `CanDelete`).
+    private var serverActions: ItemServerActions { session.itemServerActions(for: item, serverID: serverID) }
     private var isSeries: Bool { item.type == .series }
     private var isEpisode: Bool { item.type == .episode }
     /// The series whose seasons/episodes this page lists (self for a series,
@@ -259,7 +261,7 @@ struct PhoneDetailView: View {
         } label: {
             Label("File Info", systemImage: "info.circle")
         }
-        if capabilities.refreshMetadata {
+        if serverActions.refreshMetadata {
             Button {
                 Task { await refreshMetadata() }
             } label: {
@@ -267,7 +269,7 @@ struct PhoneDetailView: View {
             }
             .disabled(isRefreshing)
         }
-        if capabilities.deleteItem {
+        if serverActions.delete {
             Button(role: .destructive) {
                 showingDeleteConfirm = true
             } label: {
@@ -331,7 +333,7 @@ struct PhoneDetailView: View {
     }
 
     private func refreshMetadata() async {
-        guard capabilities.refreshMetadata else { return }
+        guard serverActions.refreshMetadata else { return }
         isRefreshing = true
         defer { isRefreshing = false }
         do {
@@ -347,7 +349,7 @@ struct PhoneDetailView: View {
     }
 
     private func deleteItem() async {
-        guard capabilities.deleteItem else { return }
+        guard serverActions.delete else { return }
         do {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             dismiss()

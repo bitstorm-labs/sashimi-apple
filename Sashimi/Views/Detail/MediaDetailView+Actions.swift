@@ -18,8 +18,13 @@ extension MediaDetailView {
         session.capabilities(forServerID: serverID)
     }
 
+    /// Refresh Metadata / Delete for this viewer (administrators; `CanDelete`).
+    var serverActions: ItemServerActions {
+        session.itemServerActions(for: item, serverID: serverID)
+    }
+
     func deleteItem() async {
-        guard capabilities.deleteItem else { return }
+        guard serverActions.delete else { return }
         do {
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             ToastManager.shared.show(String(localized: "Item deleted"), type: .success)
@@ -75,7 +80,7 @@ extension MediaDetailView {
     }
 
     func refreshMetadata() async {
-        guard capabilities.refreshMetadata else { return }
+        guard serverActions.refreshMetadata else { return }
         isRefreshing = true
         do {
             // Refresh metadata on server

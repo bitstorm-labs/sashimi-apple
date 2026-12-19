@@ -96,6 +96,9 @@ extension PlexClient {
     /// `location` parameter needs. Besides plain private addresses this reads
     /// the address a `*.plex.direct` name encodes (`192-168-1-4.<hash>.plex.direct`),
     /// because every Plex connection, local ones included, can use one.
+    /// Sent on every decision and start request (see `getPlaybackInfo`).
+    static let audioBoost = 200
+
     static func isLocalAddress(_ url: URL?) -> Bool {
         guard let host = url?.host?.lowercased() else { return false }
         if host.hasSuffix(".plex.direct"), let label = host.split(separator: ".").first {
@@ -207,7 +210,11 @@ extension PlexClient {
             ("directPlay", askDirectPlay ? "1" : "0"),
             ("directStream", allowVideoStreamCopy ? "1" : "0"),
             ("directStreamAudio", allowAudioStreamCopy ? "1" : "0"),
-            ("fastSeek", "1"),
+            // audioBoost: when Plex folds 5.1 to stereo itself (a DTS/TrueHD
+            // source on the stock AAC target) it limits the downmix to
+            // (audioBoost-100)/10 dB; the default 100 came out about 8 dB
+            // quiet. 200 keeps the level; a copied track is untouched. As Roku.
+            ("fastSeek", "1"), ("audioBoost", String(Self.audioBoost)),
             ("session", playSessionId),
             ("location", Self.isLocalAddress(baseURL) ? "lan" : "wan")
         ]

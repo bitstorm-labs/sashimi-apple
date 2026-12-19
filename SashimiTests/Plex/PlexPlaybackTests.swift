@@ -264,6 +264,17 @@ final class PlexPlaybackTests: XCTestCase {
         XCTAssertEqual(start, extra)
     }
 
+    /// A 5.1 source Plex folds to stereo itself (DTS/TrueHD on the stock AAC
+    /// target) came out about 8 dB quiet at Plex's default audioBoost of 100.
+    /// The decision and the stream both ask for 200 (Roku sends the same).
+    func testEveryRequestKeepsTheStereoDownmixAtFullLevel() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let response = try await play(try await makeClient(), engine: .avFoundation, maxBitrate: 8_000_000)
+        XCTAssertEqual(try decisionRequest().query["audioBoost"], "200")
+        let url = try XCTUnwrap(response.mediaSources?.first?.transcodingUrl)
+        XCTAssertEqual(URLComponents(string: url)?.queryItems?.first { $0.name == "audioBoost" }?.value, "200")
+    }
+
     /// Plex rejects a second streaming HLS video target ("already exists"),
     /// and an appended video codec makes it encode to that codec.
     func testSurroundAudioNeverAddsAVideoTargetOrCodec() {

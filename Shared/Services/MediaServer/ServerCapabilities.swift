@@ -52,3 +52,31 @@ struct ServerCapabilities: Equatable, Sendable {
         return plex
     }()
 }
+
+/// Which of a title page's server actions (More › Refresh Metadata, Delete)
+/// the signed-in person may use. Same rule as Roku's `DetailActions`:
+/// - Refresh Metadata: Jellyfin's `/Items/{id}/Refresh` requires an
+///   administrator, so only administrators see it.
+/// - Delete: the item's own `CanDelete`, the server's answer for this user
+///   (content deletion is a per-user and per-library policy; being an
+///   administrator is not enough on its own).
+/// Both go through the active server's client, and administrator rights are
+/// known only for the active server, so a page pinned to another saved
+/// server offers neither. Showing them to everyone used to end in a 403,
+/// after a destructive confirmation in Delete's case.
+struct ItemServerActions: Equatable {
+    let refreshMetadata: Bool
+    let delete: Bool
+
+    static func resolve(
+        for item: BaseItemDto,
+        capabilities: ServerCapabilities,
+        isAdministrator: Bool,
+        onActiveServer: Bool
+    ) -> ItemServerActions {
+        ItemServerActions(
+            refreshMetadata: onActiveServer && capabilities.refreshMetadata && isAdministrator,
+            delete: onActiveServer && capabilities.deleteItem && item.canDelete == true
+        )
+    }
+}

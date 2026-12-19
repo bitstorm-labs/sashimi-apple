@@ -48,7 +48,7 @@ extension MediaDetailView {
                 Label("File Info", systemImage: "info.circle")
             }
 
-            if capabilities.refreshMetadata {
+            if serverActions.refreshMetadata {
                 Button {
                     Task { await refreshMetadata() }
                 } label: {
@@ -57,7 +57,7 @@ extension MediaDetailView {
                 .disabled(isRefreshing)
             }
 
-            if capabilities.deleteItem {
+            if serverActions.delete {
                 Button(role: .destructive) {
                     showingDeleteConfirm = true
                 } label: {
