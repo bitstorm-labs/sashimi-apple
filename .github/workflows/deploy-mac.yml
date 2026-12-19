@@ -47,7 +47,8 @@ on:
 
   push:
     tags:
-      - 'mac-v*'
+      - 'mac-v*-beta*'
+      - 'mac-v*-rc*'
 
 permissions:
   contents: read

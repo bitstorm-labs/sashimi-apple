@@ -34,6 +34,11 @@ on:
         type: boolean
         default: false
 
+# Read-only token for every job: CI builds, tests and lints, and writes
+# nothing back to the repository.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
