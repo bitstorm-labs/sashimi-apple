@@ -382,3 +382,33 @@ private struct RailButtonBody: View {
         return .white.opacity(0.55)
     }
 }
+
+/// Above the account avatar when the libraries didn't load (the server
+/// unreachable, the network up): the rail then has none, so it offers to ask
+/// again rather than showing nothing.
+struct RailRetryLibrariesButton: View {
+    let showsLabel: Bool
+    let retry: () -> Void
+
+    var body: some View {
+        Button(action: retry) {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.clockwise")
+                    .font(MobileTypography.scaled(20))
+                    .frame(width: SidebarRailMetrics.iconWidth)
+                if showsLabel {
+                    Text("Couldn't load libraries. Retry")
+                        .font(MobileTypography.scaled(15))
+                        .lineLimit(2)
+                }
+            }
+            .foregroundStyle(MobileColors.warning)
+            .padding(.horizontal, showsLabel ? SidebarRailMetrics.expandedRowInset : 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Couldn't load libraries")
+        .accessibilityHint("Tries again")
+        .help(String(localized: "Couldn't load libraries. Retry"))
+    }
+}

@@ -53,6 +53,8 @@ final class ItemActionRouter: ObservableObject {
     /// A context menu's bulk episode download, run by the app root's
     /// `BulkDownloadFlow` (a context menu can't present its own dialogs).
     @Published var episodeDownload: EpisodeDownloadRequest?
+    /// A context-menu mark the server refused; the app root shows it.
+    @Published var failureMessage: String?
 }
 
 struct EpisodeDownloadRequest: Identifiable {
@@ -73,6 +75,7 @@ struct ItemContextMenu: View {
     /// In a sheet the app root can't present over it (#781): the sheet's
     /// presenter closes it and plays instead.
     @Environment(\.playerHandoff) private var playerHandoff
+    @ObservedObject private var overrides = ItemStateOverrides.shared
 
     private var actions: [ItemContextAction] {
         ItemContextAction.available(
@@ -98,15 +101,15 @@ struct ItemContextMenu: View {
             }
         }
 
-        if item.userData?.played == true {
+        if overrides.isPlayed(item) {
             Button {
-                Task { try? await SessionManager.shared.currentClient.markUnplayed(itemId: item.id) }
+                mark(.played(false)) { try await $0.markUnplayed(itemId: item.id) }
             } label: {
                 Label("Mark as Unwatched", systemImage: "eye.slash")
             }
         } else {
             Button {
-                Task { try? await SessionManager.shared.currentClient.markPlayed(itemId: item.id) }
+                mark(.played(true)) { try await $0.markPlayed(itemId: item.id) }
             } label: {
                 Label("Mark as Watched", systemImage: "eye")
             }
@@ -114,15 +117,15 @@ struct ItemContextMenu: View {
 
         if !SessionManager.shared.activeCapabilities.favorites {
             EmptyView()
-        } else if item.userData?.isFavorite == true {
+        } else if overrides.isFavorite(item) {
             Button {
-                Task { try? await SessionManager.shared.currentClient.removeFavorite(itemId: item.id) }
+                mark(.favorite(false)) { try await $0.removeFavorite(itemId: item.id) }
             } label: {
                 Label("Remove from Favorites", systemImage: "heart.slash")
             }
         } else {
             Button {
-                Task { try? await SessionManager.shared.currentClient.markFavorite(itemId: item.id) }
+                mark(.favorite(true)) { try await $0.markFavorite(itemId: item.id) }
             } label: {
                 Label("Add to Favorites", systemImage: "heart")
             }
@@ -205,6 +208,19 @@ struct ItemContextMenu: View {
             }
         } label: {
             Label("Download", systemImage: "arrow.down.circle")
+        }
+    }
+
+    /// Sends a mark; the card follows once the server accepts it, and a
+    /// refusal is shown rather than dropped (it used to be `try?`).
+    private func mark(_ mark: ItemStateOverrides.Mark, call: @escaping (any MediaServerClient) async throws -> Void) {
+        let client = SessionManager.shared.currentClient
+        let itemId = item.id
+        Task {
+            let accepted = await overrides.apply(mark, to: itemId) { try await call(client) }
+            if !accepted {
+                ItemActionRouter.shared.failureMessage = mark.failureMessage
+            }
         }
     }
 

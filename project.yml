@@ -157,6 +157,9 @@ targets:
         UILaunchScreen: {}
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Servers on the home network trigger the system's local-network
+        # prompt; without this it gives no reason, and App Review may ask.
+        NSLocalNetworkUsageDescription: Sashimi connects to Jellyfin and Plex servers on your local network.
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - sashimi

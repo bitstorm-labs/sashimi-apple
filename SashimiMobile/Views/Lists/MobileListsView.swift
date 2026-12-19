@@ -73,10 +73,7 @@ struct MobileListsView: View {
         .task { await watchlist.refresh() }
         .sheet(isPresented: $creating) {
             MobileNewListSheet(title: String(localized: "New List"), confirmTitle: String(localized: "Create")) { name, isPublic in
-                Task {
-                    _ = await model.create(name: name, isPublic: isPublic)
-                    creating = false
-                }
+                await model.create(name: name, isPublic: isPublic) != nil
             }
             .dismissesOnOutsideTap()
         }
@@ -136,16 +133,27 @@ struct MobileListCard: View {
 struct MobileNewListSheet: View {
     let title: String
     let confirmTitle: String
-    let onCreate: (String, Bool) -> Void
+    /// Whether the list was made. The sheet closes only then: on a failure
+    /// the typed name stays, with the error under it, to try again.
+    let onCreate: (String, Bool) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var isPublic = false
+    @State private var isCreating = false
+    @State private var failed = false
 
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name", text: $name)
+                Section {
+                    TextField("Name", text: $name)
+                } footer: {
+                    if failed {
+                        Text("Couldn't create the list")
+                            .foregroundStyle(MobileColors.warning)
+                    }
+                }
                 Section {
                     Toggle("Public", isOn: $isPublic)
                 } footer: {
@@ -159,11 +167,21 @@ struct MobileNewListSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(confirmTitle) { onCreate(name, isPublic) }
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button(confirmTitle) { create() }
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || isCreating)
                 }
             }
         }
         .presentationDetents([.medium])
+    }
+
+    private func create() {
+        isCreating = true
+        failed = false
+        Task {
+            let created = await onCreate(name, isPublic)
+            isCreating = false
+            if created { dismiss() } else { failed = true }
+        }
     }
 }

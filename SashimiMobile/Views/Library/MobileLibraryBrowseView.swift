@@ -77,6 +77,8 @@ struct MobileLibraryBrowseView: View {
     @State private var searchText = ""
     /// Invalidates the in-flight load loop when sort/filter changes mid-fetch.
     @State private var loadGeneration = 0
+    /// The last load stopped on an error: nothing, or only part of the library, arrived.
+    @State private var loadFailed = false
     /// Set by the Shuffle button to present the player on a random item.
     @State private var shuffleItem: BaseItemDto?
 
@@ -135,6 +137,15 @@ struct MobileLibraryBrowseView: View {
             if isLoading && items.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 300)
+            } else if loadFailed && items.isEmpty {
+                ContentUnavailableView {
+                    Label("Couldn't Load This Library", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text("Check your connection to the server.")
+                } actions: {
+                    Button("Retry") { reload() }
+                }
+                .frame(maxWidth: .infinity, minHeight: 300)
             } else if displayedItems.isEmpty {
                 emptyState
             } else {
@@ -144,6 +155,10 @@ struct MobileLibraryBrowseView: View {
                         .font(MobileTypography.captionSmall)
                         .foregroundStyle(MobileColors.textTertiary)
                         .padding(.horizontal, MobileSpacing.md)
+
+                    if loadFailed {
+                        partialLoadNotice
+                    }
 
                     if viewMode.isList {
                         LazyVStack(spacing: 0) {
@@ -222,6 +237,18 @@ struct MobileLibraryBrowseView: View {
             return String(localized: "\(displayedItems.count) of \(totalCount) items")
         }
         return totalCount == 1 ? String(localized: "1 item") : String(localized: "\(totalCount) items")
+    }
+
+    /// Only part of the library arrived: the count above is the full one.
+    private var partialLoadNotice: some View {
+        HStack(spacing: MobileSpacing.sm) {
+            Label("Couldn't load every item.", systemImage: "exclamationmark.triangle")
+                .font(MobileTypography.caption)
+                .foregroundStyle(MobileColors.warning)
+            Button("Retry") { reload() }
+                .font(MobileTypography.caption.weight(.semibold))
+        }
+        .padding(.horizontal, MobileSpacing.md)
     }
 
     @ViewBuilder
@@ -310,6 +337,7 @@ struct MobileLibraryBrowseView: View {
         loadGeneration += 1
         items = []
         totalCount = 0
+        loadFailed = false
         isLoading = true
         Task { await loadItems() }
     }
@@ -321,7 +349,7 @@ struct MobileLibraryBrowseView: View {
         let sortOrder = sortAscending ? "Ascending" : "Descending"
         let filter = filter
         let includeTypes = includeTypes
-        _ = await LibraryPageLoader.loadAll(
+        let outcome = await LibraryPageLoader.loadAll(
             fetch: { startIndex in
                 try await client.getItems(
                     parentId: libraryId,
@@ -341,6 +369,7 @@ struct MobileLibraryBrowseView: View {
             }
         )
         if generation == loadGeneration {
+            loadFailed = outcome == .failed
             isLoading = false
         }
     }
@@ -377,7 +406,10 @@ enum LibraryPageLoader {
                 onPage(loaded, first.totalRecordCount)
             }
         } catch {
-            // Show what we have
+            // Keep what arrived, but say the rest didn't: a swallowed error
+            // read as "This library is empty." or a short list under the
+            // full count.
+            return isCurrent() ? .failed : .superseded
         }
         return .finished
     }

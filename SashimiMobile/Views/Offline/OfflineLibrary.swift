@@ -157,8 +157,12 @@ struct OfflineShowRoute: Hashable {
 final class OfflineLibrary: ObservableObject {
     /// Most recently downloaded first.
     @Published private(set) var entries: [OfflineEntry] = []
+    /// The store has been read at least once: empty `entries` then means no
+    /// downloads, not "not read yet".
+    @Published private(set) var hasLoaded = false
 
     func reload() {
+        if !hasLoaded { hasLoaded = true }
         guard let container = DownloadManager.shared.modelContainer else {
             entries = []
             return

@@ -135,7 +135,9 @@ struct MobileAddServerSheet: View {
             .navigationDestination(for: MobileSignInRoute.self) { route in
                 switch route {
                 case .jellyfin:
-                    MobileAuthView(onCancel: { dismiss() })
+                    // onComplete as well as the server count: signing in to
+                    // a server already saved adds nothing to count.
+                    MobileAuthView(onCancel: { dismiss() }, onComplete: { dismiss() })
                         .navigationBarTitleDisplayMode(.inline)
                 case .plex:
                     MobilePlexSignInView(onCancel: { path = [] }, onDone: { dismiss() })

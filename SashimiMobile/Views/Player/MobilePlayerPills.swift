@@ -164,10 +164,11 @@ struct MobilePlayerPillRow: View {
         .accessibilityLabel("Playback Speed")
     }
 
-    /// A Speed pick, applied to the player on screen.
+    /// A Speed pick. Through the view model, not straight onto AVPlayer: it
+    /// keeps the pick for the session, so a quality change, a retry or the
+    /// next episode starts at it rather than back at 1×.
     static func applySpeed(_ speed: Float, to viewModel: PlayerViewModel) {
-        // defaultRate keeps the speed across pause/play
-        if let player = viewModel.player { PlaybackSpeed.apply(speed, to: player) }
+        viewModel.setPlaybackSpeed(speed)
     }
 
     static func speedName(_ speed: Float) -> String {

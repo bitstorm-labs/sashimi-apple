@@ -25,7 +25,10 @@ struct OfflineShowView: View {
                 } else {
                     phoneLayout(show)
                 }
-            } else if library.entries.isEmpty {
+            } else if !library.hasLoaded {
+                // Not read yet (the first frame): nothing to say about the show.
+                // Once read, an empty store means its downloads are gone, e.g.
+                // the last one deleted from this page.
                 Color.clear
             } else {
                 ContentUnavailableView(

@@ -10,7 +10,8 @@ private struct SharedListHomeSync: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .task { await refresh() }
+            // On every appearance, the first included: a .task beside it
+            // fetched the lists twice when Home first opened.
             .onAppear { Task { await refresh() } }
             .onChange(of: store.subscribedLists) { _, _ in sync() }
             .onChange(of: store.hasLoaded) { _, _ in sync() }

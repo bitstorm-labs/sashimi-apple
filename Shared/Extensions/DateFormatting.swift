@@ -16,18 +16,25 @@ enum DateFormatting {
         return formatter
     }()
 
-    private static let displayFormatter: DateFormatter = {
+    /// Jellyfin sends air and premiere dates as midnight UTC. Drawn in the
+    /// device's zone they read a day early everywhere west of UTC, so the
+    /// display formatters work in UTC: the date shown is the date sent.
+    private static func calendarDateFormatter(template: String? = nil) -> DateFormatter {
         let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        if let template {
+            // The viewer's order and month names ("15 mars 2024"), not a fixed English pattern.
+            formatter.setLocalizedDateFormatFromTemplate(template)
+        } else {
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+        }
         return formatter
-    }()
+    }
 
-    private static let longDisplayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMMM d, yyyy"
-        return formatter
-    }()
+    private static let displayFormatter = calendarDateFormatter()
+
+    private static let longDisplayFormatter = calendarDateFormatter(template: "MMMMdyyyy")
 
     /// Long form, e.g. "May 7, 2026". Callers used to build two
     /// ISO8601DateFormatters plus a DateFormatter inline, inside computed
@@ -38,13 +45,9 @@ enum DateFormatting {
         return longDisplayFormatter.string(from: date)
     }
 
-    private static let mediumDisplayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "MMM d, yyyy"
-        return formatter
-    }()
+    private static let mediumDisplayFormatter = calendarDateFormatter(template: "MMMdyyyy")
 
-    /// Abbreviated form, e.g. "May 7, 2026" -> "May 7, 2026" with a short month.
+    /// Abbreviated form with a short month, e.g. "Sep 7, 2026" in English.
     static func formatMediumDate(_ isoString: String?) -> String? {
         guard let date = parseDate(isoString) else { return nil }
         return mediumDisplayFormatter.string(from: date)

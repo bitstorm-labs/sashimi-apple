@@ -184,6 +184,7 @@ struct MobileRecentlyAddedCard: View {
     @AppStorage("showQualityBadges") private var showQualityBadges = true
     @AppStorage("showReviewRatings") private var showReviewRatings = true
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
+    @ObservedObject private var overrides = ItemStateOverrides.shared
 
     private var isYouTube: Bool {
         if let name = libraryName, name.lowercased().contains("youtube") {
@@ -265,8 +266,8 @@ struct MobileRecentlyAddedCard: View {
                     .frame(width: width, height: height)
                     .clipShape(isCircular ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: MobileCornerRadius.medium)))
 
-                // Watched checkmark
-                if item.userData?.played == true {
+                // Watched checkmark, following a mark made in this session
+                if overrides.isPlayed(item) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(MobileTypography.scaled(20))
                         .symbolRenderingMode(.palette)

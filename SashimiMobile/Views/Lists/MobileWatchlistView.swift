@@ -332,9 +332,10 @@ struct WatchlistTileView: View {
         }
     }
 
-    /// VoiceOver's name for a missing title's poster: the title and its tag.
+    /// VoiceOver's name for a missing title's poster: the title and its tag,
+    /// without a dangling ", " when there is no tag.
     static func accessibilityLabel(for tile: WatchlistTile) -> String {
-        "\(tile.entry.title), \(tile.missingTag?.label ?? "")"
+        [tile.entry.title, tile.missingTag?.label ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

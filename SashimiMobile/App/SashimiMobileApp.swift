@@ -306,6 +306,15 @@ struct ContentView: View {
             }
         }
         .bulkDownloadDialogs(episodeDownloadFlow)
+        .alert(
+            itemActions.failureMessage ?? "",
+            isPresented: Binding(
+                get: { itemActions.failureMessage != nil },
+                set: { if !$0 { itemActions.failureMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        }
         .sheet(item: $itemActions.channelTarget) { target in
             MobileAddToChannelSheet(target: target)
                 .dismissesOnOutsideTap()

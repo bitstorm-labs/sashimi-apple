@@ -84,9 +84,12 @@ struct MobileRequestsSettingsView: View {
                 await session.refreshPublicSettings()
             }
         }
+        // The Plex sign-in is not cancelled here: presenting Plex's sign-in
+        // page can make this view "disappear", which cancelled the sign-in
+        // the page was open for. The flow ends itself when that page closes
+        // (one last PIN check, then the grace), as on the Watchlist and in
+        // Connect Plex; Cancel still stops it.
         .onDisappear {
-            plexTask?.cancel()
-            session.cancelPlexSignIn()
             watchlist.notice = nil
             password = ""
         }

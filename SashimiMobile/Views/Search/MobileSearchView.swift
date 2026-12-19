@@ -26,10 +26,13 @@ private enum RecentSearches {
     }
 }
 
-/// Whether a settled query goes into Recent Searches.
+/// Whether a settled query goes into Recent Searches: only with results of
+/// its own. The results on screen may still be the previous query's (its
+/// search not back yet, or returned empty), which saved queries that found
+/// nothing.
 enum SearchHistoryCommit {
     static func shouldRecord(query: String, currentQuery: String, resultsQuery: String?, hasResults: Bool) -> Bool {
-        currentQuery == query && !query.isEmpty && hasResults
+        currentQuery == query && !query.isEmpty && resultsQuery == query && hasResults
     }
 }
 

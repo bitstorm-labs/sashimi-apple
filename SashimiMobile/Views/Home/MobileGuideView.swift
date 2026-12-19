@@ -16,7 +16,8 @@ struct MobileGuideView: View {
     /// (from now, for Now and Tonight) and the grid scrolls within it.
     @State private var windowStart = Date()
     @State private var windowHours: Double = 24
-    @State private var jump = String(localized: "Now", comment: "guide jump chip")
+    /// The chip picked; nil is Now, which follows the clock.
+    @State private var jump: GuideJump?
     /// Where the timeline scrolls to after a jump: 18:00 for a day, now for Now.
     @State private var scrollTarget: Date?
     @State private var minute = Date()
@@ -58,7 +59,7 @@ struct MobileGuideView: View {
                 try? await Task.sleep(nanoseconds: 60 * NSEC_PER_SEC)
                 guard !Task.isCancelled else { break }
                 minute = Date()
-                if jump == String(localized: "Now", comment: "guide jump chip") { windowStart = minute }
+                if jump == nil || jump?.kind == .now { windowStart = minute }
                 ticks += 1
                 if ticks % 15 == 0 { await viewModel.load() }
             }
@@ -128,7 +129,7 @@ struct MobileGuideView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(GuideJump.chips(now: minute)) { chip in
-                    let picked = jump == chip.label
+                    let picked = GuideJump.isPicked(chip, picked: jump)
                     Button { pick(chip) } label: {
                         Text(chip.label)
                             .font(.subheadline.weight(.semibold))
@@ -145,7 +146,7 @@ struct MobileGuideView: View {
     }
 
     private func pick(_ chip: GuideJump) {
-        jump = chip.label
+        jump = chip
         let calendar = Calendar.current
         switch chip.kind {
         case .now:

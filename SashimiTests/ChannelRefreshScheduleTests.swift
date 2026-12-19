@@ -29,12 +29,13 @@ final class ChannelRefreshScheduleTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(wait, 15)
     }
 
-    /// The past card is ignored; the next real boundary still counts.
-    func testAPastEndTimeDoesNotHideTheNextBoundary() {
+    /// A stale card is asked about again soon (the server may roll over any
+    /// moment), but not every second.
+    func testAStaleCardIsRetriedAfterTheFloor() {
         let wait = ChannelRefreshSchedule.wait(
             untilSoonestOf: [now.addingTimeInterval(-90), now.addingTimeInterval(200)], now: now
         )
-        XCTAssertEqual(wait, 201, accuracy: 0.001)
+        XCTAssertEqual(wait, 15, accuracy: 0.001)
     }
 
     func testABoundaryMomentsAwayStillWaitsTheFloor() {
