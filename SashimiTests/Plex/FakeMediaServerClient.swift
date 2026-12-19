@@ -71,6 +71,10 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Libraries whose `getLatestMedia` doesn't answer until removed from
     /// this set (or 5 s pass): a slow library.
     var holdLatestFor: Set<String> = []
+    /// Calls named here ("getItem", "getPlaybackInfo") wait at their start
+    /// until `release(_:)`, so a test can act while one is in flight.
+    var holds: Set<String> = []
+    private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     init(kind: ServerKind = .plex, capabilities: ServerCapabilities? = nil, serverURL: URL? = nil, userId: String? = nil) {
         self.kind = kind
@@ -83,6 +87,22 @@ actor FakeMediaServerClient: MediaServerClient {
     /// (Key paths to actor-isolated properties can't be formed outside the actor.)
     func configure(_ body: @Sendable (isolated FakeMediaServerClient) -> Void) {
         body(self)
+    }
+
+    /// Whether a call named in `holds` is waiting.
+    func isHolding(_ call: String) -> Bool {
+        !(held[call] ?? []).isEmpty
+    }
+
+    /// Lets every waiting `call` go on, and stops holding new ones.
+    func release(_ call: String) {
+        holds.remove(call)
+        held.removeValue(forKey: call)?.forEach { $0.resume() }
+    }
+
+    private func holdIfAsked(_ call: String) async {
+        guard holds.contains(call) else { return }
+        await withCheckedContinuation { held[call, default: []].append($0) }
     }
 
     private func record(_ call: String) throws {
@@ -127,6 +147,7 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getItem(itemId: String) async throws -> BaseItemDto {
+        await holdIfAsked("getItem")
         try record("getItem(\(itemId))")
         guard let item = items[itemId] else { throw Failure() }
         return item
@@ -260,6 +281,7 @@ actor FakeMediaServerClient: MediaServerClient {
             "allowVideoStreamCopy:\(allowVideoStreamCopy)", "allowAudioStreamCopy:\(allowAudioStreamCopy)",
             "tracks:\(tracks.map { "set subtitleStreamIndex:\($0.subtitleStreamIndex)" } ?? "nil")"
         ]
+        await holdIfAsked("getPlaybackInfo")
         try record("getPlaybackInfo(\(args.joined(separator: " ")))")
         lastTracks = tracks
         if let playbackInfoError { throw playbackInfoError }

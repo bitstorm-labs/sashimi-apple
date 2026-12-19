@@ -12,6 +12,11 @@ extension PlayerViewModel {
         offlineSubtitles: [OfflineSubtitle] = []
     ) async {
         playbackAttempt += 1
+        // This load's generation. Every await below can return into a player
+        // the viewer has left (Done bumps the attempt) or into a newer load
+        // (Next/Previous, a fired Up Next countdown, a channel roll — all run
+        // from unstructured tasks), so each one is followed by a check.
+        let attempt = playbackAttempt
         playbackAttemptItemID = item.id
         sameItemPlaybackAttempts = [playbackAttempt]
         pendingPlaybackEnd = nil
@@ -49,7 +54,6 @@ extension PlayerViewModel {
         // slot opens, so hold on an "up next" card until then. A newer load —
         // a channel change during the card — supersedes this one.
         if let until = channelContext?.breakUntil, until > Date(), let context = channelContext {
-            let attempt = playbackAttempt
             pausePlayback()
             stationBanner = nil
             upNext = await upNextCard(for: item, channelID: context.channelID, startsAt: until)
@@ -120,6 +124,7 @@ extension PlayerViewModel {
         // changeQuality — auto-play-next otherwise leaves the old encode
         // running until the server times it out.
         await stopActiveEncodingIfNeeded(reason: .newItem)
+        guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
 
         do {
             let freshItem: BaseItemDto
@@ -143,6 +148,7 @@ extension PlayerViewModel {
                 // Downloads made before #817 still carry the server's `hev1`
                 // label: audio over a black screen until it is fixed here.
                 let retag = await Task.detached { try? MP4HEVCSampleEntry.makePlayable(fileAt: localFileURL) }.value
+                guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
                 let asset = AVURLAsset(url: localFileURL)
                 diag(.assetCreated, [
                     PlayerDiagnostics.field("kind", PlayerDiagnostics.StreamKind.localFile.rawValue),
@@ -176,138 +182,196 @@ extension PlayerViewModel {
                 try await withLoadDeadline {
                     let resolved = try await self.resolvePlayableItem(self.client.getItem(itemId: item.id))
                     self.noteLoadProgress()
+                    // Stopped while the item was fetched: putting it back as
+                    // the current item would resurrect a player nobody sees.
+                    guard self.isCurrentLoad(attempt) else { throw CancellationError() }
                     self.setCurrentItem(resolved)
 
                     let audioSession = AVAudioSession.sharedInstance()
                     try audioSession.setCategory(.playback, mode: .moviePlayback)
                     try audioSession.setActive(true)
 
-                    try await self.setupPlayer(for: resolved)
+                    try await self.setupPlayer(
+                        for: resolved,
+                        expectedPlaybackGeneration: PlaybackGeneration(itemID: resolved.id, attempt: attempt)
+                    )
                 }
+                guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
                 guard let resolved = currentItem else { throw PlayerError.noMediaSource }
                 freshItem = resolved
                 await applyPreferredTracks()
+                guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
             }
 
-            // Set up remote control commands for Bluetooth headsets/remotes
-            // On tvOS, AVPlayerViewController handles MPRemoteCommandCenter automatically
-            #if os(iOS)
-            setupRemoteCommands()
-            #endif
-            updateNowPlayingInfo(item: freshItem)
-
-            isLoading = false
-
-            isOfflinePlayback = localFileURL != nil
-            let isOffline = isOfflinePlayback
-            startNavigationLookup(for: freshItem)
-
-            diag(.loadReady, [
-                PlayerDiagnostics.field("item", freshItem.id),
-                PlayerDiagnostics.field("playSession", playSessionId),
-                PlayerDiagnostics.field("offline", isOffline)
-            ])
-
-            // Fetch media segments for skip intro/credits (skip when offline)
-            if !isOffline {
-                await fetchSegments(itemId: freshItem.id)
-            }
-
-            // Check if there's saved progress to resume from
-            let thresholdTicks = Int64(playbackSettings.resumeThresholdSeconds) * 10_000_000
-            if let channel = channelContext {
-                // A channel supplies where the broadcast already is, which is
-                // not the same question as where this viewer stopped. Taking the
-                // resume branch here would drop the viewer at their own old
-                // position while the channel carried on without them.
-                //
-                // pendingResumeTicks rather than a seek: the position is applied
-                // once, from the status observer at .readyToPlay, for the same
-                // reason the resume path does it there.
-                resumePositionTicks = channel.startPositionTicks
-                pendingResumeTicks = channel.startPositionTicks
-                diag(.seek, [
-                    PlayerDiagnostics.field("phase", "channel-join"),
-                    PlayerDiagnostics.field("channel", channel.channelID),
-                    PlayerDiagnostics.field("targetSeconds", channel.startPositionSeconds)
-                ])
-                // No reportPlaybackStart and no progress timer: the injected
-                // reporter would discard them anyway, but not starting the timer
-                // keeps a channel from waking the app every few seconds to do
-                // nothing.
-                setupSegmentTracking()
-                playbackStartDate = Date()
-                logAndPlay(positionTicks: resumePositionTicks)
-            } else if startFromBeginning {
-                // User explicitly chose to start over - play from beginning
-                resumePositionTicks = 0
-                pendingResumeTicks = 0
-                if !isOffline {
-                    await reportPlaybackStart(item: freshItem, positionTicks: 0)
-                    startProgressReporting()
-                }
-                setupSegmentTracking()
-                playbackStartDate = Date()
-                logAndPlay(positionTicks: resumePositionTicks)
-            } else if let startTicks = freshItem.userData?.playbackPositionTicks, startTicks > thresholdTicks {
-                // Auto-resume from saved position (no dialog)
-                resumePositionTicks = startTicks
-                pendingResumeTicks = startTicks
-                // NO seek here. The resume position is applied exactly once,
-                // from the status observer, when the item reports .readyToPlay.
-                //
-                // What used to be here was `await player?.seek(to: startTime)`,
-                // and it was wrong twice over:
-                //
-                //  1. It AWAITED a seek completion inside startup. AVFoundation
-                //     only promises to call that completion when the seek
-                //     finishes or is superseded, and on a stream that is not
-                //     ready yet that can be seconds — or never, if the item is
-                //     replaced first. Everything below it (reportPlaybackStart,
-                //     progress reporting, segment tracking, and play() itself)
-                //     was blocked behind it. That is a resume-only stall, and
-                //     resume-only is exactly the failure boundary reported.
-                //
-                //  2. It armed pendingResumeTicks as well, so the SAME resume
-                //     position was seeked to twice: once here, and again from
-                //     applyPendingResumeSeekIfNeeded — which compares against
-                //     player.currentTime(), still 0 while the first seek is in
-                //     flight, so the 3-second guard never suppressed it. On a
-                //     Jellyfin HLS session every seek makes the server kill the
-                //     running ffmpeg and restart it at the new offset, so two
-                //     seeks a second apart produce precisely the captured
-                //     start -> "Stopping ffmpeg with q command" -> start ->
-                //     stop pattern.
-                diag(.seek, [
-                    PlayerDiagnostics.field("phase", "resume-armed"),
-                    PlayerDiagnostics.field("targetSeconds", Double(startTicks) / 10_000_000),
-                    PlayerDiagnostics.field("startTimeTicksSentToServer", false)
-                ])
-                if !isOffline {
-                    await reportPlaybackStart(item: freshItem, positionTicks: startTicks)
-                    startProgressReporting()
-                }
-                setupSegmentTracking()
-                playbackStartDate = Date()
-                logAndPlay(positionTicks: resumePositionTicks)
-            } else {
-                // No saved progress - start playing immediately
-                resumePositionTicks = 0
-                pendingResumeTicks = 0
-                if !isOffline {
-                    await reportPlaybackStart(item: freshItem, positionTicks: 0)
-                    startProgressReporting()
-                }
-                setupSegmentTracking()
-                playbackStartDate = Date()
-                logAndPlay(positionTicks: resumePositionTicks)
-            }
+            await startLoadedItem(freshItem, startFromBeginning: startFromBeginning, isOffline: localFileURL != nil, attempt: attempt)
         } catch {
+            // A load overtaken by a stop or a newer load is not a failure:
+            // its error must not land on the screen that replaced it.
+            guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
             diagFailure(.loadFailed, [PlayerDiagnostics.field("item", item.id)] + PlayerDiagnostics.fields(for: error))
             self.error = error
             self.errorMessage = error.localizedDescription
             isLoading = false
         }
+    }
+
+    /// The rest of a load once the player exists: Now Playing, the start
+    /// report, segments, and play from the right position. Every await is
+    /// followed by the same ownership check as the load itself.
+    private func startLoadedItem( // swiftlint:disable:this function_body_length
+        _ freshItem: BaseItemDto,
+        startFromBeginning: Bool,
+        isOffline: Bool,
+        attempt: Int
+    ) async {
+        // Set up remote control commands for Bluetooth headsets/remotes
+        // On tvOS, AVPlayerViewController handles MPRemoteCommandCenter automatically
+        #if os(iOS)
+        setupRemoteCommands()
+        #endif
+        updateNowPlayingInfo(item: freshItem)
+
+        isLoading = false
+
+        isOfflinePlayback = isOffline
+        startNavigationLookup(for: freshItem)
+
+        diag(.loadReady, [
+            PlayerDiagnostics.field("item", freshItem.id),
+            PlayerDiagnostics.field("playSession", playSessionId),
+            PlayerDiagnostics.field("offline", isOffline)
+        ])
+
+        // Fetch media segments for skip intro/credits (skip when offline)
+        if !isOffline {
+            await fetchSegments(itemId: freshItem.id)
+            guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
+        }
+
+        // Check if there's saved progress to resume from
+        let thresholdTicks = Int64(playbackSettings.resumeThresholdSeconds) * 10_000_000
+        if let channel = channelContext {
+            // A channel supplies where the broadcast already is, which is
+            // not the same question as where this viewer stopped. Taking the
+            // resume branch here would drop the viewer at their own old
+            // position while the channel carried on without them.
+            //
+            // pendingResumeTicks rather than a seek: the position is applied
+            // once, from the status observer at .readyToPlay, for the same
+            // reason the resume path does it there.
+            resumePositionTicks = channel.startPositionTicks
+            pendingResumeTicks = channel.startPositionTicks
+            diag(.seek, [
+                PlayerDiagnostics.field("phase", "channel-join"),
+                PlayerDiagnostics.field("channel", channel.channelID),
+                PlayerDiagnostics.field("targetSeconds", channel.startPositionSeconds)
+            ])
+            // No reportPlaybackStart and no progress timer: the injected
+            // reporter would discard them anyway, but not starting the timer
+            // keeps a channel from waking the app every few seconds to do
+            // nothing.
+            setupSegmentTracking()
+            playbackStartDate = Date()
+            logAndPlay(positionTicks: resumePositionTicks)
+        } else if startFromBeginning {
+            // User explicitly chose to start over - play from beginning
+            resumePositionTicks = 0
+            pendingResumeTicks = 0
+            if !isOffline {
+                await reportPlaybackStart(item: freshItem, positionTicks: 0)
+                guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
+                startProgressReporting()
+            }
+            setupSegmentTracking()
+            playbackStartDate = Date()
+            logAndPlay(positionTicks: resumePositionTicks)
+        } else if let startTicks = freshItem.userData?.playbackPositionTicks, startTicks > thresholdTicks {
+            // Auto-resume from saved position (no dialog)
+            resumePositionTicks = startTicks
+            pendingResumeTicks = startTicks
+            // NO seek here. The resume position is applied exactly once,
+            // from the status observer, when the item reports .readyToPlay.
+            //
+            // What used to be here was `await player?.seek(to: startTime)`,
+            // and it was wrong twice over:
+            //
+            //  1. It AWAITED a seek completion inside startup. AVFoundation
+            //     only promises to call that completion when the seek
+            //     finishes or is superseded, and on a stream that is not
+            //     ready yet that can be seconds — or never, if the item is
+            //     replaced first. Everything below it (reportPlaybackStart,
+            //     progress reporting, segment tracking, and play() itself)
+            //     was blocked behind it. That is a resume-only stall, and
+            //     resume-only is exactly the failure boundary reported.
+            //
+            //  2. It armed pendingResumeTicks as well, so the SAME resume
+            //     position was seeked to twice: once here, and again from
+            //     applyPendingResumeSeekIfNeeded — which compares against
+            //     player.currentTime(), still 0 while the first seek is in
+            //     flight, so the 3-second guard never suppressed it. On a
+            //     Jellyfin HLS session every seek makes the server kill the
+            //     running ffmpeg and restart it at the new offset, so two
+            //     seeks a second apart produce precisely the captured
+            //     start -> "Stopping ffmpeg with q command" -> start ->
+            //     stop pattern.
+            diag(.seek, [
+                PlayerDiagnostics.field("phase", "resume-armed"),
+                PlayerDiagnostics.field("targetSeconds", Double(startTicks) / 10_000_000),
+                PlayerDiagnostics.field("startTimeTicksSentToServer", false)
+            ])
+            if !isOffline {
+                await reportPlaybackStart(item: freshItem, positionTicks: startTicks)
+                guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
+                startProgressReporting()
+            }
+            setupSegmentTracking()
+            playbackStartDate = Date()
+            logAndPlay(positionTicks: resumePositionTicks)
+        } else {
+            // No saved progress - start playing immediately
+            resumePositionTicks = 0
+            pendingResumeTicks = 0
+            if !isOffline {
+                await reportPlaybackStart(item: freshItem, positionTicks: 0)
+                guard isCurrentLoad(attempt) else { return retireIfStillOwned(attempt) }
+                startProgressReporting()
+            }
+            setupSegmentTracking()
+            playbackStartDate = Date()
+            logAndPlay(positionTicks: resumePositionTicks)
+        }
+    }
+
+    /// Whether the load that took `attempt` still owns the player: nothing
+    /// (Done, a newer load) has replaced it and its task was not cancelled.
+    private func isCurrentLoad(_ attempt: Int) -> Bool {
+        ownsPlayback(attempt) && !Task.isCancelled
+    }
+
+    /// A recovery or stream rebuild of this same item (an item that fails
+    /// early, an engine fallback) moves the attempt on without replacing the
+    /// load, so those attempts still count as this load's. Done and a newer
+    /// load clear the same-item set, so neither does.
+    private func ownsPlayback(_ attempt: Int) -> Bool {
+        if playbackAttempt == attempt { return true }
+        guard let itemID = currentItem?.id else { return false }
+        return isCurrentPlaybackAttempt(itemID: itemID, attempt: attempt)
+    }
+
+    /// The stale exit of a load. When the attempt is still this load's (its
+    /// task was cancelled) the player it built is nobody else's, so it is
+    /// retired rather than left buffering under a screen that has moved on.
+    /// When the attempt has moved on, whoever moved it (Done, a newer load)
+    /// already retired this load's player and may own the current one.
+    private func retireIfStillOwned(_ attempt: Int) {
+        guard ownsPlayback(attempt) else { return }
+        diag(.teardown, [
+            PlayerDiagnostics.field("reason", PlayerDiagnostics.TeardownReason.newItem.rawValue),
+            PlayerDiagnostics.field("phase", "load-cancelled")
+        ])
+        invalidatePlayerObservers()
+        retirePlayer()
+        isLoading = false
     }
 
     /// Starts playback and records the position it starts from, so a stream

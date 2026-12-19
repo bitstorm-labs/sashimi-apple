@@ -158,7 +158,12 @@ extension PlayerViewModel {
         followEngineTrackSelection(state)
         applyEngineInStreamSubtitle(state)
         engineTracksListed(state)
-        if state.hasRenderedFirstFrame, !isPlayerReady {
+        // Ready as AVPlayer's item is ready: the file is open (mpv knows its
+        // duration), not when a frame is drawn. The player screen gives its
+        // loading cover up a moment after this, and an audio-only item or a
+        // video track that fails to decode never draws a frame: keyed on the
+        // first frame, the spinner sat over a playing (or silent) item for good.
+        if state.hasRenderedFirstFrame || state.duration != nil, !isPlayerReady {
             isPlayerReady = true
         }
         clearPendingResumeOnFirstFrame(state)

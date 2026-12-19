@@ -368,9 +368,15 @@ extension EpisodeUpNextScreen {
     private func accessibilityLabel(for action: EpisodeUpNextAction) -> String {
         guard action == .play else { return action.title }
         let episode = [upNext.episodeLabel, upNext.episode?.name].compactMap { $0 }.joined(separator: " ")
-        if let seconds = upNext.displayedSeconds(at: Date()) {
-            return String(localized: "Play \(episode), starts in \(seconds) seconds")
-        }
-        return String(localized: "Play \(episode)")
+        return Self.playAccessibilityLabel(episode: episode, isCountingDown: upNext.displayedSeconds(at: Date()) != nil)
+    }
+
+    /// No seconds: the label is read once per body, and the countdown does
+    /// not redraw the body every second, so VoiceOver read out a number that
+    /// was already stale ("starts in 15 seconds" with 4 left).
+    static func playAccessibilityLabel(episode: String, isCountingDown: Bool) -> String {
+        isCountingDown
+            ? String(localized: "Play \(episode), starts automatically")
+            : String(localized: "Play \(episode)")
     }
 }

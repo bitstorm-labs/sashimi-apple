@@ -33,8 +33,11 @@ struct TrickplayTile: Equatable {
     static func locate(seconds: Double, info: TrickplayInfo) -> TrickplayTile? {
         let perSheet = info.tileWidth * info.tileHeight
         guard seconds.isFinite, seconds >= 0, info.interval > 0, perSheet > 0 else { return nil }
-        let thumb = Int(seconds * 1_000 / Double(info.interval))
-        guard thumb < info.thumbnailCount else { return nil }
+        // Compared as a Double first: `Int(_:)` traps on a value past Int's
+        // range, which a huge (but finite) position would produce.
+        let position = seconds * 1_000 / Double(info.interval)
+        guard position < Double(info.thumbnailCount) else { return nil }
+        let thumb = Int(position)
         let cell = thumb % perSheet
         return TrickplayTile(sheetIndex: thumb / perSheet, column: cell % info.tileWidth, row: cell / info.tileWidth)
     }

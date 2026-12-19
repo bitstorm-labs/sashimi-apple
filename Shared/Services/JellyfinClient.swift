@@ -507,6 +507,10 @@ final class SustainedBandwidthProbe: NSObject, URLSessionDataDelegate, @unchecke
     private var reachedByteCap = false
     private var finished = false
     private var continuation: CheckedContinuation<Outcome, Never>?
+    /// Set by the task's cancellation handler, under `lock`.
+    private var cancelled = false
+    /// The download once it exists, so cancellation can stop it.
+    private var download: URLSessionDataTask?
 
     init(authDelegate: CertificateValidationDelegate?,
          protocolClasses: [AnyClass] = JellyfinClient.testURLProtocolClasses,
@@ -559,19 +563,42 @@ final class SustainedBandwidthProbe: NSObject, URLSessionDataDelegate, @unchecke
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         // Cancelling the probe task (a server switch replaces it) stops the
         // download at once. It used to run on, up to 25 MB, to its timeout.
+        //
+        // The handler cancels the download, never the session: it runs on
+        // whichever thread cancels, and invalidating the session there could
+        // land between the check below and `dataTask(with:)`, which raises an
+        // Objective-C exception (a task made in an invalidated session) that
+        // nothing can catch. Only this function invalidates the session, once
+        // the continuation has resumed. The flag and the task are handed
+        // over under the lock; URLSession is only called outside it.
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<Outcome, Never>) in
-                lock.lock()
-                continuation = cont
-                lock.unlock()
-                if Task.isCancelled {
+                let alreadyCancelled = lock.withLock {
+                    continuation = cont
+                    return cancelled || Task.isCancelled
+                }
+                guard !alreadyCancelled else {
+                    complete(with: Outcome(bitsPerSecond: nil, bytesReceived: 0))
+                    return
+                }
+                let task = session.dataTask(with: request)
+                let cancelledMeanwhile = lock.withLock {
+                    if !cancelled { download = task }
+                    return cancelled
+                }
+                if cancelledMeanwhile {
+                    task.cancel()
                     complete(with: Outcome(bitsPerSecond: nil, bytesReceived: 0))
                 } else {
-                    session.dataTask(with: request).resume()
+                    task.resume()
                 }
             }
         } onCancel: {
-            session.invalidateAndCancel()
+            let task = lock.withLock {
+                cancelled = true
+                return download
+            }
+            task?.cancel()
         }
         session.invalidateAndCancel()
         return result
@@ -1348,13 +1375,45 @@ actor JellyfinClient {
         // after the regular seasons, so swap one for the first unwatched
         // regular episode while there is one.
         var items = response.items
-        for index in items.indices where items[index].isSpecial {
-            if let seriesId = items[index].seriesId,
-               let regular = try? await firstRegularEpisode(seriesId: seriesId, unplayedOnly: true) {
-                items[index] = regular
-            }
+        let swaps: [(index: Int, seriesId: String)] = items.indices.compactMap { index in
+            guard items[index].isSpecial, let seriesId = items[index].seriesId else { return nil }
+            return (index: index, seriesId: seriesId)
+        }
+        // Each swap is two or three requests. One after another they held
+        // the Home Next Up row for a new user with several never-started
+        // shows; a few at a time keeps it to about one swap's wait.
+        for (index, regular) in await regularEpisodes(for: swaps) {
+            items[index] = regular
         }
         return items
+    }
+
+    /// The most special-episode swaps `getNextUp` runs at once.
+    static let nextUpSwapConcurrency = 4
+
+    /// The first unwatched regular episode for each (row index, series),
+    /// fetched `nextUpSwapConcurrency` at a time. A series with none, or a
+    /// failed lookup, is left out: its row keeps the special.
+    private func regularEpisodes(for swaps: [(index: Int, seriesId: String)]) async -> [(Int, BaseItemDto)] {
+        guard !swaps.isEmpty else { return [] }
+        return await withTaskGroup(of: (Int, BaseItemDto?).self, returning: [(Int, BaseItemDto)].self) { group in
+            var next = 0
+            var found: [(Int, BaseItemDto)] = []
+            while next < min(Self.nextUpSwapConcurrency, swaps.count) {
+                let swap = swaps[next]
+                group.addTask { (swap.index, try? await self.firstRegularEpisode(seriesId: swap.seriesId, unplayedOnly: true)) }
+                next += 1
+            }
+            for await (index, regular) in group {
+                if let regular { found.append((index, regular)) }
+                if next < swaps.count {
+                    let swap = swaps[next]
+                    group.addTask { (swap.index, try? await self.firstRegularEpisode(seriesId: swap.seriesId, unplayedOnly: true)) }
+                    next += 1
+                }
+            }
+            return found
+        }
     }
 
     /// The first regular (non-special) episode of a series, optionally the

@@ -142,7 +142,7 @@ extension PlayerViewModel {
         return true
     }
 
-    private func isCurrentPlaybackAttempt(itemID: String, attempt: Int) -> Bool {
+    func isCurrentPlaybackAttempt(itemID: String, attempt: Int) -> Bool {
         guard currentItem?.id == itemID else { return false }
         return playbackAttempt == attempt ||
             (playbackAttemptItemID == itemID && sameItemPlaybackAttempts.contains(attempt))

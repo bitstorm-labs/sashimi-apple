@@ -67,7 +67,12 @@ extension PlayerViewModel {
     }
 
     func changeQuality(_ quality: QualityOption) async {
-        await rebuildStream(for: .quality(quality))
+        // A rebuild refuses while another transition holds the player. The
+        // menu has already closed on the pick, so say it did not take rather
+        // than leave the viewer waiting for a switch that never comes.
+        if await !rebuildStream(for: .quality(quality)) {
+            showPlaybackNotice(String(localized: "Still switching. Try again in a moment."))
+        }
     }
 
     /// Renegotiates the current item's stream and resumes at the same
@@ -157,7 +162,14 @@ extension PlayerViewModel {
         // Kill the old transcode session before requesting a new one, so the
         // server isn't left encoding a stream nobody is watching.
         await stopActiveEncodingIfNeeded(reason: .qualityChange)
-        guard playbackAttempt == attempt, !Task.isCancelled else { return true }
+        guard playbackAttempt == attempt, !Task.isCancelled else {
+            retireRebuildIfStillOwned(attempt: attempt)
+            return true
+        }
+        // Done during the rebuild bumps the attempt; without the generation
+        // setupPlayer would go on to build a player (and a server transcode)
+        // for a screen that has already closed.
+        let generation = PlaybackGeneration(itemID: item.id, attempt: attempt)
 
         do {
             // An explicit non-Auto pick forces a transcode so the selection
@@ -175,10 +187,14 @@ extension PlayerViewModel {
                     maxWidth: quality.maxWidth,
                     // An engine fallback plays the item the way AVPlayer
                     // would have from the start: the normal profile.
-                    forceTranscode: Self.rebuildForcesTranscode(quality: quality, change: change)
+                    forceTranscode: Self.rebuildForcesTranscode(quality: quality, change: change),
+                    expectedPlaybackGeneration: generation
                 )
             }
-            guard playbackAttempt == attempt, !Task.isCancelled else { return true }
+            guard playbackAttempt == attempt, !Task.isCancelled else {
+                retireRebuildIfStillOwned(attempt: attempt)
+                return true
+            }
             isLoading = false
             if let notice = finishNotice(for: change) {
                 showPlaybackNotice(notice)
@@ -208,12 +224,23 @@ extension PlayerViewModel {
             // fetchSegments is otherwise only called from loadMedia -- so
             // without this the observer runs against an empty array and skip
             // intro/credits stays dead for the rest of the episode.
-            await fetchSegments(itemId: item.id)
+            await fetchSegments(itemId: item.id, expectedGeneration: generation)
+            // Done while the tracks and segments were fetched: no progress
+            // timer or play() for a player that has already been retired.
+            guard playbackAttempt == attempt, !Task.isCancelled else {
+                retireRebuildIfStillOwned(attempt: attempt)
+                return true
+            }
             startProgressReporting()
             setupSegmentTracking()
             logAndPlay(positionTicks: positionTicks)
             scheduleStreamInfoRefresh(for: PlaybackGeneration(itemID: item.id, attempt: attempt))
         } catch {
+            // Overtaken (Done, a newer load): not this rebuild's error to show.
+            guard playbackAttempt == attempt, !Task.isCancelled else {
+                retireRebuildIfStillOwned(attempt: attempt)
+                return true
+            }
             clearPlaybackNotice()
             diagFailure(.loadFailed, [
                 PlayerDiagnostics.field("phase", "stream-change"),
@@ -225,6 +252,19 @@ extension PlayerViewModel {
             isLoading = false
         }
         return true
+    }
+
+    /// The stale exit of a rebuild. Still this rebuild's attempt means only
+    /// its task was cancelled, so the player it built has no other owner and
+    /// is retired rather than left buffering with its transcode running.
+    /// When the attempt has moved on, whoever moved it (Done, a newer load)
+    /// already retired this player and may own the current one.
+    private func retireRebuildIfStillOwned(attempt: Int) {
+        guard playbackAttempt == attempt else { return }
+        invalidatePlayerObservers()
+        retirePlayer()
+        clearPlaybackNotice()
+        isLoading = false
     }
 
     /// Before a rebuild (stream change or recovery) replaces the play

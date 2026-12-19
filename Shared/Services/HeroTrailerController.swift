@@ -40,6 +40,10 @@ final class HeroTrailerController: ObservableObject {
     private var playSessionId: String?
     private var startTask: Task<Void, Never>?
     private var endObservers: [Any] = []
+    /// The item's status. A trailer that fails to load never plays, so
+    /// neither end notification fires for it; without this its player and
+    /// server transcode lived until the screen was dismissed.
+    private var statusObservation: NSKeyValueObservation?
     private var timeObserver: Any?
     private var fadeObserver: Any?
     private var clip: HeroTrailerClip?
@@ -56,6 +60,10 @@ final class HeroTrailerController: ObservableObject {
     /// sourceId -> its trailer, or nil for "no trailer". Misses are cached so
     /// a trailerless show isn't asked again; thrown errors are not.
     private var cache: [String: HeroTrailerSource?] = [:]
+    /// Whose answers `cache` holds. Item ids and trailers belong to one
+    /// server and one user: after a switch the cache starts over, or a "no
+    /// trailer" from the last account held for the rest of the run.
+    private var cacheScope: String?
 
     /// Overridden in tests; production goes through `JellyfinClient`.
     var resolver: (String) async throws -> HeroTrailerSource?
@@ -65,6 +73,8 @@ final class HeroTrailerController: ObservableObject {
     /// True while the theme is fading out at its natural end.
     var themeIsEnding: () -> Bool
     var isEligible: (_ screenServerId: String?) -> Bool
+    /// The server and user the lookups are answered for.
+    var currentScope: () -> String?
 
     /// - Parameter currentClient: the active server's client, read on each
     ///   call so it follows a server switch; `JellyfinClient.shared` whenever
@@ -90,6 +100,10 @@ final class HeroTrailerController: ObservableObject {
         encodingStopper = { playSessionId in
             guard let client = await currentClient() as? JellyfinClient else { return }
             try? await client.stopActiveEncoding(playSessionId: playSessionId)
+        }
+        currentScope = {
+            let session = SessionManager.shared
+            return "\(session.activeServerId ?? "")|\(session.currentUser?.id ?? "")"
         }
         themeIsPlaying = { ThemeSongPlayer.shared.isPlaying }
         themeIsEnding = { ThemeSongPlayer.shared.isEndingNaturally }
@@ -227,19 +241,6 @@ final class HeroTrailerController: ObservableObject {
         play(stream: stream, sourceId: sourceId, kind: kind, trailerSeconds: trailer.seconds)
     }
 
-    private func resolveTrailer(sourceId: String) async -> HeroTrailerSource? {
-        if let cached = cache[sourceId] { return cached }
-        do {
-            let trailer = try await resolver(sourceId)
-            guard !Task.isCancelled else { return nil }
-            cache[sourceId] = trailer
-            return trailer
-        } catch {
-            logger.debug("trailer lookup failed: \(String(describing: type(of: error)), privacy: .public)")
-            return nil
-        }
-    }
-
     private func play(stream: HeroTrailerStream, sourceId: String, kind: HeroTrailerPolicy.Kind, trailerSeconds: Double?) {
         let item = AVPlayerItem(url: stream.url)
         // No forwardPlaybackEndTime: set past the real end of a short trailer,
@@ -261,6 +262,14 @@ final class HeroTrailerController: ObservableObject {
         endObservers = [AVPlayerItem.didPlayToEndTimeNotification, AVPlayerItem.failedToPlayToEndTimeNotification].map { name in
             NotificationCenter.default.addObserver(forName: name, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.finish() }
+            }
+        }
+        statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak p] observed, _ in
+            guard observed.status == .failed else { return }
+            Task { @MainActor in
+                guard let self, let p, self.player === p else { return }
+                logger.debug("hero trailer failed to load")
+                self.finish()
             }
         }
         // Reveal only once frames are actually flowing, so a slow transcode
@@ -366,6 +375,8 @@ final class HeroTrailerController: ObservableObject {
         fadeObserver = nil
         endObservers.forEach { NotificationCenter.default.removeObserver($0) }
         endObservers = []
+        statusObservation?.invalidate()
+        statusObservation = nil
         clip = nil
         kind = nil
         trailerSeconds = nil
@@ -389,6 +400,27 @@ final class HeroTrailerController: ObservableObject {
     func finishForTest() { finish() }
     func waitForStartForTest() async { await startTask?.value }
     #endif
+}
+
+extension HeroTrailerController {
+    fileprivate func resolveTrailer(sourceId: String) async -> HeroTrailerSource? {
+        let scope = currentScope()
+        if scope != cacheScope {
+            cache = [:]
+            cacheScope = scope
+        }
+        if let cached = cache[sourceId] { return cached }
+        do {
+            let trailer = try await resolver(sourceId)
+            // A switch while the lookup ran: the answer is the old account's.
+            guard !Task.isCancelled, currentScope() == scope else { return nil }
+            cache[sourceId] = trailer
+            return trailer
+        } catch {
+            logger.debug("trailer lookup failed: \(String(describing: type(of: error)), privacy: .public)")
+            return nil
+        }
+    }
 }
 
 extension View {

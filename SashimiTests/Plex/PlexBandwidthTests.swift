@@ -87,7 +87,7 @@ final class PlexBandwidthTests: XCTestCase {
         let listing = try XCTUnwrap(JellyfinRouteStub.requests("GET", "/library/sections/1/all").first)
         XCTAssertEqual(listing.query["type"], "1")
         XCTAssertEqual(listing.headers["X-Plex-Container-Start"], "0")
-        XCTAssertEqual(listing.headers["X-Plex-Container-Size"], "5")
+        XCTAssertEqual(listing.headers["X-Plex-Container-Size"], "20")
         let read = try XCTUnwrap(JellyfinRouteStub.requests("GET", partKey).first)
         XCTAssertEqual(read.headers["Range"], "bytes=0-49999999")
         XCTAssertEqual(read.headers["X-Plex-Token"], token)

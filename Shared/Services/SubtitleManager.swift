@@ -30,6 +30,30 @@ class SubtitleManager: ObservableObject {
     private var timeObservation: (token: Any, player: AVPlayer)?
     /// The clock of a non-AVPlayer engine (`startTracking(time:)`).
     private var engineTimeCancellable: AnyCancellable?
+    /// Bumped by every load and by `clear()`. A load that comes back to a
+    /// different value was overtaken (a newer track pick, the player torn
+    /// down) and must not touch the cues or the loading flag, which by then
+    /// belong to someone else.
+    private var loadGeneration = 0
+
+    private func beginLoad() -> Int {
+        loadGeneration &+= 1
+        isLoading = true
+        currentCue = nil
+        cues = []
+        return loadGeneration
+    }
+
+    private func isCurrentLoad(_ generation: Int) -> Bool {
+        generation == loadGeneration && !Task.isCancelled
+    }
+
+    /// The exit of an overtaken load: the flag is only this load's to clear
+    /// when nothing newer has started (its own task was cancelled).
+    private func abandonLoad(_ generation: Int) -> Bool {
+        if generation == loadGeneration { isLoading = false }
+        return false
+    }
 
     /// Loads subtitles from a downloaded .vtt on disk.
     ///
@@ -39,13 +63,12 @@ class SubtitleManager: ObservableObject {
     /// - Returns: whether the file could be read.
     @discardableResult
     func loadSubtitles(fileURL: URL) async -> Bool {
-        isLoading = true
-        currentCue = nil
-        cues = []
-        defer { isLoading = false }
+        let generation = beginLoad()
+        defer { if generation == loadGeneration { isLoading = false } }
 
         do {
             let contents = try String(contentsOf: fileURL, encoding: .utf8)
+            guard isCurrentLoad(generation) else { return abandonLoad(generation) }
             cues = Self.parseWebVTT(contents)
             return true
         } catch {
@@ -125,9 +148,7 @@ class SubtitleManager: ObservableObject {
         serverID: String? = nil,
         sessionManager: SessionManager? = nil
     ) async -> Bool {
-        isLoading = true
-        currentCue = nil
-        cues = []
+        let generation = beginLoad()
 
         let request = await Self.subtitleRequest(
             itemId: itemId,
@@ -136,6 +157,7 @@ class SubtitleManager: ObservableObject {
             serverID: serverID,
             sessionManager: sessionManager ?? .shared
         )
+        guard isCurrentLoad(generation) else { return abandonLoad(generation) }
         return await loadSubtitles(request: request, itemId: itemId, subtitleIndex: subtitleIndex)
     }
 
@@ -143,9 +165,7 @@ class SubtitleManager: ObservableObject {
     /// failure). `itemId`/`subtitleIndex` only name it in the log.
     @discardableResult
     func loadSubtitles(request: URLRequest?, itemId: String, subtitleIndex: Int) async -> Bool {
-        isLoading = true
-        currentCue = nil
-        cues = []
+        let generation = beginLoad()
         guard let request else {
             isLoading = false
             return false
@@ -154,6 +174,7 @@ class SubtitleManager: ObservableObject {
         do {
             let session = await urlSession()
             let (data, response) = try await session.data(for: request)
+            guard isCurrentLoad(generation) else { return abandonLoad(generation) }
             guard let text = Self.vttText(from: data, response: response) else {
                 let status = (response as? HTTPURLResponse)?.statusCode ?? -1
                 logger.error("Subtitle request for item \(itemId, privacy: .public) index \(subtitleIndex) returned HTTP \(status)")
@@ -162,6 +183,7 @@ class SubtitleManager: ObservableObject {
             }
             cues = Self.parseSubtitleText(text)
         } catch {
+            guard isCurrentLoad(generation) else { return abandonLoad(generation) }
             // Subtitle loading failed — no subtitles will be shown
             logger.error("Failed to load subtitles for item \(itemId, privacy: .public) index \(subtitleIndex): \(error.localizedDescription, privacy: .public)")
             isLoading = false
@@ -191,6 +213,9 @@ class SubtitleManager: ObservableObject {
     }
 
     func clear() {
+        // A load still in flight belongs to the player being cleared away.
+        loadGeneration &+= 1
+        isLoading = false
         stopTracking()
         cues = []
         currentCue = nil

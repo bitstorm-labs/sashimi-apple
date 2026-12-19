@@ -11,30 +11,29 @@ extension PlayerViewModel {
         // Remove handlers registered by a previous loadMedia call first —
         // auto-play-next reuses this ViewModel across episodes, and addTarget
         // stacks a new handler each time (removal otherwise only happens in
-        // deinit). Mirrors the list in cleanupRemoteCommands().
-        commandCenter.playCommand.removeTarget(nil)
-        commandCenter.pauseCommand.removeTarget(nil)
-        commandCenter.togglePlayPauseCommand.removeTarget(nil)
-        commandCenter.skipForwardCommand.removeTarget(nil)
-        commandCenter.skipBackwardCommand.removeTarget(nil)
+        // deinit). Only this view model's own: the command center is shared,
+        // and `removeTarget(nil)` also took off the handlers of whichever
+        // player had installed them since (#998).
+        remoteCommandRegistration.removeAll()
+        let registration = remoteCommandRegistration
 
         // Play command
         commandCenter.playCommand.isEnabled = true
-        commandCenter.playCommand.addTarget { [weak self] _ in
+        registration.add(to: commandCenter.playCommand) { [weak self] _ in
             self?.resumePlayback()
             return .success
         }
 
         // Pause command
         commandCenter.pauseCommand.isEnabled = true
-        commandCenter.pauseCommand.addTarget { [weak self] _ in
+        registration.add(to: commandCenter.pauseCommand) { [weak self] _ in
             self?.pausePlayback()
             return .success
         }
 
         // Toggle play/pause (what most Bluetooth headsets use)
         commandCenter.togglePlayPauseCommand.isEnabled = true
-        commandCenter.togglePlayPauseCommand.addTarget { [weak self] _ in
+        registration.add(to: commandCenter.togglePlayPauseCommand) { [weak self] _ in
             if let engine = self?.engine { return self?.toggleEnginePlayback(engine) ?? .commandFailed }
             guard let self = self, let player = self.player else { return .commandFailed }
             if player.timeControlStatus == .playing {
@@ -48,7 +47,7 @@ extension PlayerViewModel {
         // Skip forward/backward
         commandCenter.skipForwardCommand.isEnabled = true
         commandCenter.skipForwardCommand.preferredIntervals = [15]
-        commandCenter.skipForwardCommand.addTarget { [weak self] _ in
+        registration.add(to: commandCenter.skipForwardCommand) { [weak self] _ in
             if let engine = self?.engine { return self?.skipEngine(engine, by: 15) ?? .commandFailed }
             guard let self = self, let player = self.player else { return .commandFailed }
             let currentTime = player.currentTime().seconds
@@ -59,7 +58,7 @@ extension PlayerViewModel {
 
         commandCenter.skipBackwardCommand.isEnabled = true
         commandCenter.skipBackwardCommand.preferredIntervals = [15]
-        commandCenter.skipBackwardCommand.addTarget { [weak self] _ in
+        registration.add(to: commandCenter.skipBackwardCommand) { [weak self] _ in
             if let engine = self?.engine { return self?.skipEngine(engine, by: -15) ?? .commandFailed }
             guard let self = self, let player = self.player else { return .commandFailed }
             let currentTime = player.currentTime().seconds
@@ -95,6 +94,7 @@ extension PlayerViewModel {
         }
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        remoteCommandRegistration.claimNowPlaying()
     }
 
     /// Elapsed must come from the PLAYER, not the server's saved position.
@@ -122,17 +122,63 @@ extension PlayerViewModel {
         updateNowPlayingInfo(item: item)
     }
 
+    /// Takes off this view model's handlers, and its Now Playing card if no
+    /// other player has published one since. Runs from `deinit`, which can
+    /// come after the next player's view model has installed its own: the
+    /// shared command center and info center must keep those.
     nonisolated func cleanupRemoteCommands() {
         removeRemoteCommandTargets()
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        if remoteCommandRegistration.releaseNowPlaying() {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        }
     }
 
     nonisolated func removeRemoteCommandTargets() {
-        let commandCenter = MPRemoteCommandCenter.shared()
-        commandCenter.playCommand.removeTarget(nil)
-        commandCenter.pauseCommand.removeTarget(nil)
-        commandCenter.togglePlayPauseCommand.removeTarget(nil)
-        commandCenter.skipForwardCommand.removeTarget(nil)
-        commandCenter.skipBackwardCommand.removeTarget(nil)
+        remoteCommandRegistration.removeAll()
+    }
+}
+
+/// The handlers one player put on the shared `MPRemoteCommandCenter`, so it
+/// removes exactly those, and whether it is the player whose Now Playing
+/// card is up. Reached from a nonisolated `deinit`, hence the lock. Nothing
+/// calls into MediaPlayer while it is held.
+final class RemoteCommandRegistration: @unchecked Sendable {
+    private let lock = NSLock()
+    private var targets: [(command: MPRemoteCommand, token: Any)] = []
+
+    /// The registration that last published Now Playing info.
+    nonisolated(unsafe) private static var nowPlayingOwner: ObjectIdentifier?
+    private static let ownerLock = NSLock()
+
+    var count: Int { lock.withLock { targets.count } }
+
+    func add(to command: MPRemoteCommand, handler: @escaping (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus) {
+        let token = command.addTarget(handler: handler)
+        lock.withLock { targets.append((command, token)) }
+    }
+
+    func removeAll() {
+        let taken = lock.withLock {
+            let taken = targets
+            targets = []
+            return taken
+        }
+        for (command, token) in taken {
+            command.removeTarget(token)
+        }
+    }
+
+    func claimNowPlaying() {
+        Self.ownerLock.withLock { Self.nowPlayingOwner = ObjectIdentifier(self) }
+    }
+
+    /// True (and the claim given up) when this registration's card is the
+    /// one showing.
+    func releaseNowPlaying() -> Bool {
+        Self.ownerLock.withLock {
+            guard Self.nowPlayingOwner == ObjectIdentifier(self) else { return false }
+            Self.nowPlayingOwner = nil
+            return true
+        }
     }
 }

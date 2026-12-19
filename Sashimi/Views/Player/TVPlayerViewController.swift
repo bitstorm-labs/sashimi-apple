@@ -234,11 +234,14 @@ struct TVPlayerView: UIViewControllerRepresentable {
         context.coordinator.skipVC = skipVC
 
         let navigationVC = EpisodeNavigationViewController()
-        navigationVC.onPrevious = {
-            Task { @MainActor in await viewModel.playPreviousEpisode() }
+        // Weak, and the view model only: a closure naming `viewModel` bare
+        // captures this whole struct, AVPlayer included, for as long as the
+        // navigation controller lives (see dismantleUIViewController).
+        navigationVC.onPrevious = { [weak viewModel = self.viewModel] in
+            Task { @MainActor in await viewModel?.playPreviousEpisode() }
         }
-        navigationVC.onNext = {
-            Task { @MainActor in await viewModel.playNextEpisode() }
+        navigationVC.onNext = { [weak viewModel = self.viewModel] in
+            Task { @MainActor in await viewModel?.playNextEpisode() }
         }
         navigationVC.settingsMenu = UIMenu(children: buildMenus(includeAudio: true))
         navigationVC.view.translatesAutoresizingMaskIntoConstraints = false
