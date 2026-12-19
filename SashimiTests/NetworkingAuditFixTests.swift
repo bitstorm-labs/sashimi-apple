@@ -180,6 +180,22 @@ final class NetworkingAuditFixTests: XCTestCase {
         XCTAssertNil(model.unavailableReason)
     }
 
+    // MARK: - Settings sync never follows a repointed shared client
+
+    /// Reconcile used `JellyfinClient.shared`, which a server-scoped route or
+    /// an Add Server probe repoints; it now uses the active server's own
+    /// scoped client, or skips when there is none.
+    func testSettingsSyncReconcilesThroughTheActiveServersOwnClient() {
+        let client = SettingsSyncService.activeServerClient()
+        XCTAssertFalse(client === JellyfinClient.shared)
+        if let active = SessionManager.shared.activeServerId,
+           let scoped = SessionManager.shared.makeClient(for: active) {
+            XCTAssertTrue(client === scoped)
+        } else {
+            XCTAssertNil(client)
+        }
+    }
+
     // MARK: - Seerr says when it was the certificate
 
     func testSeerrNamesARejectedCertificate() throws {

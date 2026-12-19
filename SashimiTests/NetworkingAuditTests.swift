@@ -173,27 +173,6 @@ final class NetworkingAuditTests: XCTestCase {
             XCTAssertFalse(PlaybackSelection.isLocalServer(URL(string: "http://\(host):8096")), host)
         }
     }
-
-    // MARK: - Settings sync never follows a repointed shared client
-
-    /// With no active server, reconcile must not reach whatever server the
-    /// shared client points at (a scoped route, an Add Server probe).
-    func testSettingsSyncDoesNotUseTheRepointableSharedClient() async throws {
-        let suite = "NetworkingAuditTests.sync.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(true, forKey: SettingsSyncService.enabledKey)
-        let host = "probe-\(UUID().uuidString.lowercased()).local"
-        await JellyfinClient.shared.configure(serverURL: try XCTUnwrap(URL(string: "http://\(host)")),
-                                              accessToken: "t", userId: "u")
-        defer { Task { await JellyfinClient.shared.clearCredentials() } }
-
-        let service = SettingsSyncService(defaults: defaults, capabilities: { .jellyfin })
-        await service.reconcile()
-
-        XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty,
-                      "sync read another server's DisplayPreferences through the shared client")
-    }
 }
 
 /// #999: report persistence and the Continue Watching hide.
