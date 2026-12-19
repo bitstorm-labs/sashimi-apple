@@ -111,11 +111,10 @@ jobs:
         with:
           ref: ${{ github.ref }}
           fetch-depth: 0
-          # The bump branch (release/vX.Y.Z, or a dry run's throwaway
-          # release-dry-run/<run id>) is pushed with RELEASE_TOKEN: only org
-          # admins may create branches here, and GITHUB_TOKEN can't be exempted
-          # from that ruleset.
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          # No token left in .git/config: this job runs the checked-out
+          # scripts (any branch's, on a dry run). The bump step hands the
+          # token to its own `git push` only (`push_with_token`).
+          persist-credentials: false
 
       # Auto release starts this on a merge, but the run can queue behind a
       # release that was already in progress and has since shipped that merge
@@ -204,10 +203,22 @@ jobs:
           VERSION: ${{ steps.plan.outputs.version }}
           CURRENT: ${{ steps.plan.outputs.current }}
           RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          # The bump branch (release/vX.Y.Z, or a dry run's throwaway
+          # release-dry-run/<run id>) is pushed with RELEASE_TOKEN: only org
+          # admins may create branches here, and GITHUB_TOKEN can't be exempted
+          # from that ruleset.
+          PUSH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The token for this one push, never written to .git/config.
+          push_with_token() {
+            local auth
+            auth=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 | tr -d '\n')
+            echo "::add-mask::$auth"
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" push origin "$@"
+          }
 
           if [ "$CURRENT" = "$VERSION" ]; then
             echo "main is already at $VERSION: re-release, no bump."
@@ -223,7 +234,7 @@ jobs:
 
           if [ "$DRY_RUN" = true ]; then
             branch="release-dry-run/$GITHUB_RUN_ID"
-            git push origin "HEAD:refs/heads/$branch"
+            push_with_token "HEAD:refs/heads/$branch"
             echo "dry_run_branch=$branch" >> "$GITHUB_OUTPUT"
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
             echo "Dry run: bump committed to $branch (no PR)." >> "$GITHUB_STEP_SUMMARY"
@@ -233,7 +244,7 @@ jobs:
           # Real release: push + PR with RELEASE_TOKEN so CI runs on the PR.
           export GH_TOKEN="$RELEASE_TOKEN"
           branch="release/v$VERSION"
-          git push origin "HEAD:refs/heads/$branch"
+          push_with_token "HEAD:refs/heads/$branch"
           url=$(gh pr create --base main --head "$branch" \
             --title "chore: $VERSION" \
             --body "Version bump for the $VERSION release, opened by the Release workflow ($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID). Merges itself when the required checks pass.")
