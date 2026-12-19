@@ -191,6 +191,13 @@ struct MobileAuthView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .spansRowSeparator()
+                } else if !isConnecting, let reason = quickConnect.unavailableReason {
+                    // The server couldn't be asked (#999): say why rather
+                    // than leave the button silently missing.
+                    Text(reason)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .spansRowSeparator()
                 }
 
                 Button {

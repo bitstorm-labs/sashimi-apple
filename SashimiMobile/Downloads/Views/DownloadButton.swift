@@ -291,8 +291,8 @@ struct DownloadButton: View {
                     originalAllowed = .no
                     return
                 }
-                let client = JellyfinClient()
-                await client.configure(serverURL: server.url, accessToken: token, userId: server.userId)
+                let client = ScopedJellyfinClients.client(
+                    serverID: server.id, url: server.url, token: token, userId: server.userId)
                 info = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
             } else {
                 info = try await JellyfinClient.shared.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)

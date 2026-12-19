@@ -215,12 +215,8 @@ final class SashimiMediaSpotlightIndexer {
     }
 
     nonisolated fileprivate static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
-        let client = JellyfinClient()
-        await client.configure(
-            serverURL: connection.url,
-            accessToken: connection.accessToken,
-            userId: connection.userID
-        )
+        let client = ScopedJellyfinClients.client(
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
 
         async let latestItems = client.getLatestMedia(
             limit: latestLimit,

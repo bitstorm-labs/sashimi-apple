@@ -486,6 +486,8 @@ final class SessionManager: ObservableObject {
         UserDefaults.standard.set(data, forKey: serversKey)
         UserDefaults.standard.set(intentHeldLastActiveServerId ?? activeServerId, forKey: activeServerIdKey)
         UserDefaults.standard.set(defaultServerId, forKey: defaultServerIdKey)
+        // The image pipeline's credential snapshot is built from this list.
+        SashimiImagePipeline.credentialsChanged()
         return true
     }
 
@@ -541,19 +543,25 @@ final class SessionManager: ObservableObject {
         return legacyToken
     }
 
-    /// Builds a client whose URL, token, and user ID are permanently tied to
-    /// one saved server. Playback and retry code uses this instead of
+    /// The client whose URL, token, and user ID are permanently tied to one
+    /// saved server. Playback and retry code uses this instead of
     /// temporarily repointing `JellyfinClient.shared`, which could otherwise
     /// send a delayed report to whichever server a different route selected.
+    ///
+    /// One client per server, shared by every caller (`ScopedJellyfinClients`):
+    /// a new one per call leaked its URLSessions (#999). It is rebuilt when
+    /// the server's address or token changes and closed when the server is
+    /// removed or signed out.
     func makeClient(for serverID: String) -> JellyfinClient? {
         guard let server = servers.first(where: { $0.id == serverID }),
               server.kind == .jellyfin,
               let token = token(for: server, allowLegacyFallback: true) else {
             return nil
         }
-        return JellyfinClient(
-            serverURL: server.url,
-            accessToken: token,
+        return ScopedJellyfinClients.client(
+            serverID: server.id,
+            url: server.url,
+            token: token,
             userId: server.userId
         )
     }
@@ -1204,9 +1212,19 @@ final class SessionManager: ObservableObject {
     /// its own (best effort, short timeout); nothing waits on it. A Plex token
     /// is the person's plex.tv account token, shared with their other servers,
     /// so it is not revoked.
+    ///
+    /// The server's scoped client leaves the cache here and is closed once
+    /// the revocation has been sent, so nothing of it outlives the server.
     private func revokeServerSession(_ serverID: String) {
-        guard let client = makeClient(for: serverID) else { return }
-        lastSessionRevocation = Task { await client.revokeSession() }
+        guard let client = makeClient(for: serverID) else {
+            ScopedJellyfinClients.remove(serverID: serverID)
+            return
+        }
+        ScopedJellyfinClients.take(serverID: serverID)
+        lastSessionRevocation = Task {
+            await client.revokeSession()
+            await client.close()
+        }
     }
 
     /// A server that is gone from the list leaves nothing behind on the
@@ -1220,6 +1238,9 @@ final class SessionManager: ObservableObject {
             CertificateTrustSettings.shared.forgetHost(host)
         }
         SashimiImagePipeline.removeAllCachedImages()
+        // Queued playback reports for a server that is gone could never be
+        // delivered; they only sat in the queue for 30 days (#999).
+        PlaybackReportStore.shared.removeReports(forServer: removed.id)
     }
 
     /// Signed out: nothing of the last account's Watchlist or Wrapped stays on screen or in memory.
@@ -1233,8 +1254,10 @@ final class SessionManager: ObservableObject {
         if let active = activeServerId {
             if reason == .sessionExpired {
                 // Keep the entry so the user can re-authenticate; just drop
-                // the dead token and session state.
+                // the dead token and session state. Its queued playback
+                // reports stay: they go out after the re-sign-in.
                 KeychainHelper.delete(forKey: tokenKey(active))
+                ScopedJellyfinClients.remove(serverID: active)
             } else {
                 // Drop the entry WITHOUT removeServer's successor-activation.
                 // That behaviour is right for "remove this server" in Settings,
@@ -1291,6 +1314,8 @@ extension SessionManager {
 
         let authenticator: ServerEditCoordinator.Authenticator = authenticate ?? { url, loginUsername, loginPassword in
             let client = JellyfinClient()
+            // A one-off client: its sessions go when the check is done.
+            defer { Task { await client.close() } }
             await client.configure(serverURL: url)
             let result = try await client.authenticate(username: loginUsername, password: loginPassword)
             let serverName = try? await client.getPublicSystemInfo().serverName

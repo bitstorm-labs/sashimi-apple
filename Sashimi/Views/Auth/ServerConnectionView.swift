@@ -393,6 +393,13 @@ struct ServerConnectionView: View {
                     .frame(maxWidth: .infinity)
             }
             .focused($focusedField, equals: .quickConnectButton)
+        } else if let reason = quickConnect.unavailableReason {
+            // The server couldn't be asked (#999): say why rather than
+            // leave the button silently missing.
+            Text(reason)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
     }
     .frame(maxWidth: 600)

@@ -110,7 +110,7 @@ final class PlayerViewModel: ObservableObject {
             // that client may currently point at a different saved server.
             // An unconfigured client fails visibly and lets the durable report
             // queue retry once the selected server can be restored.
-            ?? (resolvedServerID == nil ? JellyfinClient.shared : JellyfinClient())
+            ?? (resolvedServerID == nil ? JellyfinClient.shared : JellyfinClient.unavailable())
         // Channel viewing writes no watch state. Substituting the reporter is
         // deliberate rather than guarding each call: suppression that lives in
         // the type cannot be forgotten at a call site added later.

@@ -31,7 +31,9 @@ enum ThemeSongDownload {
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
         configuration.protocolClasses = protocolClasses + (configuration.protocolClasses ?? [])
-        return URLSession(configuration: configuration)
+        // The server's certificate policy: on a self-signed server the
+        // download used to fail and the theme quietly streamed instead.
+        return TrustedSessions.make(configuration: configuration)
     }
     static let maxBytes: Int64 = 20 * 1024 * 1024
 

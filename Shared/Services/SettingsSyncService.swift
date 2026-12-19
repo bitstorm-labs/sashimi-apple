@@ -108,7 +108,11 @@ final class SettingsSyncService {
     }
 
     private let defaults: UserDefaults
-    private let client: () -> JellyfinClient
+    /// The client bound to the active server, nil when there is none. Not
+    /// `JellyfinClient.shared`: a server-scoped detail route or an Add Server
+    /// probe repoints that, and a reconcile meanwhile read and wrote this
+    /// account's settings into another server's DisplayPreferences (#999).
+    private let client: @MainActor () -> JellyfinClient?
     /// The active server's capabilities: no settings sync on Plex.
     private let capabilities: @MainActor () -> ServerCapabilities
     private let now: () -> Int64
@@ -128,7 +132,7 @@ final class SettingsSyncService {
     private var pendingPush: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard,
-         client: @escaping () -> JellyfinClient = { JellyfinClient.shared },
+         client: @escaping @MainActor () -> JellyfinClient? = SettingsSyncService.activeServerClient,
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
          bindings: [SettingsSyncBinding]? = nil,
          pushDelay: Duration = .seconds(1), capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
@@ -337,7 +341,7 @@ final class SettingsSyncService {
     private func performReconcile() async {
         guard isEnabled, capabilities().settingsSync else { return }
         noteLocalChanges()
-        let client = client()
+        guard let client = client() else { return }
         let stored: Data
         do {
             stored = try await client.getDisplayPreferences(id: SettingsSync.preferencesId, client: SettingsSync.preferencesClient)
@@ -463,5 +467,13 @@ extension SettingsSyncService {
                              capabilities: ServerCapabilities) -> String? {
         guard isAuthenticated, capabilities.settingsSync else { return nil }
         return "\(session):\(userId ?? "")"
+    }
+}
+
+extension SettingsSyncService {
+    /// The active server's own scoped client (see `client`).
+    static func activeServerClient() -> JellyfinClient? {
+        let session = SessionManager.shared
+        return session.activeServerId.flatMap { session.makeClient(for: $0) }
     }
 }

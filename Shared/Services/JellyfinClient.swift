@@ -262,6 +262,25 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
     /// (host, expected current pin, new pin) -> whether it is now pinned to the new one.
     private let replacePin: (String, String?, String) -> Bool
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "CertificateValidation")
+    /// Hosts whose last challenge this delegate refused. A refused challenge
+    /// surfaces as `URLError.cancelled`, which reads like the user giving up;
+    /// `rejectedServerTrust(for:)` lets a caller report it as the certificate
+    /// failure it was (#999). Only Set operations happen under the lock.
+    private let rejectionLock = NSLock()
+    private var rejectedHosts: Set<String> = []
+
+    /// Whether the last certificate `host` presented was refused.
+    func rejectedServerTrust(for host: String) -> Bool {
+        let key = host.lowercased()
+        return rejectionLock.withLock { rejectedHosts.contains(key) }
+    }
+
+    private func noteTrust(rejected: Bool, host: String) {
+        let key = host.lowercased()
+        rejectionLock.withLock {
+            if rejected { rejectedHosts.insert(key) } else { rejectedHosts.remove(key) }
+        }
+    }
 
     init(
         allowSelfSigned: @escaping (String) -> Bool,
@@ -353,15 +372,19 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
         if isValid, decision != .reject { TLSAnchorStore.recordSystemTrusted(serverTrust, host: host) }
         switch decision {
         case .accept:
+            noteTrust(rejected: false, host: host)
             completionHandler(.useCredential, URLCredential(trust: serverTrust))
         case .pinAndAccept(let fingerprint):
             if replacePin(host, pinned, fingerprint) {
+                noteTrust(rejected: false, host: host)
                 completionHandler(.useCredential, URLCredential(trust: serverTrust))
             } else {
+                noteTrust(rejected: true, host: host)
                 logger.error("Rejecting certificate for \(host, privacy: .private(mask: .hash)): another certificate was pinned meanwhile")
                 completionHandler(.cancelAuthenticationChallenge, nil)
             }
         case .reject:
+            noteTrust(rejected: true, host: host)
             logger.error("Rejecting certificate for \(host, privacy: .private(mask: .hash)): \(error.map { String(describing: $0) } ?? "certificate changed since it was accepted", privacy: .public)")
             completionHandler(.cancelAuthenticationChallenge, nil)
         }
@@ -693,11 +716,39 @@ actor JellyfinClient {
     private let signInSession: URLSession
     /// Session for reachability probes: never waits for connectivity (the
     /// API session does, which turns a dead server into a two-minute hang).
-    private lazy var probeSession: URLSession = Self.makeProbeSession(delegate: certificateDelegate)
+    /// Made on first use; `close()` invalidates it only if it exists.
+    private var madeProbeSession: URLSession?
+    private var probeSession: URLSession {
+        if let madeProbeSession { return madeProbeSession }
+        let session = Self.makeProbeSession(delegate: certificateDelegate)
+        madeProbeSession = session
+        return session
+    }
     /// Session for the remote-control WebSocket: the API's certificate trust,
     /// but none of its 120 s resource timeout, which would cut a socket that
     /// is meant to stay open for as long as the app is in front.
-    private lazy var socketSession: URLSession = Self.makeSocketSession(delegate: certificateDelegate)
+    private var madeSocketSession: URLSession?
+    private var socketSession: URLSession {
+        if let madeSocketSession { return madeSocketSession }
+        let session = Self.makeSocketSession(delegate: certificateDelegate)
+        madeSocketSession = session
+        return session
+    }
+    /// A URLSession keeps its delegate (and itself) alive until it is
+    /// invalidated, so a client that is dropped must be closed or its
+    /// sessions leak (#999). After `close()` the client refuses new requests;
+    /// requests already running finish first, and the last one out
+    /// invalidates the sessions (invalidating under a running request would
+    /// race URLSession's task creation, which raises on an invalid session).
+    private(set) var isClosed = false
+    private var requestsInFlight = 0
+    /// Set by the scoped init: this client belongs to one saved server and
+    /// is shared (`ScopedJellyfinClients`), so it must never be repointed.
+    private let isScoped: Bool
+    /// The scoped server's address, readable without the actor for the
+    /// synchronous image URL builders. Nil on the shared client, whose
+    /// fallback is the active server (`imageBaseURL`).
+    nonisolated private let scopedServerURL: URL?
     private let maxRetries = 3
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "JellyfinClient")
 
@@ -780,6 +831,15 @@ actor JellyfinClient {
         return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
     }
 
+    /// A client for no server, already closed: every request fails at
+    /// once. For a caller that must hold a client for a server that is gone;
+    /// a plain `JellyfinClient()` would leave its URLSessions behind (#999).
+    static func unavailable() -> JellyfinClient {
+        let client = JellyfinClient()
+        Task { await client.close() }
+        return client
+    }
+
     private init(
         scopedServerURL: URL?,
         accessToken: String?,
@@ -791,6 +851,8 @@ actor JellyfinClient {
         self.accessToken = accessToken
         self.userId = userId
         self.bandwidthStore = bandwidthStore
+        self.isScoped = scopedServerURL != nil
+        self.scopedServerURL = scopedServerURL
         let delegate = Self.makeCertificateDelegate()
         self.certificateDelegate = delegate
         self.urlSession = Self.makeURLSession(delegate: delegate)
@@ -819,12 +881,14 @@ actor JellyfinClient {
     }
 
     func clearCredentials() {
+        guard !refusesRepoint() else { return }
         self.serverURL = nil
         self.accessToken = nil
         self.userId = nil
     }
 
     func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil) {
+        guard !refusesRepoint() else { return }
         self.serverURL = serverURL
         self.accessToken = accessToken
         self.userId = userId
@@ -834,6 +898,43 @@ actor JellyfinClient {
         // restoreActiveClient) keeps its measurement. This used to wipe the
         // measurement on every configure, same server or not, and nothing
         // re-probed afterwards (#631).
+    }
+
+    /// A scoped client is shared by every caller of its server
+    /// (`ScopedJellyfinClients`): repointing it would send one caller's
+    /// requests to another server, so it refuses.
+    private func refusesRepoint() -> Bool {
+        guard isScoped else { return false }
+        logger.fault("Refused to repoint a client scoped to one saved server")
+        return true
+    }
+
+    /// Ends this client: no new requests, and its URLSessions are
+    /// invalidated once the requests already running have finished.
+    /// Call it for a client that is being dropped (its server was removed
+    /// or signed out, or a one-off client is done). Never on `shared`.
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        if requestsInFlight == 0 { invalidateSessions() }
+    }
+
+    private func invalidateSessions() {
+        urlSession.invalidateAndCancel()
+        signInSession.invalidateAndCancel()
+        madeProbeSession?.invalidateAndCancel()
+        madeSocketSession?.invalidateAndCancel()
+    }
+
+    /// Brackets every use of this client's sessions (see `isClosed`).
+    private func beginRequest() throws {
+        guard !isClosed else { throw JellyfinError.notConfigured }
+        requestsInFlight += 1
+    }
+
+    private func endRequest() {
+        requestsInFlight -= 1
+        if isClosed, requestsInFlight == 0 { invalidateSessions() }
     }
 
     /// Where this device's bandwidth to each server is recorded. Shared by
@@ -1079,6 +1180,15 @@ actor JellyfinClient {
                 return try await self.request(path: path, method: method, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems, body: body, isAuthRequest: isAuthRequest, surfacesProblemDetails: surfacesProblemDetails, retryCount: retryCount + 1)
             }
 
+            // A retried DELETE whose first attempt was applied but whose
+            // answer was lost (a timeout, a dropped link) finds nothing left
+            // to delete. That 404 is the state the caller asked for, not
+            // "Content not found" for something it just removed (#999). The
+            // first attempt got no 404, so the route itself exists.
+            if method == "DELETE", retryCount > 0, httpResponse.statusCode == 404 {
+                return Data()
+            }
+
             guard (200...299).contains(httpResponse.statusCode) else {
                 if surfacesProblemDetails, let message = ProblemDetails.message(in: data) {
                     throw JellyfinError.serverMessage(statusCode: httpResponse.statusCode, message: message)
@@ -1155,12 +1265,30 @@ actor JellyfinClient {
     }
 
     private func send(_ request: URLRequest, isSignInStep: Bool) async throws -> (Data, URLResponse) {
-        guard isSignInStep else { return try await urlSession.data(for: request) }
+        try beginRequest()
+        defer { endRequest() }
+        guard isSignInStep else {
+            do {
+                return try await urlSession.data(for: request)
+            } catch {
+                throw translateTrustRejection(error, for: request)
+            }
+        }
         return try await SignInNetworking.data(
             for: request,
             session: signInSession,
             trustPolicy: certificateDelegate
         )
+    }
+
+    /// The trust delegate refusing a certificate makes URLSession report
+    /// `.cancelled`, which nothing could tell from a cancelled task; when the
+    /// delegate refused this host and the task wasn't cancelled, it is the
+    /// certificate failure it really was (`TransportFailure`).
+    private func translateTrustRejection(_ error: Error, for request: URLRequest) -> Error {
+        guard let urlError = error as? URLError, urlError.code == .cancelled, !Task.isCancelled,
+              let host = request.url?.host, certificateDelegate.rejectedServerTrust(for: host) else { return error }
+        return URLError(.serverCertificateUntrusted)
     }
 
     /// Ends this client's session on the server (`POST /Sessions/Logout`), so
@@ -1177,6 +1305,8 @@ actor JellyfinClient {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
+        guard (try? beginRequest()) != nil else { return false }
+        defer { endRequest() }
         guard let (_, response) = try? await urlSession.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return false }
         return (200...299).contains(status)
@@ -1210,12 +1340,28 @@ actor JellyfinClient {
     /// Whether the server accepts Quick Connect sign-ins. Any failure reads as
     /// "no": the button is an extra and never blocks password sign-in.
     func isQuickConnectEnabled() async -> Bool {
-        guard let data = try? await request(
-            path: "/QuickConnect/Enabled",
-            isAuthRequest: true,
-            isSignInStep: true
-        ) else { return false }
-        return (try? JSONDecoder().decode(Bool.self, from: data)) ?? false
+        await quickConnectAvailability() == .enabled
+    }
+
+    /// Quick Connect's state, telling a server that answered "off" from one
+    /// that couldn't be asked. A rejected certificate used to hide the button
+    /// silently, as if the server had it turned off (#999).
+    func quickConnectAvailability() async -> QuickConnectAvailability {
+        do {
+            let data = try await request(
+                path: "/QuickConnect/Enabled",
+                isAuthRequest: true,
+                isSignInStep: true
+            )
+            return ((try? JSONDecoder().decode(Bool.self, from: data)) ?? false) ? .enabled : .disabled
+        } catch JellyfinError.networkError(let underlying) {
+            // Sign-in's own wording: the login form is where this shows.
+            let message = SignInFailure.message(for: underlying) ?? TransportFailure.classify(underlying).message
+            return .unreachable(message: message)
+        } catch {
+            // The server answered (401, 404, no route): it's off.
+            return .disabled
+        }
     }
 
     /// Starts a request; the result carries the code to show and the secret
@@ -2202,9 +2348,18 @@ actor JellyfinClient {
         return components.url
     }
 
+    /// The server an image URL is built against when the caller names none.
+    /// A scoped client's own server, always: falling back to the global
+    /// `serverURL` key sent a scoped client's artwork to whichever server is
+    /// active (#999). The shared client follows the active server, which is
+    /// what that key mirrors; it is deliberately not repointed by a
+    /// temporary server scope, so Home's rows keep the active server's art.
+    nonisolated private var imageBaseURL: URL? {
+        scopedServerURL ?? UserDefaults.standard.string(forKey: "serverURL").flatMap(URL.init(string:))
+    }
+
     nonisolated func userImageURL(userId: String, maxWidth: Int = 100) -> URL? {
-        guard let serverURL = UserDefaults.standard.string(forKey: "serverURL"),
-              let url = URL(string: serverURL) else { return nil }
+        guard let url = imageBaseURL else { return nil }
 
         guard var components = URLComponents(url: url.appendingPathComponent("/Users/\(userId)/Images/Primary"), resolvingAgainstBaseURL: false) else {
             return nil
@@ -2222,14 +2377,7 @@ actor JellyfinClient {
         tag: String? = nil,
         serverURL overrideServerURL: URL? = nil
     ) -> URL? {
-        let url: URL
-        if let overrideServerURL {
-            url = overrideServerURL
-        } else {
-            guard let serverURL = UserDefaults.standard.string(forKey: "serverURL"),
-                  let defaultURL = URL(string: serverURL) else { return nil }
-            url = defaultURL
-        }
+        guard let url = overrideServerURL ?? imageBaseURL else { return nil }
 
         guard var components = URLComponents(url: url.appendingPathComponent("/Items/\(personId)/Images/Primary"), resolvingAgainstBaseURL: false) else {
             return nil
@@ -2239,7 +2387,7 @@ actor JellyfinClient {
         return components.url
     }
 
-    /// Synchronous image URL builder - uses cached server URL from UserDefaults
+    /// Synchronous image URL builder: `overrideServerURL`, else `imageBaseURL`.
     nonisolated func syncImageURL(
         itemId: String,
         imageType: String = "Primary",
@@ -2247,14 +2395,7 @@ actor JellyfinClient {
         tag: String? = nil,
         serverURL overrideServerURL: URL? = nil
     ) -> URL? {
-        let url: URL
-        if let overrideServerURL {
-            url = overrideServerURL
-        } else {
-            guard let serverURL = UserDefaults.standard.string(forKey: "serverURL"),
-                  let defaultURL = URL(string: serverURL) else { return nil }
-            url = defaultURL
-        }
+        guard let url = overrideServerURL ?? imageBaseURL else { return nil }
 
         guard var components = URLComponents(url: url.appendingPathComponent("/Items/\(itemId)/Images/\(imageType)"), resolvingAgainstBaseURL: false) else {
             return nil
@@ -2289,6 +2430,8 @@ actor JellyfinClient {
         var request = URLRequest(url: serverURL.appendingPathComponent("/System/Info/Public"))
         request.timeoutInterval = ServerReachabilityTracker.probeTimeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard (try? beginRequest()) != nil else { return false }
+        defer { endRequest() }
         do {
             let (data, response) = try await probeSession.data(for: request)
             guard let http = response as? HTTPURLResponse else { return false }
@@ -2460,7 +2603,8 @@ actor JellyfinClient {
     /// Jellyfin 12.2 server answers `/socket?api_key=` with 403, and a URL is
     /// what ends up in proxy logs.
     func remoteControlSocketRequest() -> URLRequest? {
-        guard let serverURL, accessToken != nil,
+        // A closed client has no socket session to open it on.
+        guard !isClosed, let serverURL, accessToken != nil,
               var components = URLComponents(
                 url: serverURL.appendingPathComponent("socket"),
                 resolvingAgainstBaseURL: false
@@ -3268,8 +3412,9 @@ enum MultiServerSearchService {
                 }
 
                 group.addTask {
-                    let client = JellyfinClient()
-                    await client.configure(serverURL: server.url, accessToken: token, userId: server.userId)
+                    // The server's one scoped client, shared (#999).
+                    let client = ScopedJellyfinClients.client(
+                        serverID: server.id, url: server.url, token: token, userId: server.userId)
 
                     do {
                         let items = try await client.search(query: query, limit: limit)
@@ -3384,9 +3529,8 @@ enum MultiServerPeopleService {
             }
         }
         let clientFactory = suppliedClientFactory ?? { server, token in
-            let client = JellyfinClient()
-            await client.configure(serverURL: server.url, accessToken: token, userId: server.userId)
-            return client
+            // The server's one scoped client, shared (#999).
+            ScopedJellyfinClients.client(serverID: server.id, url: server.url, token: token, userId: server.userId)
         }
         var attemptedServerCount = 0
 
@@ -3540,8 +3684,10 @@ enum JellyfinError: LocalizedError {
             return String(localized: "Incorrect username or password.")
         case .sessionExpired:
             return String(localized: "Session expired. Please sign in again.")
-        case .networkError:
-            return String(localized: "No internet connection. Check your network.")
+        case .networkError(let underlying):
+            // What actually failed: a rejected certificate or an unknown host
+            // used to read "No internet connection" too (#999).
+            return TransportFailure.classify(underlying).message
         }
     }
 }

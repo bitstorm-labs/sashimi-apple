@@ -159,13 +159,89 @@ enum SashimiImagePipeline {
         return ImageRequest(urlRequest: urlRequest)
     }
 
+    /// What the credential lookups read, decoded once: the saved servers,
+    /// their tokens and the legacy single-server slot. Every image request
+    /// used to JSON-decode the whole server list and ask the Keychain for a
+    /// token (hundreds per Home scroll, #999). `credentialsChanged()` drops
+    /// it; `SessionManager.saveServers` and every Keychain token write call
+    /// that.
+    private struct CredentialSnapshot {
+        /// Nil: no list saved (a legacy single-server install).
+        let servers: [ServerConfig]?
+        /// A list is saved but doesn't decode.
+        let undecodable: Bool
+        let activeServerID: String?
+        let legacyServerURL: URL?
+        let legacyToken: String?
+        /// Saved servers' tokens by server id.
+        let tokens: [String: String]
+    }
+
+    private static let snapshotLock = NSLock()
+    /// Guarded by `snapshotLock`. Built outside the lock (it reads
+    /// UserDefaults and the Keychain, never done under a lock) and stored
+    /// only if no change came in meanwhile (`snapshotGeneration`).
+    nonisolated(unsafe) private static var cachedSnapshot: CredentialSnapshot?
+    nonisolated(unsafe) private static var snapshotGeneration = 0
+    /// How many snapshots were built (tests).
+    nonisolated(unsafe) private(set) static var snapshotBuilds = 0
+
+    /// The saved servers, the active server or a token changed.
+    static func credentialsChanged() {
+        snapshotLock.withLock {
+            snapshotGeneration += 1
+            cachedSnapshot = nil
+        }
+    }
+
+    /// Anything else that writes the server list or the legacy keys
+    /// (a migration, a test) drops the snapshot too. Runs on the writing
+    /// thread and only takes `snapshotLock` for an increment.
+    private static let defaultsObserver: NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+    ) { _ in SashimiImagePipeline.credentialsChanged() }
+
+    private static func snapshot() -> CredentialSnapshot {
+        _ = defaultsObserver
+        let (cached, generation) = snapshotLock.withLock { (cachedSnapshot, snapshotGeneration) }
+        if let cached { return cached }
+        let defaults = UserDefaults.standard
+        let data = defaults.data(forKey: "servers")
+        let decoded = data.flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) }
+        var tokens: [String: String] = [:]
+        for server in decoded ?? [] {
+            tokens[server.id] = KeychainHelper.get(forKey: "accessToken.\(server.id)")
+        }
+        let built = CredentialSnapshot(
+            servers: data == nil ? nil : decoded,
+            undecodable: data != nil && decoded == nil,
+            activeServerID: defaults.string(forKey: "activeServerId"),
+            legacyServerURL: defaults.string(forKey: "serverURL").flatMap(URL.init(string:)),
+            legacyToken: KeychainHelper.get(forKey: "accessToken"),
+            tokens: tokens
+        )
+        snapshotLock.withLock {
+            snapshotBuilds += 1
+            if snapshotGeneration == generation { cachedSnapshot = built }
+        }
+        return built
+    }
+
+    /// The header a Jellyfin token travels in: the client's own
+    /// `Authorization: MediaBrowser … Token="…"`. Jellyfin 12 answers the
+    /// legacy `X-Emby-Token` with 401 on authorized routes; every Jellyfin
+    /// version the app supports accepts this form (all API calls use it).
+    private static func jellyfinCredential(_ token: String) -> (header: String, token: String) {
+        ("Authorization", JellyfinClient.authorizationHeader(token: token))
+    }
+
     /// Resolve credentials from the URL's saved server rather than from the
     /// mutable global active-server slot. This keeps plain `LazyImage(url:)`
     /// callers safe while a temporary detail scope points the shared client at
     /// another server.
     ///
     /// The header depends on the matched server's kind: Plex servers take
-    /// `X-Plex-Token`, everything else `X-Emby-Token` exactly as before.
+    /// `X-Plex-Token`, Jellyfin the client's `Authorization` header.
     ///
     /// A URL that identifies no saved server gets the legacy single-server
     /// token only when it is that legacy server's own origin, and never when
@@ -173,9 +249,9 @@ enum SashimiImagePipeline {
     /// well (same origin and path depth) no credential is sent, because the
     /// choice would be a guess (see `preferredMatch`).
     fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
-        guard let url else { return KeychainHelper.get(forKey: "accessToken").map { ("X-Emby-Token", $0) } }
-        let servers = UserDefaults.standard.data(forKey: "servers")
-            .flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) } ?? []
+        let snapshot = snapshot()
+        guard let url else { return snapshot.legacyToken.map(jellyfinCredential) }
+        let servers = snapshot.servers ?? []
 
         var best: (depth: Int, servers: [ServerConfig]) = (-1, [])
         for server in servers {
@@ -191,14 +267,14 @@ enum SashimiImagePipeline {
             }
         }
 
-        if let match = preferredMatch(among: best.servers) {
+        if let match = preferredMatch(among: best.servers, activeID: snapshot.activeServerID) {
             // Once the URL identifies a saved server, fail closed if that
             // server's scoped credential is unavailable.
-            return KeychainHelper.get(forKey: "accessToken.\(match.id)").map {
-                (match.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", $0)
+            return snapshot.tokens[match.id].map {
+                match.kind == .plex ? ("X-Plex-Token", $0) : jellyfinCredential($0)
             }
         }
-        return legacyCredential(for: url)
+        return legacyCredential(for: url, snapshot: snapshot)
     }
 
     /// One saved server among equally good matches, or nil when the choice
@@ -206,25 +282,24 @@ enum SashimiImagePipeline {
     /// same Plex server saved twice) is not a guess: any of them reaches it, so
     /// the active one wins, else the first saved, as before Plex support.
     /// Different kinds, or different Plex machines, send nothing.
-    private static func preferredMatch(among tied: [ServerConfig]) -> ServerConfig? {
+    private static func preferredMatch(among tied: [ServerConfig], activeID: String?) -> ServerConfig? {
         guard let first = tied.first else { return nil }
         let sameServer = tied.allSatisfy {
             $0.kind == first.kind && $0.plex?.machineIdentifier == first.plex?.machineIdentifier
         }
         guard sameServer else { return nil }
-        let activeID = UserDefaults.standard.string(forKey: "activeServerId")
         return tied.first { $0.id == activeID } ?? first
     }
 
-    private static func legacyCredential(for url: URL) -> (header: String, token: String)? {
+    private static func legacyCredential(for url: URL, snapshot: CredentialSnapshot) -> (header: String, token: String)? {
         guard let host = url.host?.lowercased(),
               !isPlexHost(host),
-              let legacy = UserDefaults.standard.string(forKey: "serverURL").flatMap(URL.init(string:)),
+              let legacy = snapshot.legacyServerURL,
               legacy.scheme?.lowercased() == url.scheme?.lowercased(),
               legacy.host?.lowercased() == host,
               effectivePort(for: legacy) == effectivePort(for: url),
-              let token = KeychainHelper.get(forKey: "accessToken") else { return nil }
-        return ("X-Emby-Token", token)
+              let token = snapshot.legacyToken else { return nil }
+        return jellyfinCredential(token)
     }
 
     private static func isPlexHost(_ host: String) -> Bool {
@@ -240,23 +315,22 @@ enum SashimiImagePipeline {
     /// A server id missing from the saved list (no list yet: a legacy
     /// single-server install; or a list that decodes without it:
     /// mid-migration) keeps the behaviour from before Plex support: its token
-    /// as `X-Emby-Token`. Only Jellyfin predates the list, and a removed
+    /// as a Jellyfin credential. Only Jellyfin predates the list, and a removed
     /// server's token is deleted with it. A list that exists but won't decode
     /// says nothing about the id's kind, so it sends nothing, and the fallback
     /// never goes to a plex.tv or plex.direct host.
     private static func scopedCredential(for url: URL, serverID: String) -> (header: String, token: String)? {
-        guard let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
-        var servers: [ServerConfig] = []
-        if let data = UserDefaults.standard.data(forKey: "servers") {
-            guard let decoded = try? JSONDecoder().decode([ServerConfig].self, from: data) else { return nil }
-            servers = decoded
+        let snapshot = snapshot()
+        guard !snapshot.undecodable else { return nil }
+        guard let server = snapshot.servers?.first(where: { $0.id == serverID }) else {
+            // Not in the list (or no list): the rare legacy path, read directly.
+            guard let host = url.host?.lowercased(), !isPlexHost(host),
+                  let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
+            return jellyfinCredential(token)
         }
-        guard let server = servers.first(where: { $0.id == serverID }) else {
-            guard let host = url.host?.lowercased(), !isPlexHost(host) else { return nil }
-            return ("X-Emby-Token", token)
-        }
-        guard serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }
-        return (server.kind == .plex ? "X-Plex-Token" : "X-Emby-Token", token)
+        guard let token = snapshot.tokens[serverID],
+              serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }
+        return server.kind == .plex ? ("X-Plex-Token", token) : jellyfinCredential(token)
     }
 
     private static func sameOrigin(_ lhs: URL, _ rhs: URL) -> Bool {

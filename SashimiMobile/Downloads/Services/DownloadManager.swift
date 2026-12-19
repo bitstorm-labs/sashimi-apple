@@ -1178,13 +1178,12 @@ final class DownloadManager: NSObject, ObservableObject {
         guard let context = serverContext(for: serverID) else {
             throw JellyfinError.notConfigured
         }
-        let client = JellyfinClient()
-        await client.configure(
-            serverURL: context.server.url,
-            accessToken: context.token,
+        return ScopedJellyfinClients.client(
+            serverID: context.server.id,
+            url: context.server.url,
+            token: context.token,
             userId: context.server.userId
         )
-        return client
     }
 
     /// After a launch: adopts the tasks the session still holds, cancels any

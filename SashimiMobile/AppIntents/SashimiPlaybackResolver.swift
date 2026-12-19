@@ -358,12 +358,8 @@ enum SashimiMediaPlaybackResolver {
         guard let connection = serverConnections(in: session).first(where: { $0.id == serverID }) else {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
-        let client = JellyfinClient()
-        await client.configure(
-            serverURL: connection.url,
-            accessToken: connection.accessToken,
-            userId: connection.userID
-        )
+        let client = ScopedJellyfinClients.client(
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
         do {
             let matches = try await exactTargets(
                 client: client,
@@ -423,12 +419,8 @@ enum SashimiMediaPlaybackResolver {
         from connection: ServerConnection,
         request: SashimiPlaybackRequest
     ) async -> ServerResponse {
-        let client = JellyfinClient()
-        await client.configure(
-            serverURL: connection.url,
-            accessToken: connection.accessToken,
-            userId: connection.userID
-        )
+        let client = ScopedJellyfinClients.client(
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
 
         do {
             let candidates: [Candidate]

@@ -86,8 +86,25 @@ final class PlaybackReportStore {
     private let defaults: UserDefaults
     private(set) var reports: [PendingPlaybackReport]
 
-    init(defaults: UserDefaults = .standard, now: Date = Date()) {
+    /// Reports held in memory only: a live progress sample while its send is
+    /// in flight. Every five-second tick used to JSON-encode the whole queue
+    /// into UserDefaults twice (enqueue, then remove) on the main actor
+    /// (#999). A sample only needs to survive a relaunch once its send has
+    /// failed (`markDurable`); one lost to a kill mid-send is replaced by the
+    /// next tick or the stop, which is durable from the moment it is queued.
+    private var volatileIDs = Set<UUID>()
+    /// The bytes last written, so a change that leaves the durable queue as
+    /// it was writes nothing.
+    private var persistedData: Data?
+    /// A newer sample replacing a durable one (a send that keeps failing)
+    /// is written at most once per `coalescingDelay`.
+    private var coalescedPersist: Task<Void, Never>?
+    private let coalescingDelay: Duration
+
+    init(defaults: UserDefaults = .standard, now: Date = Date(), coalescingDelay: Duration = .seconds(30)) {
         self.defaults = defaults
+        self.coalescingDelay = coalescingDelay
+        persistedData = defaults.data(forKey: Self.storageKey)
         reports = Self.loadReports(from: defaults)
         pruneExpiredReports(now: now)
     }
@@ -106,9 +123,14 @@ final class PlaybackReportStore {
     /// Adds a report or replaces the older sample for the same logical event.
     /// Completion phase flags are preserved when a duplicate completion is
     /// received from a repeated end callback.
+    ///
+    /// `durable: false` (live progress samples) keeps a new report in memory
+    /// until `markDurable`; a stop, completion or start is written before its
+    /// network attempt, so a kill during the attempt cannot lose it.
     @discardableResult
-    func enqueue(_ report: PendingPlaybackReport) -> PendingPlaybackReport {
+    func enqueue(_ report: PendingPlaybackReport, durable: Bool = true) -> PendingPlaybackReport {
         var stored = report
+        var replacedDurable = false
         if let index = reports.firstIndex(where: { $0.deduplicationKey == report.deduplicationKey }) {
             let existing = reports[index]
             stored.id = existing.id
@@ -117,42 +139,65 @@ final class PlaybackReportStore {
             stored.completionStopRefused = existing.completionStopRefused
             stored.superseded = existing.superseded
             reports[index] = stored
+            replacedDurable = !volatileIDs.contains(existing.id)
+            if durable { volatileIDs.remove(existing.id) }
         } else {
             reports.append(stored)
+            if !durable { volatileIDs.insert(stored.id) }
         }
-        markSupersededStops(by: stored)
-        dropProgressEnded(by: stored)
+        let supersededStops = markSupersededStops(by: stored)
+        let droppedProgress = dropProgressEnded(by: stored)
+        let changedOthers = supersededStops || droppedProgress
         reports.sort { $0.createdAt < $1.createdAt }
-        persist()
+        if !durable, replacedDurable, !changedOthers {
+            schedulePersist()
+        } else {
+            persist()
+        }
         return stored
+    }
+
+    /// The send of `id` failed: from now on it survives a relaunch.
+    func markDurable(id: UUID) {
+        guard volatileIDs.remove(id) != nil else { return }
+        persist()
     }
 
     /// Flags the queued stops of `report`'s item that came before it, so their
     /// checks don't write an older resume point over what came after. Any
     /// later report counts: its position (or the natural end) is newer.
-    private func markSupersededStops(by report: PendingPlaybackReport) {
+    /// Returns whether it changed anything.
+    private func markSupersededStops(by report: PendingPlaybackReport) -> Bool {
+        var changed = false
         for index in reports.indices {
             let queued = reports[index]
             guard queued.kind == .stopped, queued.serverID == report.serverID, queued.itemID == report.itemID,
-                  queued.deduplicationKey != report.deduplicationKey, queued.createdAt < report.createdAt else { continue }
+                  queued.deduplicationKey != report.deduplicationKey, queued.createdAt < report.createdAt,
+                  queued.superseded != true else { continue }
             reports[index].superseded = true
+            changed = true
         }
+        return changed
     }
 
     /// A stop or completion ends the item's play: start and progress samples
     /// queued before it (sends that failed on a flaky link) are dropped. A
     /// flush replaying them after the stop would show the title playing again
     /// and overwrite the resume point with an older position.
-    private func dropProgressEnded(by report: PendingPlaybackReport) {
-        guard report.kind == .stopped || report.kind == .completion else { return }
+    /// Returns whether it dropped anything.
+    private func dropProgressEnded(by report: PendingPlaybackReport) -> Bool {
+        guard report.kind == .stopped || report.kind == .completion else { return false }
+        let before = reports.count
         reports.removeAll { queued in
             (queued.kind == .start || queued.kind == .progress) && queued.serverID == report.serverID
                 && queued.itemID == report.itemID && queued.createdAt <= report.createdAt
         }
+        return reports.count != before
     }
 
     func remove(id: UUID) {
         reports.removeAll { $0.id == id }
+        volatileIDs.remove(id)
         persist()
     }
 
@@ -186,8 +231,13 @@ final class PlaybackReportStore {
         persist()
     }
 
-    func removeAll() {
-        reports.removeAll()
+    /// Drops every queued report for `serverID`: the server was removed or
+    /// signed out, so they could never be delivered.
+    func removeReports(forServer serverID: String) {
+        let removed = reports.filter { $0.serverID == serverID }.map(\.id)
+        guard !removed.isEmpty else { return }
+        reports.removeAll { $0.serverID == serverID }
+        volatileIDs.subtract(removed)
         persist()
     }
 
@@ -206,10 +256,27 @@ final class PlaybackReportStore {
         }
     }
 
+    private func schedulePersist() {
+        guard coalescedPersist == nil else { return }
+        let delay = coalescingDelay
+        coalescedPersist = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self else { return }
+            self.coalescedPersist = nil
+            self.persist()
+        }
+    }
+
+    /// Writes the durable reports, unless that is what is already on disk.
     private func persist() {
         do {
-            let data = try JSONEncoder().encode(reports)
+            let durable = reports.filter { !volatileIDs.contains($0.id) }
+            // Nothing stored and nothing to store: no write either.
+            if durable.isEmpty, persistedData == nil { return }
+            let data = try JSONEncoder().encode(durable)
+            guard data != persistedData else { return }
             defaults.set(data, forKey: Self.storageKey)
+            persistedData = data
         } catch {
             playbackReportLogger.error(
                 "Could not persist pending playback reports: \(error.localizedDescription, privacy: .public)"
@@ -351,7 +418,7 @@ final class PlaybackReportDelivery {
         _ report: PendingPlaybackReport,
         client: any PlaybackReportingClient
     ) async {
-        await send(report, client: client, action: { client in
+        await send(report, durable: false, client: client, action: { client in
             try await client.reportPlaybackProgress(
                 itemId: report.itemID,
                 positionTicks: report.positionTicks,
@@ -402,8 +469,9 @@ final class PlaybackReportDelivery {
         }
     }
 
-    /// Flushes all persisted reports through freshly constructed clients bound
-    /// to the report's saved server. It never repoints JellyfinClient.shared.
+    /// Flushes all persisted reports through the clients bound to each
+    /// report's saved server: one per server per flush (it used to build one
+    /// per queued report, #999). It never repoints JellyfinClient.shared.
     func flush() async {
         guard !isFlushing else { return }
         isFlushing = true
@@ -411,13 +479,15 @@ final class PlaybackReportDelivery {
 
         await sessionManager.restoreSession()
 
+        var clients: [String: any MediaServerClient] = [:]
         for report in store.reports {
             // The report's own server: a scoped JellyfinClient, or that Plex
             // server's PlexClient (ratingKeys repeat across Plex servers).
             guard !report.serverID.isEmpty,
-                  let client = sessionManager.makeMediaClient(for: report.serverID) else {
+                  let client = clients[report.serverID] ?? sessionManager.makeMediaClient(for: report.serverID) else {
                 continue
             }
+            clients[report.serverID] = client
             _ = await deliver(report, using: client)
         }
     }
@@ -469,6 +539,7 @@ final class PlaybackReportDelivery {
             if let current = store.reports.first(where: { $0.id == report.id }) { store.remove(current) }
             return false
         } catch {
+            store.markDurable(id: report.id)
             playbackReportLogger.error(
                 "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
             )
@@ -479,11 +550,12 @@ final class PlaybackReportDelivery {
     @discardableResult
     private func send(
         _ report: PendingPlaybackReport,
+        durable: Bool = true,
         client: any PlaybackReportingClient,
         action: @escaping (any PlaybackReportingClient) async throws -> Void
     ) async -> Bool {
         if !report.serverID.isEmpty {
-            let stored = store.enqueue(report)
+            let stored = store.enqueue(report, durable: durable)
             guard inFlightReportIDs.insert(stored.id).inserted else { return false }
             defer { inFlightReportIDs.remove(stored.id) }
             do {
@@ -495,6 +567,7 @@ final class PlaybackReportDelivery {
                 store.remove(stored)
                 return false
             } catch {
+                store.markDurable(id: stored.id)
                 playbackReportLogger.error(
                     "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
                 )
@@ -511,124 +584,5 @@ final class PlaybackReportDelivery {
                 return false
             }
         }
-    }
-}
-
-@MainActor
-final class PlaybackSessionReporter: PlayerPlaybackReporting {
-    private let serverID: String?
-    private let client: any PlaybackReportingClient
-    private let delivery: PlaybackReportDelivery
-    private var hasStarted = false
-    private var stopRequested = false
-    private var completionRequested = false
-    private var pendingStoppedReport: PendingPlaybackReport?
-    private(set) var lastStoppedReportEndedSession = false
-
-    init(
-        serverID: String?,
-        client: any PlaybackReportingClient,
-        delivery: PlaybackReportDelivery? = nil
-    ) {
-        self.serverID = serverID
-        self.client = client
-        self.delivery = delivery ?? PlaybackReportDelivery.shared
-    }
-
-    func reset() {
-        hasStarted = false
-        stopRequested = false
-        completionRequested = false
-        pendingStoppedReport = nil
-        lastStoppedReportEndedSession = false
-    }
-
-    func prepareStopped(itemID: String, positionTicks: Int64, playSessionID: String?) {
-        guard hasStarted, !stopRequested, !completionRequested else { return }
-        stopRequested = true
-        let report = report(
-            itemID: itemID,
-            positionTicks: positionTicks,
-            playSessionID: playSessionID,
-            kind: .stopped
-        )
-        pendingStoppedReport = delivery.enqueue(report)
-    }
-
-    func start(itemID: String, positionTicks: Int64, playSessionID: String?, playMethod: String) async {
-        guard !hasStarted else { return }
-        hasStarted = true
-        await delivery.sendStart(
-            report(itemID: itemID, positionTicks: positionTicks, playSessionID: playSessionID, kind: .start),
-            playMethod: playMethod,
-            client: client
-        )
-    }
-
-    func progress(itemID: String, positionTicks: Int64, isPaused: Bool, playSessionID: String?) async {
-        guard hasStarted, !stopRequested, !completionRequested else { return }
-        await delivery.sendProgress(
-            report(
-                itemID: itemID,
-                positionTicks: positionTicks,
-                playSessionID: playSessionID,
-                kind: .progress,
-                isPaused: isPaused
-            ),
-            client: client
-        )
-    }
-
-    func endSession(itemID: String, positionTicks: Int64, playSessionID: String) async {
-        guard hasStarted, !stopRequested, !completionRequested else { return }
-        await delivery.sendStopped(
-            report(itemID: itemID, positionTicks: positionTicks, playSessionID: playSessionID, kind: .stopped),
-            client: client
-        )
-    }
-
-    func stopped(itemID: String, positionTicks: Int64, playSessionID: String?) async {
-        lastStoppedReportEndedSession = false
-        if let pendingStoppedReport {
-            self.pendingStoppedReport = nil
-            let delivered = await delivery.sendStopped(pendingStoppedReport, client: client)
-            lastStoppedReportEndedSession = delivered && pendingStoppedReport.playSessionID != nil
-            return
-        }
-        guard hasStarted, !stopRequested, !completionRequested else { return }
-        stopRequested = true
-        let delivered = await delivery.sendStopped(
-            report(itemID: itemID, positionTicks: positionTicks, playSessionID: playSessionID, kind: .stopped),
-            client: client
-        )
-        lastStoppedReportEndedSession = delivered && playSessionID != nil
-    }
-
-    func completed(itemID: String, positionTicks: Int64, playSessionID: String?) async {
-        guard hasStarted, !stopRequested, !completionRequested else { return }
-        completionRequested = true
-        await delivery.sendCompletion(
-            report(itemID: itemID, positionTicks: positionTicks, playSessionID: playSessionID, kind: .completion),
-            client: client
-        )
-    }
-
-    private func report(
-        itemID: String,
-        positionTicks: Int64,
-        playSessionID: String?,
-        kind: PlaybackReportKind,
-        playMethod: String? = nil,
-        isPaused: Bool = false
-    ) -> PendingPlaybackReport {
-        PendingPlaybackReport(
-            serverID: serverID ?? "",
-            itemID: itemID,
-            playSessionID: playSessionID,
-            kind: kind,
-            playMethod: playMethod,
-            positionTicks: positionTicks,
-            isPaused: isPaused
-        )
     }
 }
