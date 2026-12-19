@@ -337,10 +337,26 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertTrue(root.presentedViewController is UIAlertController, "\(String(describing: root.presentedViewController))")
     }
 
+    /// The cause of #987: the alert was asked for while the sheet was still
+    /// animating away, and UIKit refused it, so it never showed. It now
+    /// waits until the sheet reports its dismissal finished.
+    func testTheNoLongerSharedAlertWaitsForTheSheetToGo() throws {
+        let server = try XCTUnwrap(session.servers.first)
+        XCTAssertFalse(PlexServerUnavailableAlert.isShown(unavailable: server, reauthSheetIsUp: true))
+        XCTAssertTrue(PlexServerUnavailableAlert.isShown(unavailable: server, reauthSheetIsUp: false))
+        XCTAssertFalse(PlexServerUnavailableAlert.isShown(unavailable: nil, reauthSheetIsUp: false))
+    }
+
     private struct PromptHost: View {
         @EnvironmentObject var session: SessionManager
         var body: some View {
-            Group { Text("app").sheet(item: $session.reauthServer) { _ in Text("sign in") } }
+            // As the app presents it (SashimiMobileApp): the sheet reports
+            // when it is up and when its dismissal has finished.
+            Group {
+                Text("app").sheet(item: $session.reauthServer, onDismiss: session.reauthSheetDismissed) { _ in
+                    Text("sign in").onAppear { session.reauthSheetIsUp = true }
+                }
+            }
                 .plexServerUnavailableAlert()
         }
     }

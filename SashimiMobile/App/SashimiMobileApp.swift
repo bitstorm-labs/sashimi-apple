@@ -187,9 +187,10 @@ struct ContentView: View {
                 }
                 // Re-auth a saved server whose session expired: tapping it in
                 // the switcher raises reauthServer; present its own sign-in.
-                .sheet(item: $sessionManager.reauthServer) { server in
+                .sheet(item: $sessionManager.reauthServer, onDismiss: sessionManager.reauthSheetDismissed) { server in
                     MobileReauthSheet(server: server)
                         .dismissesOnOutsideTap()
+                        .onAppear { sessionManager.reauthSheetIsUp = true }
                 }
             } else {
                 MobileSignedOutRoot()
