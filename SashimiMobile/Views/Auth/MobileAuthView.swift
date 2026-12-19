@@ -23,6 +23,11 @@ struct MobileAuthView: View {
     @State private var normalizedServerURL: URL?
     /// The sign-in attempt in flight, so the user can cancel it (#476).
     @State private var signInTask: Task<Void, Never>?
+    /// A plain-http address off the local network the warning is open for,
+    /// and the one the person already agreed to send the password to
+    /// (`PlainHttpWarning`).
+    @State private var plainHttpWarningURL: URL?
+    @State private var plainHttpAcceptedURL: URL?
     /// Quick Connect sign-in (#901), offered only when the server has it on.
     @StateObject private var quickConnect = QuickConnectViewModel()
 
@@ -62,9 +67,28 @@ struct MobileAuthView: View {
         .onAppear {
             quickConnect.onSignedIn = { onComplete?() }
         }
-        // Leaving the screen (signed in, sheet dismissed) stops any poll.
+        .alert(
+            PlainHttpWarning.title,
+            isPresented: Binding(
+                get: { plainHttpWarningURL != nil },
+                set: { if !$0 { plainHttpWarningURL = nil } }
+            ),
+            presenting: plainHttpWarningURL
+        ) { url in
+            Button("Cancel", role: .cancel) { plainHttpWarningURL = nil }
+            Button(PlainHttpWarning.confirmLabel) {
+                plainHttpWarningURL = nil
+                plainHttpAcceptedURL = url
+                signIn()
+            }
+        } message: { url in
+            Text(PlainHttpWarning.message(url))
+        }
+        // Leaving the screen (signed in, sheet dismissed) stops any poll
+        // and drops the typed password.
         .onDisappear {
             quickConnect.cancel()
+            password = ""
         }
         // Ask the connected server whether it accepts Quick Connect.
         .task(id: showLogin ? normalizedServerURL : nil) {
@@ -227,6 +251,11 @@ struct MobileAuthView: View {
 
     private func signIn() {
         guard !username.isEmpty, let url = normalizedServerURL else { return }
+        // Asked once per address; the alert's "Sign In Anyway" comes back here.
+        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
+            plainHttpWarningURL = url
+            return
+        }
 
         isConnecting = true
         errorMessage = nil
@@ -237,6 +266,7 @@ struct MobileAuthView: View {
                 guard !Task.isCancelled else { return }
                 isConnecting = false
                 signInTask = nil
+                password = ""
                 onComplete?()
             } catch {
                 // A cancelled attempt has already reset the form.

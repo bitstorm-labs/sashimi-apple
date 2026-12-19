@@ -42,6 +42,8 @@ struct RequestsSettingsView: View {
         .onDisappear {
             session.cancelPlexSignIn()
             watchlist.notice = nil
+            // The rail keeps this page alive: don't keep a typed password.
+            password = ""
         }
         .alert(WatchlistText.switchQuestion(newUsername: openQuestion?.newUsername),
                isPresented: switchQuestionShown, presenting: openQuestion) { question in

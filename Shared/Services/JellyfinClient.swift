@@ -144,6 +144,24 @@ class CertificateTrustSettings: ObservableObject {
         if !trusted { dropPinIfUnexcepted(host) }
     }
 
+    /// Drops every exception and the pin for `host` (any letter case): a
+    /// removed server's certificate allowances must not outlive it, ready to
+    /// accept whatever that address presents next time.
+    func forgetHost(_ host: String) {
+        let defaults = UserDefaults.standard
+        let target = host.lowercased()
+        var spellings: Set<String> = [host, target]
+        for key in [CertificateTrustKeys.selfSignedHosts, CertificateTrustKeys.expiredHosts, CertificateTrustKeys.trustedHosts] {
+            let hosts = (defaults.array(forKey: key) as? [String]) ?? []
+            let matching = hosts.filter { $0.lowercased() == target }
+            guard !matching.isEmpty else { continue }
+            spellings.formUnion(matching)
+            defaults.set(hosts.filter { $0.lowercased() != target }, forKey: key)
+        }
+        for spelling in spellings { CertificatePins.set(nil, for: spelling) }
+        reloadFromDefaults()
+    }
+
     /// Once no exception is left for a host, its pin goes too, so granting
     /// one again pins whatever it presents next (a server that renewed its
     /// own certificate: turn the toggle off and on) rather than matching a

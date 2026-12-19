@@ -88,6 +88,7 @@ struct MobileRequestsSettingsView: View {
             plexTask?.cancel()
             session.cancelPlexSignIn()
             watchlist.notice = nil
+            password = ""
         }
         .alert(WatchlistText.switchQuestion(newUsername: openQuestion?.newUsername),
                isPresented: switchQuestionShown, presenting: openQuestion) { question in

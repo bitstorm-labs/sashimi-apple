@@ -117,6 +117,17 @@ enum SashimiImagePipeline {
         ImageCacheReset.runIfNeeded { shared.cache.removeAll() }
     }
 
+    /// How many times `removeAllCachedImages` ran (tests).
+    @MainActor private(set) static var removeAllCount = 0
+
+    /// Drops every cached image, memory and disk: an account has left the
+    /// device, and its library's artwork goes with it.
+    @MainActor
+    static func removeAllCachedImages() {
+        removeAllCount += 1
+        shared.cache.removeAll()
+    }
+
     /// Make even plain `LazyImage(url:)` calls use the authenticated loader.
     /// This keeps older mobile and shared views from silently bypassing the
     /// app's certificate and Jellyfin authentication policy.

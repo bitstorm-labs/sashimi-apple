@@ -458,6 +458,41 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertNil(KeychainHelper.get(forKey: "accessToken.server-revoked"))
     }
 
+    /// A removed server's certificate exceptions and pin go with it, unless
+    /// another saved server is on the same host, and cached artwork is
+    /// dropped.
+    @MainActor
+    func testRemovingAServerForgetsItsCertificateExceptionsAndArtwork() async throws {
+        let keys = ["servers", "activeServerId", "defaultServerId", CertificateTrustKeys.selfSignedHosts,
+                    CertificateTrustKeys.expiredHosts, CertificateTrustKeys.trustedHosts]
+        let previousValues = snapshotDefaults(for: keys)
+        defer {
+            restoreDefaults(previousValues, for: keys)
+            CertificateTrustSettings.shared.reloadFromDefaults()
+            for host in ["server-gone.example", "server-stays.example"] { CertificatePins.set(nil, for: host) }
+        }
+        let kept = makeServer(id: "server-stays")
+        let removed = makeServer(id: "server-gone")
+        let defaults = UserDefaults.standard
+        defaults.set(["Server-Gone.example", "server-stays.example"], forKey: CertificateTrustKeys.selfSignedHosts)
+        defaults.set(["server-gone.example"], forKey: CertificateTrustKeys.trustedHosts)
+        defaults.removeObject(forKey: CertificateTrustKeys.expiredHosts)
+        CertificatePins.set("pin-gone", for: "server-gone.example")
+        CertificatePins.set("pin-stays", for: "server-stays.example")
+        let cacheClears = SashimiImagePipeline.removeAllCount
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: [kept, removed],
+                                     initialActiveServerId: kept.id, initialDefaultServerId: kept.id)
+
+        await manager.removeServer(id: removed.id)
+
+        XCTAssertEqual(defaults.array(forKey: CertificateTrustKeys.selfSignedHosts) as? [String], ["server-stays.example"])
+        XCTAssertEqual(defaults.array(forKey: CertificateTrustKeys.trustedHosts) as? [String], [])
+        XCTAssertNil(CertificatePins.pin(for: "server-gone.example"))
+        XCTAssertEqual(CertificatePins.pin(for: "server-stays.example"), "pin-stays")
+        XCTAssertFalse(CertificateTrustSettings.shared.selfSignedAllowedHosts.contains("Server-Gone.example"))
+        XCTAssertEqual(SashimiImagePipeline.removeAllCount, cacheClears + 1, "cached artwork is dropped")
+    }
+
     @MainActor
     func testSigningOutEndsTheSessionButAnExpiredOneSendsNothing() async {
         let keys = ["servers", "activeServerId", "defaultServerId"]

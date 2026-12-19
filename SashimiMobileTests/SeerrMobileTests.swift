@@ -8,7 +8,10 @@ final class SeerrMobileTests: XCTestCase {
     private final class MemoryCredentials: SeerrCredentialStore {
         var values: [String: String] = [:]
         func cookie(forKey key: String) -> String? { values[key] }
-        func setCookie(_ cookie: String?, forKey key: String) { values[key] = cookie }
+        func setCookie(_ cookie: String?, forKey key: String) -> Bool {
+            values[key] = cookie
+            return true
+        }
     }
 
     private func defaults() -> UserDefaults {

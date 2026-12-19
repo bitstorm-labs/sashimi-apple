@@ -14,6 +14,10 @@ struct ServerEditView: View {
     @State private var password = ""
     @State private var isSaving = false
     @State private var errorMessage: String?
+    /// The plain-http address off the local network the warning is open
+    /// for, and the one already agreed to (`PlainHttpWarning`).
+    @State private var plainHttpWarningURL: URL?
+    @State private var plainHttpAcceptedURL: URL?
 
     init(server: ServerConfig) {
         self.server = server
@@ -75,6 +79,23 @@ struct ServerEditView: View {
                     Button("OK") { errorMessage = nil }
                 } message: {
                     Text(errorMessage ?? String(localized: "Please check the server details and try again."))
+                }
+                .alert(
+                    PlainHttpWarning.title,
+                    isPresented: Binding(
+                        get: { plainHttpWarningURL != nil },
+                        set: { if !$0 { plainHttpWarningURL = nil } }
+                    ),
+                    presenting: plainHttpWarningURL
+                ) { url in
+                    Button("Cancel", role: .cancel) { plainHttpWarningURL = nil }
+                    Button(PlainHttpWarning.confirmLabel) {
+                        plainHttpWarningURL = nil
+                        plainHttpAcceptedURL = url
+                        save()
+                    }
+                } message: { url in
+                    Text(PlainHttpWarning.message(url))
                 }
             }
         }
@@ -158,6 +179,11 @@ struct ServerEditView: View {
             errorMessage = SessionError.invalidUsername.localizedDescription
             return
         }
+        // Only a typed password is sent; asked once per address.
+        if !password.isEmpty, PlainHttpWarning.needsWarning(normalizedURL), plainHttpAcceptedURL != normalizedURL {
+            plainHttpWarningURL = normalizedURL
+            return
+        }
 
         isSaving = true
         errorMessage = nil
@@ -172,6 +198,7 @@ struct ServerEditView: View {
                     password: password
                 )
                 isSaving = false
+                password = ""
                 dismiss()
             } catch {
                 isSaving = false

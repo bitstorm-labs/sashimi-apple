@@ -1581,7 +1581,7 @@ struct ServerListRow: View {
     /// The line under the name: user and address for Jellyfin, as before;
     /// "Plex" (and who shares it) for Plex, never its address.
     static func subtitle(for server: ServerConfig) -> String {
-        guard server.kind == .plex else { return "\(server.username) • \(server.url.absoluteString)" }
+        guard server.kind == .plex else { return "\(server.username) • \(server.displayAddress)" }
         if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
             return String(localized: "Plex · Shared by \(owner)")
         }

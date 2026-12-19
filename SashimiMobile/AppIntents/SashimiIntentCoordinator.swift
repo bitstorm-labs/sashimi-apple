@@ -161,9 +161,34 @@ final class SashimiIntentCoordinator: ObservableObject {
         clearPersistedRoute()
     }
 
+    /// A persisted route with the time it was asked for.
+    private struct PersistedRoute: Codable {
+        let route: Route
+        let savedAt: Date
+    }
+
+    /// How long a request waits for the app: long enough for a cold launch
+    /// and session restore, short enough that a request left behind by a
+    /// crash or a kill doesn't start playing on some later launch.
+    static let pendingRouteLifetime: TimeInterval = 10 * 60
+
+    nonisolated static func encodePersisted(_ route: Route, at date: Date) -> Data? {
+        try? JSONEncoder().encode(PersistedRoute(route: route, savedAt: date))
+    }
+
+    /// The route in `data`, or nil when it is older than
+    /// `pendingRouteLifetime`, dated in the future, or in the undated format
+    /// of earlier builds (its age can't be told, so it is not replayed).
+    nonisolated static func decodePersisted(_ data: Data, now: Date) -> Route? {
+        guard let persisted = try? JSONDecoder().decode(PersistedRoute.self, from: data) else { return nil }
+        let age = now.timeIntervalSince(persisted.savedAt)
+        guard age >= -60, age <= pendingRouteLifetime else { return nil }
+        return persisted.route
+    }
+
     private func persistRoute() {
         guard let route,
-              let data = try? JSONEncoder().encode(route) else {
+              let data = Self.encodePersisted(route, at: Date()) else {
             clearPersistedRoute()
             return
         }
@@ -185,6 +210,10 @@ final class SashimiIntentCoordinator: ObservableObject {
         guard let data = UserDefaults.standard.data(forKey: pendingRouteKey) else {
             return nil
         }
-        return try? JSONDecoder().decode(Route.self, from: data)
+        guard let route = decodePersisted(data, now: Date()) else {
+            UserDefaults.standard.removeObject(forKey: pendingRouteKey)
+            return nil
+        }
+        return route
     }
 }
