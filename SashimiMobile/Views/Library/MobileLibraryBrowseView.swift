@@ -316,42 +316,69 @@ struct MobileLibraryBrowseView: View {
 
     private func loadItems() async {
         let generation = loadGeneration
-        do {
-            let response = try await SessionManager.shared.currentClient.getItems(
-                parentId: libraryId,
-                includeTypes: includeTypes,
-                sortBy: sort.rawValue,
-                sortOrder: sortAscending ? "Ascending" : "Descending",
-                limit: 100,
-                startIndex: 0,
-                isPlayed: filter.isPlayed,
-                isFavorite: filter.isFavorite
-            )
-            guard generation == loadGeneration else { return }
-            items = response.items
-            totalCount = response.totalRecordCount
-
-            // Load remaining items in background
-            while items.count < totalCount {
-                let more = try await SessionManager.shared.currentClient.getItems(
+        let client = SessionManager.shared.currentClient
+        let sortBy = sort.rawValue
+        let sortOrder = sortAscending ? "Ascending" : "Descending"
+        let filter = filter
+        let includeTypes = includeTypes
+        _ = await LibraryPageLoader.loadAll(
+            fetch: { startIndex in
+                try await client.getItems(
                     parentId: libraryId,
                     includeTypes: includeTypes,
-                    sortBy: sort.rawValue,
-                    sortOrder: sortAscending ? "Ascending" : "Descending",
-                    limit: 100,
-                    startIndex: items.count,
+                    sortBy: sortBy,
+                    sortOrder: sortOrder,
+                    limit: LibraryPageLoader.pageSize,
+                    startIndex: startIndex,
                     isPlayed: filter.isPlayed,
                     isFavorite: filter.isFavorite
                 )
-                guard generation == loadGeneration else { return }
+            },
+            isCurrent: { generation == loadGeneration },
+            onPage: { loaded, total in
+                items = loaded
+                totalCount = total
+            }
+        )
+        if generation == loadGeneration {
+            isLoading = false
+        }
+    }
+}
+
+/// Fetches a whole library a page at a time for the browse view, handing
+/// over what has arrived after every page so the grid fills in as it loads.
+@MainActor
+enum LibraryPageLoader {
+    enum Outcome: Equatable {
+        case finished
+        case failed
+        /// A newer load (another sort or filter) took over.
+        case superseded
+    }
+
+    static let pageSize = 100
+
+    static func loadAll(
+        fetch: (_ startIndex: Int) async throws -> ItemsResponse,
+        isCurrent: () -> Bool,
+        onPage: (_ loaded: [BaseItemDto], _ totalCount: Int) -> Void
+    ) async -> Outcome {
+        do {
+            let first = try await fetch(0)
+            guard isCurrent() else { return .superseded }
+            var loaded = first.items
+            onPage(loaded, first.totalRecordCount)
+            while loaded.count < first.totalRecordCount {
+                let more = try await fetch(loaded.count)
+                guard isCurrent() else { return .superseded }
                 guard !more.items.isEmpty else { break }
-                items.append(contentsOf: more.items)
+                loaded.append(contentsOf: more.items)
+                onPage(loaded, first.totalRecordCount)
             }
         } catch {
             // Show what we have
         }
-        if generation == loadGeneration {
-            isLoading = false
-        }
+        return .finished
     }
 }
