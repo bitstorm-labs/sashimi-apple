@@ -100,6 +100,16 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         plex = try container.decodeIfPresent(PlexServerInfo.self, forKey: .plex)
     }
 
+    /// The address for showing on screen: never any user name or password
+    /// saved inside it (`https://user:pass@host`).
+    var displayAddress: String {
+        guard url.user != nil || url.password != nil,
+              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
+        components.user = nil
+        components.password = nil
+        return components.string ?? (url.host ?? "")
+    }
+
     /// True when both are Plex servers for the same machine added by the same account.
     func isSamePlexServer(_ other: ServerConfig) -> Bool {
         guard kind == .plex, other.kind == .plex, let mine = plex, let theirs = other.plex else { return false }
@@ -1108,8 +1118,9 @@ final class SessionManager: ObservableObject {
         let removedDefault = defaultServerId == id
         revokeServerSession(id)
         KeychainHelper.delete(forKey: tokenKey(id))
-        servers.remove(at: idx)
+        let removed = servers.remove(at: idx)
         forgetPlexServerState(id)
+        forgetLocalTraces(of: removed)
         _ = ensureDefaultServer(preferFirstSavedServer: removedDefault)
 
         if activeServerId == id {
@@ -1198,6 +1209,19 @@ final class SessionManager: ObservableObject {
         lastSessionRevocation = Task { await client.revokeSession() }
     }
 
+    /// A server that is gone from the list leaves nothing behind on the
+    /// device: its certificate exceptions and pin (unless another saved
+    /// server uses the same host) and the cached artwork. The image cache
+    /// holds every server's pictures under their URLs, so it is cleared
+    /// whole; the remaining servers' artwork simply loads again.
+    private func forgetLocalTraces(of removed: ServerConfig) {
+        if let host = removed.url.host?.lowercased(),
+           !servers.contains(where: { $0.url.host?.lowercased() == host }) {
+            CertificateTrustSettings.shared.forgetHost(host)
+        }
+        SashimiImagePipeline.removeAllCachedImages()
+    }
+
     /// Signed out: nothing of the last account's Watchlist or Wrapped stays on screen or in memory.
     private func forgetSessionStores() {
         WatchlistStore.shared.reset()
@@ -1218,8 +1242,9 @@ final class SessionManager: ObservableObject {
                 if let idx = servers.firstIndex(where: { $0.id == active }) {
                     revokeServerSession(active)
                     KeychainHelper.delete(forKey: tokenKey(active))
-                    servers.remove(at: idx)
+                    let removed = servers.remove(at: idx)
                     forgetPlexServerState(active)
+                    forgetLocalTraces(of: removed)
                 }
                 _ = ensureDefaultServer()
                 activeServerId = nil

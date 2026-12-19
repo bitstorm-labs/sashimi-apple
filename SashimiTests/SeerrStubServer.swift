@@ -158,11 +158,16 @@ final class SeerrStubServer: URLProtocol {
 /// Keeps cookies in memory so tests never touch the Keychain.
 final class InMemorySeerrCredentials: SeerrCredentialStore, @unchecked Sendable {
     private(set) var values: [String: String] = [:]
+    /// Makes every save fail, as a Keychain error would.
+    var failsToSave = false
 
     func cookie(forKey key: String) -> String? { values[key] }
 
-    func setCookie(_ cookie: String?, forKey key: String) {
+    @discardableResult
+    func setCookie(_ cookie: String?, forKey key: String) -> Bool {
+        if cookie != nil, failsToSave { return false }
         values[key] = cookie
+        return true
     }
 }
 

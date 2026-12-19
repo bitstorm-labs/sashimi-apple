@@ -5,7 +5,9 @@ import os
 /// tests keep it in memory.
 protocol SeerrCredentialStore: AnyObject {
     func cookie(forKey key: String) -> String?
-    func setCookie(_ cookie: String?, forKey key: String)
+    /// Whether the cookie (or its removal) was stored.
+    @discardableResult
+    func setCookie(_ cookie: String?, forKey key: String) -> Bool
 }
 
 final class KeychainSeerrCredentials: SeerrCredentialStore {
@@ -13,12 +15,12 @@ final class KeychainSeerrCredentials: SeerrCredentialStore {
         KeychainHelper.get(forKey: key)
     }
 
-    func setCookie(_ cookie: String?, forKey key: String) {
+    @discardableResult
+    func setCookie(_ cookie: String?, forKey key: String) -> Bool {
         if let cookie {
-            _ = KeychainHelper.save(cookie, forKey: key)
-        } else {
-            KeychainHelper.delete(forKey: key)
+            return KeychainHelper.save(cookie, forKey: key)
         }
+        return KeychainHelper.delete(forKey: key)
     }
 }
 
@@ -416,7 +418,14 @@ final class SeerrSession: ObservableObject {
             logger.warning("Dropped a Seerr sign-in: the request server changed while it was in flight")
             return false
         }
-        credentials.setCookie(cookie, forKey: Self.cookieKey(for: address))
+        // A session that can't be kept would look signed in now and be gone
+        // next launch: fail the sign-in instead, as the Jellyfin path does.
+        guard credentials.setCookie(cookie, forKey: Self.cookieKey(for: address)) else {
+            logger.error("Seerr sign-in not kept: the session couldn't be stored")
+            state = .notConfigured
+            errorMessage = SessionError.credentialStorageFailed.localizedDescription
+            return false
+        }
         defaults.set(user.id, forKey: Keys.userId)
         defaults.set(user.name, forKey: Keys.userName)
         defaults.set(user.permissions, forKey: Keys.permissions)

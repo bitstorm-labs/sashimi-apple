@@ -104,6 +104,20 @@ final class SeerrSessionTests: XCTestCase {
         XCTAssertEqual(credentials.cookie(forKey: cookieKey), SeerrFixtures.sessionCookie)
     }
 
+    /// A cookie the Keychain refused would sign in for this launch only:
+    /// the sign-in fails with the same message as a Jellyfin one.
+    func testSignInFailsWhenTheSessionCannotBeStored() async {
+        SeerrStubServer.on("POST", "/api/v1/auth/local", body: SeerrFixtures.user(id: 3, name: "guest"), headers: ["Set-Cookie": SeerrFixtures.setCookie])
+        credentials.failsToSave = true
+        let session = session()
+
+        await session.signInLocal(email: "guest@example.com", password: "pw")
+
+        XCTAssertEqual(session.state, .notConfigured)
+        XCTAssertFalse(session.isActive)
+        XCTAssertEqual(session.errorMessage, SessionError.credentialStorageFailed.localizedDescription)
+    }
+
     func testAFailedSignInStaysSignedOutWithAMessage() async {
         SeerrStubServer.on("POST", "/api/v1/auth/local", status: 403, body: "{\"message\":\"Access denied.\"}")
         let session = session()

@@ -57,6 +57,11 @@ struct ServerConnectionView: View {
     @State private var showDiscoveredServers = false
     /// The sign-in attempt in flight, so the user can cancel it (#476).
     @State private var signInTask: Task<Void, Never>?
+    /// A plain-http address off the local network the warning is open for,
+    /// and the one the viewer already agreed to send the password to
+    /// (`PlainHttpWarning`).
+    @State private var plainHttpWarningURL: URL?
+    @State private var plainHttpAcceptedURL: URL?
     /// Quick Connect (#800): offered only when the server has it enabled.
     @StateObject private var quickConnect = QuickConnectViewModel()
 
@@ -121,9 +126,31 @@ struct ServerConnectionView: View {
             }
             quickConnect.onSignedIn = { onComplete?() }
         }
-        // Leaving the screen (signed in, sheet dismissed) stops any poll.
+        // Leaving the screen (signed in, sheet dismissed) stops any poll
+        // and drops the typed password.
         .onDisappear {
             quickConnect.cancel()
+            password = ""
+        }
+        .alert(
+            PlainHttpWarning.title,
+            isPresented: Binding(
+                get: { plainHttpWarningURL != nil },
+                set: { if !$0 { plainHttpWarningURL = nil } }
+            ),
+            presenting: plainHttpWarningURL
+        ) { url in
+            Button("Cancel", role: .cancel) {
+                plainHttpWarningURL = nil
+                errorMessage = PlainHttpWarning.declinedMessage
+            }
+            Button(PlainHttpWarning.confirmLabel) {
+                plainHttpWarningURL = nil
+                plainHttpAcceptedURL = url
+                connect()
+            }
+        } message: { url in
+            Text(PlainHttpWarning.message(url))
         }
         // Back on the code screen returns to the form instead of leaving it.
         .onExitCommand(perform: quickConnect.isActive ? { cancelQuickConnect() } : nil)
@@ -470,6 +497,12 @@ struct ServerConnectionView: View {
             return
         }
 
+        // Asked once per address; the alert's "Sign In Anyway" comes back here.
+        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
+            plainHttpWarningURL = url
+            return
+        }
+
         isLoading = true
         errorMessage = nil
         focusedField = .cancelSignInButton
@@ -478,6 +511,7 @@ struct ServerConnectionView: View {
             do {
                 try await sessionManager.login(serverURL: url, username: username, password: password)
                 guard !Task.isCancelled else { return }
+                password = ""
                 onComplete?()
             } catch {
                 // A cancelled attempt has already reset the form.
