@@ -44,7 +44,11 @@ struct AsyncItemImage: View {
 
     /// What the fallback walk starts from; see SmartPosterImage.inputs.
     private var inputs: [String] {
-        [itemId] + allImageTypes + ["|", serverID ?? "", "\(maxWidth)"]
+        var key: [String] = [itemId]
+        key.append(contentsOf: allImageTypes)
+        let server: [String] = ["|", serverID ?? "", String(maxWidth)]
+        key.append(contentsOf: server)
+        return key
     }
 
     var body: some View {

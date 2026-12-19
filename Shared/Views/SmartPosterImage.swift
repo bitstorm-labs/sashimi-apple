@@ -43,7 +43,13 @@ struct SmartPosterImage: View {
     /// grid cell, a row refreshed with other items) gets new inputs but keeps
     /// its @State, so it showed the last item's placeholder for good.
     private var inputs: [String] {
-        itemIds + ["|"] + imageTypes + ["|", serverID ?? "", serverURL?.absoluteString ?? "", "\(maxWidth)"]
+        // Built step by step: as one `+` chain the tvOS compiler gave up type-checking it.
+        var key: [String] = itemIds
+        key.append("|")
+        key.append(contentsOf: imageTypes)
+        let server: [String] = ["|", serverID ?? "", serverURL?.absoluteString ?? "", String(maxWidth)]
+        key.append(contentsOf: server)
+        return key
     }
 
     private var currentRequest: ImageRequest? {
