@@ -3,11 +3,7 @@ import Foundation
 import XCTest
 @testable import SashimiMobile
 
-#if compiler(>=6.4)
 @available(iOS 27.0, *)
-#else
-@available(iOS 17.2, *)
-#endif
 // This file keeps the App Intent contract tests together so each route and
 // readiness transition is covered beside the shared request parser tests.
 // swiftlint:disable:next type_body_length
@@ -29,38 +25,21 @@ final class SashimiSiriIntentTests: XCTestCase {
     @MainActor
     func testIntentCoordinatorConsumesOnlyTheMatchingRoute() {
         let coordinator = SashimiIntentCoordinator()
-        coordinator.requestSearch(query: "The Matrix")
+        defer { coordinator.discardPendingRoute() }
+        let entity = SashimiMediaEntity(
+            id: "server:matrix", title: "The Matrix", serverID: "server", serverName: "Test Server",
+            itemID: "matrix", mediaType: "Movie", year: nil
+        )
+        coordinator.requestOpen(entity: entity)
         guard let route = coordinator.route else {
-            return XCTFail("Expected a search route")
+            return XCTFail("Expected an open route")
         }
 
-        let unrelatedRoute = SashimiIntentCoordinator.Route.search(
-            .init(id: UUID(), query: "Other title")
-        )
+        let unrelatedRoute = SashimiIntentCoordinator.Route.open(.init(id: UUID(), entity: entity))
         coordinator.consume(unrelatedRoute)
         XCTAssertEqual(coordinator.route, route)
 
         coordinator.consume(route)
-        XCTAssertNil(coordinator.route)
-    }
-
-    @MainActor
-    func testCanceledSearchAcknowledgementCannotConsumeAReplacementRequest() {
-        let coordinator = SashimiIntentCoordinator()
-        coordinator.requestSearch(query: "Old title")
-        guard case .search(let oldRequest) = coordinator.route else {
-            return XCTFail("Expected the original search route")
-        }
-
-        coordinator.requestSearch(query: "New title")
-        guard case .search(let newRequest) = coordinator.route else {
-            return XCTFail("Expected the replacement search route")
-        }
-
-        coordinator.consumeSearchRequest(id: oldRequest.id)
-        XCTAssertEqual(coordinator.route, .search(newRequest))
-
-        coordinator.consumeSearchRequest(id: newRequest.id)
         XCTAssertNil(coordinator.route)
     }
 
@@ -254,8 +233,6 @@ final class SashimiSiriIntentTests: XCTestCase {
         XCTAssertFalse(numberedTitle.isSeasonShorthand)
     }
 
-#if compiler(>=6.4)
-    @available(iOS 27.0, *)
     func testAppShortcutsExposeOpenLatestAndPlaybackActions() {
         // Search itself is supplied by the iOS 27 system.searchInApp schema;
         // predefined shortcuts are reserved for entity actions and latest
@@ -264,7 +241,6 @@ final class SashimiSiriIntentTests: XCTestCase {
         XCTAssertEqual(SashimiAppShortcuts.appShortcuts.count, 6)
     }
 
-    @available(iOS 27.0, *)
     func testSearchStaysInSiriUntilOpenIntentIsSelected() {
         XCTAssertTrue(
             SashimiInAppSearchIntent.supportedModes.contains(.foreground(.dynamic))
@@ -277,7 +253,6 @@ final class SashimiSiriIntentTests: XCTestCase {
             SashimiOpenMediaIntent.supportedModes.contains(.foreground(.immediate))
         )
     }
-#endif
 
     func testNewestEpisodeUsesPremiereDateThenEpisodeOrdering() {
         let episodes = [

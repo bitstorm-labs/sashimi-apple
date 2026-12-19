@@ -33,11 +33,9 @@ struct SashimiMobileApp: App {
         SashimiImagePipeline.install()
         SashimiImagePipeline.resetCachesIfNeeded()
         SettingsSyncService.shared.startApp(layout: HomeRowsSettingsSync(), sideMenu: SideMenuSettingsSync())
-#if compiler(>=6.4)
         if #available(iOS 27.0, *) {
             SashimiAppShortcuts.updateAppShortcutParameters()
         }
-#endif
     }
 
     var body: some Scene {
@@ -107,7 +105,6 @@ struct ContentView: View {
     @State private var pendingDeepLink: DeepLink?
     @State private var deepLinkTask: Task<Void, Never>?
     @ObservedObject private var intentCoordinator = SashimiIntentCoordinator.shared
-    @State private var intentSearchRequest: SashimiIntentCoordinator.SearchRequest?
     @State private var intentMediaEntity: SashimiMediaEntity?
     @State private var intentPlaybackEntity: SashimiMediaEntity?
     @ObservedObject private var networkMonitor = NetworkMonitor.shared
@@ -134,15 +131,9 @@ struct ContentView: View {
                 // changes so every view reloads against the new server.
                 Group {
                     if isPad {
-                        MainNavigationView(
-                            searchRequest: intentSearchRequest,
-                            onSearchRequestConsumed: consumeIntentSearchRequest
-                        )
+                        MainNavigationView()
                     } else {
-                        PhoneTabView(
-                            searchRequest: intentSearchRequest,
-                            onSearchRequestConsumed: consumeIntentSearchRequest
-                        )
+                        PhoneTabView()
                     }
                 }
                 // A Connect Plex the app was killed in the middle of, in its
@@ -369,8 +360,6 @@ struct ContentView: View {
         if wrappedStore.closeStoryForNavigation() { return }
 
         switch route {
-        case .search(let request):
-            intentSearchRequest = request
         case .open(let request):
             presentIntentMediaEntity(request.entity)
             intentCoordinator.consume(route)
@@ -395,13 +384,6 @@ struct ContentView: View {
             await Task.yield()
             intentMediaEntity = entity
         }
-    }
-
-    @MainActor
-    private func consumeIntentSearchRequest(_ id: UUID) {
-        guard intentSearchRequest?.id == id else { return }
-        intentSearchRequest = nil
-        intentCoordinator.consumeSearchRequest(id: id)
     }
 
     @MainActor

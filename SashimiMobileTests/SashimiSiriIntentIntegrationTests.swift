@@ -2,7 +2,6 @@ import AppIntents
 import XCTest
 @testable import SashimiMobile
 
-#if compiler(>=6.4)
 /// Opt-in live coverage for the App Intent execution path on a paired device.
 ///
 /// These tests deliberately call the production intents with the same natural
@@ -207,7 +206,7 @@ final class SashimiSiriIntentIntegrationTests: XCTestCase {
             )
         }
         guard state.hasSavedServers, state.isAuthenticated, state.isConnected else {
-            throw XCTSkip("Duoro has no authenticated, connected Sashimi session")
+            throw XCTSkip("This device has no authenticated, connected Sashimi session")
         }
     }
 
@@ -237,12 +236,12 @@ final class SashimiSiriIntentIntegrationTests: XCTestCase {
             return item.seriesName ?? item.name
         }
 
-        throw XCTSkip("No live Continue Watching item is available on Duoro")
+        throw XCTSkip("No live Continue Watching item is available on this device")
     }
 }
 
 // Mirrors the test class: `SashimiOpenMediaIntent` carries the iOS 27 system
-// schema on this compiler, so anything naming it needs the same availability.
+// schema, so anything naming it needs the same availability.
 @available(iOS 27.0, *)
 private final class OpenIntentRecorder: @unchecked Sendable {
     private(set) var intent: SashimiOpenMediaIntent?
@@ -253,4 +252,3 @@ private final class OpenIntentRecorder: @unchecked Sendable {
         return intent
     }
 }
-#endif

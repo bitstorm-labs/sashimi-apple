@@ -11,7 +11,10 @@ import Foundation
 final class SashimiIntentCoordinator: ObservableObject {
     static let shared = SashimiIntentCoordinator()
 
-    struct SearchRequest: Equatable, Codable, Sendable {
+    /// An initial query for the Search screen. No intent produces one any
+    /// more: Siri keeps search results in its own UI (#409), so only the
+    /// navigation views' initial-query input still uses this type.
+    struct SearchRequest: Equatable, Sendable {
         let id: UUID
         let query: String
     }
@@ -26,14 +29,14 @@ final class SashimiIntentCoordinator: ObservableObject {
         let entity: SashimiMediaEntity
     }
 
+    /// A persisted `search` route from an earlier build no longer decodes,
+    /// so it is dropped like any unreadable route.
     enum Route: Equatable, Codable, Sendable {
-        case search(SearchRequest)
         case open(OpenRequest)
         case play(PlayRequest)
 
         var id: UUID {
             switch self {
-            case .search(let request): return request.id
             case .open(let request): return request.id
             case .play(let request): return request.id
             }
@@ -95,13 +98,6 @@ final class SashimiIntentCoordinator: ObservableObject {
         route = persistedRoute
     }
 
-    func requestSearch(query: String) {
-        let requestedRoute = Route.search(SearchRequest(id: UUID(), query: query))
-        lastRequestedRoute = requestedRoute
-        route = requestedRoute
-        persistRoute()
-    }
-
     func requestOpen(entity: SashimiMediaEntity) {
         let requestedRoute = Route.open(OpenRequest(id: UUID(), entity: entity))
         lastRequestedRoute = requestedRoute
@@ -152,15 +148,6 @@ final class SashimiIntentCoordinator: ObservableObject {
         acknowledgePlaybackFailure(for: entity)
     }
 
-    /// A search route stays pending until the search surface acknowledges its
-    /// handoff. This lets cancellation/disappearance consume the request too,
-    /// while an older request can never clear a newer one.
-    func consumeSearchRequest(id: UUID) {
-        guard case .search(let request) = route, request.id == id else { return }
-        route = nil
-        clearPersistedRoute()
-    }
-
     /// A persisted route with the time it was asked for.
     private struct PersistedRoute: Codable {
         let route: Route
@@ -168,9 +155,9 @@ final class SashimiIntentCoordinator: ObservableObject {
     }
 
     /// How long a request waits for the app: long enough for a cold launch
-    /// and session restore, short enough that a request left behind by a
-    /// crash or a kill doesn't start playing on some later launch.
-    static let pendingRouteLifetime: TimeInterval = 10 * 60
+    /// and session restore (seconds), short enough that a request left behind
+    /// by a crash or a kill doesn't start playing on a later launch (#997).
+    static let pendingRouteLifetime: TimeInterval = 2 * 60
 
     nonisolated static func encodePersisted(_ route: Route, at date: Date) -> Data? {
         try? JSONEncoder().encode(PersistedRoute(route: route, savedAt: date))

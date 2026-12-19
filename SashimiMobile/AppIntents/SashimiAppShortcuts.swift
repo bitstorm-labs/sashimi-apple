@@ -1,6 +1,13 @@
 import AppIntents
 
-#if compiler(>=6.4)
+// The App Intents here use iOS 27 SDK schemas (system.searchInApp,
+// system.open, PlayVideoIntent). Every iOS and Mac build uses Xcode 27 (the
+// toolchain table in .github/workflows/ci.yml, checked by
+// scripts/check-toolchains.rb), so there is no older-SDK fallback to keep.
+#if !compiler(>=6.4)
+#error("SashimiMobile needs Xcode 27 (Swift 6.4) or later.")
+#endif
+
 /// Publishes parameterized Sashimi actions without requiring people to create
 /// one shortcut per title. Media parameters are AppEntities, so Siri and
 /// Shortcuts resolve them through SashimiMediaEntityQuery.
@@ -67,4 +74,3 @@ struct SashimiAppShortcuts: AppShortcutsProvider {
 
     static let shortcutTileColor: ShortcutTileColor = .orange
 }
-#endif

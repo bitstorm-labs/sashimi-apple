@@ -134,7 +134,6 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
             ? nil
             : "\(details.joined(separator: " · "))"
 
-#if compiler(>=6.4)
         if #available(iOS 27.0, *) {
             let serverID = self.serverID
             let itemID = self.itemID
@@ -146,7 +145,6 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
                 }
             )
         }
-#endif
 
         return DisplayRepresentation(
             title: "\(title)",
@@ -171,7 +169,6 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
         return error is CancellationError
     }
 
-#if compiler(>=6.4)
     @available(iOS 27.0, *)
     private static func posterImage(
         serverID: String,
@@ -203,7 +200,9 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
         }
     }
 
-    private static func posterURL(itemID: String, serverURL: URL) -> URL? {
+    /// The poster Siri and Spotlight show. It carries no credential: the
+    /// token travels in the image pipeline's request header (#411).
+    static func posterURL(itemID: String, serverURL: URL) -> URL? {
         let imageURL = serverURL
             .appendingPathComponent("Items")
             .appendingPathComponent(itemID)
@@ -221,7 +220,6 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
         ]
         return components.url
     }
-#endif
 }
 
 @available(iOS 18.0, *)
@@ -276,19 +274,27 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
             return identifier
         }
 
+        // Each identifier stands alone: a deleted item, an unreachable
+        // server or one server missing its token must not discard the
+        // entities that resolve on the other servers (#997).
         var entities: [SashimiMediaEntity] = []
+        var signInError: SashimiMediaEntityQueryError?
         for identifier in parsedIdentifiers {
             try Task.checkCancellation()
             do {
                 if let entity = try await entityResolver(identifier) {
                     entities.append(entity)
                 }
-            } catch SashimiMediaEntityQueryError.itemUnavailable {
-                // A deleted or otherwise unavailable item should not discard
-                // entities that resolve successfully later in the batch.
-            } catch SashimiMediaEntityQueryError.itemDeleted {
+            } catch SashimiMediaEntityQueryError.authenticationRequired {
+                signInError = .authenticationRequired
+            } catch is SashimiMediaEntityQueryError {
             }
             try Task.checkCancellation()
+        }
+        // Nothing resolved and a server needs a sign-in: say so, rather than
+        // the "not found" an empty answer reads as.
+        if entities.isEmpty, let signInError {
+            throw signInError
         }
         return entities
     }
@@ -306,7 +312,7 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
         let query = SashimiMediaSearchQuery.normalizedTerm(string)
         guard !query.isEmpty else { return [] }
 
-        await SessionManager.shared.restoreSessionForIntent()
+        let session = await SashimiIntentSession.current()
 
         // A season is not returned by the normal title search endpoint. Resolve
         // an explicit season phrase through the playback resolver so OpenIntent
@@ -326,7 +332,7 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
             return resolution.matches
         }
 
-        let search = await MultiServerSearchService.searchWithStatus(query: query, limit: 50)
+        let search = await session.search(query: query)
         if !search.results.isEmpty {
             return search.results.map(SashimiMediaEntity.init(result:))
         }
@@ -387,24 +393,22 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
     }
 
     private static func serverConnection(for serverID: String) async -> SashimiMediaServerConnectionResult {
-        await MainActor.run {
-            guard let server = SessionManager.shared.servers.first(where: { $0.id == serverID }),
-                  server.kind == .jellyfin else {
-                return .unavailable
-            }
-            guard let accessToken = SessionManager.shared.token(for: server, allowLegacyFallback: true) else {
-                return .authenticationRequired
-            }
-            return .connected(
-                SashimiMediaServerConnection(
-                    id: server.id,
-                    name: server.displayName,
-                    url: server.url,
-                    accessToken: accessToken,
-                    userID: server.userId
-                )
-            )
+        let session = await SashimiIntentSession.current()
+        guard let server = session.jellyfinServers.first(where: { $0.id == serverID }) else {
+            return .unavailable
         }
+        guard let accessToken = session.token(for: server) else {
+            return .authenticationRequired
+        }
+        return .connected(
+            SashimiMediaServerConnection(
+                id: server.id,
+                name: server.displayName,
+                url: server.url,
+                accessToken: accessToken,
+                userID: server.userId
+            )
+        )
     }
 }
 
@@ -414,11 +418,8 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
 /// title is passed to a `ShowInAppSearchResultsIntent`.
 enum SashimiMediaSearchQuery {
     static func isExplicitOpenRequest(_ rawValue: String) -> Bool {
-        let value = collapseWhitespace(rawValue)
-        guard matches(
-            value,
-            pattern: #"^\s*(?:please\s+)?(?:open|go\s+to|show(?:\s+me)?)\b"#
-        ) else {
+        let value = SashimiPhrasePattern.collapseWhitespace(rawValue)
+        guard Patterns.openCommand.matches(value) else {
             return false
         }
 
@@ -442,72 +443,29 @@ enum SashimiMediaSearchQuery {
     }
 
     static func normalizedTerm(_ rawValue: String) -> String {
-        var value = collapseWhitespace(rawValue)
+        var value = SashimiPhrasePattern.collapseWhitespace(rawValue)
         guard !value.isEmpty else { return value }
 
-        value = replacing(
-            value,
-            pattern: #"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#
-        )
-        value = replacing(
-            value,
-            pattern: #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:search|find|show|look\s+up)\s+(?:(?:in|on)\s+)?(?:the\s+)?sashimi(?:\s+app)?(?:\s+for)?\s*"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:please\s+)?(?:play|resume|watch|start|open|go\s+to)\s+"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:search|find|show(?:\s+me)?|look\s+up)(?:\s+for)?\s+"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:is|are|can\s+i\s+(?:watch|see|find)|where\s+can\s+i\s+(?:watch|see)|what\s+can\s+i\s+watch|do\s+you\s+have)\s+"#
-        )
-
+        for pattern in Patterns.wrappers {
+            value = pattern.removing(from: value)
+        }
         return value.trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\n\t"))
     }
 
-    private static func collapseWhitespace(_ value: String) -> String {
-        value
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
-    }
-
-    private static func matches(_ value: String, pattern: String) -> Bool {
-        guard let expression = try? NSRegularExpression(
-            pattern: pattern,
-            options: [.caseInsensitive]
-        ) else {
-            return false
-        }
-        let range = NSRange(value.startIndex..., in: value)
-        return expression.firstMatch(in: value, options: [], range: range) != nil
-    }
-
-    private static func replacing(_ value: String, pattern: String) -> String {
-        guard let expression = try? NSRegularExpression(
-            pattern: pattern,
-            options: [.caseInsensitive]
-        ) else {
-            return value
-        }
-        let range = NSRange(value.startIndex..., in: value)
-        return expression.stringByReplacingMatches(
-            in: value,
-            options: [],
-            range: range,
-            withTemplate: ""
-        )
+    /// Applied in order: the app name, then the command around the title.
+    private enum Patterns {
+        static let openCommand = SashimiPhrasePattern(#"^\s*(?:please\s+)?(?:open|go\s+to|show(?:\s+me)?)\b"#)
+        static let wrappers = [
+            #"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#,
+            #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#,
+            #"^\s*(?:search|find|show|look\s+up)\s+(?:(?:in|on)\s+)?(?:the\s+)?sashimi(?:\s+app)?(?:\s+for)?\s*"#,
+            #"^\s*(?:please\s+)?(?:play|resume|watch|start|open|go\s+to)\s+"#,
+            #"^\s*(?:search|find|show(?:\s+me)?|look\s+up)(?:\s+for)?\s+"#,
+            #"^\s*(?:is|are|can\s+i\s+(?:watch|see|find)|where\s+can\s+i\s+(?:watch|see)|what\s+can\s+i\s+watch|do\s+you\s+have)\s+"#
+        ].map(SashimiPhrasePattern.init)
     }
 }
 
-#if compiler(>=6.4)
 @available(iOS 27.0, *)
 extension SashimiMediaEntityQuery: IndexedEntityQuery {
     static let allowedExecutionTargets: IntentExecutionTargets = [.main]
@@ -543,7 +501,7 @@ extension SashimiMediaEntityQuery: IntentValueQuery {
         let query = SashimiMediaSearchQuery.normalizedTerm(input.term)
         guard !query.isEmpty else { return [] }
 
-        await SessionManager.shared.restoreSessionForIntent()
+        let session = await SashimiIntentSession.current()
 
         let playbackRequest = SashimiPlaybackRequest(rawTerm: input.term)
         if playbackRequest.hasExplicitPlaybackDirective,
@@ -559,21 +517,19 @@ extension SashimiMediaEntityQuery: IntentValueQuery {
             return Array(resolution.matches.prefix(6))
         }
 
-        let search = await MultiServerSearchService.searchWithStatus(query: query, limit: 50)
+        let search = await session.search(query: query)
         guard !search.results.isEmpty || !search.hasServerFailures else {
             throw SashimiMediaEntityQueryError.unavailableServer
         }
 
-        let preferredServerID = await MainActor.run { SessionManager.shared.activeServerId }
         return ServerMediaResultGrouping.groups(
             from: search.results,
-            preferredServerID: preferredServerID
+            preferredServerID: session.activeServerID
         )
         .prefix(6)
         .map { SashimiMediaEntity(result: $0.primary) }
     }
 }
-#endif
 
 private enum SashimiMediaServerConnectionResult: Sendable {
     case unavailable
