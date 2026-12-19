@@ -52,6 +52,40 @@ final class CertificateTrustDecisionTests: XCTestCase {
                        .pinAndAccept("renewed"))
     }
 
+    /// A trusted (or self-signed / expired allowed) host that first shows a
+    /// valid certificate is pinned to it; an untrusted certificate later is
+    /// refused rather than becoming the first pin.
+    func testAnExceptedHostIsPinnedToAValidFirstCertificate() {
+        for facts in [Facts(systemTrusted: true, fingerprint: "valid", hostTrusted: true),
+                      Facts(systemTrusted: true, fingerprint: "valid", selfSignedAllowed: true),
+                      Facts(systemTrusted: true, fingerprint: "valid", expiredAllowed: true)] {
+            XCTAssertEqual(decide(facts), .pinAndAccept("valid"))
+        }
+        XCTAssertEqual(decide(Facts(failure: .untrustedRoot, fingerprint: "evil", hostTrusted: true, pinned: "valid")), .reject)
+        XCTAssertEqual(decide(Facts(failure: .untrustedRoot, fingerprint: "evil", selfSignedAllowed: true, pinned: "valid")), .reject)
+        XCTAssertEqual(decide(Facts(systemTrusted: true, fingerprint: "valid")), .accept, "no exception, nothing to pin")
+    }
+
+    /// Two first challenges racing with different certificates: only one pin
+    /// wins, the other is refused.
+    func testPinningIsCompareAndSet() {
+        let host = "pin.race.test"
+        CertificatePins.set(nil, for: host)
+        defer { CertificatePins.set(nil, for: host) }
+
+        XCTAssertTrue(CertificatePins.replace(nil, with: "first", for: host))
+        XCTAssertFalse(CertificatePins.replace(nil, with: "second", for: host), "lost the race")
+        XCTAssertEqual(CertificatePins.pin(for: host), "first")
+        XCTAssertTrue(CertificatePins.replace(nil, with: "first", for: host), "the same certificate is fine")
+        XCTAssertTrue(CertificatePins.replace("first", with: "renewed", for: host))
+        XCTAssertEqual(CertificatePins.pin(for: host), "renewed")
+
+        DispatchQueue.concurrentPerform(iterations: 50) { index in
+            _ = CertificatePins.replace("renewed", with: "race-\(index)", for: host)
+        }
+        XCTAssertTrue(CertificatePins.pin(for: host)?.hasPrefix("race-") ?? false)
+    }
+
     func testFailureCodesAreClassified() {
         func error(_ status: OSStatus) -> CFError {
             CFErrorCreate(nil, NSOSStatusErrorDomain as CFString, CFIndex(status), nil)

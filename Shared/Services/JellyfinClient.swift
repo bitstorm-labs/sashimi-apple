@@ -21,6 +21,52 @@ enum CertificateTrustKeys {
     static let legacyExpired = "allowExpiredCerts"
 }
 
+/// The per-host pinned leaf fingerprints. Every read-modify-write goes
+/// through one lock: TLS challenges arrive on several session queues at once,
+/// and two first challenges racing a plain read-modify-write could lose a pin.
+enum CertificatePins {
+    private static let lock = NSLock()
+
+    static func pin(for host: String) -> String? {
+        lock.withLock { all()[host] }
+    }
+
+    static func set(_ fingerprint: String?, for host: String) {
+        lock.withLock { write(fingerprint, for: host) }
+    }
+
+    /// Compare-and-set: pins `fingerprint` only if the host's pin is still
+    /// `expected` (nil: none yet). Two first challenges racing with different
+    /// certificates can't both win; the loser is refused.
+    static func replace(_ expected: String?, with fingerprint: String, for host: String) -> Bool {
+        lock.withLock {
+            guard all()[host] == expected else { return all()[host] == fingerprint }
+            write(fingerprint, for: host)
+            return true
+        }
+    }
+
+    private static func write(_ fingerprint: String?, for host: String) {
+        var pins = all()
+        pins[host] = fingerprint
+        UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
+    }
+
+    private static func all() -> [String: String] {
+        (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
+    }
+
+    /// Whether any exception is granted for `host`, read straight from the
+    /// lists. Unlike `CertificateValidationDelegate.hostAllowance` it never
+    /// migrates a legacy global flag, so it is safe for a host the system
+    /// already trusts.
+    static func hasException(_ host: String) -> Bool {
+        let defaults = UserDefaults.standard
+        return [CertificateTrustKeys.trustedHosts, CertificateTrustKeys.selfSignedHosts, CertificateTrustKeys.expiredHosts]
+            .contains { ((defaults.array(forKey: $0) as? [String]) ?? []).contains(host) }
+    }
+}
+
 @MainActor
 class CertificateTrustSettings: ObservableObject {
     static let shared = CertificateTrustSettings()
@@ -83,9 +129,7 @@ class CertificateTrustSettings: ObservableObject {
     private func dropPinIfUnexcepted(_ host: String) {
         guard !selfSignedAllowedHosts.contains(host), !expiredAllowedHosts.contains(host),
               !trustedHosts.contains(host) else { return }
-        var pins = (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
-        pins.removeValue(forKey: host)
-        UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
+        CertificatePins.set(nil, for: host)
     }
 
     /// Host of the currently configured server; the per-host toggles in the
@@ -172,22 +216,27 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
     private let allowSelfSigned: (String) -> Bool
     private let allowExpired: (String) -> Bool
     private let isHostTrusted: (String) -> Bool
+    /// Any exception for the host, without migrating legacy flags.
+    private let hasException: (String) -> Bool
     private let pinnedFingerprint: (String) -> String?
-    private let storePinnedFingerprint: (String, String) -> Void
+    /// (host, expected current pin, new pin) -> whether it is now pinned to the new one.
+    private let replacePin: (String, String?, String) -> Bool
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "CertificateValidation")
 
     init(
         allowSelfSigned: @escaping (String) -> Bool,
         allowExpired: @escaping (String) -> Bool,
         isHostTrusted: @escaping (String) -> Bool,
+        hasException: @escaping (String) -> Bool,
         pinnedFingerprint: @escaping (String) -> String?,
-        storePinnedFingerprint: @escaping (String, String) -> Void
+        replacePin: @escaping (String, String?, String) -> Bool
     ) {
         self.allowSelfSigned = allowSelfSigned
         self.allowExpired = allowExpired
         self.isHostTrusted = isHostTrusted
+        self.hasException = hasException
         self.pinnedFingerprint = pinnedFingerprint
-        self.storePinnedFingerprint = storePinnedFingerprint
+        self.replacePin = replacePin
     }
 
     /// Per-host allowance lookup with legacy fallback: if the old global Bool
@@ -240,23 +289,34 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
         // The allowances are read only for a certificate the system refused:
         // their lookup can migrate a legacy global flag onto this host, which
         // must not happen to a host that never needed it.
+        let pinned = pinnedFingerprint(host)
+        // A valid certificate on an excepted host with no pin yet becomes the
+        // pin, so a later untrusted one is refused instead of pinned. The
+        // lookup here never migrates a legacy flag (see `hasException`).
         let facts = isValid
-            ? TrustFacts(systemTrusted: true, fingerprint: fingerprint, pinned: pinnedFingerprint(host))
+            ? TrustFacts(systemTrusted: true, fingerprint: fingerprint,
+                         hostTrusted: pinned == nil && hasException(host), pinned: pinned)
             : TrustFacts(
                 failure: Self.failure(of: error),
                 fingerprint: fingerprint,
                 hostTrusted: isHostTrusted(host),
                 selfSignedAllowed: allowSelfSigned(host),
                 expiredAllowed: allowExpired(host),
-                pinned: pinnedFingerprint(host)
+                pinned: pinned
             )
         let decision = Self.decide(facts)
+        // mpv verifies its own connections against this host's system anchor (MPVTLS).
+        if isValid, decision != .reject { TLSAnchorStore.recordSystemTrusted(serverTrust, host: host) }
         switch decision {
         case .accept:
             completionHandler(.useCredential, URLCredential(trust: serverTrust))
         case .pinAndAccept(let fingerprint):
-            storePinnedFingerprint(host, fingerprint)
-            completionHandler(.useCredential, URLCredential(trust: serverTrust))
+            if replacePin(host, pinned, fingerprint) {
+                completionHandler(.useCredential, URLCredential(trust: serverTrust))
+            } else {
+                logger.error("Rejecting certificate for \(host, privacy: .private(mask: .hash)): another certificate was pinned meanwhile")
+                completionHandler(.cancelAuthenticationChallenge, nil)
+            }
         case .reject:
             logger.error("Rejecting certificate for \(host, privacy: .private(mask: .hash)): \(error.map { String(describing: $0) } ?? "certificate changed since it was accepted", privacy: .public)")
             completionHandler(.cancelAuthenticationChallenge, nil)
@@ -316,10 +376,14 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
     /// password and token.
     static func decide(_ facts: TrustFacts) -> TrustDecision {
         if facts.systemTrusted {
-            if let pinned = facts.pinned, let fingerprint = facts.fingerprint, pinned != fingerprint {
-                return .pinAndAccept(fingerprint)
+            guard let fingerprint = facts.fingerprint else { return .accept }
+            if let pinned = facts.pinned {
+                return pinned == fingerprint ? .accept : .pinAndAccept(fingerprint)
             }
-            return .accept
+            // An excepted host's first certificate is pinned even when it is
+            // valid; left unpinned, the first untrusted one would become the pin.
+            let excepted = facts.hostTrusted || facts.selfSignedAllowed || facts.expiredAllowed
+            return excepted ? .pinAndAccept(fingerprint) : .accept
         }
         let excepted: Bool
         switch facts.failure {
@@ -598,14 +662,9 @@ actor JellyfinClient {
             isHostTrusted: { host in
                 ((UserDefaults.standard.array(forKey: CertificateTrustKeys.trustedHosts) as? [String]) ?? []).contains(host)
             },
-            pinnedFingerprint: { host in
-                (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String])?[host]
-            },
-            storePinnedFingerprint: { host, fingerprint in
-                var pins = (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
-                pins[host] = fingerprint
-                UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
-            }
+            hasException: { host in CertificatePins.hasException(host) },
+            pinnedFingerprint: { host in CertificatePins.pin(for: host) },
+            replacePin: { host, expected, fingerprint in CertificatePins.replace(expected, with: fingerprint, for: host) }
         )
     }
 
