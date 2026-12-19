@@ -59,7 +59,26 @@ final class MPVEngine: PlaybackEngine {
         subject.send(fresh)
         let args = MPVLoadCommand.arguments(url: url, startPosition: startPosition, subtitlesOff: subtitlesOff)
         let headerLines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
-        core.load(args, headers: headerLines)
+        guard url.scheme?.lowercased() == "https" else {
+            setTLS(caFile: nil)
+            core.load(args, headers: headerLines)
+            return
+        }
+        // The token rides in the headers, so the CA file must be in place
+        // before mpv connects. A newer load or a stop meanwhile wins.
+        let generation = loadGeneration
+        Task { @MainActor [weak self] in
+            let caFile = await MPVTLS.caFile(for: url)
+            guard let self, !self.isStopped, generation == self.loadGeneration else { return }
+            self.setTLS(caFile: caFile)
+            self.core.load(args, headers: headerLines)
+        }
+    }
+
+    private func setTLS(caFile: String?) {
+        for (name, value) in MPVTLS.properties(caFile: caFile) {
+            core.setProperty(name, value)
+        }
     }
 
     func play() { core.setProperty("pause", "no") }

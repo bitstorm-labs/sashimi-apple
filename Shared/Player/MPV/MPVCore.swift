@@ -49,7 +49,10 @@ final class MPVCore: @unchecked Sendable {
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &layerPointer)
         for (key, value) in [("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"),
                              ("hwdec", "videotoolbox"), ("target-colorspace-hint", "yes"),
-                             ("cache", "yes"), ("demuxer-max-bytes", "150MiB"), ("keep-open", "yes")] {
+                             ("cache", "yes"), ("demuxer-max-bytes", "150MiB"), ("keep-open", "yes"),
+                             // mpv's default is "no": any certificate would do. Each load
+                             // sets this host's CA file (MPVTLS); none means https fails.
+                             ("tls-verify", "yes")] {
             mpv_set_option_string(handle, key, value)
         }
         guard mpv_initialize(handle) >= 0 else {

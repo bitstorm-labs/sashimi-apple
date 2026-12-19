@@ -204,7 +204,10 @@ struct ContentView: View {
                 #if DEBUG
                 guard SeerrDemo.screen == nil else { return }
                 #endif
-                SeerrSession.shared.plexTokenObserver = { token in await WatchlistStore.shared.autoLink(token: token) }
+                SeerrSession.shared.plexTokenObserver = { token in
+                    await WatchlistStore.shared.autoLinkAfterRequestsSignIn(
+                        token: token, isAdministrator: SessionManager.shared.isAdministrator)
+                }
                 await SeerrSession.shared.restore()
             }
             // The app's own launch: the last active server, and an App

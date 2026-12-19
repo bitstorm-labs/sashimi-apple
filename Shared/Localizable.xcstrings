@@ -103,6 +103,40 @@
         }
       }
     },
+    "Confirm the request server before signing in." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestätige zuerst den Anfrageserver, bevor du dich anmeldest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirma el servidor de solicitudes antes de iniciar sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmez le serveur de demandes avant de vous connecter."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインする前にリクエストサーバを確認してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme o servidor de solicitações antes de entrar."
+          }
+        }
+      }
+    },
     "More Plex servers" : {
       "localizations" : {
         "de" : {
@@ -486,6 +520,40 @@
         }
       }
     },
+    "Sign in to %@?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei %@ anmelden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Iniciar sesión en %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter à %@ ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ にサインインしますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar em %@?"
+          }
+        }
+      }
+    },
     "Software" : {
       "comment" : "Info panel: video decoded on the CPU",
       "localizations" : {
@@ -521,6 +589,40 @@
         }
       }
     },
+    "These exceptions apply only to the current server, and only to the certificate it presents first. If the server gets a new certificate, turn the exception off and on again. Enabling them reduces security — only do so if you trust your network." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ausnahmen gelten nur für den aktuellen Server und nur für das Zertifikat, das er zuerst vorlegt. Bekommt der Server ein neues Zertifikat, schalte die Ausnahme aus und wieder ein. Wenn du sie aktivierst, sinkt die Sicherheit – tu das nur, wenn du deinem Netzwerk vertraust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas excepciones solo se aplican al servidor actual y solo al certificado que presenta primero. Si el servidor obtiene un certificado nuevo, desactiva la excepción y vuelve a activarla. Activarlas reduce la seguridad: hazlo solo si confías en tu red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ces exceptions ne s’appliquent qu’au serveur actuel, et uniquement au certificat qu’il présente en premier. Si le serveur obtient un nouveau certificat, désactivez puis réactivez l’exception. Les activer réduit la sécurité : ne le faites que si vous faites confiance à votre réseau."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これらの例外は現在のサーバにのみ、そしてサーバが最初に提示した証明書にのみ適用されます。サーバの証明書が新しくなった場合は、例外をオフにしてからもう一度オンにしてください。有効にするとセキュリティが低下するため、ネットワークを信頼できる場合のみ有効にしてください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas exceções valem só para o servidor atual e só para o certificado que ele apresentar primeiro. Se o servidor receber um novo certificado, desative e reative a exceção. Ativá-las reduz a segurança: faça isso só se você confiar na sua rede."
+          }
+        }
+      }
+    },
     "Transcode" : {
       "comment" : "Info panel: the server re-encodes the stream",
       "localizations" : {
@@ -552,6 +654,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transcodificação"
+          }
+        }
+      }
+    },
+    "Your Jellyfin server chose this request server. Signing in sends your Plex sign-in or Seerr password to %@. Only continue if you trust it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Jellyfin-Server hat diesen Anfrageserver festgelegt. Beim Anmelden werden deine Plex-Anmeldung oder dein Seerr-Passwort an %@ gesendet. Fahre nur fort, wenn du ihm vertraust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu servidor de Jellyfin eligió este servidor de solicitudes. Al iniciar sesión se envía tu sesión de Plex o tu contraseña de Seerr a %@. Continúa solo si confías en él."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur Jellyfin a choisi ce serveur de demandes. La connexion envoie votre identifiant Plex ou votre mot de passe Seerr à %@. Ne continuez que si vous lui faites confiance."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このリクエストサーバはJellyfinサーバが指定したものです。サインインすると、Plexのサインイン情報またはSeerrのパスワードが %@ に送信されます。信頼できる場合のみ続行してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seu servidor Jellyfin escolheu este servidor de solicitações. Ao entrar, seu login do Plex ou sua senha do Seerr são enviados para %@. Continue só se você confiar nele."
           }
         }
       }
@@ -46018,40 +46154,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não há episódios não assistidos para baixar."
-          }
-        }
-      }
-    },
-    "These exceptions apply only to the current server. Enabling them reduces security — only do so if you trust your network." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Ausnahmen gelten nur für den aktuellen Server. Wenn du sie aktivierst, sinkt die Sicherheit – tu das nur, wenn du deinem Netzwerk vertraust."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estas excepciones solo se aplican al servidor actual. Activarlas reduce la seguridad: hazlo solo si confías en tu red."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ces exceptions ne s’appliquent qu’au serveur actuel. Les activer réduit la sécurité : ne le faites que si vous faites confiance à votre réseau."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "これらの例外は現在のサーバにのみ適用されます。有効にするとセキュリティが低下するため、ネットワークを信頼できる場合のみ有効にしてください。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estas exceções se aplicam apenas ao servidor atual. Ativá-las reduz a segurança — faça isso apenas se confiar na sua rede."
           }
         }
       }

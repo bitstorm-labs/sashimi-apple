@@ -424,6 +424,71 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertEqual(manager.servers, [promotedServer, activeServer])
     }
 
+    // MARK: - Server-side sign-out
+
+    private func sessionLogouts() -> [JellyfinRouteStub.Recorded] {
+        JellyfinRouteStub.requests("POST", "/Sessions/Logout")
+    }
+
+    /// Removing a server ends its session on that server too: the token stops
+    /// working there instead of staying valid after it is forgotten here.
+    @MainActor
+    func testRemovingAServerEndsItsSessionOnTheServer() async {
+        let keys = ["servers", "activeServerId", "defaultServerId"]
+        let previousValues = snapshotDefaults(for: keys)
+        defer {
+            restoreDefaults(previousValues, for: keys)
+            _ = KeychainHelper.delete(forKey: "accessToken.server-revoked")
+        }
+        let kept = makeServer(id: "server-kept")
+        let removed = makeServer(id: "server-revoked")
+        _ = KeychainHelper.save("token-revoked", forKey: "accessToken.server-revoked")
+        JellyfinRouteStub.routes["POST /Sessions/Logout"] = (204, "")
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: [kept, removed],
+                                     initialActiveServerId: kept.id, initialDefaultServerId: kept.id)
+
+        await manager.removeServer(id: removed.id)
+        await manager.lastSessionRevocation?.value
+
+        let logouts = sessionLogouts()
+        XCTAssertEqual(logouts.count, 1)
+        XCTAssertEqual(logouts.first?.host, "server-revoked.example")
+        XCTAssertTrue(logouts.first?.headers["Authorization"]?.contains("Token=\"token-revoked\"") ?? false,
+                      "the removed server's own token is the one ended")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.server-revoked"))
+    }
+
+    @MainActor
+    func testSigningOutEndsTheSessionButAnExpiredOneSendsNothing() async {
+        let keys = ["servers", "activeServerId", "defaultServerId"]
+        let previousValues = snapshotDefaults(for: keys)
+        defer {
+            restoreDefaults(previousValues, for: keys)
+            _ = KeychainHelper.delete(forKey: "accessToken.server-signout")
+        }
+        let server = makeServer(id: "server-signout")
+        JellyfinRouteStub.routes["POST /Sessions/Logout"] = (204, "")
+
+        _ = KeychainHelper.save("token-expired", forKey: "accessToken.server-signout")
+        let expired = SessionManager(restoreOnLaunch: false, initialServers: [server],
+                                     initialActiveServerId: server.id, initialDefaultServerId: server.id)
+        expired.logout(reason: .sessionExpired)
+        await expired.pendingTeardown?.value
+        await expired.lastSessionRevocation?.value
+        XCTAssertTrue(sessionLogouts().isEmpty, "a token the server already refused needs no sign-out")
+
+        _ = KeychainHelper.save("token-signout", forKey: "accessToken.server-signout")
+        let manager = SessionManager(restoreOnLaunch: false, initialServers: [server],
+                                     initialActiveServerId: server.id, initialDefaultServerId: server.id)
+        manager.logout(reason: .userInitiated)
+        await manager.pendingTeardown?.value
+        await manager.lastSessionRevocation?.value
+
+        XCTAssertEqual(sessionLogouts().count, 1)
+        XCTAssertEqual(sessionLogouts().first?.host, "server-signout.example")
+        XCTAssertTrue(sessionLogouts().first?.headers["Authorization"]?.contains("Token=\"token-signout\"") ?? false)
+    }
+
     // MARK: - LogoutReason Tests
 
     func testLogoutReasonEnum() {

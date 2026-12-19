@@ -117,6 +117,23 @@ final class WatchlistStoreTests: XCTestCase {
         XCTAssertEqual(JellyfinRouteStub.requests("POST", plexPath).count, 1)
     }
 
+    /// A Requests sign-in hands the Plex token to the Jellyfin server's
+    /// plugin only on a server this person administers (Roku's rule): on
+    /// someone else's server the plugin is theirs to read.
+    func testARequestsSignInLinksTheWatchlistOnlyForAnAdministrator() async throws {
+        JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON()), (200, listJSON(plex: "marge"))]
+        JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"marge\",\"needsReconnect\":false}")
+        let store = store(try client())
+
+        await store.autoLinkAfterRequestsSignIn(token: "T", isAdministrator: false)
+        XCTAssertEqual(JellyfinRouteStub.requests("POST", plexPath).count, 0, "no token to a server the viewer doesn't run")
+        XCTAssertNil(store.notice)
+
+        await store.autoLinkAfterRequestsSignIn(token: "T", isAdministrator: true)
+        XCTAssertEqual(JellyfinRouteStub.requests("POST", plexPath).count, 1)
+        XCTAssertEqual(try posted(0)["token"] as? String, "T")
+    }
+
     func testAutoLinkWhenNotLinkedLinksAndSaysSo() async throws {
         JellyfinRouteStub.sequences["GET \(base)"] = [(200, listJSON()), (200, listJSON(plex: "marge"))]
         JellyfinRouteStub.routes["POST \(plexPath)"] = (200, "{\"username\":\"marge\",\"needsReconnect\":false}")

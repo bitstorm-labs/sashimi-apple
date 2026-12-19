@@ -12,6 +12,8 @@ struct MobileRequestsSettingsView: View {
     @State private var serverText = ""
     @State private var email = ""
     @State private var password = ""
+    /// A sign-in held until the person agrees to the server-set address.
+    @State private var pendingSignIn: PendingSeerrSignIn?
     @State private var plexTask: Task<Void, Never>?
 
     var body: some View {
@@ -100,6 +102,22 @@ struct MobileRequestsSettingsView: View {
         } message: { question in
             Text(WatchlistText.switchMessage(currentUsername: question.currentUsername))
         }
+        .alert(pendingSignIn.map { SeerrAddressText.title($0.address) } ?? "",
+               isPresented: pendingSignInShown, presenting: pendingSignIn) { pending in
+            Button("Cancel", role: .cancel) { pendingSignIn = nil }
+            Button("Sign In") {
+                pendingSignIn = nil
+                // Confirms only the address shown. If the server changed it
+                // meanwhile, ask about the new one instead of signing in.
+                if session.confirmServerAddress(pending.address) {
+                    pending.run()
+                } else {
+                    afterAddressConfirmed(pending.run)
+                }
+            }
+        } message: { pending in
+            Text(SeerrAddressText.message(pending.address))
+        }
         .onChange(of: watchlist.pendingSwitch) { _, question in
             if question == nil { answeredSwitch = nil }
         }
@@ -130,7 +148,8 @@ struct MobileRequestsSettingsView: View {
                 }
             default:
                 Button {
-                    signInWithPlex()
+                    applyServer()
+                    afterAddressConfirmed(signInWithPlex)
                 } label: {
                     Label("Sign in with Plex", systemImage: "link")
                 }
@@ -149,7 +168,9 @@ struct MobileRequestsSettingsView: View {
                     .textContentType(.password)
                 Button("Sign In") {
                     applyServer()
-                    Task { await session.signInLocal(email: email, password: password) }
+                    afterAddressConfirmed {
+                        Task { await session.signInLocal(email: email, password: password) }
+                    }
                 }
                 .disabled(email.isEmpty || password.isEmpty || session.state == .signingIn || !canSignIn)
             }
@@ -173,6 +194,20 @@ struct MobileRequestsSettingsView: View {
     /// Sign-in waits for a valid address: there is no default server.
     private var canSignIn: Bool { session.isServerAddressManaged || SeerrSession.canSignIn(serverText: serverText) }
 
+    /// Runs a sign-in at once, or first asks about an address the Jellyfin
+    /// server set (the person's Plex token or password would go there).
+    private func afterAddressConfirmed(_ signIn: @escaping @MainActor () -> Void) {
+        guard session.needsAddressConfirmation, let address = session.serverURL else {
+            signIn()
+            return
+        }
+        pendingSignIn = PendingSeerrSignIn(address: address, run: signIn)
+    }
+
+    private var pendingSignInShown: Binding<Bool> {
+        Binding(get: { pendingSignIn != nil }, set: { if !$0 { pendingSignIn = nil } })
+    }
+
     /// An address that isn't valid goes back to the saved one (or empty).
     private func applyServer() {
         guard !session.isServerAddressManaged else { return }
@@ -185,7 +220,6 @@ struct MobileRequestsSettingsView: View {
     /// the sign-in and closes the page; if the person closes it first, the
     /// poll gets a moment to see a token that just landed.
     private func signInWithPlex() {
-        applyServer()
         plexTask?.cancel()
         plexTask = Task {
             // Already signed in to Plex (a server, the Watchlist): no page.

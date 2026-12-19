@@ -361,13 +361,19 @@ enum PlaybackSelection {
     ///
     /// Matches loopback, RFC 1918 / link-local / unique-local addresses,
     /// `.local` (mDNS) names, and single-label hostnames — none of which
-    /// resolve anywhere but the local network.
+    /// resolve anywhere but the local network. A single label must contain a
+    /// letter: an all-digit or hex host ("2130706433", "0x7f000001") is a
+    /// numeric address in disguise, not a LAN name (same rule as Roku).
     static func isLocalServer(_ url: URL?) -> Bool {
         guard let host = url?.host?.lowercased(), !host.isEmpty else { return false }
         if host.contains(":") { return isLocalIPv6(host) }
         if host == "localhost" || host.hasSuffix(".local") { return true }
         if let octets = ipv4Octets(host) { return isPrivateIPv4(octets) }
-        return !host.contains(".")
+        return !host.contains(".") && host.contains(where: \.isLetter) && !isHexNumber(host)
+    }
+
+    private static func isHexNumber(_ host: String) -> Bool {
+        host.hasPrefix("0x") && host.dropFirst(2).allSatisfy(\.isHexDigit)
     }
 
     /// Loopback, fe80::/10 link-local, fc00::/7 unique-local.

@@ -57,7 +57,7 @@ struct CertificateSettingsView: View {
                     )
                 }
 
-                Text("These exceptions apply only to the current server. Enabling them reduces security — only do so if you trust your network.")
+                Text("These exceptions apply only to the current server, and only to the certificate it presents first. If the server gets a new certificate, turn the exception off and on again. Enabling them reduces security — only do so if you trust your network.")
                     .font(Typography.captionSmall)
                     .foregroundStyle(SashimiTheme.textTertiary)
                     .padding(.horizontal, 8)

@@ -21,6 +21,52 @@ enum CertificateTrustKeys {
     static let legacyExpired = "allowExpiredCerts"
 }
 
+/// The per-host pinned leaf fingerprints. Every read-modify-write goes
+/// through one lock: TLS challenges arrive on several session queues at once,
+/// and two first challenges racing a plain read-modify-write could lose a pin.
+enum CertificatePins {
+    private static let lock = NSLock()
+
+    static func pin(for host: String) -> String? {
+        lock.withLock { all()[host] }
+    }
+
+    static func set(_ fingerprint: String?, for host: String) {
+        lock.withLock { write(fingerprint, for: host) }
+    }
+
+    /// Compare-and-set: pins `fingerprint` only if the host's pin is still
+    /// `expected` (nil: none yet). Two first challenges racing with different
+    /// certificates can't both win; the loser is refused.
+    static func replace(_ expected: String?, with fingerprint: String, for host: String) -> Bool {
+        lock.withLock {
+            guard all()[host] == expected else { return all()[host] == fingerprint }
+            write(fingerprint, for: host)
+            return true
+        }
+    }
+
+    private static func write(_ fingerprint: String?, for host: String) {
+        var pins = all()
+        pins[host] = fingerprint
+        UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
+    }
+
+    private static func all() -> [String: String] {
+        (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
+    }
+
+    /// Whether any exception is granted for `host`, read straight from the
+    /// lists. Unlike `CertificateValidationDelegate.hostAllowance` it never
+    /// migrates a legacy global flag, so it is safe for a host the system
+    /// already trusts.
+    static func hasException(_ host: String) -> Bool {
+        let defaults = UserDefaults.standard
+        return [CertificateTrustKeys.trustedHosts, CertificateTrustKeys.selfSignedHosts, CertificateTrustKeys.expiredHosts]
+            .contains { ((defaults.array(forKey: $0) as? [String]) ?? []).contains(host) }
+    }
+}
+
 @MainActor
 class CertificateTrustSettings: ObservableObject {
     static let shared = CertificateTrustSettings()
@@ -63,21 +109,27 @@ class CertificateTrustSettings: ObservableObject {
 
     func setSelfSignedAllowed(_ allowed: Bool, host: String) {
         mutateHostList(key: CertificateTrustKeys.selfSignedHosts, host: host, insert: allowed)
+        if !allowed { dropPinIfUnexcepted(host) }
     }
 
     func setExpiredAllowed(_ allowed: Bool, host: String) {
         mutateHostList(key: CertificateTrustKeys.expiredHosts, host: host, insert: allowed)
+        if !allowed { dropPinIfUnexcepted(host) }
     }
 
     func setTrusted(_ trusted: Bool, host: String) {
         mutateHostList(key: CertificateTrustKeys.trustedHosts, host: host, insert: trusted)
-        if !trusted {
-            // Drop the pin too, so re-trusting the host pins whatever it
-            // presents next rather than matching a stale fingerprint forever.
-            var pins = (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
-            pins.removeValue(forKey: host)
-            UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
-        }
+        if !trusted { dropPinIfUnexcepted(host) }
+    }
+
+    /// Once no exception is left for a host, its pin goes too, so granting
+    /// one again pins whatever it presents next (a server that renewed its
+    /// own certificate: turn the toggle off and on) rather than matching a
+    /// stale fingerprint forever. Every exception shares the one pin.
+    private func dropPinIfUnexcepted(_ host: String) {
+        guard !selfSignedAllowedHosts.contains(host), !expiredAllowedHosts.contains(host),
+              !trustedHosts.contains(host) else { return }
+        CertificatePins.set(nil, for: host)
     }
 
     /// Host of the currently configured server; the per-host toggles in the
@@ -164,22 +216,27 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
     private let allowSelfSigned: (String) -> Bool
     private let allowExpired: (String) -> Bool
     private let isHostTrusted: (String) -> Bool
+    /// Any exception for the host, without migrating legacy flags.
+    private let hasException: (String) -> Bool
     private let pinnedFingerprint: (String) -> String?
-    private let storePinnedFingerprint: (String, String) -> Void
+    /// (host, expected current pin, new pin) -> whether it is now pinned to the new one.
+    private let replacePin: (String, String?, String) -> Bool
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "CertificateValidation")
 
     init(
         allowSelfSigned: @escaping (String) -> Bool,
         allowExpired: @escaping (String) -> Bool,
         isHostTrusted: @escaping (String) -> Bool,
+        hasException: @escaping (String) -> Bool,
         pinnedFingerprint: @escaping (String) -> String?,
-        storePinnedFingerprint: @escaping (String, String) -> Void
+        replacePin: @escaping (String, String?, String) -> Bool
     ) {
         self.allowSelfSigned = allowSelfSigned
         self.allowExpired = allowExpired
         self.isHostTrusted = isHostTrusted
+        self.hasException = hasException
         self.pinnedFingerprint = pinnedFingerprint
-        self.storePinnedFingerprint = storePinnedFingerprint
+        self.replacePin = replacePin
     }
 
     /// Per-host allowance lookup with legacy fallback: if the old global Bool
@@ -228,70 +285,115 @@ final class CertificateValidationDelegate: NSObject, URLSessionDelegate, URLSess
 
         var error: CFError?
         let isValid = SecTrustEvaluateWithError(serverTrust, &error)
-
-        // Manually trusted hosts are accepted only while they present the
-        // leaf certificate pinned when the host was first accepted —
-        // trusting a host is not a blanket pass for whatever cert appears.
-        if isHostTrusted(host) {
-            if leafMatchesPin(serverTrust, host: host) {
+        let fingerprint = Self.leafCertificateFingerprint(of: serverTrust)
+        // The allowances are read only for a certificate the system refused:
+        // their lookup can migrate a legacy global flag onto this host, which
+        // must not happen to a host that never needed it.
+        let pinned = pinnedFingerprint(host)
+        // A valid certificate on an excepted host with no pin yet becomes the
+        // pin, so a later untrusted one is refused instead of pinned. The
+        // lookup here never migrates a legacy flag (see `hasException`).
+        let facts = isValid
+            ? TrustFacts(systemTrusted: true, fingerprint: fingerprint,
+                         hostTrusted: pinned == nil && hasException(host), pinned: pinned)
+            : TrustFacts(
+                failure: Self.failure(of: error),
+                fingerprint: fingerprint,
+                hostTrusted: isHostTrusted(host),
+                selfSignedAllowed: allowSelfSigned(host),
+                expiredAllowed: allowExpired(host),
+                pinned: pinned
+            )
+        let decision = Self.decide(facts)
+        // mpv verifies its own connections against this host's system anchor (MPVTLS).
+        if isValid, decision != .reject { TLSAnchorStore.recordSystemTrusted(serverTrust, host: host) }
+        switch decision {
+        case .accept:
+            completionHandler(.useCredential, URLCredential(trust: serverTrust))
+        case .pinAndAccept(let fingerprint):
+            if replacePin(host, pinned, fingerprint) {
                 completionHandler(.useCredential, URLCredential(trust: serverTrust))
             } else {
+                logger.error("Rejecting certificate for \(host, privacy: .private(mask: .hash)): another certificate was pinned meanwhile")
                 completionHandler(.cancelAuthenticationChallenge, nil)
             }
-            return
+        case .reject:
+            logger.error("Rejecting certificate for \(host, privacy: .private(mask: .hash)): \(error.map { String(describing: $0) } ?? "certificate changed since it was accepted", privacy: .public)")
+            completionHandler(.cancelAuthenticationChallenge, nil)
         }
-
-        if isValid {
-            // Certificate chain is valid through system trust
-            completionHandler(.useCredential, URLCredential(trust: serverTrust))
-            return
-        }
-
-        // Classify the failure by error domain + Security framework codes.
-        // (The old check compared SecTrustResultType constants (3, 5) against
-        // CFError codes, which are OSStatus values — they never matched.)
-        if let nsError = error.map({ $0 as Error as NSError }),
-           nsError.domain == NSOSStatusErrorDomain {
-            switch OSStatus(truncatingIfNeeded: nsError.code) {
-            case errSecNotTrusted, errSecCreateChainFailed, errSSLXCertChainInvalid:
-                // Untrusted or incomplete chain — the self-signed case.
-                if allowSelfSigned(host) {
-                    logger.warning("Accepting untrusted-root certificate for \(host, privacy: .public) (self-signed allowance)")
-                    completionHandler(.useCredential, URLCredential(trust: serverTrust))
-                    return
-                }
-            case errSecCertificateExpired:
-                if allowExpired(host) {
-                    logger.warning("Accepting expired certificate for \(host, privacy: .public) (expired allowance)")
-                    completionHandler(.useCredential, URLCredential(trust: serverTrust))
-                    return
-                }
-            default:
-                break
-            }
-        }
-
-        logger.error("Rejecting certificate for \(host, privacy: .public): \(error.map { String(describing: $0) } ?? "trust evaluation failed", privacy: .public)")
-        completionHandler(.cancelAuthenticationChallenge, nil)
     }
 
-    /// True when the presented leaf certificate matches the fingerprint
-    /// pinned for this host. The first successful challenge after a host is
-    /// trusted records the pin.
-    private func leafMatchesPin(_ trust: SecTrust, host: String) -> Bool {
-        guard let fingerprint = Self.leafCertificateFingerprint(of: trust) else {
-            logger.error("Rejecting \(host, privacy: .public): could not read leaf certificate")
-            return false
+    /// Why system trust failed, by error domain + Security framework codes.
+    /// (An older check compared SecTrustResultType constants (3, 5) against
+    /// CFError codes, which are OSStatus values -- they never matched.)
+    enum TrustFailure: Equatable {
+        /// Untrusted or incomplete chain: the self-signed case.
+        case untrustedRoot
+        case expired
+        case other
+    }
+
+    /// What one challenge knows about the host and its certificate.
+    struct TrustFacts: Equatable {
+        var systemTrusted = false
+        var failure: TrustFailure = .other
+        /// The presented leaf (`leafCertificateFingerprint`).
+        var fingerprint: String?
+        var hostTrusted = false
+        var selfSignedAllowed = false
+        var expiredAllowed = false
+        /// The leaf pinned for this host, if any.
+        var pinned: String?
+    }
+
+    enum TrustDecision: Equatable {
+        case accept
+        /// Accept, and remember this leaf: from now on the host must present it.
+        case pinAndAccept(String)
+        case reject
+    }
+
+    static func failure(of error: CFError?) -> TrustFailure {
+        guard let nsError = error.map({ $0 as Error as NSError }), nsError.domain == NSOSStatusErrorDomain else {
+            return .other
         }
-        if let pinned = pinnedFingerprint(host) {
-            if pinned == fingerprint {
-                return true
+        switch OSStatus(truncatingIfNeeded: nsError.code) {
+        case errSecNotTrusted, errSecCreateChainFailed, errSSLXCertChainInvalid: return .untrustedRoot
+        case errSecCertificateExpired: return .expired
+        default: return .other
+        }
+    }
+
+    /// The whole TLS policy, pure so it can be table-tested.
+    ///
+    /// A certificate the system trusts is always accepted (a host that moved
+    /// from its own certificate to a CA-issued one keeps working, and its pin
+    /// follows the new leaf). Otherwise an exception the person granted --
+    /// "trusted host", "allow self-signed", "allow expired" -- accepts only
+    /// the leaf certificate the host presented when first accepted (trust on
+    /// first use). An exception used to accept ANY certificate for the host,
+    /// so anyone on the network could present their own and read the
+    /// password and token.
+    static func decide(_ facts: TrustFacts) -> TrustDecision {
+        if facts.systemTrusted {
+            guard let fingerprint = facts.fingerprint else { return .accept }
+            if let pinned = facts.pinned {
+                return pinned == fingerprint ? .accept : .pinAndAccept(fingerprint)
             }
-            logger.error("Rejecting \(host, privacy: .public): certificate changed since the host was trusted (fingerprint mismatch)")
-            return false
+            // An excepted host's first certificate is pinned even when it is
+            // valid; left unpinned, the first untrusted one would become the pin.
+            let excepted = facts.hostTrusted || facts.selfSignedAllowed || facts.expiredAllowed
+            return excepted ? .pinAndAccept(fingerprint) : .accept
         }
-        storePinnedFingerprint(host, fingerprint)
-        return true
+        let excepted: Bool
+        switch facts.failure {
+        case .untrustedRoot: excepted = facts.hostTrusted || facts.selfSignedAllowed
+        case .expired: excepted = facts.hostTrusted || facts.expiredAllowed
+        case .other: excepted = facts.hostTrusted
+        }
+        guard excepted, let fingerprint = facts.fingerprint else { return .reject }
+        guard let pinned = facts.pinned else { return .pinAndAccept(fingerprint) }
+        return pinned == fingerprint ? .accept : .reject
     }
 
     /// SHA-256 of the leaf certificate's DER encoding, as lowercase hex.
@@ -560,14 +662,9 @@ actor JellyfinClient {
             isHostTrusted: { host in
                 ((UserDefaults.standard.array(forKey: CertificateTrustKeys.trustedHosts) as? [String]) ?? []).contains(host)
             },
-            pinnedFingerprint: { host in
-                (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String])?[host]
-            },
-            storePinnedFingerprint: { host, fingerprint in
-                var pins = (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
-                pins[host] = fingerprint
-                UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
-            }
+            hasException: { host in CertificatePins.hasException(host) },
+            pinnedFingerprint: { host in CertificatePins.pin(for: host) },
+            replacePin: { host, expected, fingerprint in CertificatePins.replace(expected, with: fingerprint, for: host) }
         )
     }
 
@@ -993,6 +1090,25 @@ actor JellyfinClient {
             session: signInSession,
             trustPolicy: certificateDelegate
         )
+    }
+
+    /// Ends this client's session on the server (`POST /Sessions/Logout`), so
+    /// the access token stops working there and the device leaves the
+    /// server's Devices list. Best effort with a short timeout: sign-out never
+    /// waits on an unreachable server. Bypasses `request` on purpose: its 401
+    /// handling would sign out whatever server is active, and a token that is
+    /// already dead needs nothing more.
+    @discardableResult
+    func revokeSession(timeout: TimeInterval = 5) async -> Bool {
+        guard let serverURL, accessToken != nil,
+              let url = try? Self.requestURL(base: serverURL, path: "/Sessions/Logout",
+                                             queryItems: nil, percentEncodedQueryItems: nil) else { return false }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
+        guard let (_, response) = try? await urlSession.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return false }
+        return (200...299).contains(status)
     }
 
     func authenticate(username: String, password: String) async throws -> AuthenticationResult {

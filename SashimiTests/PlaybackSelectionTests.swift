@@ -384,6 +384,9 @@ final class PlaybackSelectionTests: XCTestCase {
         XCTAssertTrue(PlaybackSelection.isLocalServer(URL(string: "http://popcorn:8096")))
         XCTAssertTrue(PlaybackSelection.isLocalServer(URL(string: "http://[::1]:8096")))
         XCTAssertTrue(PlaybackSelection.isLocalServer(URL(string: "http://[fd00::1]:8096")))
+        // Numeric hosts in disguise are not LAN names (Roku's rule too).
+        XCTAssertFalse(PlaybackSelection.isLocalServer(URL(string: "http://2130706433")))
+        XCTAssertFalse(PlaybackSelection.isLocalServer(URL(string: "http://0x7f000001")))
     }
 
     func testPublicAddressesAreNotLocal() {
