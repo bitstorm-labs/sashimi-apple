@@ -11,7 +11,7 @@ final class PlayerTransitionPathTests: XCTestCase {
     /// past the 100th episode, Previous used to land on the 100th and Next on
     /// nothing, so the season ended early.
     func testASeasonLongerThanOnePageNavigatesPastTheHundredthEpisode() async {
-        let episodes = (1...250).map { number in
+        let episodes = (1...250).map { (number: Int) -> BaseItemDto in
             makeItem(id: "e\(number)", type: .episode, seriesId: "series", seasonId: "season-1",
                      seasonNumber: 1, episodeNumber: number)
         }
