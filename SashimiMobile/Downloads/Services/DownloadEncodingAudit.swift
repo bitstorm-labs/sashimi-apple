@@ -32,12 +32,21 @@ enum DownloadEncodingAudit {
         defaults.set(Array(ids), forKey: fixedRecordsKey)
     }
 
+    /// The legacy key also counts: builds before #995 rebound a legacy
+    /// download to its server without carrying its entry over, so a good
+    /// file that was rebound then is still recorded under "legacy:<id>".
     static func needsRedownload(
         quality: DownloadQuality,
         isComplete: Bool,
         recordID: String,
         fixedRecordIDs: Set<String>
     ) -> Bool {
-        isComplete && quality != .original && !fixedRecordIDs.contains(recordID)
+        guard isComplete, quality != .original, !fixedRecordIDs.contains(recordID) else { return false }
+        guard let itemId = DownloadRecordKey.split(recordID)?.itemId else { return true }
+        return !fixedRecordIDs.contains(DownloadRecordKey.make(itemId: itemId, serverID: nil))
+    }
+
+    static func clearAll(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: fixedRecordsKey)
     }
 }

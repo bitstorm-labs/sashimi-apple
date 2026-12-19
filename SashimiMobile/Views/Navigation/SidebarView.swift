@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import NukeUI
 
 enum SidebarSelection: Hashable {
@@ -464,17 +463,10 @@ struct MainNavigationView: View {
         RailDownloadActivity(
             snapshot: downloadManager.activitySnapshot,
             speed: downloadManager.downloadSpeed,
-            failedCount: downloadFailedCount()
+            // Published by the manager: a SwiftData fetch here ran on
+            // every redraw, twice a second while anything downloads.
+            failedCount: downloadManager.failedCount
         )
-    }
-
-    private func downloadFailedCount() -> Int {
-        _ = downloadManager.stateVersion
-        guard let container = DownloadManager.shared.modelContainer else { return 0 }
-        let context = ModelContext(container)
-        let predicate = #Predicate<DownloadedItem> { $0.statusRaw == "failed" }
-        let descriptor = FetchDescriptor<DownloadedItem>(predicate: predicate)
-        return (try? context.fetchCount(descriptor)) ?? 0
     }
 }
 

@@ -8,14 +8,59 @@ enum DownloadFileManager {
             .appendingPathComponent("Downloads", isDirectory: true)
     }
 
-    static func itemDirectory(for itemId: String, serverID: String? = nil) -> URL {
+    static func itemDirectory(for itemId: String, serverID: String? = nil, root: URL = downloadsRoot) -> URL {
         guard let serverID, !serverID.isEmpty else {
             // Preserve the path used by pre-multi-server downloads.
-            return downloadsRoot.appendingPathComponent(safePathComponent(itemId), isDirectory: true)
+            return root.appendingPathComponent(safePathComponent(itemId), isDirectory: true)
         }
-        return downloadsRoot
-            .appendingPathComponent("server-\(safePathComponent(serverID))", isDirectory: true)
+        return root
+            .appendingPathComponent("\(serverFolderPrefix)\(safePathComponent(serverID))", isDirectory: true)
             .appendingPathComponent(safePathComponent(itemId), isDirectory: true)
+    }
+
+    /// A server's downloads live in "server-<id>"; anything else directly in
+    /// the root is a legacy item folder.
+    static let serverFolderPrefix = "server-"
+
+    /// Where a screen's download of `itemId` may be. A screen opened without
+    /// a server id shows the active server's item: new downloads live under
+    /// that server's folder, and a legacy download (from before
+    /// multi-server) in the unscoped one, so both are candidates, scoped
+    /// first. Looking only in the legacy folder left offline artwork missing
+    /// on every page opened without a server id.
+    static func candidateItemDirectories(
+        for itemId: String,
+        serverID: String?,
+        activeServerID: String?,
+        root: URL = downloadsRoot
+    ) -> [URL] {
+        if let serverID, !serverID.isEmpty {
+            return [itemDirectory(for: itemId, serverID: serverID, root: root)]
+        }
+        var directories: [URL] = []
+        if let activeServerID, !activeServerID.isEmpty {
+            directories.append(itemDirectory(for: itemId, serverID: activeServerID, root: root))
+        }
+        directories.append(itemDirectory(for: itemId, root: root))
+        return directories
+    }
+
+    /// The first of `fileNames` that exists in one of the item's candidate
+    /// directories (each directory is tried with every name before the next).
+    static func existingFile(
+        named fileNames: [String],
+        itemId: String,
+        serverID: String?,
+        activeServerID: String?,
+        root: URL = downloadsRoot
+    ) -> URL? {
+        for directory in candidateItemDirectories(for: itemId, serverID: serverID, activeServerID: activeServerID, root: root) {
+            for fileName in fileNames {
+                let url = directory.appendingPathComponent(fileName)
+                if FileManager.default.fileExists(atPath: url.path) { return url }
+            }
+        }
+        return nil
     }
 
     static func subtitlesDirectory(for itemId: String, serverID: String? = nil) -> URL {
@@ -155,19 +200,15 @@ enum DownloadFileManager {
 
     // MARK: - Storage Calculations
 
-    static func totalDownloadsSize() -> Int64 {
-        directorySize(at: downloadsRoot)
+    static func totalDownloadsSize(root: URL = downloadsRoot) -> Int64 {
+        directorySize(at: root)
     }
 
     static func itemSize(for itemId: String, serverID: String? = nil) -> Int64 {
         directorySize(at: itemDirectory(for: itemId, serverID: serverID))
     }
 
-    static func formattedTotalSize() -> String {
-        ByteCountFormatter.string(fromByteCount: totalDownloadsSize(), countStyle: .file)
-    }
-
-    private static func directorySize(at url: URL) -> Int64 {
+    static func directorySize(at url: URL) -> Int64 {
         guard let enumerator = FileManager.default.enumerator(
             at: url,
             includingPropertiesForKeys: [.fileSizeKey],
@@ -202,5 +243,30 @@ enum DownloadFileManager {
         if FileManager.default.fileExists(atPath: downloadsRoot.path) {
             try FileManager.default.removeItem(at: downloadsRoot)
         }
+    }
+}
+
+/// Storage figures for the Downloads screen and Settings. Walking the whole
+/// Downloads folder is slow with many files, and both screens used to do it
+/// (and ask the volume for free space) in `body`, which the Downloads list
+/// re-runs every half second while anything downloads. Now it is computed
+/// off the main actor when the downloads change, and cached in view state.
+struct DownloadStorageSummary: Equatable, Sendable {
+    let usedBytes: Int64
+    let availableBytes: Int64
+
+    var usedText: String { ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file) }
+    var availableText: String { ByteCountFormatter.string(fromByteCount: availableBytes, countStyle: .file) }
+
+    static func compute(root: URL = DownloadFileManager.downloadsRoot) -> DownloadStorageSummary {
+        DownloadStorageSummary(
+            usedBytes: DownloadFileManager.totalDownloadsSize(root: root),
+            availableBytes: DownloadFileManager.availableDiskSpace()
+        )
+    }
+
+    /// `compute`, off the main actor.
+    static func load() async -> DownloadStorageSummary {
+        await Task.detached(priority: .utility) { compute() }.value
     }
 }

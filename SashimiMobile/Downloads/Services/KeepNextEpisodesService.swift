@@ -48,6 +48,18 @@ final class KeepNextEpisodesService {
             .filter { $0 }
             .sink { [weak self] _ in self?.scheduleSync() }
             .store(in: &cancellables)
+        // A server removed (or signed out of) takes its shows' settings with
+        // it. Only servers seen in this list and then gone: never a guess
+        // made from a list that hasn't loaded.
+        SessionManager.shared.$servers
+            .map { Set($0.map(\.id)) }
+            .scan((previous: Set<String>(), current: Set<String>())) { (previous: $0.current, current: $1) }
+            .sink { [weak self] change in
+                for serverID in change.previous.subtracting(change.current) {
+                    self?.store.removeAll(serverID: serverID)
+                }
+            }
+            .store(in: &cancellables)
     }
 
     /// Debounced: a burst of triggers runs one sync.
@@ -101,13 +113,15 @@ final class KeepNextEpisodesService {
         let plan = KeepNextEpisodesPlanner.plan(
             episodes: serverEpisodes.map(Self.plannerEpisode),
             downloads: records.map(Self.plannerDownload),
-            count: current.count
+            count: current.count,
+            removedByUser: store.removedEpisodes(serverID: setting.serverID, seriesId: setting.seriesId)
         )
         guard !plan.isEmpty else { return }
 
         let manager = DownloadManager.shared
         for itemId in plan.delete {
-            await manager.deleteDownload(itemId: itemId, serverID: setting.serverID)
+            // Its own clean-up of a watched episode, not the user's delete.
+            await manager.deleteDownload(itemId: itemId, serverID: setting.serverID, userInitiated: false)
         }
         // Wi-Fi only and not on Wi-Fi: don't even queue; the network
         // subscription in start() runs the sync again once downloads may.

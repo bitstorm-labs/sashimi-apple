@@ -149,59 +149,39 @@ struct OfflineShowRoute: Hashable {
 
 // MARK: - Library
 
-/// The completed downloads, grouped and ordered for the offline screens.
-/// Re-reads the store on `reload()`; the views call it on appear and whenever
-/// `DownloadManager.stateVersion` moves (a position saved or synced, a
-/// download finished or deleted).
-@MainActor
-final class OfflineLibrary: ObservableObject {
-    /// Most recently downloaded first.
-    @Published private(set) var entries: [OfflineEntry] = []
-    /// The store has been read at least once: empty `entries` then means no
-    /// downloads, not "not read yet".
-    @Published private(set) var hasLoaded = false
+/// The offline screens' lists, derived once per reload: they used to be
+/// computed properties that each view body read several times, every one an
+/// O(n^2) scan of the downloads (fine for tens, slow for hundreds).
+struct OfflineLibraryIndex: Equatable {
+    var continueWatching: [OfflineEntry] = []
+    var nextUp: [OfflineEntry] = []
+    var movies: [OfflineEntry] = []
+    /// By name.
+    var shows: [OfflineShow] = []
+    var showsByKey: [String: OfflineShow] = [:]
 
-    func reload() {
-        if !hasLoaded { hasLoaded = true }
-        guard let container = DownloadManager.shared.modelContainer else {
-            entries = []
-            return
-        }
-        let context = ModelContext(container)
-        let descriptor = FetchDescriptor<DownloadedItem>(
-            predicate: #Predicate { $0.statusRaw == "completed" },
-            sortBy: [SortDescriptor(\.dateCompleted, order: .reverse)]
+    init() {}
+
+    /// `entries` most recently downloaded first.
+    init(entries: [OfflineEntry]) {
+        continueWatching = entries.filter(\.isInProgress)
+        movies = entries.filter { $0.itemType != .episode }
+
+        let episodes = entries.filter { $0.itemType == .episode }
+        let byShowAndID = Dictionary(
+            episodes.map { ("\($0.seriesKey)\u{1F}\($0.itemId)", $0) },
+            uniquingKeysWith: { first, _ in first }
         )
-        let fresh = ((try? context.fetch(descriptor)) ?? []).map(OfflineEntry.init)
-        if fresh != entries {
-            entries = fresh
+        nextUp = OfflineEpisodeOrder.nextUp(in: episodes.map(\.episodeKey)).compactMap { key in
+            byShowAndID["\(key.seriesKey)\u{1F}\(key.id)"]
         }
-    }
 
-    var continueWatching: [OfflineEntry] {
-        entries.filter(\.isInProgress)
-    }
-
-    var nextUp: [OfflineEntry] {
-        let episodes = entries.filter { $0.itemType == .episode }
-        return OfflineEpisodeOrder.nextUp(in: episodes.map(\.episodeKey)).compactMap { key in
-            episodes.first { $0.itemId == key.id && $0.seriesKey == key.seriesKey }
-        }
-    }
-
-    var movies: [OfflineEntry] {
-        entries.filter { $0.itemType != .episode }
-    }
-
-    var shows: [OfflineShow] {
-        let episodes = entries.filter { $0.itemType == .episode }
-        let grouped = Dictionary(grouping: episodes, by: \.seriesKey)
-        return grouped.map { key, episodes in
-            let ordered = OfflineEpisodeOrder.sorted(episodes.map(\.episodeKey)).compactMap { orderedKey in
-                episodes.first { $0.itemId == orderedKey.id }
-            }
-            let unordered = episodes.filter { episode in !ordered.contains { $0.itemId == episode.itemId } }
-            let first = episodes[0]
+        shows = Dictionary(grouping: episodes, by: \.seriesKey).map { key, showEpisodes in
+            let byID = Dictionary(showEpisodes.map { ($0.itemId, $0) }, uniquingKeysWith: { first, _ in first })
+            let ordered = OfflineEpisodeOrder.sorted(showEpisodes.map(\.episodeKey)).compactMap { byID[$0.id] }
+            let orderedIDs = Set(ordered.map(\.itemId))
+            let unordered = showEpisodes.filter { !orderedIDs.contains($0.itemId) }
+            let first = showEpisodes[0]
             return OfflineShow(
                 id: key,
                 name: first.seriesName ?? first.name,
@@ -211,18 +191,65 @@ final class OfflineLibrary: ObservableObject {
             )
         }
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        showsByKey = Dictionary(shows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+/// The completed downloads, grouped and ordered for the offline screens.
+/// Re-reads the store on `reload()`; the views call it on appear and whenever
+/// `DownloadManager.stateVersion` moves (a position saved or synced, a
+/// download finished or deleted).
+@MainActor
+final class OfflineLibrary: ObservableObject {
+    /// Most recently downloaded first.
+    @Published private(set) var entries: [OfflineEntry] = []
+    /// Everything the screens list, derived from `entries` once per change.
+    @Published private(set) var index = OfflineLibraryIndex()
+    /// The hero rotation, likewise (it also reads artwork from disk).
+    @Published private(set) var heroEntries: [OfflineEntry] = []
+    /// The store has been read at least once: empty `entries` then means no
+    /// downloads, not "not read yet".
+    @Published private(set) var hasLoaded = false
+
+    func reload() {
+        if !hasLoaded { hasLoaded = true }
+        guard let container = DownloadManager.shared.modelContainer else {
+            apply([])
+            return
+        }
+        let context = ModelContext(container)
+        let descriptor = FetchDescriptor<DownloadedItem>(
+            predicate: #Predicate { $0.statusRaw == "completed" },
+            sortBy: [SortDescriptor(\.dateCompleted, order: .reverse)]
+        )
+        apply(((try? context.fetch(descriptor)) ?? []).map(OfflineEntry.init))
     }
 
+    private func apply(_ fresh: [OfflineEntry]) {
+        if fresh != entries {
+            entries = fresh
+            index = OfflineLibraryIndex(entries: fresh)
+        }
+        // Every reload: artwork can land after the download it belongs to.
+        let slides = Self.makeHeroEntries(entries: entries, index: index)
+        if slides != heroEntries { heroEntries = slides }
+    }
+
+    var continueWatching: [OfflineEntry] { index.continueWatching }
+    var nextUp: [OfflineEntry] { index.nextUp }
+    var movies: [OfflineEntry] { index.movies }
+    var shows: [OfflineShow] { index.shows }
+
     func show(forKey key: String) -> OfflineShow? {
-        shows.first { $0.id == key }
+        index.showsByKey[key]
     }
 
     /// The hero rotation: what is in progress, then Next Up, then the latest
     /// downloads; one slide per show, only items with landscape artwork.
-    var heroEntries: [OfflineEntry] {
+    private static func makeHeroEntries(entries: [OfflineEntry], index: OfflineLibraryIndex) -> [OfflineEntry] {
         var seen = Set<String>()
         var slides: [OfflineEntry] = []
-        for entry in continueWatching + nextUp + entries {
+        for entry in index.continueWatching + index.nextUp + entries {
             let showKey = entry.itemType == .episode ? entry.seriesKey : entry.recordID
             guard seen.insert(showKey).inserted, OfflineArtwork.landscape(for: entry) != nil else { continue }
             slides.append(entry)
@@ -257,16 +284,20 @@ enum OfflineArtwork {
     private static func image(for entry: OfflineEntry, files: [String]) -> Image? {
         let directory = DownloadFileManager.itemDirectory(for: entry.itemId, serverID: entry.serverID)
         for file in files {
-            let path = directory.appendingPathComponent(file).path
-            if let cached = cache.object(forKey: path as NSString) {
-                return Image(uiImage: cached)
-            }
-            if let loaded = UIImage(contentsOfFile: path) {
-                cache.setObject(loaded, forKey: path as NSString)
-                return Image(uiImage: loaded)
-            }
+            if let image = image(at: directory.appendingPathComponent(file)) { return image }
         }
         return nil
+    }
+
+    /// A saved image file, decoded once.
+    static func image(at url: URL) -> Image? {
+        let path = url.path
+        if let cached = cache.object(forKey: path as NSString) {
+            return Image(uiImage: cached)
+        }
+        guard let loaded = UIImage(contentsOfFile: path) else { return nil }
+        cache.setObject(loaded, forKey: path as NSString)
+        return Image(uiImage: loaded)
     }
 }
 
@@ -393,5 +424,34 @@ final class DownloadedEpisodeSource: OfflineEpisodeSource {
                     && (item.seriesId.map { record.seriesId == $0 } ?? (record.seriesName == item.seriesName))
             }
             .map(OfflineEntry.init)
+    }
+}
+
+// MARK: - A show's downloads on a detail page
+
+/// Which downloaded episodes an offline series page shows. It used to take
+/// every completed download with the series id OR the same series name, on
+/// any server, so two servers' copies of a show, or two shows sharing a
+/// name, were mixed into one season list.
+enum OfflineSeriesEpisodes {
+    /// `serverID` is the page's (nil: the active server's). Legacy records
+    /// (no server) still count; the series name only matters for old records
+    /// saved without a series id.
+    static func episodes(
+        in records: [DownloadedItem],
+        seriesId: String,
+        seriesName: String?,
+        serverID: String?
+    ) -> [DownloadedItem] {
+        records
+            .filter { record in
+                guard record.serverID == nil || record.serverID == serverID else { return false }
+                if let recordSeriesId = record.seriesId { return recordSeriesId == seriesId }
+                return seriesName != nil && record.seriesName == seriesName
+            }
+            .sorted {
+                ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) <
+                    ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
+            }
     }
 }

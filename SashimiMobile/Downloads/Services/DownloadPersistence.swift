@@ -22,54 +22,27 @@ final class DownloadPersistence {
 
     // MARK: - Record Lookup
 
-    /// SwiftData cannot express a composite key with the existing lightweight
-    /// store, so fetch the small downloads table and match both identities in
-    /// memory. Legacy records without a server ID remain addressable by the
-    /// unscoped fallback while new records use an exact server match.
-    private func record(
-        itemId: String,
-        serverID: String?,
-        in context: ModelContext
-    ) -> DownloadedItem? {
-        guard let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else {
-            return nil
-        }
-        if let serverID {
-            return records.first { $0.itemId == itemId && $0.serverID == serverID }
-        }
-        return records.first { $0.itemId == itemId && $0.serverID == nil }
-            ?? records.first { $0.itemId == itemId }
+    /// The record for exactly (itemId, serverID): fetched by item id (no
+    /// whole-table read per lookup), then matched on the server in memory,
+    /// since SwiftData cannot express a composite key with the existing
+    /// lightweight store. A nil server id means a legacy record (one saved
+    /// before multi-server) and nothing else: it used to fall back to any
+    /// server's copy of the item, so a write meant for one server could land
+    /// on another's record.
+    static func record(itemId: String, serverID: String?, in context: ModelContext) -> DownloadedItem? {
+        let descriptor = FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.itemId == itemId })
+        return (try? context.fetch(descriptor))?.first { $0.serverID == serverID }
     }
 
-    // MARK: - Status Updates (async — non-blocking)
-
-    func updateStatus(
-        itemId: String,
-        serverID: String? = nil,
-        status: DownloadStatus,
-        errorMessage: String? = nil
-    ) {
-        queue.async { [weak self] in
-            guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
-            record.status = status
-            record.errorMessage = errorMessage
-            if status == .completed {
-                record.dateCompleted = Date()
-                record.progress = 1.0
-            }
-            try? context.save()
-        }
+    private func record(itemId: String, serverID: String?, in context: ModelContext) -> DownloadedItem? {
+        Self.record(itemId: itemId, serverID: serverID, in: context)
     }
 
-    func updateQuality(itemId: String, serverID: String? = nil, quality: DownloadQuality) {
-        queue.async { [weak self] in
-            guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
-            record.downloadQuality = quality
-            try? context.save()
-        }
-    }
+    // Status and completion are written on the main context by
+    // DownloadManager (DownloadRecordWriter), not here: written from this
+    // second context they reached the main one only after a merge, so the
+    // retry evaluation that runs straight after a failure read the old
+    // status and could skip a due retry (#995).
 
     func updateProgress(
         itemId: String,
@@ -85,33 +58,6 @@ final class DownloadPersistence {
             record.downloadedBytes = downloadedBytes
             record.totalBytes = totalBytes
             try? context.save()
-        }
-    }
-
-    func markCompleted(
-        itemId: String,
-        serverID: String? = nil,
-        videoFileName: String,
-        totalBytes: Int64
-    ) {
-        queue.async { [weak self] in
-            guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
-            record.videoFileName = videoFileName
-            record.totalBytes = totalBytes
-            record.status = .completed
-            record.dateCompleted = Date()
-            record.progress = 1.0
-            try? context.save()
-        }
-    }
-
-    // MARK: - Queries (sync — returns values, but fast)
-
-    func fetchQuality(itemId: String, serverID: String? = nil) -> DownloadQuality? {
-        queue.sync {
-            guard let context = modelContext else { return nil }
-            return record(itemId: itemId, serverID: serverID, in: context)?.downloadQuality
         }
     }
 
@@ -191,22 +137,63 @@ final class DownloadPersistence {
         }
     }
 
-    func clearSyncFlag(itemId: String, serverID: String? = nil, didSave: (@Sendable () -> Void)? = nil) {
+    /// Clears the flag only if the stored position is still the one that was
+    /// reported: a position saved while the report was in flight stays
+    /// pending and is reported next time, instead of being lost.
+    func clearSyncFlag(
+        itemId: String,
+        serverID: String? = nil,
+        reportedTicks: Int64,
+        didSave: (@Sendable () -> Void)? = nil
+    ) {
         queue.async { [weak self] in
             guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
+                  let record = self.record(itemId: itemId, serverID: serverID, in: context),
+                  record.lastPlaybackPositionTicks == reportedTicks else { return }
             record.needsProgressSync = false
             try? context.save()
             didSave?()
         }
     }
 
-    func deleteAllRecords() {
-        queue.async { [weak self] in
-            guard let context = self?.modelContext,
-                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
-            items.forEach { context.delete($0) }
-            try? context.save()
-        }
+    /// Waits for every write queued so far (tests, and callers that must
+    /// read their own write back).
+    func flush() {
+        queue.sync {}
+    }
+}
+
+/// Status writes on the main context, the one the rows' @Query and the
+/// manager's own reads use, so a status is visible to the very next read.
+@MainActor
+enum DownloadRecordWriter {
+    static func setStatus(
+        itemId: String,
+        serverID: String?,
+        status: DownloadStatus,
+        errorMessage: String? = nil,
+        in context: ModelContext
+    ) {
+        guard let record = DownloadPersistence.record(itemId: itemId, serverID: serverID, in: context) else { return }
+        record.status = status
+        record.errorMessage = errorMessage
+        try? context.save()
+    }
+
+    static func markCompleted(
+        itemId: String,
+        serverID: String?,
+        videoFileName: String,
+        totalBytes: Int64,
+        in context: ModelContext
+    ) {
+        guard let record = DownloadPersistence.record(itemId: itemId, serverID: serverID, in: context) else { return }
+        record.videoFileName = videoFileName
+        record.totalBytes = totalBytes
+        record.status = .completed
+        record.errorMessage = nil
+        record.dateCompleted = Date()
+        record.progress = 1.0
+        try? context.save()
     }
 }

@@ -1118,12 +1118,13 @@ struct PhoneDetailView: View {
         let predicate = #Predicate<DownloadedItem> { $0.statusRaw == "completed" }
         let descriptor = FetchDescriptor<DownloadedItem>(predicate: predicate)
         guard let items = try? context.fetch(descriptor) else { return [] }
-        return items
-            .filter { $0.seriesId == seriesId || $0.seriesName == item.name }
-            .sorted {
-                ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) <
-                    ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
-            }
+        return OfflineSeriesEpisodes.episodes(
+            in: items,
+            seriesId: seriesId,
+            // An episode page asks for its own show: match that show's name.
+            seriesName: item.type == .series ? item.name : item.seriesName,
+            serverID: serverID ?? SessionManager.shared.activeServerId
+        )
     }
 
     private func loadEpisodeContent() async {

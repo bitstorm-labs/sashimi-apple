@@ -19,6 +19,8 @@ struct MobileSettingsView: View {
         ("fi", String(localized: "Finnish"))
     ]
     @State private var showingDeleteAllDownloads = false
+    /// Off the render path: a walk of the Downloads folder (DownloadStorageSummary).
+    @State private var downloadStorage: DownloadStorageSummary?
     @AppStorage(SettingsSyncService.enabledKey) private var settingsSyncEnabled = true
     @AppStorage(DownloadWatchPolicy.deleteAfterWatchingKey) private var deleteDownloadsAfterWatching = false
     @AppStorage(DownloadNetworkPolicy.allowCellularKey) private var downloadOverCellular = false
@@ -185,11 +187,8 @@ struct MobileSettingsView: View {
 
             // Downloads Section
             Section {
-                LabeledContent("Storage Used", value: DownloadFileManager.formattedTotalSize())
-                LabeledContent("Available Space", value: ByteCountFormatter.string(
-                    fromByteCount: DownloadFileManager.availableDiskSpace(),
-                    countStyle: .file
-                ))
+                LabeledContent("Storage Used", value: downloadStorage?.usedText ?? "")
+                LabeledContent("Available Space", value: downloadStorage?.availableText ?? "")
                 Toggle("Download over Cellular", isOn: $downloadOverCellular)
                     .onChange(of: downloadOverCellular) { _, _ in
                         DownloadManager.shared.downloadNetworkSettingChanged()
@@ -245,9 +244,13 @@ struct MobileSettingsView: View {
         .task(id: ServerPluginsViewModel.key(for: sessionManager)) {
             await plexSettings.load()
         }
+        .task { downloadStorage = await DownloadStorageSummary.load() }
         .confirmationDialog("Delete All Downloads?", isPresented: $showingDeleteAllDownloads) {
             Button("Delete All", role: .destructive) {
-                Task { await DownloadManager.shared.deleteAllDownloads() }
+                Task {
+                    await DownloadManager.shared.deleteAllDownloads()
+                    downloadStorage = await DownloadStorageSummary.load()
+                }
             }
         } message: {
             Text("This will remove all downloaded files from your device.")
