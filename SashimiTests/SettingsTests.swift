@@ -62,25 +62,21 @@ final class SettingsTests: XCTestCase {
         let testHost = "pinned.local.server"
 
         let originalHosts = certSettings.trustedHosts
-        let originalPins = defaults.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]
 
         certSettings.trustHost(testHost)
-        var pins = originalPins ?? [:]
-        pins[testHost] = "abc123"
-        defaults.set(pins, forKey: CertificateTrustKeys.fingerprints)
+        CertificatePins.set("abc123", for: testHost)
 
         certSettings.untrustHost(testHost)
+        XCTAssertNil(CertificatePins.pin(for: testHost))
+        let persisted = expectation(description: "on disk")
+        CertificatePins.afterPersistence { persisted.fulfill() }
+        wait(for: [persisted], timeout: 10)
         let remaining = defaults.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]
-        XCTAssertNil(remaining?[testHost])
+        XCTAssertNil(remaining?[testHost], "and on disk")
 
         // Restore original state
         UserDefaults.standard.set(Array(originalHosts), forKey: CertificateTrustKeys.trustedHosts)
         certSettings.reloadFromDefaults()
-        if let originalPins {
-            defaults.set(originalPins, forKey: CertificateTrustKeys.fingerprints)
-        } else {
-            defaults.removeObject(forKey: CertificateTrustKeys.fingerprints)
-        }
     }
 
     @MainActor

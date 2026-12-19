@@ -21,14 +21,22 @@ enum CertificateTrustKeys {
     static let legacyExpired = "allowExpiredCerts"
 }
 
-/// The per-host pinned leaf fingerprints. Every read-modify-write goes
-/// through one lock: TLS challenges arrive on several session queues at once,
-/// and two first challenges racing a plain read-modify-write could lose a pin.
+/// The per-host pinned leaf fingerprints.
+///
+/// Reads and compare-and-set run on an in-memory copy under one lock, so
+/// racing first challenges (several session queues at once) can't both win.
+/// The copy is written to UserDefaults on a serial queue, never while the
+/// lock is held: `UserDefaults.set` from a background thread waits for the
+/// main-queue `didChangeNotification` observer (SettingsSyncService), so
+/// writing under the lock deadlocked whenever the main thread was waiting
+/// for the same lock (seen as a hung tvOS test run).
 enum CertificatePins {
     private static let lock = NSLock()
+    nonisolated(unsafe) private static var cache: [String: String]?
+    private static let persistQueue = DispatchQueue(label: "com.mondominator.sashimi.certificate-pins")
 
     static func pin(for host: String) -> String? {
-        lock.withLock { all()[host] }
+        lock.withLock { loaded()[host] }
     }
 
     static func set(_ fingerprint: String?, for host: String) {
@@ -40,20 +48,34 @@ enum CertificatePins {
     /// certificates can't both win; the loser is refused.
     static func replace(_ expected: String?, with fingerprint: String, for host: String) -> Bool {
         lock.withLock {
-            guard all()[host] == expected else { return all()[host] == fingerprint }
+            let current = loaded()[host]
+            guard current == expected else { return current == fingerprint }
             write(fingerprint, for: host)
             return true
         }
     }
 
-    private static func write(_ fingerprint: String?, for host: String) {
-        var pins = all()
-        pins[host] = fingerprint
-        UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints)
+    /// Runs `body` once every write so far has reached UserDefaults (tests).
+    /// Never wait for it synchronously on the main thread: the write itself
+    /// waits for the main queue.
+    static func afterPersistence(_ body: @escaping @Sendable () -> Void) {
+        persistQueue.async(execute: body)
     }
 
-    private static func all() -> [String: String] {
-        (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
+    /// Under `lock`.
+    private static func loaded() -> [String: String] {
+        if let cache { return cache }
+        let stored = (UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
+        cache = stored
+        return stored
+    }
+
+    /// Under `lock`. Enqueued in order, so the last write wins on disk too.
+    private static func write(_ fingerprint: String?, for host: String) {
+        var pins = loaded()
+        pins[host] = fingerprint
+        cache = pins
+        persistQueue.async { UserDefaults.standard.set(pins, forKey: CertificateTrustKeys.fingerprints) }
     }
 
     /// Whether any exception is granted for `host`, read straight from the

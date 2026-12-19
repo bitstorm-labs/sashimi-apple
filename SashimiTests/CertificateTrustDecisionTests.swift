@@ -86,6 +86,29 @@ final class CertificateTrustDecisionTests: XCTestCase {
         XCTAssertTrue(CertificatePins.pin(for: host)?.hasPrefix("race-") ?? false)
     }
 
+    /// Pins reach UserDefaults (they survive a relaunch), written off the
+    /// lock: UserDefaults.set from a background thread waits on the main
+    /// queue, and the lock held meanwhile deadlocked the main thread.
+    func testPinsArePersistedWithoutHoldingTheLock() {
+        let host = "pin.persist.test"
+        defer { CertificatePins.set(nil, for: host) }
+        let done = expectation(description: "background pin")
+        DispatchQueue.global().async {
+            XCTAssertTrue(CertificatePins.replace(nil, with: "disk", for: host))
+            done.fulfill()
+        }
+        // The main thread takes the lock while the background write is posting.
+        for _ in 0..<200 { _ = CertificatePins.pin(for: host) }
+        wait(for: [done], timeout: 10)
+
+        let persisted = expectation(description: "on disk")
+        CertificatePins.afterPersistence { persisted.fulfill() }
+        // wait(for:) keeps the main queue running, which the write needs.
+        wait(for: [persisted], timeout: 10)
+        let stored = UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]
+        XCTAssertEqual(stored?[host], "disk")
+    }
+
     func testFailureCodesAreClassified() {
         func error(_ status: OSStatus) -> CFError {
             CFErrorCreate(nil, NSOSStatusErrorDomain as CFString, CFIndex(status), nil)
@@ -102,23 +125,17 @@ final class CertificateTrustDecisionTests: XCTestCase {
     @MainActor
     func testThePinGoesWithTheLastException() {
         let settings = CertificateTrustSettings.shared
-        let defaults = UserDefaults.standard
         let host = "pin.revoke.test"
-        let originalPins = defaults.dictionary(forKey: CertificateTrustKeys.fingerprints)
         defer {
             settings.setSelfSignedAllowed(false, host: host)
             settings.setExpiredAllowed(false, host: host)
-            if let originalPins { defaults.set(originalPins, forKey: CertificateTrustKeys.fingerprints) }
+            CertificatePins.set(nil, for: host)
         }
-        func pin() -> String? {
-            (defaults.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String])?[host]
-        }
+        func pin() -> String? { CertificatePins.pin(for: host) }
 
         settings.setSelfSignedAllowed(true, host: host)
         settings.setExpiredAllowed(true, host: host)
-        var pins = (defaults.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]) ?? [:]
-        pins[host] = "aaa"
-        defaults.set(pins, forKey: CertificateTrustKeys.fingerprints)
+        CertificatePins.set("aaa", for: host)
 
         settings.setExpiredAllowed(false, host: host)
         XCTAssertEqual(pin(), "aaa", "the self-signed allowance still uses it")
