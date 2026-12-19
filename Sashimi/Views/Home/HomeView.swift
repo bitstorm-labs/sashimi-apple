@@ -319,14 +319,9 @@ struct HomeView: View {
     /// only a ceiling, for when nothing ends soon and because the schedule can
     /// be rebuilt underneath us when the library changes.
     private func keepChannelsCurrent() async {
-        let ceiling: Double = 300
-
         while !Task.isCancelled {
-            let soonest = channelsViewModel.cards.compactMap(\.endsAt).min()
-            // +1s so we wake just after the boundary, not exactly on it, and
-            // the server has already rolled over when we ask.
-            let wait = soonest.map { max(1, $0.timeIntervalSinceNow + 1) } ?? ceiling
-            try? await Task.sleep(nanoseconds: UInt64(min(wait, ceiling) * Double(NSEC_PER_SEC)))
+            let wait = ChannelRefreshSchedule.wait(untilSoonestOf: channelsViewModel.cards.compactMap(\.endsAt))
+            try? await Task.sleep(nanoseconds: UInt64(wait * Double(NSEC_PER_SEC)))
             guard !Task.isCancelled else { break }
             await channelsViewModel.load()
         }
