@@ -13,7 +13,7 @@ final class SashimiIntentCoordinator: ObservableObject {
 
     /// An initial query for the Search screen. No intent produces one any
     /// more: Siri keeps search results in its own UI (#409), so only the
-    /// navigation views' initial-query input still uses this type.
+    /// navigation views' initial-query input still uses this type (#1030).
     struct SearchRequest: Equatable, Sendable {
         let id: UUID
         let query: String

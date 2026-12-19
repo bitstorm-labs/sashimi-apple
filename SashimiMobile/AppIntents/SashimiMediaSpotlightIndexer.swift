@@ -151,8 +151,8 @@ final class SashimiMediaSpotlightIndexer {
         refreshTask = nil
         refreshID = UUID()
         refreshAgain = false
-        Task { [dependencies] in
-            await dependencies.apply(.clear)
+        Task { [apply = dependencies.apply] in
+            await apply(.clear)
         }
     }
 
@@ -214,7 +214,7 @@ final class SashimiMediaSpotlightIndexer {
         }
     }
 
-    fileprivate static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
+    nonisolated fileprivate static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
         let client = JellyfinClient()
         await client.configure(
             serverURL: connection.url,
@@ -245,7 +245,7 @@ final class SashimiMediaSpotlightIndexer {
     }
 
     /// Writes `plan` to the app's Core Spotlight index.
-    fileprivate static func apply(_ plan: SashimiSpotlightRefreshPlan) async {
+    nonisolated fileprivate static func apply(_ plan: SashimiSpotlightRefreshPlan) async {
         let index = CSSearchableIndex(name: indexName)
         do {
             switch plan {

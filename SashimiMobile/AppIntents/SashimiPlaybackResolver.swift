@@ -119,9 +119,9 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         "eighteen", "nineteen", "twenty"
     ]
 
-    /// English only for now; other languages are tracked separately.
+    /// English only for now; the other shipped languages are #1029.
     private enum Patterns {
-        static let number = #"(\d{1,3}|"# + numberWords.joined(separator: "|") + ")"
+        static let number = #"(\d{1,3}|"# + SashimiPlaybackRequest.numberWords.joined(separator: "|") + ")"
 
         static let appSuffix = SashimiPhrasePattern(#"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#)
         static let bareAppSuffix = SashimiPhrasePattern(#"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#)
