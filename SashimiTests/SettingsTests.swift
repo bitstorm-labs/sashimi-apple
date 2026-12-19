@@ -68,7 +68,9 @@ final class SettingsTests: XCTestCase {
 
         certSettings.untrustHost(testHost)
         XCTAssertNil(CertificatePins.pin(for: testHost))
-        CertificatePins.waitForPersistence()
+        let persisted = expectation(description: "on disk")
+        CertificatePins.afterPersistence { persisted.fulfill() }
+        wait(for: [persisted], timeout: 10)
         let remaining = defaults.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]
         XCTAssertNil(remaining?[testHost], "and on disk")
 

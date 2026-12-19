@@ -55,9 +55,11 @@ enum CertificatePins {
         }
     }
 
-    /// Waits until every write so far has reached UserDefaults (tests).
-    static func waitForPersistence() {
-        persistQueue.sync {}
+    /// Runs `body` once every write so far has reached UserDefaults (tests).
+    /// Never wait for it synchronously on the main thread: the write itself
+    /// waits for the main queue.
+    static func afterPersistence(_ body: @escaping @Sendable () -> Void) {
+        persistQueue.async(execute: body)
     }
 
     /// Under `lock`.

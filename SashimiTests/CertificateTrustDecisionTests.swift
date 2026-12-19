@@ -91,10 +91,7 @@ final class CertificateTrustDecisionTests: XCTestCase {
     /// queue, and the lock held meanwhile deadlocked the main thread.
     func testPinsArePersistedWithoutHoldingTheLock() {
         let host = "pin.persist.test"
-        defer {
-            CertificatePins.set(nil, for: host)
-            CertificatePins.waitForPersistence()
-        }
+        defer { CertificatePins.set(nil, for: host) }
         let done = expectation(description: "background pin")
         DispatchQueue.global().async {
             XCTAssertTrue(CertificatePins.replace(nil, with: "disk", for: host))
@@ -104,7 +101,10 @@ final class CertificateTrustDecisionTests: XCTestCase {
         for _ in 0..<200 { _ = CertificatePins.pin(for: host) }
         wait(for: [done], timeout: 10)
 
-        CertificatePins.waitForPersistence()
+        let persisted = expectation(description: "on disk")
+        CertificatePins.afterPersistence { persisted.fulfill() }
+        // wait(for:) keeps the main queue running, which the write needs.
+        wait(for: [persisted], timeout: 10)
         let stored = UserDefaults.standard.dictionary(forKey: CertificateTrustKeys.fingerprints) as? [String: String]
         XCTAssertEqual(stored?[host], "disk")
     }
