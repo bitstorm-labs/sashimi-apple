@@ -273,40 +273,35 @@ extension PlayerViewModel {
         }
     }
 
-    /// Fetches the authenticated request for `track` and hands its URL and
-    /// headers to the engine: the token stays in a header, never the URL.
+    /// Fetches `track`'s file with the authenticated request and hands the
+    /// engine the local copy: the token never reaches the engine
+    /// (`EngineSubtitleFiles`).
     private func addEngineExternalSubtitle(_ track: SubtitleTrackOption) {
         guard let engine, let item = currentItem else { return }
         // Claimed before the await, so a second pick can't add it twice.
         engineAddedSubtitleStreams.append(track.index)
         let client = client
         let sourceID = currentMediaSource?.id
+        let fetch = fetchEngineSubtitle
         let generation = PlaybackGeneration(itemID: item.id, attempt: playbackAttempt)
         Task {
             let request = await client.subtitleRequest(itemId: item.id, mediaSourceId: sourceID, subtitleIndex: track.index)
+            var file: URL?
+            if let request { file = await fetch(request) }
             guard isCurrentPlaybackGeneration(generation), self.engine === engine else { return }
-            guard let request, let url = request.url else {
+            guard let file else {
                 engineAddedSubtitleStreams.removeAll { $0 == track.index }
                 if selectedSubtitleTrackId == track.id { selectedSubtitleTrackId = "off" }
                 showPlaybackNotice(String(localized: "Couldn't load subtitles: \(track.displayName)"))
                 return
             }
-            engineAddedSubtitleURLs[url.absoluteString] = track.index
+            // mpv reports the path it was given as the track's external-filename.
+            engineAddedSubtitleURLs[file.path] = track.index
             engine.addExternalSubtitle(
-                url: url, headers: Self.engineAuthHeaders(request.allHTTPHeaderFields ?? [:]), title: track.displayName,
+                file: file, title: track.displayName,
                 language: track.languageCode, select: selectedSubtitleTrackId == track.id
             )
         }
-    }
-
-    /// Only the credential goes to the engine: a server's other API headers
-    /// (Plex's `Accept: application/json`) would ride on every media request
-    /// the engine makes for the rest of the load. `Authorization` is the
-    /// credential Jellyfin 12 accepts (it 401s `X-Emby-Token` on authorized
-    /// routes), so a Jellyfin request built with it keeps it.
-    static func engineAuthHeaders(_ headers: [String: String]) -> [String: String] {
-        let auth: Set<String> = ["authorization", "x-emby-token", "x-plex-token"]
-        return headers.filter { auth.contains($0.key.lowercased()) }
     }
 
     private func engineSelectedStreamIndex(_ kind: EngineTrack.Kind) -> Int? {

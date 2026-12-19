@@ -22,9 +22,9 @@ import UIKit
     func select(audioTrackID: Int?)
     /// `nil` turns subtitles off.
     func select(subtitleTrackID: Int?)
-    /// Adds a sideloaded subtitle. `headers` authenticate its download (the
-    /// token never goes in `url`); they apply to this load's later requests.
-    func addExternalSubtitle(url: URL, headers: [String: String], title: String?, language: String?, select: Bool)
+    /// Adds a sideloaded subtitle from a local file the app fetched
+    /// (`EngineSubtitleFiles`): the engine is never given a credential.
+    func addExternalSubtitle(file: URL, title: String?, language: String?, select: Bool)
     /// How the picture fills the screen (the Zoom menu, `VideoViewModeStore`).
     func apply(viewMode: VideoViewMode)
     /// Raises subtitles the engine draws above the player's controls while

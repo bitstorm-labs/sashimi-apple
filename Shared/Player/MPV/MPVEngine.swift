@@ -98,12 +98,8 @@ final class MPVEngine: PlaybackEngine {
         core.setProperty("sid", subtitleTrackID.map(String.init) ?? "no")
     }
 
-    func addExternalSubtitle(url: URL, headers: [String: String], title: String?, language: String?, select: Bool) {
-        let headerLines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
-        core.addSubtitle(
-            ["sub-add", url.absoluteString, select ? "select" : "auto", title ?? "", language ?? ""],
-            headers: headerLines
-        )
+    func addExternalSubtitle(file: URL, title: String?, language: String?, select: Bool) {
+        core.command(["sub-add", file.path, select ? "select" : "auto", title ?? "", language ?? ""])
     }
 
     func apply(viewMode: VideoViewMode) {

@@ -121,6 +121,15 @@ final class SettingsTests: XCTestCase {
         let legacyKey = "test_allowSelfSignedCerts"
         defaults.removeObject(forKey: listKey)
         defaults.set(true, forKey: legacyKey)
+        let savedServerURL = defaults.string(forKey: "serverURL")
+        defaults.set("https://server.test:8920", forKey: "serverURL")
+        defer {
+            if let savedServerURL {
+                defaults.set(savedServerURL, forKey: "serverURL")
+            } else {
+                defaults.removeObject(forKey: "serverURL")
+            }
+        }
 
         // Legacy global flag is honored once and migrated to the host
         XCTAssertTrue(CertificateValidationDelegate.hostAllowance(host: "server.test", listKey: listKey, legacyKey: legacyKey))
@@ -133,6 +142,35 @@ final class SettingsTests: XCTestCase {
 
         defaults.removeObject(forKey: listKey)
         defaults.removeObject(forKey: legacyKey)
+    }
+
+    /// The old global flag was for the one server the old build signed in
+    /// to. Another host failing trust first (an artwork host, a stranger on
+    /// the network) must not be granted it, and the flag stays for the server.
+    func testLegacyGlobalAllowanceIsNotGrantedToAnotherHost() {
+        let defaults = UserDefaults.standard
+        let listKey = "test_legacy_other_selfSignedAllowedHosts"
+        let legacyKey = "test_legacy_other_allowSelfSignedCerts"
+        defaults.removeObject(forKey: listKey)
+        defaults.set(true, forKey: legacyKey)
+        let savedServerURL = defaults.string(forKey: "serverURL")
+        defaults.set("https://server.test", forKey: "serverURL")
+        defer {
+            if let savedServerURL {
+                defaults.set(savedServerURL, forKey: "serverURL")
+            } else {
+                defaults.removeObject(forKey: "serverURL")
+            }
+            defaults.removeObject(forKey: listKey)
+            defaults.removeObject(forKey: legacyKey)
+        }
+
+        XCTAssertFalse(CertificateValidationDelegate.hostAllowance(host: "images.elsewhere.test", listKey: listKey, legacyKey: legacyKey))
+        XCTAssertNil(defaults.array(forKey: listKey), "nothing granted to the stranger")
+        XCTAssertTrue(defaults.bool(forKey: legacyKey), "the flag waits for the server's own host")
+
+        XCTAssertTrue(CertificateValidationDelegate.hostAllowance(host: "server.test", listKey: listKey, legacyKey: legacyKey))
+        XCTAssertEqual(defaults.array(forKey: listKey) as? [String], ["server.test"])
     }
 
     func testHostAllowanceFalseWithoutEntryOrLegacyFlag() {

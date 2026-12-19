@@ -82,6 +82,8 @@ extension PlayerViewModel {
         guard let outgoing = engine else { return }
         engine = nil
         outgoing.stop()
+        // mpv has read its sideloaded subtitles; their copies can go.
+        EngineSubtitleFiles.removeAll()
         #if os(tvOS)
         // A fallback hands playback to AVPlayerViewController, which puts
         // its own handlers on the command center; ours would run as well.

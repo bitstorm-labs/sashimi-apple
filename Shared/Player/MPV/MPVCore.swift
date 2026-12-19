@@ -102,17 +102,6 @@ final class MPVCore: @unchecked Sendable {
         }
     }
 
-    /// `sub-add` after merging `headers` into the load's header list (a
-    /// header already set by name takes the new value): mpv fetches the file with the same `http-header-fields` as the
-    /// stream, so the subtitle's token travels in a header, not its URL.
-    func addSubtitle(_ args: [String], headers: [String]) {
-        queue.async { [self] in
-            guard handle != nil else { return }
-            if headerFields.merge(headers) { writeHeaders() }
-            run(args)
-        }
-    }
-
     /// Rewrites mpv's list from `headerFields`, one `append` per line. On `queue`.
     private func writeHeaders() {
         run(["change-list", "http-header-fields", "clr", ""])

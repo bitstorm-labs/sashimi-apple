@@ -74,7 +74,7 @@ struct WatchlistEntry: Decodable, Equatable, Identifiable, Sendable {
         kind = try c.decode(WatchlistKind.self, forKey: .kind)
         title = try c.decode(String.self, forKey: .title)
         year = try c.decodeIfPresent(Int.self, forKey: .year)
-        posterURL = try c.decodeIfPresent(String.self, forKey: .posterURL).flatMap { URL(string: $0) }
+        posterURL = RemoteImageURL.parse(try c.decodeIfPresent(String.self, forKey: .posterURL))
         ids = WatchlistIds(
             tmdb: try c.decodeIfPresent(String.self, forKey: .tmdbId),
             tvdb: try c.decodeIfPresent(String.self, forKey: .tvdbId),

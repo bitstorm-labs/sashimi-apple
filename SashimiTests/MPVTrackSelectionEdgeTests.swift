@@ -64,7 +64,7 @@ final class MPVTrackSelectionEdgeTests: XCTestCase {
         await waitForCondition("the second add") { engine.externalSubtitles.count == 2 }
         // mpv lists only the French file: the first add failed.
         engine.emit {
-            $0.subtitleTracks.append(MPVTrackPlay.track(2, .subtitle, ff: nil, external: true, filename: url6.absoluteString))
+            $0.subtitleTracks.append(MPVTrackPlay.track(2, .subtitle, ff: nil, external: true, filename: MPVTrackPlay.localFile(for: url6).path))
             $0.selectedSubtitleTrackID = 2
         }
         XCTAssertEqual(vm.selectedSubtitleTrackId, "6")
@@ -91,7 +91,7 @@ final class MPVTrackSelectionEdgeTests: XCTestCase {
         XCTAssertEqual(engine.selectedSubtitle.last, .some(1), "not listed yet: nothing to select")
 
         engine.emit {
-            $0.subtitleTracks.append(MPVTrackPlay.track(2, .subtitle, ff: nil, external: true, filename: url.absoluteString))
+            $0.subtitleTracks.append(MPVTrackPlay.track(2, .subtitle, ff: nil, external: true, filename: MPVTrackPlay.localFile(for: url).path))
         }
 
         XCTAssertEqual(engine.selectedSubtitle.last, .some(2))

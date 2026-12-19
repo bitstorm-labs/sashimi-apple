@@ -50,7 +50,7 @@ struct WatchlistSearchHit: Decodable, Equatable, Identifiable, Sendable {
         ids = WatchlistIds(tmdb: try c.decodeIfPresent(String.self, forKey: .tmdbId),
                            tvdb: try c.decodeIfPresent(String.self, forKey: .tvdbId),
                            imdb: try c.decodeIfPresent(String.self, forKey: .imdbId))
-        posterURL = try c.decodeIfPresent(String.self, forKey: .posterURL).flatMap(URL.init(string:))
+        posterURL = RemoteImageURL.parse(try c.decodeIfPresent(String.self, forKey: .posterURL))
         overview = try c.decodeIfPresent(String.self, forKey: .overview)
         itemId = try c.decodeIfPresent(String.self, forKey: .itemId)
         onWatchlist = try c.decodeIfPresent(Bool.self, forKey: .onWatchlist) ?? false
@@ -129,8 +129,8 @@ struct WatchlistTitleDetails: Decodable, Equatable, Sendable {
         title = try c.decode(String.self, forKey: .title)
         year = try c.decodeIfPresent(Int.self, forKey: .year)
         overview = try c.decodeIfPresent(String.self, forKey: .overview)
-        posterURL = try c.decodeIfPresent(String.self, forKey: .posterURL).flatMap(URL.init(string:))
-        backdropURL = try c.decodeIfPresent(String.self, forKey: .backdropURL).flatMap(URL.init(string:))
+        posterURL = RemoteImageURL.parse(try c.decodeIfPresent(String.self, forKey: .posterURL))
+        backdropURL = RemoteImageURL.parse(try c.decodeIfPresent(String.self, forKey: .backdropURL))
         runtimeMinutes = try c.decodeIfPresent(Int.self, forKey: .runtimeMinutes)
         seasonCount = try c.decodeIfPresent(Int.self, forKey: .seasonCount)
         officialRating = try c.decodeIfPresent(String.self, forKey: .officialRating)

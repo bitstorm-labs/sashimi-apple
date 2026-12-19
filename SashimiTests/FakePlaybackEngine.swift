@@ -24,7 +24,7 @@ import UIKit
     private(set) var stopCount = 0
     private(set) var selectedAudio: [Int?] = []
     private(set) var selectedSubtitle: [Int?] = []
-    struct ExternalSubtitle { let url: URL; let headers: [String: String]; let select: Bool }
+    struct ExternalSubtitle { let url: URL; let select: Bool }
     private(set) var externalSubtitles: [ExternalSubtitle] = []
     private(set) var viewModes: [VideoViewMode] = []
 
@@ -45,8 +45,8 @@ import UIKit
     func seek(to seconds: Double) { seeks.append(seconds) }
     func select(audioTrackID: Int?) { selectedAudio.append(audioTrackID) }
     func select(subtitleTrackID: Int?) { selectedSubtitle.append(subtitleTrackID) }
-    func addExternalSubtitle(url: URL, headers: [String: String], title: String?, language: String?, select: Bool) {
-        externalSubtitles.append(ExternalSubtitle(url: url, headers: headers, select: select))
+    func addExternalSubtitle(file: URL, title: String?, language: String?, select: Bool) {
+        externalSubtitles.append(ExternalSubtitle(url: file, select: select))
     }
     func apply(viewMode: VideoViewMode) { viewModes.append(viewMode) }
     private(set) var subtitleLifts: [Bool] = []

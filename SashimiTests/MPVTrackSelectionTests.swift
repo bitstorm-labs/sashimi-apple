@@ -46,19 +46,10 @@ final class MPVTrackSelectionTests: XCTestCase {
         XCTAssertEqual(engine.selectedAudio, [])
     }
 
-    /// A Jellyfin request authorized the client's way keeps its
-    /// `Authorization` header for mpv; other API headers still stay behind.
-    func testEngineAuthHeadersKeepTheAuthorizationHeader() {
-        let headers = PlayerViewModel.engineAuthHeaders([
-            "Authorization": "MediaBrowser Client=\"Sashimi\", Token=\"t\"",
-            "Accept": "application/json",
-            "X-Plex-Token": "p"
-        ])
-
-        XCTAssertEqual(headers, ["Authorization": "MediaBrowser Client=\"Sashimi\", Token=\"t\"", "X-Plex-Token": "p"])
-    }
-
-    func testExternalSubtitleIsAddedOnceWithAuthHeaders() async throws {
+    /// The app fetches the file with the credential and mpv gets only the
+    /// local copy: no token ever enters mpv's header list, where it would
+    /// follow the stream's redirects to other hosts.
+    func testExternalSubtitleIsAddedOnceAsLocalFileWithoutCredential() async throws {
         let play = try await MPVTrackPlay.start()
         let (vm, engine, fake) = (play.vm, play.engine, play.fake)
         let url = try XCTUnwrap(Self.subtitleURL)
@@ -74,8 +65,12 @@ final class MPVTrackSelectionTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
 
         XCTAssertEqual(engine.externalSubtitles.count, 1)
-        XCTAssertEqual(engine.externalSubtitles.first?.url, url)
-        XCTAssertEqual(engine.externalSubtitles.first?.headers, ["X-Emby-Token": "secret-token"], "only the credential")
+        let file = MPVTrackPlay.localFile(for: url)
+        XCTAssertEqual(engine.externalSubtitles.first?.url, file)
+        XCTAssertTrue(try XCTUnwrap(engine.externalSubtitles.first?.url).isFileURL, "mpv reads a local file")
+        XCTAssertEqual(play.subtitleFetches.requests.count, 1)
+        XCTAssertEqual(play.subtitleFetches.requests.first?.value(forHTTPHeaderField: "X-Emby-Token"), "secret-token",
+                       "the app's fetch carries the credential")
         XCTAssertFalse(url.absoluteString.contains("secret"))
         XCTAssertEqual(engine.externalSubtitles.first?.select, true)
         XCTAssertEqual(vm.selectedSubtitleTrackId, "4")
@@ -83,7 +78,7 @@ final class MPVTrackSelectionTests: XCTestCase {
 
         // Once mpv lists it, a later pick selects the added track by id.
         engine.emit {
-            $0.subtitleTracks.append(MPVTrackPlay.track(2, .subtitle, ff: nil, external: true, filename: url.absoluteString))
+            $0.subtitleTracks.append(MPVTrackPlay.track(2, .subtitle, ff: nil, external: true, filename: file.path))
             $0.selectedSubtitleTrackID = 2
         }
         vm.selectSubtitleTrack(try XCTUnwrap(vm.subtitleTracks.first { $0.index == 5 }))
