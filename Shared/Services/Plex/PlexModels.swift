@@ -107,6 +107,9 @@ struct PlexMetadata: Decodable, Sendable {
     let images: [PlexImage]?
     let markers: [PlexMarker]?
     let media: [PlexMedia]?
+    /// Trailers among the item's `Extras` (single-item answers asked with
+    /// `includeExtras=1`); nil when the answer carries no Extras (lists).
+    let trailerCount: Int?
 
     private enum CodingKeys: String, CodingKey {
         case ratingKey, key, type, title, titleSort, summary, year, contentRating, audienceRating, rating, duration
@@ -122,6 +125,14 @@ struct PlexMetadata: Decodable, Sendable {
         case images = "Image"
         case markers = "Marker"
         case media = "Media"
+        case extras = "Extras"
+    }
+
+    /// Only the extras' subtypes are read.
+    private struct Extras: Decodable {
+        struct Extra: Decodable { let subtype: String? }
+        let metadata: [Extra]?
+        private enum CodingKeys: String, CodingKey { case metadata = "Metadata" }
     }
 
     init(from decoder: Decoder) throws {
@@ -170,6 +181,8 @@ struct PlexMetadata: Decodable, Sendable {
         images = c.lossy(.images)
         markers = c.lossy(.markers)
         media = c.lossy(.media)
+        trailerCount = (try? c.decodeIfPresent(Extras.self, forKey: .extras))
+            .flatMap { $0?.metadata?.filter { $0.subtype == "trailer" }.count }
     }
 }
 

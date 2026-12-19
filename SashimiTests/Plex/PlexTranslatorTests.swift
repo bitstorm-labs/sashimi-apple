@@ -321,4 +321,33 @@ final class PlexTranslatorTests: XCTestCase {
         XCTAssertNil(PlexTranslator.imageTag(fromPath: ""))
         XCTAssertNil(PlexTranslator.imageTag(fromPath: "/"))
     }
+
+    // MARK: - Trailers
+
+    /// The detail screens show Trailer when `localTrailerCount > 0`. Plex
+    /// carries trailers as `Extras` on the single-item answer; the count was
+    /// never filled in, so no Plex title ever showed the Trailer button.
+    func testExtrasTrailersBecomeTheLocalTrailerCount() throws {
+        let m = try decode(PlexMetadata.self, """
+        {"ratingKey":"1","type":"movie","title":"A","Extras":{"size":3,"Metadata":[
+          {"ratingKey":"9","type":"clip","subtype":"trailer","title":"Trailer 1"},
+          {"ratingKey":"10","type":"clip","subtype":"featurette","title":"Making of"},
+          {"ratingKey":"11","type":"clip","subtype":"trailer","title":"Trailer 2"}]}}
+        """)
+        XCTAssertEqual(PlexTranslator.item(m, libraryName: nil).localTrailerCount, 2)
+    }
+
+    func testExtrasWithoutTrailersCountZero() throws {
+        let m = try decode(PlexMetadata.self, """
+        {"ratingKey":"1","type":"show","title":"A","Extras":{"size":1,"Metadata":[{"ratingKey":"9","type":"clip","subtype":"featurette"}]}}
+        """)
+        XCTAssertEqual(PlexTranslator.item(m, libraryName: nil).localTrailerCount, 0)
+    }
+
+    /// List answers carry no Extras: unknown stays nil (the hero trailer then
+    /// still looks up the title's trailers instead of skipping it).
+    func testNoExtrasLeavesTheCountUnknown() throws {
+        let m = try decode(PlexMetadata.self, #"{"ratingKey":"1","type":"movie","title":"A"}"#)
+        XCTAssertNil(PlexTranslator.item(m, libraryName: nil).localTrailerCount)
+    }
 }
