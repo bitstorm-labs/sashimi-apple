@@ -52,11 +52,57 @@ final class SkipPillFocusTests: XCTestCase {
         XCTAssertFalse(focus.pillOwnsFocus)
     }
 
-    func testPlayPauseIsTakenOnlyWhileThePillHasTheRemoteWithTheBarDown() {
+    /// Focus on the pill is outside AVKit's controller, bar up or down, so
+    /// the screen must take Play/Pause whenever the pill has it.
+    func testPlayPauseIsTakenWheneverThePillHasTheRemote() {
         XCTAssertTrue(showing(bar: false).takesPlayPause)
+        XCTAssertTrue(showing(bar: true, byViewer: false).takesPlayPause, "Pill focused with AVKit's own bar up")
+        var picked = showing(bar: true)
+        picked.moveFailed(.up)
+        XCTAssertTrue(picked.takesPlayPause, "Pill picked with the viewer's bar up")
         XCTAssertFalse(showing(bar: true).takesPlayPause, "AVKit's controls have it")
-        XCTAssertFalse(showing(bar: true, byViewer: false).takesPlayPause, "AVKit handles it while its bar shows")
         XCTAssertFalse(SkipPillFocus().takesPlayPause)
+    }
+
+    /// A pause from the pill can make AVKit show its bar; that press must
+    /// not count as the viewer asking for the bar, or it takes the remote.
+    func testPillPlayPauseIsNotViewerInput() {
+        XCTAssertFalse(showing(bar: false).countsAsViewerInput(.playPause))
+        XCTAssertTrue(showing(bar: false).countsAsViewerInput(.select))
+        XCTAssertTrue(showing(bar: true).countsAsViewerInput(.playPause), "AVKit's controls had it")
+        XCTAssertTrue(SkipPillFocus().countsAsViewerInput(.playPause))
+    }
+
+    /// Play/Pause on the pill sets the opposite of the state at the press,
+    /// and puts it back if something else also acted on the same press.
+    func testPillPlayPauseLandsOnTheOppositeStateOnce() {
+        let container = PlayerContainerVC()
+        var paused = false
+        var sets: [Bool] = []
+        container.skipPillIsPaused = { paused }
+        container.skipPillSetPaused = { paused = $0; sets.append($0) }
+
+        container.skipPillPlayPausePressed()
+        XCTAssertTrue(paused)
+        // Something else toggles on the same press.
+        paused = false
+        container.settleSkipPillPlayPause(target: true)
+        XCTAssertTrue(paused, "Ends where the viewer asked")
+        XCTAssertEqual(sets, [true, true])
+
+        // Nothing else acted: no second call.
+        container.skipPillPlayPausePressed()
+        container.settleSkipPillPlayPause(target: false)
+        XCTAssertFalse(paused)
+        XCTAssertEqual(sets, [true, true, false])
+    }
+
+    func testPillPlayPauseWithoutAPlayerDoesNothing() {
+        let container = PlayerContainerVC()
+        var sets = 0
+        container.skipPillSetPaused = { _ in sets += 1 }
+        container.skipPillPlayPausePressed()
+        XCTAssertEqual(sets, 0)
     }
 
     func testThePickIsForgottenWhenTheBarOrPillGoes() {
@@ -141,6 +187,6 @@ final class SkipPillFocusTests: XCTestCase {
         coordinator.playerViewController(
             AVPlayerViewController(), willTransitionToVisibilityOfTransportBar: true, with: ImmediateCoordinator())
         XCTAssertTrue(container.skipPillFocus.takesMenu, "AVKit's own bar: the pill keeps the remote, Menu steps back")
-        XCTAssertFalse(container.skipPillFocus.takesPlayPause)
+        XCTAssertTrue(container.skipPillFocus.takesPlayPause, "and Play/Pause")
     }
 }

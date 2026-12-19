@@ -333,8 +333,12 @@ class PlayerContainerVC: UIViewController {
     /// When the remote was last pressed or touched, to tell a transport bar
     /// the viewer asked for from the one AVKit shows by itself.
     let remoteInputWatcher = RemoteInputWatcher(target: nil, action: nil)
-    /// Play/Pause while the pill has the remote and the bar is down.
-    var onSkipPillPlayPause: () -> Void = {}
+    // swiftlint:disable discouraged_optional_boolean
+    /// The player's pause state for Play/Pause on the pill: nil before it
+    /// has one, as `PlayerViewModel.playbackIsPaused()`.
+    var skipPillIsPaused: () -> Bool? = { nil }
+    // swiftlint:enable discouraged_optional_boolean
+    var skipPillSetPaused: (Bool) -> Void = { _ in }
     /// Menu on the pill while the transport bar is up, ahead of the
     /// presentation's own dismissal.
     private(set) lazy var skipMenuRouter = MPVMenuPressRouter { [weak self] in

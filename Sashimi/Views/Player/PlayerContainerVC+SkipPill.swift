@@ -25,10 +25,18 @@ struct SkipPillFocus: Equatable {
     /// rather than leaving the player.
     var takesMenu: Bool { pillOwnsFocus && barVisible }
 
-    /// Play/Pause on the pill with the bar down. Nothing else would get it:
-    /// the pill is not inside AVKit's controller, so a paused player could
-    /// not be resumed.
-    var takesPlayPause: Bool { pillOwnsFocus && !barVisible }
+    /// Play/Pause whenever the pill has focus, bar up or down. Nothing else
+    /// would get it: the pill is not inside AVKit's controller, so a paused
+    /// player could not be resumed.
+    var takesPlayPause: Bool { pillOwnsFocus }
+
+    /// Whether a press counts as the viewer asking for the transport bar.
+    /// Play/Pause taken by the pill does not: pausing can make AVKit show
+    /// its bar a moment later, and that bar must not take the remote from
+    /// the pill the viewer is still on.
+    func countsAsViewerInput(_ press: UIPress.PressType) -> Bool {
+        !(press == .playPause && takesPlayPause)
+    }
 
     /// The transport bar shows or hides. `byViewer` says whether a press or
     /// touch on the remote brought it up.
@@ -75,6 +83,8 @@ struct SkipPillFocus: Equatable {
 /// recognises, so it takes nothing from AVKit or the pill.
 final class RemoteInputWatcher: UIGestureRecognizer {
     private(set) var lastInput: TimeInterval?
+    /// Presses that are not the viewer's (see `SkipPillFocus.countsAsViewerInput`).
+    var counts: (UIPress.PressType) -> Bool = { _ in true }
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -84,7 +94,9 @@ final class RemoteInputWatcher: UIGestureRecognizer {
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        lastInput = ProcessInfo.processInfo.systemUptime
+        if presses.contains(where: { counts($0.type) }) {
+            lastInput = ProcessInfo.processInfo.systemUptime
+        }
         state = .failed
     }
 
@@ -124,23 +136,44 @@ extension PlayerContainerVC {
         installSkipPillFocus()
         // Weak, so nothing on the screen keeps the view model (and its
         // AVPlayer) alive after the viewer leaves.
-        onSkipPillPlayPause = { [weak model] in
-            guard let model else { return }
-            if model.playbackIsPaused() == true {
-                model.resumePlayback()
-            } else {
-                model.pausePlayback()
-            }
+        skipPillIsPaused = { [weak model] in model?.playbackIsPaused() }
+        skipPillSetPaused = { [weak model] paused in
+            if paused { model?.pausePlayback() } else { model?.resumePlayback() }
         }
     }
 
+    /// Play/Pause on the pill. Sets the opposite of the state at the press
+    /// rather than toggling, and checks once more after the press: should
+    /// anything else also act on the same press (AVKit, the system's remote
+    /// command), the player still ends up where the viewer asked instead of
+    /// toggling twice and appearing to ignore the press.
+    func skipPillPlayPausePressed() {
+        guard let paused = skipPillIsPaused() else { return }
+        let target = !paused
+        skipPillSetPaused(target)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.skipPillPlayPauseSettle) { [weak self] in
+            self?.settleSkipPillPlayPause(target: target)
+        }
+    }
+
+    /// How long after the press the state is checked again.
+    static let skipPillPlayPauseSettle: TimeInterval = 0.5
+
+    func settleSkipPillPlayPause(target: Bool) {
+        guard let paused = skipPillIsPaused(), paused != target else { return }
+        skipPillSetPaused(target)
+    }
+
     func installSkipPillFocus() {
+        remoteInputWatcher.counts = { [weak self] press in
+            self?.skipPillFocus.countsAsViewerInput(press) ?? true
+        }
         view.addGestureRecognizer(remoteInputWatcher)
         skipMenuRouter.isActive = { [weak self] in self?.skipPillFocus.takesMenu ?? false }
         view.addGestureRecognizer(skipMenuRouter.recognizer)
-        // Recognised as the press begins, like the station presses, so the
-        // press is handled here and nowhere else (no double toggle).
-        let playPause = StationStepRecognizer { [weak self] _ in self?.onSkipPillPlayPause() }
+        // Recognised as the press begins, like the station presses, which
+        // also cancels the press for the responders under the pill.
+        let playPause = StationStepRecognizer { [weak self] _ in self?.skipPillPlayPausePressed() }
         playPause.delaysTouchesBegan = false
         playPause.allowedPressTypes = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
         playPause.shouldStep = { [weak self] in self?.skipPillFocus.takesPlayPause ?? false }
