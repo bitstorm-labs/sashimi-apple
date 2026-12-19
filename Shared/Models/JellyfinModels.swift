@@ -354,6 +354,15 @@ struct MediaSourceInfo: Codable {
     /// Plex: the decision re-encodes the video to SDR (`transcodeOutputsSDR`).
     /// Not decoded.
     var videoTranscodeOutputsSDR = false
+    /// Plex: whether the decision re-encodes the video (`reencodesVideo`).
+    /// Nil from Jellyfin, which says so in TranscodeReasons. Not decoded.
+    var videoIsReencoded: Bool?
+
+    /// Whether the server re-encodes this stream's video rather than copying
+    /// it: Plex's decision when it gave one, else Jellyfin's reasons.
+    var reencodesVideo: Bool {
+        videoIsReencoded ?? PlaybackSelection.reencodesVideo(transcodeReasons)
+    }
 
     /// Why the server decided this source cannot be played as-is
     /// (e.g. "ContainerNotSupported", "VideoCodecNotSupported"). Jellyfin

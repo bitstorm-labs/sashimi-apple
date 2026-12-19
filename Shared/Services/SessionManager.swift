@@ -1510,6 +1510,9 @@ extension SessionManager {
         }
         if let client = activePlexClient, client.serverID == serverID {
             await client.repoint(baseURL: picked.uri)
+            // A new connection is a new link (a phone that left home Wi-Fi
+            // now goes over the internet): measure it for Auto.
+            await client.startBandwidthMeasurementIfNeverRun()
         }
         return true
     }
@@ -1621,7 +1624,7 @@ extension SessionManager {
     /// Plex activation: the shared Jellyfin client loses its credentials (so a
     /// Jellyfin call fails `notConfigured` and never reaches the Plex host),
     /// the legacy mirrors never get the Plex URL or token, and no Jellyfin
-    /// probe or admin lookup runs.
+    /// probe or admin lookup runs. The Plex client probes its own link.
     private func activatePlex(_ server: ServerConfig, token: String) async {
         await clientConfigurationMutex.lock()
         await JellyfinClient.shared.clearCredentials()
@@ -1629,6 +1632,9 @@ extension SessionManager {
         mirrorPlexServerDefaults(server)
         await clientConfigurationMutex.unlock()
         await installPlexClient(for: server, token: token)
+        // As on Jellyfin: measure the link in the background so the first
+        // Auto play starts from a bandwidth-appropriate cap.
+        await activePlexClient?.startBandwidthMeasurement()
         HomeSnapshots.shared.remember(serverID: server.id)
         #if os(tvOS)
         // Plex has no Top Shelf: drop the last Jellyfin account's rows now,

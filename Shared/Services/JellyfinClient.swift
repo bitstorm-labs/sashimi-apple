@@ -345,7 +345,10 @@ final class SustainedBandwidthProbe: NSObject, URLSessionDataDelegate, @unchecke
     /// A whole-transfer reading needs at least this much data behind it.
     static let minimumWholeTransferBytes = 1_000_000
 
-    private let authDelegate: CertificateValidationDelegate
+    /// The client's certificate trust policy; nil takes the system's (Plex).
+    private let authDelegate: CertificateValidationDelegate?
+    /// Tests' stub protocols, put in front of the probe's own session.
+    private let protocolClasses: [AnyClass]
     private let warmup: TimeInterval
     private let maxDuration: TimeInterval
     private let maxBytes: Int
@@ -359,11 +362,13 @@ final class SustainedBandwidthProbe: NSObject, URLSessionDataDelegate, @unchecke
     private var finished = false
     private var continuation: CheckedContinuation<Outcome, Never>?
 
-    init(authDelegate: CertificateValidationDelegate,
+    init(authDelegate: CertificateValidationDelegate?,
+         protocolClasses: [AnyClass] = JellyfinClient.testURLProtocolClasses,
          warmup: TimeInterval = 1.0,
          maxDuration: TimeInterval = 5.0,
          maxBytes: Int = SustainedBandwidthProbe.defaultMaxBytes) {
         self.authDelegate = authDelegate
+        self.protocolClasses = protocolClasses
         self.warmup = warmup
         self.maxDuration = maxDuration
         self.maxBytes = maxBytes
@@ -404,7 +409,7 @@ final class SustainedBandwidthProbe: NSObject, URLSessionDataDelegate, @unchecke
         config.timeoutIntervalForRequest = maxDuration + 10
         config.timeoutIntervalForResource = maxDuration + 15
         config.urlCache = nil
-        config.protocolClasses = JellyfinClient.testURLProtocolClasses + (config.protocolClasses ?? [])
+        config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
         let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         // Cancelling the probe task (a server switch replaces it) stops the
         // download at once. It used to run on, up to 25 MB, to its timeout.
@@ -480,25 +485,11 @@ final class SustainedBandwidthProbe: NSObject, URLSessionDataDelegate, @unchecke
     func urlSession(_ session: URLSession,
                     didReceive challenge: URLAuthenticationChallenge,
                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        authDelegate.urlSession(session, didReceive: challenge, completionHandler: completionHandler)
-    }
-}
-
-/// Resumes a continuation exactly once, from whichever caller gets there first.
-private final class ResumeOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<Void, Never>?
-
-    func set(_ continuation: CheckedContinuation<Void, Never>) {
-        lock.withLock { self.continuation = continuation }
-    }
-
-    func resume() {
-        let continuation: CheckedContinuation<Void, Never>? = lock.withLock {
-            defer { self.continuation = nil }
-            return self.continuation
+        guard let authDelegate else {
+            completionHandler(.performDefaultHandling, nil)
+            return
         }
-        continuation?.resume()
+        authDelegate.urlSession(session, didReceive: challenge, completionHandler: completionHandler)
     }
 }
 
@@ -682,9 +673,11 @@ actor JellyfinClient {
     /// per-server client, and it must see the probe the session started (#631).
     private let bandwidthStore: BandwidthMeasurementStore
 
-    /// Measured downstream bandwidth (bits/sec) to this client's server.
-    private var measuredBitrate: Int? {
-        bandwidthStore.measurement(for: serverURL)?.bitsPerSecond
+    /// This client's server's bandwidth, kept as every server kind keeps it.
+    private var bandwidth: ServerBandwidth {
+        ServerBandwidth(
+            store: bandwidthStore, serverURL: serverURL, isLocalServer: PlaybackSelection.isLocalServer(serverURL)
+        )
     }
 
     /// Records a measurement for this client's server, visible to every client
@@ -695,35 +688,13 @@ actor JellyfinClient {
         bandwidthStore.record(bitsPerSecond: bitsPerSecond, for: serverURL)
     }
 
-    /// A measurement older than this triggers a background re-probe at the
-    /// next Auto playback. The link can change under a long-lived session
-    /// (roaming across mesh nodes, congestion), and jellyfin-web caches its
-    /// bitrate test for the same hour. The stale value still serves the
-    /// current request, because a re-probe never blocks playback.
-    private static let bandwidthMaxAge: TimeInterval = 3600
-
-    /// Kicks a background re-probe when the measurement is stale. Called on
-    /// the Auto path at playback time; deliberately non-blocking.
+    /// Kicks a background re-probe when the measurement is stale
+    /// (`ServerBandwidth.maxAge`). Called on the Auto path at playback time;
+    /// deliberately non-blocking.
     private func refreshBandwidthIfStale() {
-        guard let measuredAt = bandwidthStore.measurement(for: serverURL)?.measuredAt,
-              Date().timeIntervalSince(measuredAt) > Self.bandwidthMaxAge else { return }
+        guard bandwidth.isStale else { return }
         logger.info("Bandwidth measurement stale (>1h); re-probing in background")
         startBandwidthMeasurement()
-    }
-
-    /// Retry schedule for the bandwidth probe: one immediate attempt, then
-    /// these delays. A single failure (a router reboot, a Wi-Fi handoff, a
-    /// server still starting up) must not leave Auto guessing all session.
-    private static let bandwidthProbeBackoff: [Duration] = [.seconds(3), .seconds(15), .seconds(60)]
-
-    /// The most data one round of probing (first attempt plus retries) may
-    /// download. Retries only happen after a failed attempt; this keeps a link
-    /// that keeps dropping mid-sample from pulling sample after sample.
-    static let bandwidthProbeByteBudget = 50_000_000
-
-    /// Whether another full-size probe fits in the round's data budget.
-    static func bandwidthProbeBudgetAllowsAnotherAttempt(bytesSpent: Int) -> Bool {
-        bytesSpent + SustainedBandwidthProbe.defaultMaxBytes <= bandwidthProbeByteBudget
     }
 
     /// Where the Auto bitrate cap currently comes from. Read by Settings and
@@ -753,173 +724,68 @@ actor JellyfinClient {
     }
 
     var bandwidthStatus: BandwidthStatus {
-        BandwidthStatus(
-            measuredBitrate: measuredBitrate,
-            cap: autoBitrateCap(),
-            isLocalServer: PlaybackSelection.isLocalServer(serverURL),
-            isWired: NetworkConnectionMonitor.shared.isWired,
-            skippedOnMeteredNetwork: bandwidthStore.skippedOnMeteredNetwork(for: serverURL),
-            sustainedBitrate: bandwidthStore.sustainedBitrate(
-                for: serverURL, isWired: NetworkConnectionMonitor.shared.isWired
-            )
-        )
+        bandwidth.status
     }
 
     /// Remembers what playback actually downloaded at from this server over
     /// the current kind of link (an access-log reading).
     func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) {
-        guard let serverURL else { return }
-        bandwidthStore.recordSustained(
-            bitsPerSecond: bitsPerSecond,
-            bytesTransferred: bytesTransferred,
-            for: serverURL,
-            isWired: NetworkConnectionMonitor.shared.isWired
-        )
+        bandwidth.recordSustained(bitsPerSecond: bitsPerSecond, bytesTransferred: bytesTransferred)
     }
 
-    /// The bitrate to request on "Auto": the measured bandwidth with headroom,
-    /// clamped to a sane range. Until a measurement lands, the default
-    /// depends on where the server is and on the device's own network, because
-    /// a failed probe says nothing about the link (see
-    /// PlaybackSelection.autoBitrateCap).
+    /// The bitrate to request on "Auto" (`ServerBandwidth.autoBitrateCap`).
     private func autoBitrateCap() -> Int {
-        PlaybackSelection.autoBitrateCap(
-            measuredBitrate: measuredBitrate,
-            isLocalServer: PlaybackSelection.isLocalServer(serverURL),
-            isMeteredNetwork: NetworkConnectionMonitor.shared.isMetered
-        )
+        bandwidth.autoBitrateCap
     }
 
-    /// Starts measuring the connection, retrying with backoff until a probe
-    /// succeeds. Returns immediately; the Auto cap updates when one lands.
-    /// A probe already running for this server is cancelled first.
+    /// Starts measuring the connection by timing the BitrateTest route,
+    /// retrying with backoff until a probe succeeds (`ServerBandwidth`).
+    /// Returns immediately; the Auto cap updates when one lands.
     func startBandwidthMeasurement() {
-        // Begin (idempotent) interface monitoring alongside the bandwidth probe
-        // so the copy-vs-transcode decision knows wired from wireless.
-        NetworkConnectionMonitor.shared.start()
-        guard let serverURL else { return }
         // Captured now: the shared client can be repointed while the probe
         // runs, and the probe must keep talking to the server it measures.
         let authorization = authorizationHeader
-        bandwidthStore.replaceProbe(for: serverURL, with: Task {
-            await self.runBandwidthProbes(for: serverURL, authorization: authorization)
-        })
+        let trust = certificateDelegate
+        bandwidth.startMeasuring(logger: logger) { serverURL in
+            await Self.timeBitrateTest(serverURL: serverURL, authorization: authorization, trust: trust)
+        }
     }
 
     /// Starts a probe only when this server has never been probed in this
-    /// process. A player on a server the session did not activate (or a
-    /// session that never probed) still gets a measurement, but a round that
-    /// already ran and failed is not repeated on every play.
+    /// process (`ServerBandwidth.hasNeverProbed`).
     func startBandwidthMeasurementIfNeverRun() {
-        guard serverURL != nil, measuredBitrate == nil,
-              bandwidthStore.probe(for: serverURL) == nil else { return }
+        guard bandwidth.hasNeverProbed else { return }
         startBandwidthMeasurement()
     }
 
-    /// Gives an in-flight probe a short window to land before an Auto
-    /// PlaybackInfo request on a REMOTE server. Without it, pressing play
-    /// within the first seconds after launch (Continue Watching is right
-    /// there) started the episode on the unmeasured default. The player
-    /// still raises the stream once a later measurement lands (#631), but
-    /// starting at the right quality avoids a rebuild. Local servers
-    /// already default high, so they never wait.
+    /// `ServerBandwidth.waitForMeasurement`: remote servers only.
     func waitForBandwidthMeasurement(upTo timeout: Duration) async {
-        guard !PlaybackSelection.isLocalServer(serverURL) else { return }
-        await waitForAnyBandwidthMeasurement(upTo: timeout)
+        await bandwidth.waitForMeasurement(upTo: timeout)
     }
 
-    /// Waits (bounded) for this server's in-flight probe, local or remote.
-    /// Returns at once when there is a measurement already or no probe to
-    /// wait for. The player uses this to raise a stream it had to start on
-    /// an unmeasured default.
+    /// `ServerBandwidth.waitForAnyMeasurement`.
     func waitForAnyBandwidthMeasurement(upTo timeout: Duration) async {
-        guard measuredBitrate == nil,
-              let probe = bandwidthStore.probe(for: serverURL) else { return }
-        await Self.wait(for: probe, upTo: timeout)
+        await bandwidth.waitForAnyMeasurement(upTo: timeout)
     }
 
-    /// Resumes when the probe finishes or the timeout passes, whichever is
-    /// first, and never cancels the probe. This used to race the two in a
-    /// task group, but a group joins every child before it returns and
-    /// `Task.value` ignores cancellation, so the "bounded" wait lasted the
-    /// whole probe round: over a minute when attempts failed (#881).
-    private static func wait(for probe: Task<Void, Never>, upTo timeout: Duration) async {
-        let resumeOnce = ResumeOnce()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            resumeOnce.set(continuation)
-            Task {
-                await probe.value
-                resumeOnce.resume()
-            }
-            Task {
-                try? await Task.sleep(for: timeout)
-                resumeOnce.resume()
-            }
-        }
-    }
-
-    private func runBandwidthProbes(for serverURL: URL, authorization: String) async {
-        // Decide on the real interface, not the monitor's pre-update default:
-        // the activation-time probe starts right after `start()`.
-        await NetworkConnectionMonitor.shared.waitForFirstPath()
-        guard !Task.isCancelled else { return }
-        if NetworkConnectionMonitor.shared.isMetered {
-            // Cellular, a hotspot or Low Data Mode: never spend the viewer's
-            // data on a 25 MB sample. A measurement taken on the previous
-            // (unmetered) link says nothing about this one either, so drop it
-            // and let Auto use its metered default.
-            bandwidthStore.clearMeasurement(for: serverURL)
-            bandwidthStore.setSkippedOnMeteredNetwork(true, for: serverURL)
-            logger.info("Bandwidth probe skipped on a metered network; Auto uses the default cap")
-            return
-        }
-        bandwidthStore.setSkippedOnMeteredNetwork(false, for: serverURL)
-
-        var bytesSpent = 0
-        let first = await measureBandwidth(serverURL: serverURL, authorization: authorization)
-        if first.succeeded { return }
-        bytesSpent += first.bytes
-        for delay in Self.bandwidthProbeBackoff {
-            guard Self.bandwidthProbeBudgetAllowsAnotherAttempt(bytesSpent: bytesSpent) else {
-                logger.warning("Bandwidth probe data budget spent (\(bytesSpent) bytes); Auto uses the default cap")
-                return
-            }
-            guard (try? await Task.sleep(for: delay)) != nil else { return }
-            let attempt = await measureBandwidth(serverURL: serverURL, authorization: authorization)
-            if attempt.succeeded { return }
-            bytesSpent += attempt.bytes
-        }
-        logger.warning("Bandwidth probe failed after all retries; Auto uses the default cap")
-    }
-
-    /// Time a download from the server's BitrateTest endpoint to estimate the
-    /// connection bandwidth, then cache it for Auto bitrate. Best-effort:
-    /// `succeeded` is false on any failure, leaving the previous/default cap
-    /// standing for the caller to retry against; `bytes` is what it cost.
-    private func measureBandwidth(serverURL: URL, authorization: String) async -> (succeeded: Bool, bytes: Int) {
+    /// One timed download from the server's BitrateTest endpoint.
+    private static func timeBitrateTest(
+        serverURL: URL, authorization: String, trust: CertificateValidationDelegate
+    ) async -> SustainedBandwidthProbe.Outcome {
         // Request far more than we'll read: the probe streams the response and
         // stops at whichever of its byte/duration caps comes first, so this is
         // only an upper bound that fast links hit and slow links never reach.
         guard var components = URLComponents(
             url: serverURL.appendingPathComponent("Playback/BitrateTest"),
             resolvingAgainstBaseURL: false
-        ) else { return (false, 0) }
+        ) else { return SustainedBandwidthProbe.Outcome(bitsPerSecond: nil, bytesReceived: 0) }
         components.queryItems = [URLQueryItem(name: "Size", value: "50000000")]
-        guard let url = components.url else { return (false, 0) }
+        guard let url = components.url else { return SustainedBandwidthProbe.Outcome(bitsPerSecond: nil, bytesReceived: 0) }
 
         var req = URLRequest(url: url)
         req.setValue(authorization, forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 20
-
-        let probe = SustainedBandwidthProbe(authDelegate: certificateDelegate)
-        let outcome = await probe.run(request: req)
-        guard let bitsPerSecond = outcome.bitsPerSecond, bitsPerSecond > 0 else {
-            return (false, outcome.bytesReceived)
-        }
-        guard !Task.isCancelled else { return (false, outcome.bytesReceived) }
-        bandwidthStore.record(bitsPerSecond: bitsPerSecond, for: serverURL)
-        logger.info("Bandwidth probe measured \(bitsPerSecond) bps from \(outcome.bytesReceived) bytes")
-        return (true, outcome.bytesReceived)
+        return await SustainedBandwidthProbe(authDelegate: trust).run(request: req)
     }
 
     var isConfigured: Bool {

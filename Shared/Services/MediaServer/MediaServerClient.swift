@@ -65,6 +65,9 @@ protocol PlayerServerClient: Sendable {
     var bandwidthStatus: JellyfinClient.BandwidthStatus { get async }
     func waitForBandwidthMeasurement(upTo timeout: Duration) async
     func waitForAnyBandwidthMeasurement(upTo timeout: Duration) async
+    /// Starts (or restarts) a probe round for this client's server, as a
+    /// network path change needs.
+    func startBandwidthMeasurement() async
     func startBandwidthMeasurementIfNeverRun() async
     func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async
     /// The authenticated request for a sideloaded text subtitle; nil when this

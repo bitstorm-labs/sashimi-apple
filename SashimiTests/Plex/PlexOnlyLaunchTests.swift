@@ -117,9 +117,10 @@ extension SessionManagerPlexTests {
         XCTAssertFalse(coordinator.isConnected)
         XCTAssertEqual(CountingConnection.opened, 0)
 
-        // Network path change: no bandwidth probe.
-        await NetworkConnectionMonitor.reprobeBandwidth(capabilities: manager.activeCapabilities, client: jellyfin)
-        await jellyfin.waitForAnyBandwidthMeasurement(upTo: .milliseconds(300))
+        // Network path change: the Plex client re-probes its own link; no
+        // Jellyfin BitrateTest.
+        await NetworkConnectionMonitor.reprobeBandwidth(capabilities: manager.activeCapabilities, client: manager.currentClient)
+        await manager.currentClient.waitForAnyBandwidthMeasurement(upTo: .milliseconds(300))
 
         // Top Shelf: the last Jellyfin rows are gone.
         XCTAssertEqual(group?.array(forKey: "continueWatchingItems")?.count, 0)

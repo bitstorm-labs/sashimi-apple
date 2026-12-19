@@ -216,13 +216,24 @@ final class PlexGatingTests: XCTestCase {
         XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty)
     }
 
-    func testBandwidthProbeOnlyRunsWhereAdaptiveQualityDoes() async throws {
-        JellyfinRouteStub.routes["GET /Playback/BitrateTest"] = (200, String(repeating: "0", count: 1000))
-        let plexSide = try jellyfinClient()
-        await NetworkConnectionMonitor.reprobeBandwidth(capabilities: .plex, client: plexSide)
-        await plexSide.waitForAnyBandwidthMeasurement(upTo: .seconds(1))
-        XCTAssertTrue(JellyfinRouteStub.requests("GET", "/Playback/BitrateTest").isEmpty)
+    /// A path change re-probes the active server's own client: Plex measures
+    /// its link too now, and the shared Jellyfin client (unconfigured while
+    /// Plex is active) is never the one asked.
+    func testBandwidthReprobeGoesToTheActiveServersClient() async throws {
+        XCTAssertTrue(ServerCapabilities.plex.adaptiveQuality, "Plex Auto is measured")
+        let plex = FakeMediaServerClient(kind: .plex)
+        await NetworkConnectionMonitor.reprobeBandwidth(capabilities: .plex, client: plex)
+        let plexCalls = await plex.calls
+        XCTAssertEqual(plexCalls, ["startBandwidthMeasurement"])
 
+        var fixedCap = ServerCapabilities.jellyfin
+        fixedCap.adaptiveQuality = false
+        let fixed = FakeMediaServerClient(kind: .jellyfin, capabilities: fixedCap)
+        await NetworkConnectionMonitor.reprobeBandwidth(capabilities: fixedCap, client: fixed)
+        let fixedCalls = await fixed.calls
+        XCTAssertTrue(fixedCalls.isEmpty, "no probe where Auto doesn't adapt")
+
+        JellyfinRouteStub.routes["GET /Playback/BitrateTest"] = (200, String(repeating: "0", count: 1000))
         let jellyfinSide = try jellyfinClient()
         await NetworkConnectionMonitor.reprobeBandwidth(capabilities: .jellyfin, client: jellyfinSide)
         await jellyfinSide.waitForAnyBandwidthMeasurement(upTo: .seconds(2))

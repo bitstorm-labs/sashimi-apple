@@ -38,6 +38,35 @@ extension PlexClient {
     static let webVTTSubtitleProfile =
         "add-transcode-target(type=subtitleProfile&context=streaming&protocol=hls&container=webvtt&subtitleCodec=webvtt)"
 
+    /// The client-profile addition that lets a converted stream keep AC3 and
+    /// E-AC3 audio. Plex follows its stock profile for `X-Plex-Platform`, and
+    /// the iOS one's HLS target allows only AAC and MP3 at two channels, so on
+    /// iPhone and iPad every 5.1 AC3/E-AC3 source became quiet stereo MP3
+    /// (checked on a real server: `mp3 2ch transcode` without this,
+    /// `eac3 6ch copy` with it). AVFoundation decodes both on every Apple
+    /// platform, so it is always sent; on tvOS, whose stock target already
+    /// lists them, it changes nothing.
+    ///
+    /// `append-transcode-target-codec`, never `add-transcode-target`: the
+    /// stock profile already has a streaming HLS video target, and Plex
+    /// rejects a second one ("video transcode target already exists"). No
+    /// video codec is appended: appending HEVC made Plex encode to HEVC.
+    static let surroundAudioProfile =
+        "append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls&audioCodec=ac3,eac3)"
+
+    /// Plex's separator between client-profile additions.
+    static let profileExtraSeparator = "+"
+
+    /// `X-Plex-Client-Profile-Extra` for one request: always the surround
+    /// audio addition, plus the WebVTT subtitle one when an embedded text
+    /// subtitle travels in the playlist. It rides in the decision query and
+    /// in the start.m3u8 URL built from that same query, so the stream
+    /// follows the profile the decision was made with.
+    static func clientProfileExtra(segmentedSubtitles: Bool) -> String {
+        ([surroundAudioProfile] + (segmentedSubtitles ? [webVTTSubtitleProfile] : []))
+            .joined(separator: profileExtraSeparator)
+    }
+
     // MARK: - Pure helpers
 
     /// Plex's `videoResolution` for a Sashimi quality tier's max width.
@@ -161,7 +190,11 @@ extension PlexClient {
         // Force Direct Play is overridden by an explicit quality pick and by a
         // subtitle that needs the transcoder.
         let force = forceDirectPlay && !forceTranscode && !burn && !embeddedText
-        let fitsCap = maxBitrate.map { cap in (source.bitrate ?? .max) <= cap } ?? true
+        // Auto (no explicit cap) asks for the measured bandwidth, as on
+        // Jellyfin. An explicit pick is sent as it is.
+        let cap = maxBitrate ?? autoCapForRequest()
+        // A source of unknown bitrate fits Auto (Plex decides), never a pick.
+        let fitsCap = source.bitrate.map { $0 <= cap } ?? (maxBitrate == nil)
         let deviceCanPlay = engine.demuxesEverything || DeviceMediaCompatibility.canDirectPlayOnDevice(source)
         let askDirectPlay = force || (!forceTranscode && !burn && !embeddedText && fitsCap && deviceCanPlay)
 
@@ -178,14 +211,15 @@ extension PlexClient {
             ("session", playSessionId),
             ("location", Self.isLocalAddress(baseURL) ? "lan" : "wan")
         ]
-        // Quality on Plex is a fixed cap (no adaptive Auto): only what the
-        // caller asked for, never a measured one.
+        // Like Jellyfin's first Auto request, Auto sends no width: the player's
+        // second pass (constrainedAutoOverride / autoReencodeOverride) adds
+        // one when Plex re-encodes.
         if !force {
-            if let maxBitrate { query.append(("maxVideoBitrate", String(maxBitrate / 1000))) }
+            query.append(("maxVideoBitrate", String(cap / 1000)))
             if let resolution = Self.videoResolution(forMaxWidth: maxWidth) { query.append(("videoResolution", resolution)) }
         }
         query.append(("subtitles", burn ? "burn" : (embeddedText ? "segmented" : "none")))
-        if embeddedText { query.append(("X-Plex-Client-Profile-Extra", Self.webVTTSubtitleProfile)) }
+        query.append(("X-Plex-Client-Profile-Extra", Self.clientProfileExtra(segmentedSubtitles: embeddedText)))
         query += startURLIdentity(playSessionId: playSessionId)
 
         let decision = try await decide(query: query, playSessionId: playSessionId)
@@ -210,7 +244,7 @@ extension PlexClient {
         // Only a subtitle that travels in the stream (burned or segmented);
         // an external one is sideloaded and needs nothing here.
         result.appliedSubtitleStreamIndex = (burn || embeddedText) ? subtitleIndex : StreamTrackRequest.noSubtitle
-        result.videoTranscodeOutputsSDR = !directPlay && Self.videoTranscodeOutputsSDR(decision)
+        Self.noteVideoDecision(decision, directPlay: directPlay, in: &result)
         return PlaybackInfoResponse(mediaSources: [result], playSessionId: playSessionId)
     }
 
@@ -396,19 +430,12 @@ extension PlexClient {
         return parts.lazy.compactMap { $0.streams.first { $0.type == "Subtitle" && $0.index == streamId } }.first
     }
 
-    /// No measurement and no Auto cap: adaptive Auto stays Jellyfin-only
-    /// (ruling F8), so callers must not read `cap` as a limit on Plex.
-    var bandwidthStatus: JellyfinClient.BandwidthStatus {
-        JellyfinClient.BandwidthStatus(
-            measuredBitrate: nil, cap: 0, isLocalServer: Self.isLocalAddress(baseURL),
-            isWired: NetworkConnectionMonitor.shared.isWired
-        )
+    /// What the decision does to the video, for the player: a re-encode (its
+    /// readings don't measure the link) and a re-encode to SDR.
+    static func noteVideoDecision(_ decision: PlexDecision, directPlay: Bool, in source: inout MediaSourceInfo) {
+        source.videoTranscodeOutputsSDR = !directPlay && videoTranscodeOutputsSDR(decision)
+        source.videoIsReencoded = !directPlay && reencodesVideo(decision)
     }
-
-    func waitForBandwidthMeasurement(upTo timeout: Duration) async {}
-    func waitForAnyBandwidthMeasurement(upTo timeout: Duration) async {}
-    func startBandwidthMeasurementIfNeverRun() async {}
-    func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async {}
 
     /// Whether Plex's decision re-encodes the video to SDR: a video
     /// `transcode` whose output names no PQ or HLG transfer. Plex's
@@ -416,10 +443,21 @@ extension PlexClient {
     /// `colorTrc` (fixture `decision-transcode`), so a missing transfer is
     /// SDR. A copied video keeps its range.
     static func videoTranscodeOutputsSDR(_ decision: PlexDecision) -> Bool {
+        guard reencodesVideo(decision) else { return false }
+        return !["smpte2084", "arib-std-b67"].contains(decisionVideoStream(decision)?.colorTrc?.lowercased() ?? "")
+    }
+
+    /// Whether Plex's decision re-encodes the video: its video stream's
+    /// decision (else the part's) is `transcode`. A `copy` remuxes it. The
+    /// player reads this where Jellyfin has TranscodeReasons: a re-encode's
+    /// segments arrive at encoder speed, so they don't measure the link.
+    static func reencodesVideo(_ decision: PlexDecision) -> Bool {
         let part = decision.metadata?.first?.media?.first?.parts?.first
-        let video = part?.streams?.first { $0.streamType == 1 }
-        guard (video?.decision ?? part?.decision)?.lowercased() == "transcode" else { return false }
-        return !["smpte2084", "arib-std-b67"].contains(video?.colorTrc?.lowercased() ?? "")
+        return (decisionVideoStream(decision)?.decision ?? part?.decision)?.lowercased() == "transcode"
+    }
+
+    private static func decisionVideoStream(_ decision: PlexDecision) -> PlexStream? {
+        decision.metadata?.first?.media?.first?.parts?.first?.streams?.first { $0.streamType == 1 }
     }
 }
 

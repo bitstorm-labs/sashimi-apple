@@ -62,11 +62,14 @@ final class PlexInStreamSubtitleTests: XCTestCase {
 
         viewModel.selectSubtitleTrack(track)
 
+        // Wait for the request that carries it: on mpv the first request may
+        // direct play and so asks for no subtitle, and the re-ask follows
+        // (`engineSubtitleRetry`). Stopping at the first request raced that.
         let deadline = Date().addingTimeInterval(5)
         var sent: StreamTrackRequest?
         while Date() < deadline {
             sent = await fake.lastTracks
-            if sent != nil { break }
+            if sent?.subtitleStreamIndex == 442_532 { break }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(sent?.subtitleStreamIndex, 442_532, "the rebuilt stream is asked to carry it")

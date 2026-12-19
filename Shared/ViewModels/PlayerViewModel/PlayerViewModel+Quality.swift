@@ -268,7 +268,7 @@ extension PlayerViewModel {
     /// and subtitle picks carry over through the normal rebuild path.
     func watchForMeasuredBandwidth(generation: PlaybackGeneration) {
         bandwidthUpgradeTask?.cancel()
-        // Adaptive Auto is Jellyfin-only: Plex measures nothing to upgrade on.
+        // Only where Auto adapts (Jellyfin and Plex both measure their link).
         guard client.capabilities.adaptiveQuality, !bandwidthUpgradeDone else { return }
         let client = self.client
         bandwidthUpgradeTask = Task { [weak self] in

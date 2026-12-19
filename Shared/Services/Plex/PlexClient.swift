@@ -39,6 +39,9 @@ actor PlexClient: MediaServerClient {
     nonisolated private let tokenBox: OSAllocatedUnfairLock<String>
     nonisolated var token: String { tokenBox.withLock { $0 } }
     let defaults: UserDefaults
+    /// Where the bandwidth to each connection is measured (Auto quality),
+    /// shared with every other client as on Jellyfin.
+    let bandwidthStore: BandwidthMeasurementStore
     /// `PlexHTTP.session`, read per request so a test's stub classes apply.
     nonisolated var session: URLSession { PlexHTTP.session }
     /// Clock for the timeline throttle and journal (Task 11).
@@ -95,6 +98,7 @@ actor PlexClient: MediaServerClient {
         accountUUID: String,
         machineIdentifier: String,
         defaults: UserDefaults = .standard,
+        bandwidthStore: BandwidthMeasurementStore = .shared,
         now: @escaping @Sendable () -> Date = { Date() },
         randomIndex: @escaping @Sendable (Int) -> Int = { Int.random(in: 0..<$0) }
     ) {
@@ -104,6 +108,7 @@ actor PlexClient: MediaServerClient {
         self.accountUUID = accountUUID
         self.machineIdentifier = machineIdentifier
         self.defaults = defaults
+        self.bandwidthStore = bandwidthStore
         self.now = now
         self.randomIndex = randomIndex
         PlexLiveAddresses.set(baseURL, for: serverID)
@@ -118,10 +123,6 @@ actor PlexClient: MediaServerClient {
     /// every AVPlayer URL built after this) carries it.
     func refresh(token: String) {
         tokenBox.withLock { $0 = token }
-    }
-
-    func setOnFailure(_ handler: (@Sendable (PlexClientFailure) async -> Void)?) {
-        onFailure = handler
     }
 
     // MARK: - Requests
@@ -517,3 +518,9 @@ extension PlexClient {
 }
 
 // swiftlint:enable discouraged_optional_boolean function_parameter_count
+
+extension PlexClient {
+    func setOnFailure(_ handler: (@Sendable (PlexClientFailure) async -> Void)?) {
+        onFailure = handler
+    }
+}
