@@ -61,8 +61,13 @@ struct RequestsSettingsView: View {
             Button("Cancel", role: .cancel) { pendingSignIn = nil }
             Button("Sign In") {
                 pendingSignIn = nil
-                session.confirmServerAddress()
-                pending.run()
+                // Confirms only the address shown. If the server changed it
+                // meanwhile, ask about the new one instead of signing in.
+                if session.confirmServerAddress(pending.address) {
+                    pending.run()
+                } else {
+                    afterAddressConfirmed(pending.run)
+                }
             }
         } message: { pending in
             Text(SeerrAddressText.message(pending.address))

@@ -87,13 +87,56 @@ final class SeerrServerSetAddressTests: XCTestCase {
         XCTAssertFalse(session.isActive)
         XCTAssertEqual(signInRequests, 0, "no password, Plex token or PIN before the viewer's yes")
 
-        session.confirmServerAddress()
+        XCTAssertTrue(session.confirmServerAddress(SeerrFixtures.server))
         XCTAssertFalse(session.needsAddressConfirmation)
         let signedIn = await session.signInWithSharedPlexAccount()
 
         XCTAssertTrue(signedIn)
         XCTAssertTrue(session.isActive)
         XCTAssertEqual(SeerrStubServer.requests("POST", "/api/v1/auth/plex").first?.json?["authToken"] as? String, "plex-token")
+    }
+
+    /// The server changes the address while the question is up: the yes
+    /// covers only the address that was shown, and nothing is sent to the
+    /// new one.
+    func testAYesCoversOnlyTheAddressThatWasShown() async throws {
+        stubSignIns()
+        let session = session(plexToken: "plex-token")
+        await session.setServerManagedAddress(SeerrFixtures.server)
+        let shown = try XCTUnwrap(session.serverURL)
+
+        await session.setServerManagedAddress(try XCTUnwrap(URL(string: "https://swapped.example.com")))
+        XCTAssertFalse(session.confirmServerAddress(shown), "the address changed under the question")
+
+        await session.signInLocal(email: "mom@example.com", password: "pw")
+        let usedSharedAccount = await session.signInWithSharedPlexAccount()
+
+        XCTAssertFalse(usedSharedAccount)
+        XCTAssertTrue(session.needsAddressConfirmation)
+        XCTAssertEqual(signInRequests, 0)
+    }
+
+    /// Plain http from the server is accepted only for an address that is
+    /// local by its own form, never one that merely resolves locally.
+    func testOnlyLiteralLocalAddressesMayUsePlainHttp() throws {
+        let refused = [
+            "http://2130706433", "http://0x7f000001", "http://017700000001", "http://010.0.0.1",
+            "http://user@evil.example", "http://user:pw@192.168.1.5", "http://192.168.1.5.evil.example",
+            "http://192.168.1.5.local", "http://evil.example", "http://seerr", "http://localhost.evil.example",
+            "http://8.8.8.8", "http://169.254.1.1", "http://172.32.0.1", "http://[2001:db8::1]", "http://[::ffff:8.8.8.8]",
+            "ftp://192.168.1.5"
+        ]
+        for text in refused {
+            XCTAssertFalse(SeerrSession.acceptsServerSetAddress(try XCTUnwrap(URL(string: text))), text)
+        }
+        let accepted = [
+            "http://192.168.1.5:5055", "http://10.0.0.2", "http://172.16.4.4", "http://127.0.0.1:5055",
+            "http://[::1]:5055", "http://[fd12::5]", "http://[fe80::1]", "http://seerr.local:5055",
+            "https://requests.example.com", "https://2130706433"
+        ]
+        for text in accepted {
+            XCTAssertTrue(SeerrSession.acceptsServerSetAddress(try XCTUnwrap(URL(string: text))), text)
+        }
     }
 
     func testAnAddressTheViewerTypedNeedsNoQuestion() async {
@@ -110,7 +153,7 @@ final class SeerrServerSetAddressTests: XCTestCase {
     func testTheYesIsRememberedPerAddress() async throws {
         let first = session()
         await first.setServerManagedAddress(SeerrFixtures.server)
-        first.confirmServerAddress()
+        first.confirmServerAddress(SeerrFixtures.server)
 
         let relaunched = session()
         XCTAssertTrue(relaunched.isServerAddressManaged)
@@ -136,7 +179,7 @@ final class SeerrServerSetAddressTests: XCTestCase {
     func testAConfirmedAddressBecomesTheViewersOwnWhenReleased() async {
         let session = session()
         await session.setServerManagedAddress(SeerrFixtures.server)
-        session.confirmServerAddress()
+        session.confirmServerAddress(SeerrFixtures.server)
 
         session.releaseManagedAddress()
 

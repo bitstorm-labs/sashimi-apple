@@ -461,10 +461,58 @@ final class SeerrSession: ObservableObject {
 extension SeerrSession {
     /// Whether an address the Jellyfin server sets may be used at all. The
     /// person's Plex token or Seerr password goes to it, and the Jellyfin
-    /// server may be someone else's: plain http is accepted only on the local
-    /// network, where it never crosses the internet in the clear.
+    /// server may be someone else's, so plain http is accepted only when the
+    /// address itself proves it is on the local network: a literal private
+    /// IPv4 (10/8, 172.16/12, 192.168/16, 127/8), a loopback, unique-local or
+    /// link-local IPv6 literal, or a `.local` name. Stricter than
+    /// `PlaybackSelection.isLocalServer` on purpose: no single-label names
+    /// (a search domain can send them anywhere), no numeric host forms
+    /// ("2130706433", "0x7f000001", "010.0.0.1"), and no user info.
     nonisolated static func acceptsServerSetAddress(_ url: URL) -> Bool {
-        url.scheme?.lowercased() == "https" || PlaybackSelection.isLocalServer(url)
+        switch url.scheme?.lowercased() {
+        case "https": return true
+        case "http": break
+        default: return false
+        }
+        guard url.user == nil, url.password == nil, let host = url.host?.lowercased(), !host.isEmpty else { return false }
+        if host.contains(":") { return isPrivateIPv6Literal(host) }
+        if let octets = strictIPv4(host) {
+            switch (octets[0], octets[1]) {
+            case (10, _), (127, _), (192, 168), (172, 16...31): return true
+            default: return false
+            }
+        }
+        // A `.local` (mDNS) name: letters, digits and hyphens only, and not
+        // dressed up as an address ("192.168.1.5.local").
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let hostname = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+        return host.hasSuffix(".local") && labels.count >= 2
+            && labels.allSatisfy { !$0.isEmpty && $0.unicodeScalars.allSatisfy(hostname.contains) }
+            && labels.dropLast().contains { $0.contains(where: \.isLetter) }
+    }
+
+    /// Four decimal parts, 0-255, no leading zeros (which some resolvers
+    /// read as octal).
+    nonisolated private static func strictIPv4(_ host: String) -> [Int]? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var octets: [Int] = []
+        for part in parts {
+            guard (1...3).contains(part.count), part.allSatisfy(\.isASCII), part.allSatisfy(\.isNumber),
+                  part == "0" || !part.hasPrefix("0"), let value = Int(part), value <= 255 else { return nil }
+            octets.append(value)
+        }
+        return octets
+    }
+
+    /// ::1, fc00::/7 or fe80::/10, and a real IPv6 literal.
+    nonisolated private static func isPrivateIPv6Literal(_ host: String) -> Bool {
+        var address = in6_addr()
+        let bare = host.split(separator: "%", maxSplits: 1).first.map(String.init) ?? host
+        guard inet_pton(AF_INET6, bare, &address) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: address) { Array($0) }
+        if bytes == Array(repeating: 0, count: 15) + [1] { return true }
+        return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
     }
 
     /// A server-set address the person hasn't agreed to yet: sign-in must
@@ -476,13 +524,17 @@ extension SeerrSession {
         return !confirmedAddresses.contains(Self.confirmationKey(for: serverURL))
     }
 
-    /// The person agreed to sign in to the server-set address in use; kept
-    /// per address, so a different one asks again.
-    func confirmServerAddress() {
-        guard let serverURL else { return }
+    /// The person agreed to sign in to `address`, the one the question
+    /// showed. Kept per address, so a different one asks again. Only the
+    /// address shown is confirmed: if the server changed the address while
+    /// the question was up, this returns false, the new address stays
+    /// unconfirmed, and its sign-in is refused until it is asked about too.
+    @discardableResult
+    func confirmServerAddress(_ address: URL) -> Bool {
         var confirmed = confirmedAddresses
-        confirmed.insert(Self.confirmationKey(for: serverURL))
+        confirmed.insert(Self.confirmationKey(for: address))
         defaults.set(confirmed.sorted(), forKey: Keys.confirmedAddresses)
+        return address == serverURL
     }
 
     fileprivate var confirmedAddresses: Set<String> {
