@@ -56,7 +56,7 @@ enum PlexTranslator {
             chapters: nil,
             path: nil,
             remoteTrailers: nil,
-            localTrailerCount: nil,
+            localTrailerCount: m.trailerCount,
             mediaStreams: firstPartStreams
         )
         item.parentBackdropItemId = images.parentBackdrop?.itemId
