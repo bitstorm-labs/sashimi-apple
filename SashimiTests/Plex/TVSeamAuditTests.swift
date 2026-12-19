@@ -55,7 +55,8 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Services/SessionManager.swift:shared": "currentClient's Jellyfin answer",
         "Shared/ViewModels/PlayerViewModel.swift:shared": "fallback only with no server id (makeMediaClient first)",
         "Shared/Services/SubtitleManager.swift:urlSession": "not Plex-reachable (session plumbing, no token)",
-        "Shared/Services/SashimiImagePipeline.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)"
+        "Shared/Services/SashimiImagePipeline.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)",
+        "Shared/Player/EngineSubtitleFiles.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)"
     ]
 
     /// Where each capability tag's gate is checked: every file listed must
