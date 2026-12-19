@@ -451,13 +451,30 @@ extension PlexPlaybackTests {
 
     /// An audio index the app derived from its own language setting is not
     /// a pick: Plex stores picks on the viewer's account for every Plex app,
-    /// so it is not sent, and the stream plays the track Plex has stored.
-    func testASettingsLanguageAudioIndexIsNotStoredOnTheAccount() async throws {
+    /// so no PUT carries it. It still reaches this stream: the decision and
+    /// start query name it, so a transcode plays the Settings language over
+    /// the account's stored track (the fixture's stored audio is 442529).
+    func testASettingsLanguageAudioIndexReachesTheStreamButNotTheAccount() async throws {
         try routeMovie(decision: "decision-transcode")
         var tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530)
         tracks.audioFromPreference = true
-        _ = try await play(try await makeClient(), tracks: tracks)
+        let response = try await play(try await makeClient(), tracks: tracks)
         XCTAssertTrue(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").isEmpty)
+        XCTAssertEqual(try decisionRequest().query["audioStreamID"], "442530")
+        let source = try XCTUnwrap(response.mediaSources?.first)
+        let url = try XCTUnwrap(source.transcodingUrl)
+        XCTAssertTrue(url.contains("audioStreamID=442530"), url)
+        XCTAssertEqual(source.defaultAudioStreamIndex, 442_530, "the Settings-language track is what plays")
+    }
+
+    /// An explicit pick is stored with the PUT as before, and not repeated
+    /// in the stream query.
+    func testAnExplicitAudioPickIsStoredNotSentPerStream() async throws {
+        try routeMovie(decision: "decision-transcode")
+        let tracks = StreamTrackRequest(mediaSourceId: partId, audioStreamIndex: 442_530)
+        _ = try await play(try await makeClient(), tracks: tracks)
+        XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").first?.query["audioStreamID"], "442530")
+        XCTAssertNil(try decisionRequest().query["audioStreamID"])
     }
 
     /// Turning an in-stream subtitle off is a choice: Plex stores "none".

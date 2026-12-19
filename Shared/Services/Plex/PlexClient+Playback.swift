@@ -183,9 +183,9 @@ extension PlexClient {
         }
         let source = chosen.source
 
-        let (audioIndex, subtitleIndex) = try await appliedTracks(tracks, itemId: itemId, chosen: chosen)
-        let subtitle = subtitleIndex >= 0
-            ? source.mediaStreams?.first { $0.type == "Subtitle" && $0.index == subtitleIndex }
+        let applied = try await appliedTracks(tracks, itemId: itemId, chosen: chosen)
+        let subtitle = applied.subtitle >= 0
+            ? source.mediaStreams?.first { $0.type == "Subtitle" && $0.index == applied.subtitle }
             : nil
         let burn = subtitle.map(Self.burnsIn) ?? false
         let embeddedText = subtitle.map { !burn && $0.isExternal != true } ?? false
@@ -225,7 +225,9 @@ extension PlexClient {
             query.append(("maxVideoBitrate", String(cap / 1000)))
             if let resolution = Self.videoResolution(forMaxWidth: maxWidth) { query.append(("videoResolution", resolution)) }
         }
-        query.append(("subtitles", burn ? "burn" : (embeddedText ? "segmented" : "none")))
+        // The Settings-language track goes with this stream only, so the
+        // transcode plays it without storing it on the viewer's account.
+        query += applied.streamQuery + [("subtitles", burn ? "burn" : (embeddedText ? "segmented" : "none"))]
         query.append(("X-Plex-Client-Profile-Extra", Self.clientProfileExtra(segmentedSubtitles: embeddedText)))
         query += startURLIdentity(playSessionId: playSessionId)
 
@@ -246,11 +248,11 @@ extension PlexClient {
             transcodingUrl: directPlay ? nil : "\(Self.transcodePath)/start.m3u8?\(Self.encodedQuery(query))",
             mediaStreams: source.mediaStreams,
             bitrate: source.bitrate,
-            defaultAudioStreamIndex: audioIndex
+            defaultAudioStreamIndex: applied.audio
         )
         // Only a subtitle that travels in the stream (burned or segmented);
         // an external one is sideloaded and needs nothing here.
-        result.appliedSubtitleStreamIndex = (burn || embeddedText) ? subtitleIndex : StreamTrackRequest.noSubtitle
+        result.appliedSubtitleStreamIndex = (burn || embeddedText) ? applied.subtitle : StreamTrackRequest.noSubtitle
         Self.noteVideoDecision(decision, directPlay: directPlay, in: &result)
         return PlaybackInfoResponse(mediaSources: [result], playSessionId: playSessionId)
     }
@@ -259,19 +261,37 @@ extension PlexClient {
     /// store it. Then its stored audio plays and no subtitle is put in the
     /// stream (the viewer didn't ask for the stored one), and the response
     /// says so, so the player's menus show what really plays.
+    /// A Settings-language audio index is never stored (`selectTracks`): it
+    /// travels in the decision and start query instead, and is what plays
+    /// either way.
     private func appliedTracks(
         _ tracks: StreamTrackRequest?, itemId: String, chosen: ChosenSource
-    ) async throws -> (audio: Int?, subtitle: Int) {
-        let stored = (audio: chosen.source.defaultAudioStreamIndex, subtitle: StreamTrackRequest.noSubtitle)
-        guard let tracks else { return stored }
+    ) async throws -> AppliedTracks {
+        let storedAudio = chosen.source.defaultAudioStreamIndex
+        guard let tracks else { return AppliedTracks(audio: storedAudio, subtitle: StreamTrackRequest.noSubtitle) }
+        let requestAudio = tracks.audioFromPreference ? tracks.audioStreamIndex : nil
         let accepted = try await selectTracks(
             tracks, itemId: itemId, partId: chosen.source.id, currentStreams: chosen.streams
         )
-        guard accepted else { return stored }
-        // A Settings-language audio index was not stored (`selectTracks`),
-        // so the server's stored track is what plays.
-        let audio = tracks.audioFromPreference ? stored.audio : (tracks.audioStreamIndex ?? stored.audio)
-        return (audio, tracks.subtitleStreamIndex)
+        guard accepted else {
+            return AppliedTracks(
+                audio: requestAudio ?? storedAudio, subtitle: StreamTrackRequest.noSubtitle, requestAudio: requestAudio
+            )
+        }
+        return AppliedTracks(
+            audio: tracks.audioStreamIndex ?? storedAudio, subtitle: tracks.subtitleStreamIndex, requestAudio: requestAudio
+        )
+    }
+
+    private struct AppliedTracks {
+        let audio: Int?
+        let subtitle: Int
+        /// Sent with this stream only, never stored on the account.
+        var requestAudio: Int?
+
+        var streamQuery: [(String, String)] {
+            requestAudio.map { [("audioStreamID", String($0))] } ?? []
+        }
     }
 
     /// `PUT /library/parts/{id}` when the request names an audio or subtitle
