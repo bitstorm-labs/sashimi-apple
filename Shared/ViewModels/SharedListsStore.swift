@@ -41,6 +41,23 @@ final class SharedListsStore: ObservableObject {
 
     private let service: SharedListsService
     private var loadedUserId: String?
+    private var loadedServer: URL?
+    /// Bumped by each refresh; `landedGeneration` is the newest one applied.
+    /// An answer older than one already applied is dropped (WatchlistStore's
+    /// rule), so a slow refresh can't put back rows a newer one replaced.
+    private var refreshGeneration = 0
+    private var landedGeneration = 0
+
+    /// Which user on which server a refresh asked about. The same user id on
+    /// another server is another account.
+    private struct Scope: Equatable {
+        let userId: String?
+        let server: URL?
+    }
+
+    private func currentScope() async -> Scope {
+        Scope(userId: await service.client.currentUserId, server: await service.client.currentServerURL)
+    }
     /// Lists the last refresh found gone. One answer is not enough to drop a
     /// subscription (a proxy or plugin hiccup, a permission blip would lose it
     /// and its seen-state for good); the next refresh finding it gone again is.
@@ -76,8 +93,10 @@ final class SharedListsStore: ObservableObject {
     /// are pruned from the saved subscriptions once two refreshes in a row
     /// find them gone.
     func refresh() async {
-        let userId = await service.client.currentUserId
-        if userId != loadedUserId {
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        let scope = await currentScope()
+        if scope.userId != loadedUserId || scope.server != loadedServer {
             // Another user or server: nothing of the last one may show.
             subscriptions = []
             rows = [:]
@@ -85,31 +104,41 @@ final class SharedListsStore: ObservableObject {
             userNames = [:]
             hasLoaded = false
             goneOnce = []
-            loadedUserId = userId
+            loadedUserId = scope.userId
+            loadedServer = scope.server
         }
         do {
             async let names = service.userNames()
             let subs = try await service.loadSubscriptions()
-            subscriptions = subs
             let (found, missing) = try await service.lists(ids: subs.map(\.id))
-            userNames = (try? await names) ?? userNames
-            subscribedLists = found
+            let loadedNames = try? await names
             var loaded: [String: SubscribedListRow] = [:]
             var gone = missing
+            var contentsById: [String: ListContents] = [:]
             for list in found {
                 do {
-                    let contents = try await service.contents(of: list.id)
-                    let seen = subs.first { $0.id == list.id }?.seen ?? []
-                    loaded[list.id] = row(list, contents: contents, seen: seen)
+                    contentsById[list.id] = try await service.contents(of: list.id)
                 } catch where SharedListsService.isGone(error) {
                     gone.append(list.id)
                 } catch {
                     if let old = rows[list.id] { loaded[list.id] = old }
                 }
             }
+            // Everything above awaited: apply only for the user and server it
+            // was asked for, and only if no newer refresh already landed.
+            // Applied piecemeal, a user switch mid-refresh showed the last
+            // user's lists to the next one.
+            guard await currentScope() == scope, generation > landedGeneration else { return }
+            landedGeneration = generation
+            subscriptions = subs
+            userNames = loadedNames ?? userNames
+            for (id, contents) in contentsById {
+                guard let list = found.first(where: { $0.id == id }) else { continue }
+                loaded[id] = row(list, contents: contents, seen: subs.first { $0.id == id }?.seen ?? [])
+            }
             rows = loaded
+            subscribedLists = found.filter { !gone.contains($0.id) }
             hasLoaded = true
-            subscribedLists.removeAll { gone.contains($0.id) }
             let confirmedGone = gone.filter(goneOnce.contains)
             goneOnce = Set(gone)
             if !confirmedGone.isEmpty {
@@ -118,6 +147,7 @@ final class SharedListsStore: ObservableObject {
         } catch is CancellationError {
             return
         } catch {
+            // Keep what is shown: a blip is not "no lists".
             logger.error("Lists refresh failed: \(error.localizedDescription, privacy: .public)")
         }
     }

@@ -16,9 +16,18 @@ struct MediaPosterButton: View {
     let onSelect: () -> Void
 
     @FocusState private var isFocused: Bool
+    /// A mark made from this card's menu, shown until the item itself says
+    /// so. The card's item is a value its row refetches later (or never), so
+    /// the badge and the menu kept the old state after a "Marked as watched".
+    @State private var localMark: PlayedStateChange?
     @AppStorage("showQualityBadges") private var showQualityBadges = true
     @AppStorage("showReviewRatings") private var showReviewRatings = true
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
+
+    private var isPlayed: Bool {
+        if let localMark, localMark.itemId == item.id { return localMark.played }
+        return item.userData?.played == true
+    }
 
     // Card dimensions
     private var cardWidth: CGFloat { isCircular ? 200 : (isLandscape ? 320 : 220) }
@@ -114,7 +123,7 @@ struct MediaPosterButton: View {
         }
 
         // Watched status
-        if item.userData?.played == true {
+        if isPlayed {
             parts.append(String(localized: "watched"))
         }
 
@@ -189,7 +198,7 @@ struct MediaPosterButton: View {
                         }
 
                         // Watched indicator (small corner checkmark) - inside for non-circular
-                        if item.userData?.played == true {
+                        if isPlayed {
                             VStack {
                                 HStack {
                                     Spacer()
@@ -280,7 +289,7 @@ struct MediaPosterButton: View {
                                 .background(Color(red: 0.29, green: 0.55, blue: 0.73))
                                 .clipShape(Capsule())
                                 .offset(x: -4, y: 4)
-                        } else if item.userData?.played == true {
+                        } else if isPlayed {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 26))
                                 .symbolRenderingMode(.palette)
@@ -307,6 +316,8 @@ struct MediaPosterButton: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .onChange(of: isFocused) { _, focused in onFocusChange?(focused) }
+        // Fresh state from the server replaces the local mark.
+        .onChange(of: item.userData?.played) { _, _ in localMark = nil }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
         .accessibilityHint("Double-tap to view details")
@@ -318,8 +329,8 @@ struct MediaPosterButton: View {
                 }
             } label: {
                 Label(
-                    item.userData?.played == true ? "Mark as Unwatched" : "Mark as Watched",
-                    systemImage: item.userData?.played == true ? "eye.slash" : "eye"
+                    isPlayed ? "Mark as Unwatched" : "Mark as Watched",
+                    systemImage: isPlayed ? "eye.slash" : "eye"
                 )
             }
 
@@ -335,10 +346,17 @@ struct MediaPosterButton: View {
             }
         }
     }
+}
 
+// MARK: - Context menu actions
+
+extension MediaPosterButton {
+    @MainActor
     private func toggleWatched() async {
-        await Self.setPlayed(!(item.userData?.played == true), itemId: item.id,
-                                 client: SessionManager.shared.currentClient)
+        let played = !isPlayed
+        if await Self.setPlayed(played, itemId: item.id, client: SessionManager.shared.currentClient) {
+            localMark = PlayedStateChange(itemId: item.id, played: played)
+        }
     }
 
     /// Marks `itemId` watched or unwatched from the context menu. False when
@@ -354,6 +372,8 @@ struct MediaPosterButton: View {
                 try await client.markUnplayed(itemId: itemId)
                 ToastManager.shared.show(String(localized: "Marked as unwatched"), type: .success)
             }
+            // Home, the library grid and any detail page follow this.
+            PlayedStateChange(itemId: itemId, played: played).post()
             return true
         } catch {
             ToastManager.shared.show(String(localized: "Failed to update watch status"))

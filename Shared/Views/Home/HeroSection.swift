@@ -339,6 +339,10 @@ struct HeroSection: View {
         }
         .onChange(of: reduceMotion) { _, _ in restartAutoAdvance() }
         .onChange(of: voiceOverOn) { _, _ in restartAutoAdvance() }
+        // The timer's closure captured `slides` when it was scheduled: a hero
+        // that first showed one slide never rotated once a refresh added more,
+        // and a shrink kept the old count as its modulus.
+        .onChange(of: slides.count) { _, _ in restartAutoAdvance() }
     }
 
     /// LIVE, then the station the way every other channel label reads:

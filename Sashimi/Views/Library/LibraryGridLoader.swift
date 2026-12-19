@@ -67,13 +67,19 @@ final class LibraryGridLoader: ObservableObject {
         guard items.isEmpty else { return }
 
         isLoading = true
+        // Two quick Sort/Filter presses each start a first page. Only the
+        // newest may land: the older one answering last used to put the old
+        // order under the new header.
+        let generation = loadGeneration
         do {
             let response = try await page(query, limit: pageSize, startIndex: 0)
+            guard generation == loadGeneration else { return }
             items = response.items
             totalCount = response.totalRecordCount
         } catch is CancellationError {
             // Ignore
         } catch {
+            guard generation == loadGeneration else { return }
             showError(String(localized: "Failed to load library items"))
         }
         isLoading = false
@@ -95,6 +101,9 @@ final class LibraryGridLoader: ObservableObject {
         guard !isLoadingMore && hasMore else { return }
 
         isLoadingMore = true
+        // Cleared on every way out, the dropped stale page included: left set,
+        // paging and the A-Z jump stopped for good and the spinner stayed.
+        defer { isLoadingMore = false }
         let generation = loadGeneration
         do {
             let response = try await page(query, limit: pageSize, startIndex: items.count)
@@ -106,13 +115,13 @@ final class LibraryGridLoader: ObservableObject {
         } catch {
             showError(String(localized: "Failed to load more items"))
         }
-        isLoadingMore = false
     }
 
     /// Everything not yet loaded, so an A-Z jump can reach any letter.
     func loadAllRemainingItems(_ query: Query) async {
         guard !isLoadingMore && items.count < totalCount else { return }
         isLoadingMore = true
+        defer { isLoadingMore = false } // see loadMoreItems
         let generation = loadGeneration
         do {
             let response = try await page(query, limit: totalCount - items.count, startIndex: items.count)
@@ -122,7 +131,6 @@ final class LibraryGridLoader: ObservableObject {
         } catch {
             // Silent fail — alphabet jump is best-effort
         }
-        isLoadingMore = false
     }
 
     /// Refresh the single item the user just came back from.

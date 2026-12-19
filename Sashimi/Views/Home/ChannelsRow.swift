@@ -7,6 +7,8 @@ import SwiftUI
 /// spacing is the one deliberate departure; see the comment on it below.
 struct ChannelsRow: View {
     let cards: [ChannelCard]
+    /// The channel a tune is under way for: its card shows a spinner.
+    var tuningChannelID: String?
     let onTune: (ChannelCard) -> Void
 
     var body: some View {
@@ -24,7 +26,7 @@ struct ChannelsRow: View {
                 // the background shows through between them.
                 LazyHStack(spacing: 64) {
                     ForEach(cards) { card in
-                        ChannelCard_View(card: card) { onTune(card) }
+                        ChannelCard_View(card: card, isTuning: card.channel.id == tuningChannelID) { onTune(card) }
                             .frame(width: 440)
                     }
                 }

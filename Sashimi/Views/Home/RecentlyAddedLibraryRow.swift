@@ -3,6 +3,10 @@ import SwiftUI
 // MARK: - Recently Added Library Row
 struct RecentlyAddedLibraryRow: View {
     let library: JellyfinLibrary
+    /// Home's `contentRevision`. The row loads its own items, so it reloads
+    /// when Home does (back from the player, the timer, a watched mark);
+    /// it used to load once and keep stale "N new" badges and checkmarks.
+    var refreshToken = 0
     let onSelect: (BaseItemDto) -> Void
     @State private var items: [BaseItemDto] = []
     @State private var episodeCounts: [String: Int] = [:]  // seriesId -> count of new episodes
@@ -90,7 +94,7 @@ struct RecentlyAddedLibraryRow: View {
                 }
             }
         }
-        .task {
+        .task(id: refreshToken) {
             await loadItems()
         }
     }
@@ -206,10 +210,21 @@ enum RecentlyAddedCounts {
             return nil
         })
 
-        // Fetch each series' unplayed count CONCURRENTLY. Serially this was up
-        // to 20 round-trips per Recently-Added row, per TV library, purely to
-        // decorate a badge -- and it re-ran on every return to Home, delaying
-        // the images the user is actually looking at.
+        guard !seriesIds.isEmpty else { return [:] }
+
+        // Jellyfin answers every series in one request. One getItem per series
+        // was up to 20 requests per TV library each time the row loaded, and
+        // the row now reloads with every Home refresh.
+        if let jellyfin = client as? JellyfinClient {
+            guard let series = try? await jellyfin.getItemsWithUserData(itemIds: seriesIds.sorted()) else { return [:] }
+            var counts: [String: Int] = [:]
+            for show in series {
+                if let unplayed = show.userData?.unplayedItemCount, unplayed > 0 { counts[show.id] = unplayed }
+            }
+            return counts
+        }
+
+        // Other servers have no batch call: fetch each series CONCURRENTLY.
         return await withTaskGroup(of: (String, Int)?.self) { group in
             for seriesId in seriesIds {
                 group.addTask {

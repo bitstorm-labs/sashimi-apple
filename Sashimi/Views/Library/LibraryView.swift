@@ -370,6 +370,12 @@ struct LibraryDetailView: View {
                 Task { await grid.refreshItem(id: dismissed.id) }
             }
         }
+        // A watched mark from a poster's menu: the card shows it at once, but
+        // a cell the grid rebuilds starts from the item it holds, so fetch it.
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { note in
+            guard let change = PlayedStateChange.from(note) else { return }
+            Task { await grid.refreshItem(id: change.itemId) }
+        }
     }
 
     /// Hover (focus moving through the A-Z bar): best-effort scroll for a
