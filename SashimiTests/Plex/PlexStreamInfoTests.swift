@@ -34,9 +34,14 @@ final class PlexStreamInfoTests: XCTestCase {
     }
 
     private func makeClient() async throws -> PlexClient {
+        // A measured fast link, so Auto's cap never stands between the
+        // fixture's source and direct play.
+        let baseURL = try XCTUnwrap(URL(string: base))
+        let fastLink = BandwidthMeasurementStore(defaults: defaults)
+        fastLink.record(bitsPerSecond: 500_000_000, for: baseURL)
         let client = PlexClient(
-            serverID: "server-1", baseURL: try XCTUnwrap(URL(string: base)), token: "server-token",
-            accountUUID: "account-uuid", machineIdentifier: "machine-1", defaults: defaults
+            serverID: "server-1", baseURL: baseURL, token: "server-token",
+            accountUUID: "account-uuid", machineIdentifier: "machine-1", defaults: defaults, bandwidthStore: fastLink
         )
         #if DEBUG
         await client.setProgressJournal(PlexProgressJournal(directory: journalDirectory))
