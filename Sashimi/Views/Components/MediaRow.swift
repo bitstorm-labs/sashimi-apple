@@ -323,8 +323,8 @@ struct MediaPosterButton: View {
                 )
             }
 
-            // Refresh metadata (Jellyfin only; Plex has none)
-            if SessionManager.shared.activeCapabilities.refreshMetadata {
+            // Refresh metadata: administrators of a Jellyfin server only
+            if SessionManager.shared.itemServerActions(for: item, serverID: nil).refreshMetadata {
                 Button {
                     Task {
                         await refreshMetadata()

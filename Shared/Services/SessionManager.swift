@@ -1317,6 +1317,17 @@ extension SessionManager {
     /// What a screen showing `serverID`'s items may offer: the active
     /// server's capabilities for nil or the active server, otherwise those of
     /// that saved server's kind.
+    /// Refresh Metadata / Delete on a title page for `serverID` (nil: the
+    /// active server). See `ItemServerActions`.
+    func itemServerActions(for item: BaseItemDto, serverID: String?) -> ItemServerActions {
+        ItemServerActions.resolve(
+            for: item,
+            capabilities: capabilities(forServerID: serverID),
+            isAdministrator: isAdministrator,
+            onActiveServer: serverID == nil || serverID == activeServerId
+        )
+    }
+
     func capabilities(forServerID serverID: String?) -> ServerCapabilities {
         guard let serverID, serverID != activeServerId,
               let server = servers.first(where: { $0.id == serverID }) else { return activeCapabilities }

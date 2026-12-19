@@ -63,10 +63,12 @@ final class TVSeamAuditTests: XCTestCase {
     /// a promise. Files are the screens or services that keep the allowlisted
     /// use from running on Plex.
     static let gates: [String: [String]] = [
-        "deleteItem": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift", "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift"],
+        // Delete and Refresh Metadata go through the one shared rule
+        // (`ItemServerActions`, which also needs admin / CanDelete); the
+        // screens that offer them must use it (`testServerActionsUseTheSharedRule`).
+        "deleteItem": ["Shared/Services/MediaServer/ServerCapabilities.swift"],
         "favorites": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift", "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift"],
-        "refreshMetadata": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift",
-                            "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift", "Sashimi/Views/Components/MediaRow.swift"],
+        "refreshMetadata": ["Shared/Services/MediaServer/ServerCapabilities.swift"],
         // PersonDetailView opens only from the cast row.
         "personFilmography": ["Sashimi/Views/Detail/MediaDetailView+Cast.swift"],
         // SashimiTV: the rail entry (guide), the Home row's model, reminders,
@@ -117,6 +119,22 @@ final class TVSeamAuditTests: XCTestCase {
                     .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
                     .joined(separator: "\n")
                 XCTAssertNotNil(check.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), "\(file) does not check capabilities.\(flag)")
+            }
+        }
+    }
+
+    /// The screens behind the Delete / Refresh Metadata allowlist entries
+    /// gate them with `ItemServerActions` (which checks the capability).
+    func testServerActionsUseTheSharedRule() throws {
+        let uses: [String: [String]] = [
+            "Sashimi/Views/Detail/MediaDetailView+Actions.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
+            "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
+            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: nil).refreshMetadata"]
+        ]
+        for (file, checks) in uses {
+            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(file), encoding: .utf8)
+            for check in checks {
+                XCTAssertTrue(text.contains(check), "\(file) does not gate with \(check)")
             }
         }
     }

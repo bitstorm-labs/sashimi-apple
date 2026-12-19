@@ -144,6 +144,10 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     /// Jellyfin returns it when the query asks for the Trickplay field;
     /// Plex items never carry it.
     var trickplay: [String: [String: TrickplayInfo]]?
+    /// Whether this user may delete the item: the server's own answer, when
+    /// the query asks for the CanDelete field. Gates More › Delete
+    /// (`ItemServerActions`).
+    var canDelete: Bool?
 
     /// Resolution chip for cover art: "4K", "HD", or "SD". Nil when the item
     /// has no video stream (series/season) or dimensions are unknown.
@@ -198,6 +202,7 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case seriesPrimaryImageTag = "SeriesPrimaryImageTag", seriesThumbImageTag = "SeriesThumbImageTag"
         case playlistItemId = "PlaylistItemId"
         case providerIds = "ProviderIds", sortName = "SortName", trickplay = "Trickplay"
+        case canDelete = "CanDelete"
     }
 
     func hash(into hasher: inout Hasher) {
