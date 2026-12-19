@@ -121,6 +121,7 @@ final class PlaybackReportStore {
             reports.append(stored)
         }
         markSupersededStops(by: stored)
+        dropProgressEnded(by: stored)
         reports.sort { $0.createdAt < $1.createdAt }
         persist()
         return stored
@@ -138,11 +139,16 @@ final class PlaybackReportStore {
         }
     }
 
-    func update(_ report: PendingPlaybackReport) {
-        guard let index = reports.firstIndex(where: { $0.id == report.id }) else { return }
-        reports[index] = report
-        reports.sort { $0.createdAt < $1.createdAt }
-        persist()
+    /// A stop or completion ends the item's play: start and progress samples
+    /// queued before it (sends that failed on a flaky link) are dropped. A
+    /// flush replaying them after the stop would show the title playing again
+    /// and overwrite the resume point with an older position.
+    private func dropProgressEnded(by report: PendingPlaybackReport) {
+        guard report.kind == .stopped || report.kind == .completion else { return }
+        reports.removeAll { queued in
+            (queued.kind == .start || queued.kind == .progress) && queued.serverID == report.serverID
+                && queued.itemID == report.itemID && queued.createdAt <= report.createdAt
+        }
     }
 
     func remove(id: UUID) {

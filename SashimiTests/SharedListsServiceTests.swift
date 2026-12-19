@@ -88,6 +88,10 @@ final class SharedListsServiceTests: XCTestCase {
 
         XCTAssertNil(store.rows["gone"])
         XCTAssertNotNil(store.rows["kept"])
+        XCTAssertTrue(JellyfinRouteStub.requests("POST", "/DisplayPreferences/sashimi-lists").isEmpty,
+                      "one answer is not enough to drop a subscription")
+
+        await store.refresh()
         XCTAssertEqual(try postedSubscriptions(), [ListSubscription(id: "kept", seen: ["m1"])])
         XCTAssertEqual(store.subscriptions.map(\.id), ["kept"])
     }
@@ -99,9 +103,30 @@ final class SharedListsServiceTests: XCTestCase {
 
         let store = SharedListsStore(service: try service())
         await store.refresh()
-
         XCTAssertTrue(store.rows.isEmpty)
+        XCTAssertTrue(JellyfinRouteStub.requests("POST", "/DisplayPreferences/sashimi-lists").isEmpty)
+
+        await store.refresh()
         XCTAssertEqual(try postedSubscriptions(), [])
+    }
+
+    /// A list that answers 404 once (a proxy or plugin hiccup) and is back on
+    /// the next refresh keeps its subscription and what was seen.
+    func testAOneOff404KeepsTheSubscription() async throws {
+        JellyfinRouteStub.routes["GET /DisplayPreferences/sashimi-lists"] = (200, preferences(#"[{"id":"L","seen":["m1"]}]"#))
+        JellyfinRouteStub.routes["GET /Users/\(user)/Items"] = (200, items([playlist("L")]))
+        JellyfinRouteStub.routes["GET /Playlists/L"] = (200, #"{"OpenAccess":true,"Shares":[]}"#)
+        JellyfinRouteStub.sequences["GET /Playlists/L/Items"] = [(404, ""), (200, items([movie("m1")]))]
+        JellyfinRouteStub.routes["POST /DisplayPreferences/sashimi-lists"] = (204, "")
+
+        let store = SharedListsStore(service: try service())
+        await store.refresh()
+        XCTAssertNil(store.rows["L"])
+        await store.refresh()
+
+        XCTAssertTrue(JellyfinRouteStub.requests("POST", "/DisplayPreferences/sashimi-lists").isEmpty)
+        XCTAssertEqual(store.subscriptions, [ListSubscription(id: "L", seen: ["m1"])])
+        XCTAssertEqual(store.rows["L"]?.newCount, 0)
     }
 
     func testANetworkFailureNeverPrunes() async throws {

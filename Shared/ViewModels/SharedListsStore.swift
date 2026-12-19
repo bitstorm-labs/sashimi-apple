@@ -41,6 +41,10 @@ final class SharedListsStore: ObservableObject {
 
     private let service: SharedListsService
     private var loadedUserId: String?
+    /// Lists the last refresh found gone. One answer is not enough to drop a
+    /// subscription (a proxy or plugin hiccup, a permission blip would lose it
+    /// and its seen-state for good); the next refresh finding it gone again is.
+    private var goneOnce: Set<String> = []
 
     init(service: SharedListsService = SharedListsService()) {
         self.service = service
@@ -68,8 +72,9 @@ final class SharedListsStore: ObservableObject {
     }
 
     /// Reloads the subscriptions and every subscribed list. Lists the server
-    /// answers 404 for (deleted, or made private) lose their row and are
-    /// pruned from the saved subscriptions.
+    /// answers 404 for (deleted, or made private) lose their row at once and
+    /// are pruned from the saved subscriptions once two refreshes in a row
+    /// find them gone.
     func refresh() async {
         let userId = await service.client.currentUserId
         if userId != loadedUserId {
@@ -79,6 +84,7 @@ final class SharedListsStore: ObservableObject {
             subscribedLists = []
             userNames = [:]
             hasLoaded = false
+            goneOnce = []
             loadedUserId = userId
         }
         do {
@@ -103,9 +109,11 @@ final class SharedListsStore: ObservableObject {
             }
             rows = loaded
             hasLoaded = true
-            if !gone.isEmpty {
-                subscribedLists.removeAll { gone.contains($0.id) }
-                _ = await save { SharedLists.prune($0, missing: gone) }
+            subscribedLists.removeAll { gone.contains($0.id) }
+            let confirmedGone = gone.filter(goneOnce.contains)
+            goneOnce = Set(gone)
+            if !confirmedGone.isEmpty {
+                _ = await save { SharedLists.prune($0, missing: confirmedGone) }
             }
         } catch is CancellationError {
             return

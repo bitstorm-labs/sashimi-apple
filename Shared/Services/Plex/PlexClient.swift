@@ -510,9 +510,15 @@ extension PlexClient {
     // MARK: PlayerEpisodeNavigationClient
 
     func getPlayerItems(parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int) async throws -> ItemsResponse {
+        try await getPlayerItems(parentId: parentId, includeTypes: includeTypes, sortBy: sortBy, limit: limit, startIndex: 0)
+    }
+
+    func getPlayerItems(
+        parentId: String, includeTypes: [ItemType], sortBy: String, limit: Int, startIndex: Int
+    ) async throws -> ItemsResponse {
         try await getItems(
             parentId: parentId, includeTypes: includeTypes, sortBy: sortBy, sortOrder: "Ascending",
-            limit: limit, startIndex: 0, isPlayed: nil, isFavorite: nil, isResumable: nil, personId: nil
+            limit: limit, startIndex: startIndex, isPlayed: nil, isFavorite: nil, isResumable: nil, personId: nil
         )
     }
 }

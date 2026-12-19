@@ -1113,7 +1113,12 @@ final class SessionManager: ObservableObject {
         _ = ensureDefaultServer(preferFirstSavedServer: removedDefault)
 
         if activeServerId == id {
-            if let next = servers.first, let token = KeychainHelper.get(forKey: tokenKey(next.id)) {
+            // The first remaining server that can still sign in: one whose
+            // session expired (kept on purpose for re-auth) must not turn
+            // "remove this server" into a sign-out while others are usable.
+            if let (next, token) = servers.lazy
+                .compactMap({ server in KeychainHelper.get(forKey: self.tokenKey(server.id)).map { (server, $0) } })
+                .first {
                 // Client first, then the id the authenticated root is keyed
                 // on (as in switchServer, apple#422).
                 // Persist the removal before the suspension: an app that dies
