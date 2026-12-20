@@ -4,6 +4,9 @@ struct EpisodeCard: View {
     let episode: BaseItemDto
     var isCurrentEpisode: Bool = false
     var showEpisodeThumbnail: Bool = false
+    /// From the library the episode was opened from (`libraryName`), not the
+    /// file path: CLAUDE.md's YouTube rule.
+    var isYouTube: Bool = false
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -20,6 +23,24 @@ struct EpisodeCard: View {
             ids.append(seriesId)
         }
         return ids
+    }
+
+    /// Starts the current-episode pulse, or stops it when the card stops being
+    /// the current one (a visible card's `isCurrentEpisode` can flip after
+    /// playback moves on).
+    private func updatePulse() {
+        guard isCurrentEpisode else {
+            withAnimation(.easeOut(duration: 0.2)) { pulseAnimation = false }
+            return
+        }
+        // Reduce Motion: a steady outline instead of the pulse (#943).
+        if reduceMotion {
+            pulseAnimation = true
+        } else {
+            withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
+                pulseAnimation = true
+            }
+        }
     }
 
     var body: some View {
@@ -71,17 +92,8 @@ struct EpisodeCard: View {
                         .opacity(isCurrentEpisode && !isFocused ? (pulseAnimation ? 1.0 : 0.4) : 1.0)
                 )
                 .shadow(color: isFocused ? SashimiTheme.focusGlow : (isCurrentEpisode ? Color.white.opacity(pulseAnimation ? 0.6 : 0.2) : .clear), radius: 12)
-                .onAppear {
-                    guard isCurrentEpisode else { return }
-                    // Reduce Motion: a steady outline instead of the pulse (#943).
-                    if reduceMotion {
-                        pulseAnimation = true
-                    } else {
-                        withAnimation(.easeInOut(duration: 1.0).repeatForever(autoreverses: true)) {
-                            pulseAnimation = true
-                        }
-                    }
-                }
+                .onAppear { updatePulse() }
+                .onChange(of: isCurrentEpisode) { _, _ in updatePulse() }
 
                 VStack(alignment: .leading, spacing: 4) {
                     MarqueeText(
@@ -93,9 +105,11 @@ struct EpisodeCard: View {
                     .foregroundStyle(.white)
 
                     HStack(spacing: 6) {
-                        // Only show S#:E# for non-YouTube content
-                        if !(episode.path?.lowercased().contains("youtube") ?? false) {
-                            Text("S\(String(episode.parentIndexNumber ?? 1)):E\(String(episode.indexNumber ?? 0))")
+                        // Only show S#:E# for non-YouTube content, and only the
+                        // numbers the server actually has.
+                        if !isYouTube,
+                           let label = EpisodeNumberLabel.text(season: episode.parentIndexNumber, episode: episode.indexNumber) {
+                            Text(label)
                                 .font(.system(size: 20))
                                 .foregroundStyle(SashimiTheme.textTertiary)
                         }
@@ -135,5 +149,15 @@ struct EpisodeCard: View {
         }
 
         return parts.joined(separator: ", ")
+    }
+}
+
+/// "S2:E5" for an episode card. A missing number is left out rather than
+/// shown as a made-up S1 or E0.
+enum EpisodeNumberLabel {
+    static func text(season: Int?, episode: Int?) -> String? {
+        guard let episode else { return nil }
+        guard let season else { return "E\(episode)" }
+        return "S\(season):E\(episode)"
     }
 }

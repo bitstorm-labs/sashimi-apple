@@ -329,7 +329,8 @@ struct SearchView: View {
     // MARK: Search
 
     private func performSearch() async {
-        guard !searchText.trimmingCharacters(in: .whitespaces).isEmpty else {
+        let term = ActiveServerSearch.term(from: searchText)
+        guard !term.isEmpty else {
             results = []
             searchFailed = false
             seerr.clear()
@@ -339,7 +340,7 @@ struct SearchView: View {
         isSearching = true
         defer { isSearching = false }
 
-        let outcome = await ActiveServerSearch.search(query: searchText)
+        let outcome = await ActiveServerSearch.search(query: term)
         let serverResults = outcome.results
         let activeServerID = await MainActor.run { SessionManager.shared.activeServerId }
         // A search cancelled by the next keystroke must not publish its
@@ -351,12 +352,12 @@ struct SearchView: View {
             from: serverResults,
             preferredServerID: activeServerID
         )
-        historyManager.noteResults(for: searchText, hasResults: !results.isEmpty)
+        historyManager.noteResults(for: term, hasResults: !results.isEmpty)
         // After the library row is up: Seerr's row leaves out anything it
         // already shows.
-        await seerr.search(query: searchText, library: serverResults.map(\.item))
+        await seerr.search(query: term, library: serverResults.map(\.item))
         if !Task.isCancelled, seerr.isVisible {
-            historyManager.noteResults(for: searchText, hasResults: true)
+            historyManager.noteResults(for: term, hasResults: true)
         }
     }
 
@@ -422,7 +423,8 @@ private struct TVSearchKeyboard: View {
         ["M", "N", "O", "P", "Q", "R"],
         ["S", "T", "U", "V", "W", "X"],
         ["Y", "Z", "0", "1", "2", "3"],
-        ["4", "5", "6", "7", "8", "9"]
+        ["4", "5", "6", "7", "8", "9"],
+        ["'", "-", ":", ".", "&", ","]
     ]
 
     var body: some View {

@@ -579,15 +579,27 @@ extension HomeViewModel {
     func undoRemoval(_ receipt: ContinueWatchingRemovalReceipt) async {
         let client = self.client
         if removalNotice?.receipt == receipt { removalNotice = nil }
+        var restored = true
         if let entry = receipt.hiddenEntry, let scope = await ContinueWatchingHideStore.scope(for: client) {
             hideStore.remove(episodeId: entry.episodeId, scope: scope)
             if entry.isOnServer {
-                try? await client.unhideFromContinueWatching(episodeId: entry.episodeId)
+                do {
+                    try await client.unhideFromContinueWatching(episodeId: entry.episodeId)
+                } catch {
+                    logger.error("Restoring a hidden Continue Watching item failed: \(error.localizedDescription, privacy: .public)")
+                    restored = false
+                }
             }
         }
         if let ticks = receipt.plan.resumeTicks {
-            try? await client.setPlaybackPosition(itemId: receipt.item.id, ticks: ticks)
+            do {
+                try await client.setPlaybackPosition(itemId: receipt.item.id, ticks: ticks)
+            } catch {
+                logger.error("Restoring the resume position failed: \(error.localizedDescription, privacy: .public)")
+                restored = false
+            }
         }
+        if !restored { removalNotice = .undoFailed(receipt.item) }
         await reloadContinueWatching(using: client)
     }
 

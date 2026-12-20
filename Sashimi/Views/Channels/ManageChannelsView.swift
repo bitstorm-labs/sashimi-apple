@@ -120,7 +120,7 @@ struct ManageChannelsView: View {
                         .focused($focus, equals: .channel(channel.id))
                     }
 
-                    ChannelChoiceRow(logoKey: nil, title: "New Channel", systemImage: "plus") {
+                    ChannelChoiceRow(logoKey: nil, title: String(localized: "New Channel"), systemImage: "plus") {
                         screen = .newChannel
                     }
                     .focused($focus, equals: .newChannel)

@@ -69,7 +69,7 @@ extension MediaDetailView {
                             // images actually on screen.
                             LazyHStack(spacing: 30) {
                                 ForEach(episodes) { episode in
-                                    EpisodeCard(episode: episode, isCurrentEpisode: episode.id == nextEpisodeToPlay?.id, showEpisodeThumbnail: true) {
+                                    EpisodeCard(episode: episode, isCurrentEpisode: episode.id == nextEpisodeToPlay?.id, showEpisodeThumbnail: true, isYouTube: forceYouTubeStyle) {
                                         showingEpisodeDetail = episode
                                     }
                                     .id("\(episode.id)-\(refreshID)")
@@ -124,7 +124,8 @@ extension MediaDetailView {
                                 EpisodeCard(
                                     episode: episode,
                                     isCurrentEpisode: episode.id == item.id,
-                                    showEpisodeThumbnail: true
+                                    showEpisodeThumbnail: true,
+                                    isYouTube: forceYouTubeStyle
                                 ) {
                                     showingEpisodeDetail = episode
                                 }

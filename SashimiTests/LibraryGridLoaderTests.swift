@@ -82,4 +82,21 @@ final class LibraryGridLoaderTests: XCTestCase {
         XCTAssertEqual(grid.items.map(\.id), ["b", "a"], "the newer sort's answer stays")
         XCTAssertFalse(grid.isLoading)
     }
+
+    /// A failed first page is not an empty library: the view needs the flag to
+    /// offer Retry, and a successful reload must clear it.
+    func testAFailedFirstPageIsFlaggedAndRetryClearsIt() async throws {
+        let client = FakeMediaServerClient()
+        await client.configure { $0.error = FakeMediaServerClient.Failure() }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+        XCTAssertTrue(grid.loadFailed)
+        XCTAssertTrue(grid.items.isEmpty)
+
+        let page = try items(["a", "b"], total: 2)
+        await client.configure { $0.error = nil; $0.itemsResponse = page }
+        await grid.reload(byName)
+        XCTAssertFalse(grid.loadFailed)
+        XCTAssertEqual(grid.items.map(\.id), ["a", "b"])
+    }
 }

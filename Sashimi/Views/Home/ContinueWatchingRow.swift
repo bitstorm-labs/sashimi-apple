@@ -119,9 +119,10 @@ struct ContinueWatchingCard: View {
         if isYouTube {
             return item.name
         }
-        let season = item.parentIndexNumber ?? 1
-        let episode = item.indexNumber ?? 1
-        return "S\(season):E\(episode) - \(item.name)"
+        guard let label = EpisodeNumberLabel.text(season: item.parentIndexNumber, episode: item.indexNumber) else {
+            return item.name
+        }
+        return "\(label) - \(item.name)"
     }
 
     var body: some View {

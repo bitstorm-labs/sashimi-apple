@@ -252,18 +252,7 @@ struct LibraryDetailView: View {
                                 .padding(.top, 100)
                                 .transition(.opacity)
                         } else if items.isEmpty {
-                            EmptyStateView(
-                                icon: "film",
-                                title: String(localized: "No Items"),
-                                message: filterOption == .all ? String(localized: "This library is empty") : String(localized: "No items match this filter"),
-                                actionTitle: filterOption == .all ? nil : String(localized: "Clear Filter"),
-                                action: filterOption == .all ? nil : {
-                                    filterOption = .all
-                                    Task { await grid.reload(query) }
-                                }
-                            )
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 100)
+                            emptyOrFailedState
                         } else {
                             itemsLayout {
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
@@ -648,6 +637,34 @@ struct FilterMenuButton: View {
                     onSelect(option)
                 }
             }
+        }
+    }
+}
+
+extension LibraryDetailView {
+    /// A first page that failed offers Retry; only a page that came back
+    /// empty is "empty".
+    @ViewBuilder
+    fileprivate var emptyOrFailedState: some View {
+        if grid.loadFailed {
+            ErrorStateView(title: String(localized: "Couldn't Load This Library")) {
+                Task { await grid.reload(query) }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 100)
+        } else {
+            EmptyStateView(
+                icon: "film",
+                title: String(localized: "No Items"),
+                message: filterOption == .all ? String(localized: "This library is empty") : String(localized: "No items match this filter"),
+                actionTitle: filterOption == .all ? nil : String(localized: "Clear Filter"),
+                action: filterOption == .all ? nil : {
+                    filterOption = .all
+                    Task { await grid.reload(query) }
+                }
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.top, 100)
         }
     }
 }

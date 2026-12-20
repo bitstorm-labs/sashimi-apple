@@ -22,6 +22,8 @@ final class LibraryGridLoader: ObservableObject {
     @Published private(set) var isLoading = true
     @Published private(set) var isLoadingMore = false
     @Published private(set) var totalCount = 0
+    /// The first page failed; the grid shows a retry instead of "empty".
+    @Published private(set) var loadFailed = false
 
     /// Bumped whenever the sort/filter changes, so a page that was already in
     /// flight can tell it belongs to a superseded ordering.
@@ -67,6 +69,7 @@ final class LibraryGridLoader: ObservableObject {
         guard items.isEmpty else { return }
 
         isLoading = true
+        loadFailed = false
         // Two quick Sort/Filter presses each start a first page. Only the
         // newest may land: the older one answering last used to put the old
         // order under the new header.
@@ -80,6 +83,7 @@ final class LibraryGridLoader: ObservableObject {
             // Ignore
         } catch {
             guard generation == loadGeneration else { return }
+            loadFailed = true
             showError(String(localized: "Failed to load library items"))
         }
         isLoading = false
@@ -93,6 +97,7 @@ final class LibraryGridLoader: ObservableObject {
         loadGeneration &+= 1
         items = []
         totalCount = 0
+        loadFailed = false
         await loadItems(query)
     }
 

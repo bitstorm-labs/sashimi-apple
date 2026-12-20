@@ -3,8 +3,12 @@ import SwiftUI
 /// Hosts SashimiTV reminders at the app's root: ticks the clock, shows the
 /// banner when one is due, and tunes in on Play/Pause.
 private struct StationReminderHost: ViewModifier {
+    /// How long an ignored banner stays up.
+    private static let bannerSeconds: UInt64 = 45
+
     @ObservedObject private var reminders = StationReminders.shared
     @State private var tuned: TunedChannel?
+    @StateObject private var tuner = ChannelTuner()
     private let clock = Timer.publish(every: 20, on: .main, in: .common).autoconnect()
 
     /// SashimiTV reminders are for a Jellyfin server's channels: on Plex a
@@ -29,7 +33,7 @@ private struct StationReminderHost: ViewModifier {
             // until its programme ends.
             .task(id: reminders.due?.id) {
                 guard let id = reminders.due?.id else { return }
-                try? await Task.sleep(nanoseconds: 45 * NSEC_PER_SEC)
+                try? await Task.sleep(nanoseconds: Self.bannerSeconds * NSEC_PER_SEC)
                 guard !Task.isCancelled, reminders.due?.id == id else { return }
                 reminders.dismiss()
             }
@@ -37,11 +41,23 @@ private struct StationReminderHost: ViewModifier {
             .onAppear { reminders.tick() }
             .onPlayPauseCommand {
                 guard channelsAllowed, let due = reminders.due else { return }
-                reminders.dismiss()
                 Task {
-                    guard let result = await GuideViewModel().tuneIn(to: due.channelID),
-                          let item = try? await JellyfinClient.shared.getItem(itemId: result.itemID) else { return }
-                    tuned = TunedChannel(item: item, context: result.context)
+                    // The banner stays up until the channel is actually tuned,
+                    // so a failed tune can be retried with another press.
+                    let outcome = await tuner.tune(
+                        channelID: due.channelID,
+                        resolve: { await GuideViewModel().tuneIn(to: due.channelID) },
+                        item: { try await JellyfinClient.shared.getItem(itemId: $0) }
+                    )
+                    switch outcome {
+                    case .tuned(let result):
+                        reminders.dismiss()
+                        tuned = result
+                    case .offAir, .failed:
+                        ToastManager.shared.show(ChannelTuner.failureMessage(channelName: due.channelName))
+                    case .busy:
+                        break
+                    }
                 }
             }
             .fullScreenCover(item: $tuned) { tuned in
@@ -58,6 +74,14 @@ extension View {
 struct ReminderBanner: View {
     let reminder: StationReminders.Reminder
 
+    /// `String(localized:)` rather than a literal in a ternary: that infers
+    /// `String` and skips the String Catalog.
+    static func statusText(minutes: Int, channelName: String, bundle: Bundle = .main) -> String {
+        minutes > 0
+            ? String(localized: "Starts in \(minutes) min on \(channelName)", bundle: bundle)
+            : String(localized: "On now on \(channelName)", bundle: bundle)
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             let minutes = Int((reminder.startsAt.timeIntervalSince(context.date) / 60).rounded(.up))
@@ -69,9 +93,7 @@ struct ReminderBanner: View {
                     Text(reminder.title)
                         .font(.system(size: 30, weight: .bold))
                         .foregroundStyle(.white)
-                    Text(minutes > 0
-                         ? "Starts in \(minutes) min on \(reminder.channelName)"
-                         : "On now on \(reminder.channelName)")
+                    Text(Self.statusText(minutes: minutes, channelName: reminder.channelName))
                         .font(.system(size: 22))
                         .foregroundStyle(.white.opacity(0.75))
                 }
