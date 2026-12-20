@@ -200,7 +200,7 @@ struct ItemContextMenu: View {
                         KeepNextEpisodesPicker(selection: current) { request(.keepNext($0)) }
                     } label: {
                         Label(
-                            current > 0 ? "Keep Next Episodes Downloaded: \(current)" : "Keep Next Episodes Downloaded",
+                            current > 0 ? LocalizedStringKey("Keep Next Episodes Downloaded: \(current)") : LocalizedStringKey("Keep Next Episodes Downloaded"),
                             systemImage: "arrow.triangle.2.circlepath"
                         )
                     }

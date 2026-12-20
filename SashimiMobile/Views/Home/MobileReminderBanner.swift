@@ -59,7 +59,7 @@ struct MobileReminderBanner: View {
                 Image(systemName: "bell.fill").foregroundStyle(MobileColors.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reminder.title).font(.headline).foregroundStyle(.white)
-                    Text(minutes > 0 ? "Starts in \(minutes) min on \(reminder.channelName)" : "On now on \(reminder.channelName)")
+                    Text(minutes > 0 ? LocalizedStringKey("Starts in \(minutes) min on \(reminder.channelName)") : LocalizedStringKey("On now on \(reminder.channelName)"))
                         .font(.subheadline).foregroundStyle(.white.opacity(0.75))
                 }
                 Spacer(minLength: 8)

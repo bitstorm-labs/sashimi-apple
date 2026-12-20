@@ -91,7 +91,7 @@ struct MobileListDetailView: View {
         Button {
                     Task { message = await model.toggleSubscription() }
                 } label: {
-                    Label(model.isSubscribed ? "Subscribed" : "Subscribe", systemImage: model.isSubscribed ? "checkmark" : "plus")
+                    Label(model.isSubscribed ? LocalizedStringKey("Subscribed") : LocalizedStringKey("Subscribe"), systemImage: model.isSubscribed ? "checkmark" : "plus")
                 }
                 .buttonStyle(.bordered)
         Button { Task { await shuffle() } } label: { Label("Shuffle", systemImage: "shuffle") }
@@ -103,7 +103,7 @@ struct MobileListDetailView: View {
     private var editingHint: some View {
         if let editing {
             HStack {
-                Text(editing == .reorder ? "Tap a title to move it." : "Tap a title to remove it.")
+                Text(editing == .reorder ? LocalizedStringKey("Tap a title to move it.") : LocalizedStringKey("Tap a title to remove it."))
                     .font(MobileTypography.bodySmall)
                     .foregroundStyle(MobileColors.accentSecondary)
                 Spacer()
@@ -134,7 +134,7 @@ struct MobileListDetailView: View {
                     message = ok ? (model.list.isPublic ? String(localized: "Now public") : String(localized: "Now private")) : String(localized: "Couldn't change it")
                 }
             } label: {
-                Label(model.list.isPublic ? "Make Private" : "Make Public", systemImage: model.list.isPublic ? "lock" : "person.2")
+                Label(model.list.isPublic ? LocalizedStringKey("Make Private") : LocalizedStringKey("Make Public"), systemImage: model.list.isPublic ? "lock" : "person.2")
             }
             Button { editing = .reorder } label: { Label("Reorder Titles", systemImage: "arrow.up.arrow.down") }
             Button { editing = .remove } label: { Label("Remove a Title", systemImage: "minus.circle") }
@@ -149,7 +149,7 @@ struct MobileListDetailView: View {
         if model.isLoading {
             ProgressView().frame(maxWidth: .infinity, minHeight: 200)
         } else if model.contents.items.isEmpty {
-            Text(model.failed ? "Couldn't load this list." : "Nothing on this list yet.")
+            Text(model.failed ? LocalizedStringKey("Couldn't load this list.") : LocalizedStringKey("Nothing on this list yet."))
                 .font(MobileTypography.body)
                 .foregroundStyle(MobileColors.textTertiary)
         } else {

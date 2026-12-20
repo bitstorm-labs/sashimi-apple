@@ -251,7 +251,7 @@ struct MobileSeasonView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
             } else if model.episodes.isEmpty {
-                Text(model.loadFailed ? "Couldn't load this season's episodes." : "This season has no episodes.")
+                Text(model.loadFailed ? LocalizedStringKey("Couldn't load this season's episodes.") : LocalizedStringKey("This season has no episodes."))
                     .font(MobileTypography.body)
                     .foregroundStyle(MobileColors.textSecondary)
             } else if layout == .pad {

@@ -442,7 +442,7 @@ struct MobileGuideBlock: View {
                         startsAt: entry.startUtc
                     ))
                 } label: {
-                    Label(hasReminder ? "Cancel Reminder" : "Remind Me",
+                    Label(hasReminder ? LocalizedStringKey("Cancel Reminder") : LocalizedStringKey("Remind Me"),
                           systemImage: hasReminder ? "bell.slash" : "bell")
                 }
             }

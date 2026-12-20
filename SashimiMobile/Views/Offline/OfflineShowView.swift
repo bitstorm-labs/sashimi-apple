@@ -283,7 +283,7 @@ struct OfflineShowView: View {
                         Button {
                             selectedSeason = season
                         } label: {
-                            Text(season == 0 ? "Specials" : "Season \(season)")
+                            Text(season == 0 ? LocalizedStringKey("Specials") : LocalizedStringKey("Season \(season)"))
                                 .font(.system(size: 14, weight: isSelected ? .bold : .medium))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)

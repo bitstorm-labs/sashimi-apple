@@ -229,7 +229,7 @@ struct BulkDownloadDialogs: ViewModifier {
                 Button("Cancel", role: .cancel) { flow.cancel() }
             } message: {
                 if let keepNext = flow.pendingKeepNext {
-                    Text("Keep the next \(keepNext.count == 1 ? "episode" : "\(keepNext.count) episodes") downloaded")
+                    Text(KeepNextEpisodesOption.confirmationMessage(keepNext.count))
                 } else {
                     Text(BulkDownloadPlanner.qualityMessage(title: flow.batchTitle, count: flow.candidates.count))
                 }

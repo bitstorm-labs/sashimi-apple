@@ -7,6 +7,13 @@ struct MobileStationBannerView: View {
 
     private func time(_ date: Date) -> String { ClockTime.time(date) }
 
+    /// "18:00 – 19:00 · 12 min left"; the countdown drops off once the slot ends.
+    static func scheduleLine(start: String, end: String, minutesLeft: Int) -> String {
+        let range = "\(start) – \(end)"
+        guard minutesLeft > 0 else { return range }
+        return "\(range) · \(String(localized: "\(minutesLeft) min left"))"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -63,7 +70,7 @@ struct MobileStationBannerView: View {
                             }
                         }
                         .frame(height: 5)
-                        Text("\(time(start)) – \(time(end))\(left > 0 ? " · \(left) min left" : "")")
+                        Text(Self.scheduleLine(start: time(start), end: time(end), minutesLeft: left))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.8))
                             .fixedSize()

@@ -40,6 +40,18 @@ enum ClockTime {
         return formatter(pattern(style)).string(from: date)
     }
 
+    /// A time of day given as minutes after midnight (a channel daypart's
+    /// bounds), drawn like `time(_:style:)`. Values wrap, so 1440 is midnight.
+    static func time(minutesAfterMidnight minutes: Int, style: Style = preference()) -> String {
+        let wrapped = ((minutes % 1440) + 1440) % 1440
+        // A fixed mid-January day: no DST changeover can swallow the hour.
+        let parts = DateComponents(year: 2001, month: 1, day: 15, hour: wrapped / 60, minute: wrapped % 60)
+        guard let date = Calendar.current.date(from: parts) else {
+            return String(format: "%02d:%02d", wrapped / 60, wrapped % 60)
+        }
+        return time(date, style: style)
+    }
+
     /// "Sat 15:51" / "Saturday 3:51 PM" — a guide week makes a bare time ambiguous.
     static func weekdayTime(_ date: Date, wide: Bool = false, style: Style = preference()) -> String {
         guard style != .system else {

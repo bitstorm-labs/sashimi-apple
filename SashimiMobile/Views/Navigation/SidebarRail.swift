@@ -189,8 +189,8 @@ struct SidebarRail<Footer: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(isExpanded ? "Close menu" : "Open menu")
-        .help(isExpanded ? "Close menu" : "Open menu")
+        .accessibilityLabel(isExpanded ? LocalizedStringKey("Close menu") : LocalizedStringKey("Open menu"))
+        .help(isExpanded ? LocalizedStringKey("Close menu") : LocalizedStringKey("Open menu"))
     }
 
     private func row(_ item: SidebarSelection, verticalPadding: CGFloat) -> some View {
@@ -230,7 +230,7 @@ struct SidebarRail<Footer: View>: View {
         // Hover tooltip on the Mac / iPad pointer: the collapsed rail has no labels (#743).
         .help(item.helpLabel)
         .accessibilityValue(item == .downloads ? downloadActivity.accessibilityValue ?? "" : "")
-        .accessibilityHint(isAvailable ? "" : "Unavailable offline")
+        .accessibilityHint(isAvailable ? LocalizedStringKey("") : LocalizedStringKey("Unavailable offline"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         // Right-click (Mac) / long-press (iPad): drop a library or SashimiTV
         // from the menu (#753). Home and Settings stay.

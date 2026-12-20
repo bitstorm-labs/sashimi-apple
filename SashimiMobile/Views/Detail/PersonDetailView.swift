@@ -158,7 +158,7 @@ struct PersonDetailView: View {
                             .buttonStyle(.plain)
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(group.primary.item.displayTitle)
-                            .accessibilityHint(group.sources.count > 1 ? "Choose a server to open title details" : "Open title details")
+                            .accessibilityHint(group.sources.count > 1 ? LocalizedStringKey("Choose a server to open title details") : LocalizedStringKey("Open title details"))
                         }
                     }
                 }

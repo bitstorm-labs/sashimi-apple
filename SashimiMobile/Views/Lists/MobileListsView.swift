@@ -47,7 +47,7 @@ struct MobileListsView: View {
                     }
                     section(String(localized: "From others")) {
                         if model.others.isEmpty {
-                            Text(model.failed ? "Couldn't load lists." : "No one has shared a list yet.")
+                            Text(model.failed ? LocalizedStringKey("Couldn't load lists.") : LocalizedStringKey("No one has shared a list yet."))
                                 .font(MobileTypography.body)
                                 .foregroundStyle(MobileColors.textTertiary)
                         } else {

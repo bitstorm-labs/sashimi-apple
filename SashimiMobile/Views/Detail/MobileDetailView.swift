@@ -313,7 +313,7 @@ struct MobileDetailView: View {
                 Button {
                     Task { await refreshMetadata() }
                 } label: {
-                    Label(isRefreshing ? "Refreshing..." : "Refresh Metadata", systemImage: "arrow.clockwise")
+                    Label(isRefreshing ? LocalizedStringKey("Refreshing...") : LocalizedStringKey("Refresh Metadata"), systemImage: "arrow.clockwise")
                 }
                 .disabled(isRefreshing)
             }
@@ -636,7 +636,7 @@ struct MobileDetailView: View {
                         overviewExpanded.toggle()
                     }
                 } label: {
-                    Text(overviewExpanded ? "Show Less" : "Show More")
+                    Text(overviewExpanded ? LocalizedStringKey("Show Less") : LocalizedStringKey("Show More"))
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.link)
                 }
@@ -1013,7 +1013,7 @@ struct MobileDetailView: View {
         }
         .buttonStyle(.bordered)
         .tint(.white)
-        .accessibilityLabel(isWatched ? "Watched" : "Mark Watched")
+        .accessibilityLabel(isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
     }
 
     // MARK: - Seasons Section
@@ -1065,7 +1065,7 @@ struct MobileDetailView: View {
                     .frame(height: 150)
             } else if !episodes.isEmpty {
                 VStack(alignment: .leading, spacing: MobileSpacing.sm) {
-                    Text(isEpisode ? "More Episodes" : "Episodes")
+                    Text(isEpisode ? LocalizedStringKey("More Episodes") : LocalizedStringKey("Episodes"))
                         .font(MobileTypography.headline)
                         .foregroundStyle(MobileColors.textPrimary)
                         .padding(.horizontal, MobileSpacing.md)

@@ -132,7 +132,7 @@ struct WrappedCardView: View {
 
     private var intro: some View {
         column {
-            label("Sashimi Wrapped").wrappedEntrance(0)
+            label(String(localized: "Sashimi Wrapped")).wrappedEntrance(0)
             big(WrappedFormat.introTitle(year: wrapped.year), size: 52).wrappedEntrance(1)
             if let since = wrapped.since.flatMap({ WrappedFormat.since($0) }) {
                 line(since).wrappedEntrance(2)
