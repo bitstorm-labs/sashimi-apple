@@ -99,8 +99,9 @@ struct ContentView: View {
     @State private var deepLinkDestination: DeepLinkDestination?
     // Link received while signed out — on a cold launch, onOpenURL usually
     // fires before the async session restore completes, so the link is
-    // stashed here and replayed once authentication flips. Latest link wins.
-    @State private var pendingDeepLink: DeepLink?
+    // stashed here and replayed once authentication flips. Latest link wins,
+    // including one that resolves at once (see DeepLinkInbox).
+    @State private var deepLinkInbox = DeepLinkInbox()
     @State private var deepLinkTask: Task<Void, Never>?
     // Counts finished dismissals of the deep-link cover, so Home can take
     // focus back once the cover is fully gone (#725).
@@ -141,7 +142,7 @@ struct ContentView: View {
             } else {
                 // Signed out: a stashed link belongs to the old session, and
                 // nothing deep-linked should stay presented over the login UI.
-                pendingDeepLink = nil
+                deepLinkInbox.discard()
                 deepLinkTask?.cancel()
                 deepLinkDestination = nil
             }
@@ -159,24 +160,24 @@ struct ContentView: View {
             logger.debug("Ignoring a malformed deep link")
             return
         }
-        guard sessionManager.isAuthenticated else {
-            logger.debug("Deferring deep link until session restore completes")
-            pendingDeepLink = link
-            return
-        }
         // An open Wrapped story would block the deep-link cover: close it and
         // present from its onDismiss, once it has fully gone.
-        if WrappedStore.shared.closeStoryForNavigation() {
-            pendingDeepLink = link
-            return
+        let disposition = deepLinkInbox.receive(
+            link,
+            isAuthenticated: sessionManager.isAuthenticated,
+            closeStoryForNavigation: { WrappedStore.shared.closeStoryForNavigation() }
+        )
+        switch disposition {
+        case .stashed:
+            logger.debug("Deferring deep link until it can be opened")
+        case .resolve(let link):
+            resolveDeepLink(link)
         }
-        resolveDeepLink(link)
     }
 
     @MainActor
     private func replayPendingDeepLink() {
-        guard sessionManager.isAuthenticated, let link = pendingDeepLink else { return }
-        pendingDeepLink = nil
+        guard let link = deepLinkInbox.replay(isAuthenticated: sessionManager.isAuthenticated) else { return }
         resolveDeepLink(link)
     }
 
