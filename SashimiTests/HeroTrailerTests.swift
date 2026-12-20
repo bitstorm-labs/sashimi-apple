@@ -518,18 +518,36 @@ final class HeroTrailerPlaybackTests: XCTestCase {
         c.encodingStopper = { _ in }
         c.themeIsPlaying = { true }
         c.isEligible = { _ in true }
+        // Real AVPlayer playback on a shared CI runner can start late, so each
+        // phase waits on its own condition with a generous deadline instead of
+        // one fixed window that a slow start eats whole.
         var visibility: [Bool] = []
-        let subscription = c.$isVisible.removeDuplicates().sink { visibility.append($0) }
+        let shown = expectation(description: "the trailer became visible")
+        let ended = expectation(description: "the trailer ended and the player was released")
+        let strayShow = expectation(description: "the image was covered again after the trailer ended")
+        strayShow.isInverted = true
+        var hasBeenVisible = false
+        var hasEnded = false
+        let visibilitySub = c.$isVisible.removeDuplicates().sink { visible in
+            visibility.append(visible)
+            if visible {
+                if hasEnded { strayShow.fulfill() } else if !hasBeenVisible { hasBeenVisible = true; shown.fulfill() }
+            }
+        }
+        let playerSub = c.$player.sink { player in
+            if player == nil, hasBeenVisible, !hasEnded { hasEnded = true; ended.fulfill() }
+        }
         c.screenAppeared(owner: UUID(), item: try item(#"{"Id":"m1","Name":"M","Type":"Movie"}"#), serverID: nil)
         await c.waitForStartForTest()
         XCTAssertNotNil(c.player)
-        let deadline = Date().addingTimeInterval(8)
-        while c.player != nil, Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        // Long enough for a stray periodic callback to land after the fade.
-        try await Task.sleep(nanoseconds: 500_000_000)
-        subscription.cancel()
+        await fulfillment(of: [shown], timeout: 30)
+        XCTAssertTrue(hasBeenVisible, "phase 1: the trailer never became visible within 30 s")
+        await fulfillment(of: [ended], timeout: (trailerSeconds ?? 2) + 30)
+        XCTAssertTrue(hasEnded, "phase 2: the trailer was visible but never ended within its length plus 30 s")
+        // A stray periodic callback landing after the fade would show it again.
+        await fulfillment(of: [strayShow], timeout: 0.5)
+        visibilitySub.cancel()
+        playerSub.cancel()
         return (c, visibility)
     }
 
