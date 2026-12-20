@@ -432,8 +432,9 @@ extension HomeView {
     private func startAutoRefresh() {
         refreshTimer?.invalidate()
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
-            // Skip while something is presented over Home. The player and the
-            // detail view are fullScreenCovers, which do NOT remove the
+            // Skip while something is presented over Home (see `isCovered`:
+            // detail, players, lists, Seerr pages, the Wrapped story, deep
+            // links). The fullScreenCovers among them do NOT remove the
             // presenting view -- so .onDisappear never fires and this timer used
             // to keep running for the entire duration of a movie, firing ~25
             // requests every 30 seconds at the same server that is transcoding

@@ -839,7 +839,9 @@ final class SessionManager: ObservableObject {
         // Keep the legacy single-server keys in sync for unscoped legacy routes
         // that still read them directly. Multi-server downloads, subtitles, and
         // scoped artwork resolve their own server URL and token explicitly, so
-        // temporary server scopes deliberately do not update this mirror.
+        // beginning a temporary server scope does not touch this mirror; ending
+        // the outermost scope re-mirrors the restored server, and a Plex server
+        // never mirrors (the keys only describe a Jellyfin server).
         await clientConfigurationMutex.lock()
         await configureClient(for: server, token: token, mirrorDefaults: true)
         await clientConfigurationMutex.unlock()

@@ -263,12 +263,13 @@ enum PlaybackSelection {
     ///
     /// On a wireless link the ceiling is additionally clamped to the smooth 4K
     /// bitrate, so a heavy 4K source is *never copied* over Wi-Fi — the Roku's
-    /// behaviour, and the fix for the copy-vs-transcode coin-flip. The 8 MB
-    /// burst probe reads Wi-Fi's peak, not its sustained rate, so it routinely
-    /// reads above a 68.8 Mbps source and the server copies it; Wi-Fi then
-    /// can't hold the VBR peaks and playback stalls. Clamping the ceiling means
-    /// any source above ~24 Mbps transcodes down to a light, smooth stream the
-    /// link comfortably holds, regardless of what the noisy probe measured.
+    /// behaviour, and the fix for the copy-vs-transcode coin-flip. The
+    /// bandwidth probe (`SustainedBandwidthProbe`, up to 25 MB, timed after a
+    /// warm-up) is still a short sample of a link whose speed moves around, so
+    /// it can read above a 68.8 Mbps source and the server copies it; Wi-Fi
+    /// then can't hold the VBR peaks and playback stalls. Clamping the ceiling
+    /// means any source above ~24 Mbps transcodes down to a light, smooth
+    /// stream the link comfortably holds, regardless of what the probe measured.
     ///
     /// Once a transcode is forced, keep 4K unless the link is genuinely slow
     /// (below `keep4KMinimumBitrate`), where a 4K encode would be blocky and

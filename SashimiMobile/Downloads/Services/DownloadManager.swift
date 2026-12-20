@@ -639,8 +639,9 @@ final class DownloadManager: NSObject, ObservableObject {
         guard var job = pendingJobs[key] else { return }
         let compatible: Result<Bool, Error>
         do {
-            // Downloads stay on the AVPlayer profile until Phase 5: an MKV
-            // downloaded under a VLC profile would be one AVPlayer can't open.
+            // Downloads always use the AVPlayer profile: offline playback is
+            // AVPlayer, which can't open an MKV that a VLC profile would let
+            // the server hand over untouched.
             let client = try await client(for: job.serverID)
             let info = try await client.getPlaybackInfo(itemId: job.itemId, engine: .avFoundation)
             if let source = info.mediaSources?.first {
