@@ -41,6 +41,15 @@ enum SeerrAuthState: Equatable {
         if case .signedIn(let user) = self { return user }
         return nil
     }
+
+    /// A failed attempt leaves the old client and cookie in place, so a user
+    /// who was signed in stays signed in (and one who had expired stays expired).
+    var afterFailedSignIn: SeerrAuthState {
+        switch self {
+        case .signedIn, .expired: return self
+        default: return .notConfigured
+        }
+    }
 }
 
 /// The person's Seerr account: which server, whether they're signed in, and
@@ -48,7 +57,7 @@ enum SeerrAuthState: Equatable {
 /// (Plex or a Seerr username), so approvals and quotas work exactly as on
 /// the website. No admin API key is ever stored.
 @MainActor
-final class SeerrSession: ObservableObject {
+final class SeerrSession: ObservableObject {  // swiftlint:disable:this type_body_length
     static let shared = SeerrSession(
         defaults: .standard,
         credentials: KeychainSeerrCredentials(),
@@ -256,16 +265,16 @@ final class SeerrSession: ObservableObject {
     func signInLocal(email: String, password: String) async {
         guard let serverURL, !refusesUnconfirmedAddress() else { return }
         errorMessage = nil
-        let previous = state
+        let failureState = state.afterFailedSignIn
         state = .signingIn
         let client = SeerrClient(baseURL: serverURL, cookie: nil)
         do {
             let result = try await client.signInLocal(email: email.trimmingCharacters(in: .whitespaces), password: password)
-            guard signedIn(result.user, cookie: result.cookie, client: client, boundTo: serverURL) else { return }
+            guard signedIn(result.user, cookie: result.cookie, client: client, boundTo: serverURL, failureState: failureState) else { return }
             setSignedInWithPlex(false)
             await refreshPublicSettings()
         } catch {
-            state = previous == .expired ? .expired : .notConfigured
+            state = failureState
             errorMessage = error.localizedDescription
         }
     }
@@ -335,9 +344,8 @@ final class SeerrSession: ObservableObject {
               let plexAccount, let token = plexAccount.token() else { return false }
         errorMessage = nil
         await exchangePlexToken(token)
-        if isActive { return true }
-        // Seerr refused it. If plex.tv refuses it too, the account token was
-        // revoked: drop the error and let the code sign in afresh.
+        if isActive, errorMessage == nil { return true }
+        // Seerr refused it. If plex.tv refuses it too, the token was revoked.
         guard await plexAccount.revalidate() == .rejected else { return true }
         errorMessage = nil
         return false
@@ -352,11 +360,12 @@ final class SeerrSession: ObservableObject {
             state = .notConfigured
             return
         }
+        let failureState = state.afterFailedSignIn
         state = .signingIn
         let client = SeerrClient(baseURL: serverURL, cookie: nil)
         do {
             let result = try await client.signInWithPlex(authToken: token)
-            guard signedIn(result.user, cookie: result.cookie, client: client, boundTo: serverURL) else { return }
+            guard signedIn(result.user, cookie: result.cookie, client: client, boundTo: serverURL, failureState: failureState) else { return }
             setSignedInWithPlex(true)
             await refreshPublicSettings()
             if let observer = plexTokenObserver {
@@ -368,7 +377,7 @@ final class SeerrSession: ObservableObject {
                 #endif
             }
         } catch {
-            state = .notConfigured
+            state = failureState
             errorMessage = (error as? SeerrError) == .invalidCredentials
                 ? String(localized: "That Plex account doesn't have access to \(applicationTitle).")
                 : error.localizedDescription
@@ -413,7 +422,7 @@ final class SeerrSession: ObservableObject {
     /// server sets a new one); a session for the old address is then dropped,
     /// never saved or shown as the new server's.
     @discardableResult
-    private func signedIn(_ user: SeerrUser, cookie: String, client: SeerrClient, boundTo address: URL) -> Bool {
+    private func signedIn(_ user: SeerrUser, cookie: String, client: SeerrClient, boundTo address: URL, failureState: SeerrAuthState = .notConfigured) -> Bool {
         guard serverURL == address else {
             logger.warning("Dropped a Seerr sign-in: the request server changed while it was in flight")
             return false
@@ -422,7 +431,7 @@ final class SeerrSession: ObservableObject {
         // next launch: fail the sign-in instead, as the Jellyfin path does.
         guard credentials.setCookie(cookie, forKey: Self.cookieKey(for: address)) else {
             logger.error("Seerr sign-in not kept: the session couldn't be stored")
-            state = .notConfigured
+            state = failureState
             errorMessage = SessionError.credentialStorageFailed.localizedDescription
             return false
         }

@@ -115,12 +115,14 @@ final class SharedListsStore: ObservableObject {
             var loaded: [String: SubscribedListRow] = [:]
             var gone = missing
             var contentsById: [String: ListContents] = [:]
+            let outcomes = await contentsOutcomes(of: found)
             for list in found {
-                do {
-                    contentsById[list.id] = try await service.contents(of: list.id)
-                } catch where SharedListsService.isGone(error) {
+                switch outcomes[list.id] {
+                case .success(let contents):
+                    contentsById[list.id] = contents
+                case .failure(let error) where SharedListsService.isGone(error):
                     gone.append(list.id)
-                } catch {
+                default:
                     if let old = rows[list.id] { loaded[list.id] = old }
                 }
             }
@@ -149,6 +151,26 @@ final class SharedListsStore: ObservableObject {
         } catch {
             // Keep what is shown: a blip is not "no lists".
             logger.error("Lists refresh failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// Every list's contents, fetched at once (each is a request, and the
+    /// refresh runs whenever the rows go stale).
+    private func contentsOutcomes(of lists: [SharedList]) async -> [String: Result<ListContents, Error>] {
+        let service = service
+        return await withTaskGroup(of: (String, Result<ListContents, Error>).self) { group in
+            for list in lists {
+                group.addTask {
+                    do {
+                        return (list.id, .success(try await service.contents(of: list.id)))
+                    } catch {
+                        return (list.id, .failure(error))
+                    }
+                }
+            }
+            var all: [String: Result<ListContents, Error>] = [:]
+            for await (id, outcome) in group { all[id] = outcome }
+            return all
         }
     }
 

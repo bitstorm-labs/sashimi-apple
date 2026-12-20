@@ -75,6 +75,15 @@ final class WatchlistV2Tests: XCTestCase {
         XCTAssertNil(response.notOnServer[1].posterURL)
     }
 
+    func testASearchHitOfAnUnknownKindIsSkippedNotFatal() throws {
+        let json = """
+        {"query":"x","onServer":[{"type":"Podcast","title":"Odd"},{"type":"Movie","title":"Dune"}],"notOnServer":null}
+        """
+        let response = try WatchlistJSON.decoder().decode(WatchlistSearchResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(response.onServer.map(\.title), ["Dune"])
+        XCTAssertTrue(response.notOnServer.isEmpty)
+    }
+
     /// A movie and a show can share a TMDB number: they are different hits.
     func testAHitsIdIncludesItsKind() {
         let movie = WatchlistSearchHit(kind: .movie, title: "A", ids: WatchlistIds(tmdb: "1"))
@@ -269,6 +278,29 @@ final class WatchlistV2Tests: XCTestCase {
                            body: "{\"id\":1233413,\"title\":\"Sinners\",\"mediaInfo\":{\"status\":2}}")
         await model.loadRequestState()
         XCTAssertEqual(model.requestButton, .status("Requested · waiting for approval"))
+    }
+
+    /// A sign-in attempt that changes no client (a failed one while signed
+    /// in) must not look the title up again, nor flicker to loading.
+    func testASessionChangeThatKeepsTheClientDoesNotLookTheTitleUpAgain() async throws {
+        let seerr = signedOutSeerr()
+        _ = seerr.setServerAddress(SeerrFixtures.server.absoluteString)
+        SeerrStubServer.on("POST", "/api/v1/auth/local", body: SeerrFixtures.user(id: 7),
+                           headers: ["Set-Cookie": SeerrFixtures.setCookie])
+        await seerr.signInLocal(email: "test@example.com", password: "pw")
+        SeerrStubServer.on("GET", "/api/v1/movie/1233413", body: "{\"id\":1233413,\"title\":\"Sinners\"}")
+        let model = WatchlistTitleModel(seed: seed(), service: try service(), store: WatchlistStore(service: try service()),
+                                        seerr: seerr)
+        await model.load()
+        XCTAssertEqual(SeerrStubServer.requests("GET", "/api/v1/movie/1233413").count, 1)
+
+        SeerrStubServer.reset()
+        SeerrStubServer.on("POST", "/api/v1/auth/local", status: 403, body: "{\"message\":\"Access denied.\"}")
+        await seerr.signInLocal(email: "test@example.com", password: "typo")
+        try await Task.sleep(for: .milliseconds(300))
+
+        XCTAssertTrue(SeerrStubServer.requests("GET", "/api/v1/movie/1233413").isEmpty)
+        XCTAssertEqual(model.requestButton, .request)
     }
 
     // MARK: The Watchlist page with the plugin's v2

@@ -129,6 +129,24 @@ final class SeerrSessionTests: XCTestCase {
         XCTAssertTrue(credentials.values.isEmpty)
     }
 
+    /// The old client and cookie survive a failed attempt, so the state must
+    /// too: the Requests UI would vanish while the session persisted.
+    func testAFailedSignInKeepsASignedInUserSignedIn() async {
+        SeerrStubServer.on("POST", "/api/v1/auth/local", body: SeerrFixtures.user(id: 3, name: "guest"), headers: ["Set-Cookie": SeerrFixtures.setCookie])
+        let session = session()
+        await session.signInLocal(email: "guest@example.com", password: "pw")
+        let signedIn = session.state
+        SeerrStubServer.reset()
+        SeerrStubServer.on("POST", "/api/v1/auth/local", status: 403, body: "{\"message\":\"Access denied.\"}")
+
+        await session.signInLocal(email: "guest@example.com", password: "typo")
+
+        XCTAssertEqual(session.state, signedIn)
+        XCTAssertNotNil(session.client)
+        XCTAssertNotNil(session.errorMessage)
+        XCTAssertEqual(credentials.cookie(forKey: cookieKey), SeerrFixtures.sessionCookie)
+    }
+
     func testPlexSignInShowsTheCodeThenSignsInOnceLinked() async throws {
         SeerrStubServer.on("POST", "/api/v2/pins", status: 201, body: "{\"id\":42,\"code\":\"K7QF\"}")
         SeerrStubServer.on("GET", "/api/v2/pins/42", body: "{\"id\":42,\"code\":\"K7QF\",\"authToken\":null}")
