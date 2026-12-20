@@ -3,7 +3,7 @@ import PackageDescription
 
 // Dependency manifest only, not a buildable package. The apps are built by
 // Xcode from project.yml (XcodeGen): that file attaches Nuke/NukeUI to
-// SashimiMobile and the Shared/tvOS code uses MPVKit, so SwiftPM has no
+// both the tvOS app and SashimiMobile, and MPVKit to the tvOS app, so SwiftPM has no
 // targets to compile here and `swift build` is not a build check.
 //
 // It exists so Dependabot has a manifest to bump and Package.resolved to
