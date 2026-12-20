@@ -2225,6 +2225,17 @@ actor JellyfinClient {
         var request = URLRequest(url: multivariantURL)
         request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.apple.mpegurl, application/x-mpegURL", forHTTPHeaderField: "Accept")
+        // A closed client's session may already be invalidated, and creating
+        // a task on it raises an ObjC exception no catch can stop. A player
+        // keeps its scoped client across a token change, so a quality, audio
+        // or subtitle switch can land here after close: no URL (the caller
+        // reports "no stream") rather than a crash. Bracketed like every other
+        // session use so close() waits for this fetch to finish.
+        guard (try? beginRequest()) != nil else {
+            logger.warning("master playlist requested on a closed client")
+            return nil
+        }
+        defer { endRequest() }
         do {
             let (data, response) = try await urlSession.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
@@ -2632,8 +2643,13 @@ actor JellyfinClient {
         return request
     }
 
-    func makeRemoteControlSocket(_ request: URLRequest) -> URLSessionWebSocketTask {
-        socketSession.webSocketTask(with: request)
+    /// Nil once the client is closed: its socket session may already be
+    /// invalidated, and creating a task on it raises an uncatchable ObjC
+    /// exception. A socket opened before close() is cancelled by the
+    /// invalidation, which the remote-control session treats as a drop.
+    func makeRemoteControlSocket(_ request: URLRequest) -> URLSessionWebSocketTask? {
+        guard !isClosed else { return nil }
+        return socketSession.webSocketTask(with: request)
     }
 
     func getSeasons(seriesId: String) async throws -> [BaseItemDto] {

@@ -69,6 +69,54 @@ final class NetworkingAuditFixTests: XCTestCase {
         XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty)
     }
 
+    /// A player keeps its scoped client across a token change, so a quality,
+    /// audio or subtitle switch can resolve a stream on a closed client. Its
+    /// session may be invalidated, where creating a task raises an ObjC
+    /// exception that would take the app (and this test run) down.
+    func testAClosedClientResolvesNoHLSStreamAndSendsNothing() async throws {
+        let host = uniqueHost()
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(host)")), accessToken: "t", userId: "u")
+        JellyfinRouteStub.routes["GET /videos/i/master.m3u8"] = (200, "#EXTM3U\n")
+        await client.close()
+        await waitUntilClosed(client)
+
+        let resolution = await client.resolveHLSStreamURL(transcodingPath: "/videos/i/master.m3u8?MediaSourceId=m")
+
+        XCTAssertNil(resolution, "no stream from a closed client")
+        XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty)
+    }
+
+    func testAnOpenClientStillResolvesItsHLSStream() async throws {
+        let host = uniqueHost()
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(host)")), accessToken: "t", userId: "u")
+
+        let resolution = await client.resolveHLSStreamURL(transcodingPath: "/videos/i/master.m3u8?MediaSourceId=m")
+
+        XCTAssertEqual(resolution?.url.lastPathComponent, "master.m3u8", "falls back to the master URL")
+        await client.close()
+    }
+
+    func testAClosedClientOpensNoRemoteControlSocket() async throws {
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(uniqueHost())")), accessToken: "t", userId: "u")
+        let request = try XCTUnwrap(await client.remoteControlSocketRequest())
+        await client.close()
+        await waitUntilClosed(client)
+
+        let socket = await client.makeRemoteControlSocket(request)
+
+        XCTAssertNil(socket, "no task on an invalidated session")
+    }
+
+    func testAnOpenClientStillOpensItsRemoteControlSocket() async throws {
+        let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(uniqueHost())")), accessToken: "t", userId: "u")
+        let request = try XCTUnwrap(await client.remoteControlSocketRequest())
+
+        let socket = try XCTUnwrap(await client.makeRemoteControlSocket(request))
+
+        socket.cancel()
+        await client.close()
+    }
+
     /// The client `ScopedJellyfinClients` hands out is shared by every
     /// caller of its server, so it must never be repointed.
     func testASharedScopedClientIsNeverRepointed() async throws {
