@@ -75,12 +75,14 @@ enum ServerMediaResultGrouping {
     /// excluded so copies of the same title can be grouped while their source
     /// records remain intact.
     static func titleKey(for item: BaseItemDto) -> String {
-        let title = item.name
-            .folding(
-                options: [.diacriticInsensitive, .caseInsensitive],
-                locale: Locale(identifier: "en_US_POSIX")
-            )
-            .filter { $0.isLetter || $0.isNumber }
+        let folded = item.name.folding(
+            options: [.diacriticInsensitive, .caseInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        let letters = folded.filter { $0.isLetter || $0.isNumber }
+        // A title made only of symbols would otherwise collapse to "" and
+        // merge with every other one.
+        let title = letters.isEmpty ? folded : letters
         let year = item.displayYear.map(String.init) ?? ""
         let type = item.type?.rawValue ?? "Unknown"
         return "\(type)|\(year)|\(title)"
