@@ -1,0 +1,59 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import Sashimi
+
+/// `destructiveConfirmation` presents through UIKit. The alert factory is in
+/// `DestructiveConfirmationTests`; these drive the presenter: it shows the
+/// alert over a window, and gives the binding back when there is no window
+/// to show it in (otherwise the flag stays true and the sheet never opens
+/// again).
+@MainActor
+final class DestructiveConfirmationPresenterTests: XCTestCase {
+    private final class Flag {
+        var value: Bool
+        init(_ value: Bool) { self.value = value }
+    }
+
+    private func makeHost(_ flag: Flag) -> UIHostingController<some View> {
+        let binding = Binding(get: { flag.value }, set: { flag.value = $0 })
+        return UIHostingController(rootView: Color.clear.destructiveConfirmation(
+            "Delete?", isPresented: binding, message: "Gone for good.", confirmTitle: "Delete", onConfirm: {}
+        ))
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    func testWithNoWindowTheFlagIsHandedBack() async throws {
+        let flag = Flag(true)
+        let host = makeHost(flag)
+
+        host.loadViewIfNeeded()
+        host.view.layoutIfNeeded()
+        try await waitUntil { !flag.value }
+
+        XCTAssertFalse(flag.value, "the binding stayed true with nothing presented")
+        XCTAssertNil(host.presentedViewController)
+    }
+
+    func testOverAWindowTheAlertOpensOnCancel() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let flag = Flag(true)
+        let host = makeHost(flag)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        try await waitUntil { host.presentedViewController is UIAlertController }
+
+        let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.preferredAction?.style, .cancel)
+        XCTAssertTrue(flag.value)
+    }
+}
