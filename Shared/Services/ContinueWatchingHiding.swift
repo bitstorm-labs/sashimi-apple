@@ -142,16 +142,6 @@ final class ContinueWatchingHideStore {
     func remove(episodeId: String, scope: String) {
         replace(entries(scope: scope).filter { $0.episodeId != episodeId }, scope: scope)
     }
-
-    /// Bring a series back, returning what was removed.
-    @discardableResult
-    func removeSeries(_ seriesId: String, scope: String) -> [HiddenContinueWatchingEntry] {
-        let current = entries(scope: scope)
-        let removed = current.filter { $0.seriesId == seriesId }
-        guard !removed.isEmpty else { return [] }
-        replace(current.filter { $0.seriesId != seriesId }, scope: scope)
-        return removed
-    }
 }
 
 extension ContinueWatchingHideStore {
@@ -161,8 +151,19 @@ extension ContinueWatchingHideStore {
         guard let seriesId = item.seriesId,
               let scope = await Self.scope(for: client)
         else { return }
-        for entry in removeSeries(seriesId, scope: scope) where entry.isOnServer {
-            try? await client.unhideFromContinueWatching(episodeId: entry.episodeId)
+        // The local entry goes only once the server's hide is lifted. It used
+        // to go first, with the unhide sent `try?`: when that failed the show
+        // stayed hidden on every device with no record left to retry from
+        // (#999). Kept, the next play of the series tries again.
+        for entry in entries(scope: scope) where entry.seriesId == seriesId {
+            if entry.isOnServer {
+                do {
+                    try await client.unhideFromContinueWatching(episodeId: entry.episodeId)
+                } catch {
+                    continue
+                }
+            }
+            remove(episodeId: entry.episodeId, scope: scope)
         }
     }
 }

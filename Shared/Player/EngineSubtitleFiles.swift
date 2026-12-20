@@ -24,11 +24,7 @@ enum EngineSubtitleFiles {
         configuration.timeoutIntervalForResource = 60
         configuration.urlCache = nil
         configuration.protocolClasses = JellyfinClient.testURLProtocolClasses + (configuration.protocolClasses ?? [])
-        return URLSession(
-            configuration: configuration,
-            delegate: CredentialRedirectGuard(trust: JellyfinClient.shared.certificateDelegate),
-            delegateQueue: nil
-        )
+        return TrustedSessions.make(configuration: configuration)
     }()
 
     /// Downloads `request` to a new file under `directory`. Nil on any

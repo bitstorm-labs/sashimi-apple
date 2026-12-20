@@ -62,7 +62,8 @@ enum PlexHTTP {
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
-        return URLSession(configuration: config)
+        // A server's own certificate the person allowed works here too.
+        return TrustedSessions.make(configuration: config)
     }
 
     /// The headers every Plex request carries. The token travels in a header,

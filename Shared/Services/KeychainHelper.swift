@@ -24,7 +24,19 @@ enum KeychainHelper {
     }
 #endif
 
+    /// Writes `value`. A token change also drops the image pipeline's
+    /// cached credentials (`SashimiImagePipeline.credentialsChanged`).
     static func save(_ value: String, forKey key: String) -> Bool {
+        defer { noteChange(forKey: key) }
+        return write(value, forKey: key)
+    }
+
+    private static func noteChange(forKey key: String) {
+        guard key.hasPrefix("accessToken") else { return }
+        SashimiImagePipeline.credentialsChanged()
+    }
+
+    private static func write(_ value: String, forKey key: String) -> Bool {
         guard let data = value.data(using: .utf8) else { return false }
 
         let query: [String: Any] = [
@@ -157,6 +169,7 @@ enum KeychainHelper {
 
     @discardableResult
     static func delete(forKey key: String) -> Bool {
+        defer { noteChange(forKey: key) }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,

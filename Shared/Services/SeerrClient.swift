@@ -59,7 +59,26 @@ actor SeerrClient {
         self.session = Self.makeSession()
     }
 
+    /// One session per set of test protocol classes; the app only ever has
+    /// the empty set, so it builds exactly one. Every `SeerrClient` used to
+    /// make (and never invalidate) its own (#999). Sharing is safe: cookies
+    /// are kept off the session and sent by hand.
+    private static let sessions = OSAllocatedUnfairLock<[[ObjectIdentifier]: URLSession]>(initialState: [:])
+
+    /// The shared Seerr session (see `sessions`). The lock only guards the
+    /// dictionary; a missing session is made outside it.
     static func makeSession() -> URLSession {
+        let key = testURLProtocolClasses.map { ObjectIdentifier($0) }
+        if let session = sessions.withLock({ $0[key] }) { return session }
+        let made = newSession()
+        return sessions.withLock { cache in
+            if let session = cache[key] { return session }
+            cache[key] = made
+            return made
+        }
+    }
+
+    private static func newSession() -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 60
@@ -69,7 +88,24 @@ actor SeerrClient {
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.protocolClasses = testURLProtocolClasses + (config.protocolClasses ?? [])
-        return URLSession(configuration: config)
+        // The app's certificate policy: a self-signed Requests server the
+        // person allowed is reachable, with a message when it isn't.
+        return TrustedSessions.make(configuration: config)
+    }
+
+    /// The trust policy refusing a certificate surfaces as `.cancelled`;
+    /// it was the certificate, not someone leaving the screen.
+    private static func trustRejected(_ request: URLRequest) -> Bool {
+        guard !Task.isCancelled, let host = request.url?.host else { return false }
+        return JellyfinClient.shared.certificateDelegate.rejectedServerTrust(for: host)
+    }
+
+    /// A rejected certificate says so; anything else is "couldn't reach".
+    static func networkMessage(for error: Error, request: URLRequest) -> String {
+        if trustRejected(request) || TransportFailure.classify(error) == .certificateRejected {
+            return TransportFailure.certificateRejected.message
+        }
+        return String(localized: "Couldn't reach the request server.")
     }
 
     /// Seerr rejects loosely encoded queries (a literal space, `'`, `(`…), so
@@ -246,11 +282,11 @@ actor SeerrClient {
         let response: URLResponse
         do {
             (data, response) = try await session.data(for: request)
-        } catch let error as URLError where error.code == .cancelled {
+        } catch let error as URLError where error.code == .cancelled && !Self.trustRejected(request) {
             throw CancellationError()
         } catch {
             logger.error("Seerr \(method, privacy: .public) \(path, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-            throw SeerrError.network(String(localized: "Couldn't reach the request server."))
+            throw SeerrError.network(Self.networkMessage(for: error, request: request))
         }
         guard let http = response as? HTTPURLResponse else { throw SeerrError.decoding }
         switch http.statusCode {

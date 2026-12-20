@@ -65,7 +65,7 @@ final class PlexReportRejectionTests: XCTestCase {
     func testRetryableFailuresStayQueued() async throws {
         for error in [PlexError.httpStatus(503), .httpStatus(408), .httpStatus(429), .unauthorized, .network] {
             let store = try store()
-            store.removeAll()
+            store.removeReports(forServer: "server-1")
             _ = await PlaybackReportDelivery(store: store).sendStopped(report(.stopped), client: RejectingClient(stoppedError: error))
             XCTAssertEqual(store.reports.count, 1, "\(error) is retried")
         }

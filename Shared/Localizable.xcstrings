@@ -103,6 +103,40 @@
         }
       }
     },
+    "Can't find the server. Check the server address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server nicht gefunden. Prüfe die Serveradresse."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encuentra el servidor. Revisa la dirección del servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur introuvable. Vérifiez l’adresse du serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバが見つかりません。サーバのアドレスを確認してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servidor não encontrado. Verifique o endereço do servidor."
+          }
+        }
+      }
+    },
     "Confirm the request server before signing in." : {
       "localizations" : {
         "de" : {
@@ -133,6 +167,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Confirme o servidor de solicitações antes de entrar."
+          }
+        }
+      }
+    },
+    "Couldn't check Quick Connect: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Connect konnte nicht geprüft werden: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo comprobar Quick Connect: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier Quick Connect : %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Connectを確認できませんでした: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível verificar o Quick Connect: %@"
+          }
+        }
+      }
+    },
+    "Couldn't reach the server. Check that it's running and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server ist nicht erreichbar. Prüfe, ob er läuft, und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar con el servidor. Comprueba que esté en funcionamiento e inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre le serveur. Vérifiez qu’il est en marche et réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに接続できませんでした。サーバが動作しているか確認して、もう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível acessar o servidor. Verifique se ele está em execução e tente novamente."
           }
         }
       }
@@ -657,6 +759,74 @@
         }
       }
     },
+    "The server took too long to answer. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat zu lange nicht geantwortet. Versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor tardó demasiado en responder. Inténtalo de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a mis trop de temps à répondre. Réessayez."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバの応答に時間がかかりすぎました。もう一度お試しください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor demorou demais para responder. Tente novamente."
+          }
+        }
+      }
+    },
+    "The server's security certificate was rejected. Check the server's HTTPS certificate." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Sicherheitszertifikat des Servers wurde abgelehnt. Prüfe das HTTPS-Zertifikat des Servers."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se rechazó el certificado de seguridad del servidor. Revisa el certificado HTTPS del servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le certificat de sécurité du serveur a été refusé. Vérifiez le certificat HTTPS du serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバのセキュリティ証明書が拒否されました。サーバのHTTPS証明書を確認してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O certificado de segurança do servidor foi rejeitado. Verifique o certificado HTTPS do servidor."
+          }
+        }
+      }
+    },
     "These exceptions apply only to the current server, and only to the certificate it presents first. If the server gets a new certificate, turn the exception off and on again. Enabling them reduces security — only do so if you trust your network." : {
       "localizations" : {
         "de" : {
@@ -687,6 +857,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Estas exceções valem só para o servidor atual e só para o certificado que ele apresentar primeiro. Se o servidor receber um novo certificado, desative e reative a exceção. Ativá-las reduz a segurança: faça isso só se você confiar na sua rede."
+          }
+        }
+      }
+    },
+    "This server needs a secure (https://) address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server benötigt eine sichere Adresse (https://)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor necesita una dirección segura (https://)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur nécessite une adresse sécurisée (https://)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバには安全なアドレス（https://）が必要です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor precisa de um endereço seguro (https://)."
           }
         }
       }

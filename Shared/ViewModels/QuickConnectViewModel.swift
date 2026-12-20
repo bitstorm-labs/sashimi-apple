@@ -27,6 +27,10 @@ final class QuickConnectViewModel: ObservableObject {
     /// Whether to offer Quick Connect at all: true only when the server says
     /// it's enabled.
     @Published private(set) var isAvailable = false
+    /// Why the server couldn't be asked about Quick Connect (a rejected
+    /// certificate, an unknown host), shown where the button would be. Nil
+    /// when it answered, either way.
+    @Published private(set) var unavailableReason: String?
 
     /// Called once the session is saved, for presenters that need to dismiss.
     var onSignedIn: (() -> Void)?
@@ -62,11 +66,17 @@ final class QuickConnectViewModel: ObservableObject {
     func refreshAvailability(for serverURL: URL?) async {
         guard let serverURL else {
             isAvailable = false
+            unavailableReason = nil
             return
         }
-        let enabled = await service.isEnabled(serverURL: serverURL)
+        let availability = await service.availability(serverURL: serverURL)
         guard !Task.isCancelled else { return }
-        isAvailable = enabled
+        isAvailable = availability == .enabled
+        if case .unreachable(let message) = availability {
+            unavailableReason = String(localized: "Couldn't check Quick Connect: \(message)")
+        } else {
+            unavailableReason = nil
+        }
     }
 
     /// Starts a new request, replacing any running one.

@@ -364,13 +364,25 @@ enum PlaybackSelection {
     /// resolve anywhere but the local network. A single label must contain a
     /// letter: an all-digit or hex host ("2130706433", "0x7f000001") is a
     /// numeric address in disguise, not a LAN name (same rule as Roku).
+    ///
+    /// Also the home-network suffixes routers hand out: `.lan` (OpenWrt and
+    /// most consumer routers), `.home.arpa` (RFC 8375) and `.internal`
+    /// (reserved for private use by ICANN, 2024) (#999).
+    ///
+    /// CGNAT `100.64.0.0/10` stays remote on purpose: it is Tailscale's range
+    /// and a carrier's, and a Tailscale peer is as often across the internet
+    /// (a phone on cellular, a server at a friend's) as across the room.
+    /// Treating it as LAN would skip the remote cap on exactly those links;
+    /// a fast one still gets its full rate from the bandwidth probe.
     static func isLocalServer(_ url: URL?) -> Bool {
         guard let host = url?.host?.lowercased(), !host.isEmpty else { return false }
         if host.contains(":") { return isLocalIPv6(host) }
-        if host == "localhost" || host.hasSuffix(".local") { return true }
+        if host == "localhost" || localSuffixes.contains(where: { host.hasSuffix($0) }) { return true }
         if let octets = ipv4Octets(host) { return isPrivateIPv4(octets) }
         return !host.contains(".") && host.contains(where: \.isLetter) && !isHexNumber(host)
     }
+
+    private static let localSuffixes = [".local", ".lan", ".home.arpa", ".internal"]
 
     private static func isHexNumber(_ host: String) -> Bool {
         host.hasPrefix("0x") && host.dropFirst(2).allSatisfy(\.isHexDigit)

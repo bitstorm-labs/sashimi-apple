@@ -88,3 +88,20 @@ final class CredentialRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecke
         trust.urlSession(session, task: task, didReceive: challenge, completionHandler: completionHandler)
     }
 }
+
+/// The one way to make a URLSession outside `JellyfinClient`: the app's
+/// certificate trust policy (so a self-signed host the person allowed works
+/// there too) and `CredentialRedirectGuard`'s redirect rule. Seerr, Plex and
+/// theme-song sessions used to be bare, so a self-signed Requests server
+/// failed with no explanation and a theme quietly fell back to streaming
+/// (#999). Make each session once and keep it: a session holds its delegate
+/// until it is invalidated.
+enum TrustedSessions {
+    static func make(configuration: URLSessionConfiguration) -> URLSession {
+        URLSession(
+            configuration: configuration,
+            delegate: CredentialRedirectGuard(trust: JellyfinClient.shared.certificateDelegate),
+            delegateQueue: nil
+        )
+    }
+}

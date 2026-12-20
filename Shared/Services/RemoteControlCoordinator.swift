@@ -93,10 +93,11 @@ final class RemoteControlCoordinator {
         RemoteControlSession(
             connect: {
                 let client = JellyfinClient.shared
-                guard let request = await client.remoteControlSocketRequest() else {
+                guard let request = await client.remoteControlSocketRequest(),
+                      let task = await client.makeRemoteControlSocket(request) else {
                     throw JellyfinError.notConfigured
                 }
-                return URLSessionRemoteControlTransport(task: await client.makeRemoteControlSocket(request))
+                return URLSessionRemoteControlTransport(task: task)
             },
             registerCapabilities: {
                 do {

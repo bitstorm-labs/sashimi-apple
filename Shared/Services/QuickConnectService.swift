@@ -11,14 +11,31 @@ enum QuickConnectError: Error, Equatable {
 
 /// The server calls a Quick Connect sign-in makes, behind a seam so the
 /// polling state machine can be tested without a server.
+/// What a server said about Quick Connect (#999). A server that couldn't
+/// be asked (a rejected certificate, an unknown host) used to read as
+/// "turned off" and the button just vanished; `unreachable` carries why.
+enum QuickConnectAvailability: Equatable, Sendable {
+    case enabled
+    case disabled
+    case unreachable(message: String)
+}
+
 protocol QuickConnectService: Sendable {
     func isEnabled(serverURL: URL) async -> Bool
+    func availability(serverURL: URL) async -> QuickConnectAvailability
     func initiate(serverURL: URL) async throws -> QuickConnectResult
     /// Throws `QuickConnectError.expired` once the server has dropped the request.
     func state(serverURL: URL, secret: String) async throws -> QuickConnectResult
     /// Exchanges an approved request for a session and saves it exactly as a
     /// password sign-in would.
     func signIn(serverURL: URL, secret: String) async throws
+}
+
+extension QuickConnectService {
+    /// Services that only know yes or no (test stubs).
+    func availability(serverURL: URL) async -> QuickConnectAvailability {
+        await isEnabled(serverURL: serverURL) ? .enabled : .disabled
+    }
 }
 
 /// Talks to the real server. The code request and polling run on a client of
@@ -29,20 +46,29 @@ protocol QuickConnectService: Sendable {
 actor LiveQuickConnectService: QuickConnectService {
     static let shared = LiveQuickConnectService()
 
-    /// One client per server, reused across polls: a fresh client per poll
-    /// would build (and never invalidate) a URLSession every three seconds.
-    private var clients: [URL: JellyfinClient] = [:]
+    /// The client for the address in use, reused across polls: a fresh
+    /// client per poll would build a URLSession every three seconds. Only the
+    /// latest address keeps one. The availability check runs for each address
+    /// typed into the login form, and keeping a client per address left
+    /// their sessions behind (#999); the one replaced is closed.
+    private var current: (url: URL, client: JellyfinClient)?
 
     private func client(for serverURL: URL) async -> JellyfinClient {
-        if let client = clients[serverURL] { return client }
+        if let current, current.url == serverURL { return current.client }
         let client = JellyfinClient()
         await client.configure(serverURL: serverURL)
-        clients[serverURL] = client
+        let replaced = current?.client
+        current = (serverURL, client)
+        await replaced?.close()
         return client
     }
 
     func isEnabled(serverURL: URL) async -> Bool {
-        await client(for: serverURL).isQuickConnectEnabled()
+        await availability(serverURL: serverURL) == .enabled
+    }
+
+    func availability(serverURL: URL) async -> QuickConnectAvailability {
+        await client(for: serverURL).quickConnectAvailability()
     }
 
     func initiate(serverURL: URL) async throws -> QuickConnectResult {

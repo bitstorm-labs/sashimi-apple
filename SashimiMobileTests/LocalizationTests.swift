@@ -21,7 +21,14 @@ final class LocalizationTests: XCTestCase {
             "Movie": ["es": "Película", "de": "Film", "fr": "Film", "pt-BR": "Filme", "ja": "映画"],
             "Couldn't delete the list": ["es": "No se pudo eliminar la lista", "de": "Liste konnte nicht gelöscht werden",
                                          "fr": "Impossible de supprimer la liste", "pt-BR": "Não foi possível excluir a lista",
-                                         "ja": "リストを削除できませんでした"]
+                                         "ja": "リストを削除できませんでした"],
+            // #999: transport failures say what failed.
+            "Can't find the server. Check the server address.": [
+                "es": "No se encuentra el servidor. Revisa la dirección del servidor.",
+                "de": "Server nicht gefunden. Prüfe die Serveradresse.",
+                "fr": "Serveur introuvable. Vérifiez l’adresse du serveur.",
+                "pt-BR": "Servidor não encontrado. Verifique o endereço do servidor.",
+                "ja": "サーバが見つかりません。サーバのアドレスを確認してください。"]
         ]
         for (key, byLanguage) in expected {
             for (language, value) in byLanguage {

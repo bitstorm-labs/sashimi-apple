@@ -250,9 +250,8 @@ enum MultiServerTitleDiscoveryService {
             }
         }
         let clientFactory = suppliedClientFactory ?? { server, token in
-            let client = JellyfinClient()
-            await client.configure(serverURL: server.url, accessToken: token, userId: server.userId)
-            return client
+            // The server's one scoped client, shared (#999).
+            ScopedJellyfinClients.client(serverID: server.id, url: server.url, token: token, userId: server.userId)
         }
         let requests = try await authenticatedServerRequests(
             from: servers,

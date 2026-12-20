@@ -17,12 +17,8 @@ enum SashimiLatestAdditionsResolver {
     static func resolve() async throws -> Resolution {
         let connection = try await defaultServerConnection()
 
-        let client = JellyfinClient()
-        await client.configure(
-            serverURL: connection.url,
-            accessToken: connection.accessToken,
-            userId: connection.userID
-        )
+        let client = ScopedJellyfinClients.client(
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
 
         do {
             let items = try await client.getLatestMedia(

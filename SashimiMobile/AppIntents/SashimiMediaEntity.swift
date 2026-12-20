@@ -369,12 +369,8 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
             connection = value
         }
 
-        let client = JellyfinClient()
-        await client.configure(
-            serverURL: connection.url,
-            accessToken: connection.accessToken,
-            userId: connection.userID
-        )
+        let client = ScopedJellyfinClients.client(
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
 
         do {
             let item = try await client.getItem(itemId: identifier.itemID)

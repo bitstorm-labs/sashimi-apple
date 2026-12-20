@@ -147,7 +147,7 @@ final class PlexArtworkTests: XCTestCase {
 
     private func headers(_ urlString: String) throws -> (plex: String?, emby: String?) {
         let request = SashimiImagePipeline.request(url: try XCTUnwrap(URL(string: urlString))).urlRequest
-        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.value(forHTTPHeaderField: "X-Emby-Token"))
+        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.jellyfinImageToken)
     }
 
     private func setLegacy(url: String, token: String) {
@@ -161,11 +161,11 @@ final class PlexArtworkTests: XCTestCase {
 
         let unscoped = SashimiImagePipeline.request(url: url).urlRequest
         XCTAssertEqual(unscoped?.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
-        XCTAssertNil(unscoped?.value(forHTTPHeaderField: "X-Emby-Token"))
+        XCTAssertNil(unscoped?.jellyfinImageToken)
 
         let scoped = SashimiImagePipeline.request(url: url, serverID: "plex-art").urlRequest
         XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
-        XCTAssertNil(scoped?.value(forHTTPHeaderField: "X-Emby-Token"))
+        XCTAssertNil(scoped?.jellyfinImageToken)
     }
 
     // MARK: - Credential selection
@@ -281,7 +281,7 @@ extension PlexArtworkTests {
     private func scopedHeaders(_ urlString: String, serverID: String) throws -> (plex: String?, emby: String?) {
         let request = SashimiImagePipeline.request(
             url: try XCTUnwrap(URL(string: urlString)), serverID: serverID).urlRequest
-        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.value(forHTTPHeaderField: "X-Emby-Token"))
+        return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.jellyfinImageToken)
     }
 
     func testScopedPlexPersonThumbOnPlexCDNGetsNoToken() throws {
@@ -348,7 +348,7 @@ extension PlexArtworkTests {
 
     /// A saved list that won't decode (one entry from a newer build) can't say
     /// the id is Jellyfin: no legacy fallback, so a Plex token never goes out
-    /// as X-Emby-Token, and never to plex.tv's CDN.
+    /// as a Jellyfin credential, and never to plex.tv's CDN.
     func testScopedRequestWithAnUndecodableServerListSendsNothing() throws {
         UserDefaults.standard.set(Data("[{\"id\":\"plex-x\",\"kind\":\"futurekind\"}]".utf8), forKey: "servers")
         XCTAssertTrue(KeychainHelper.save("plex-tok", forKey: "accessToken.plex-x"))

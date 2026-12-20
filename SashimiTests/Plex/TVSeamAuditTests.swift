@@ -37,7 +37,6 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Services/WrappedPosterLoader.swift:default": "capabilities.wrapped",
         // Launch services: no Jellyfin call on a Plex-only install (Task 17,
         // testPlexOnlyLaunchMakesNoJellyfinRequests).
-        "Shared/Services/SettingsSyncService.swift:shared": "Task 17 launch gate: capabilities.settingsSync",
         "Shared/Services/RemoteControlCoordinator.swift:shared": "Task 17 launch gate: capabilities.remoteControl",
         "Shared/Services/RemoteControlCoordinator.swift:registerRemoteControlCapabilities":
             "Task 17 launch gate: capabilities.remoteControl",
@@ -56,7 +55,10 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/ViewModels/PlayerViewModel.swift:shared": "fallback only with no server id (makeMediaClient first)",
         "Shared/Services/SubtitleManager.swift:urlSession": "not Plex-reachable (session plumbing, no token)",
         "Shared/Services/SashimiImagePipeline.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)",
-        "Shared/Player/EngineSubtitleFiles.swift:certificateDelegate": "not Plex-reachable (TLS trust plumbing)"
+        // The one trust-aware session factory (#999): the certificate policy
+        // every session shares, Plex's included. It carries no server identity.
+        "Shared/Services/CredentialRedirectGuard.swift:certificateDelegate": "TLS trust plumbing (TrustedSessions)",
+        "Shared/Services/SeerrClient.swift:certificateDelegate": "TLS trust plumbing (Seerr's rejected-certificate message)"
     ]
 
     /// Where each capability tag's gate is checked: every file listed must
