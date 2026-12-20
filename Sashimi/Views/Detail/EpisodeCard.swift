@@ -4,9 +4,14 @@ struct EpisodeCard: View {
     let episode: BaseItemDto
     var isCurrentEpisode: Bool = false
     var showEpisodeThumbnail: Bool = false
-    /// From the library the episode was opened from (`libraryName`), not the
-    /// file path: CLAUDE.md's YouTube rule.
+    /// Hides S#:E#. Use `showsYouTubeStyle`: the library the card was opened
+    /// from says so only on Home and Library; a channel opened from Search,
+    /// the Watchlist, Continue Watching or a deep link is told by its path.
     var isYouTube: Bool = false
+
+    static func showsYouTubeStyle(forced: Bool, episode: BaseItemDto) -> Bool {
+        forced || PlayerInfoText.isYouTubeEpisode(episode)
+    }
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
