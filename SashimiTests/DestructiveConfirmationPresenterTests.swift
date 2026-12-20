@@ -29,16 +29,21 @@ final class DestructiveConfirmationPresenterTests: XCTestCase {
         }
     }
 
-    func testWithNoWindowTheFlagIsHandedBack() async throws {
-        let flag = Flag(true)
-        let host = makeHost(flag)
+    func testWithNoWindowTheFlagIsHandedBack() {
+        let coordinator = DestructiveConfirmationPresenter.Coordinator()
+        let alert = DestructiveConfirmationAlert.make(
+            title: "Delete?", message: "", confirmTitle: "Delete", onConfirm: {}, onCancel: {}
+        )
+        coordinator.alert = alert
+        let anchor = UIViewController()
+        anchor.loadViewIfNeeded()
+        var handedBack = false
 
-        host.loadViewIfNeeded()
-        host.view.layoutIfNeeded()
-        try await waitUntil { !flag.value }
+        DestructiveConfirmationPresenter.present(alert, on: anchor, coordinator: coordinator) { handedBack = true }
 
-        XCTAssertFalse(flag.value, "the binding stayed true with nothing presented")
-        XCTAssertNil(host.presentedViewController)
+        XCTAssertTrue(handedBack, "the binding stayed true with nothing presented")
+        XCTAssertNil(anchor.presentedViewController)
+        XCTAssertNil(coordinator.alert)
     }
 
     func testOverAWindowTheAlertOpensOnCancel() async throws {

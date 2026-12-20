@@ -34,7 +34,7 @@ extension View {
     }
 }
 
-private struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
+struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
     let title: String
     let message: String
     let confirmTitle: String
@@ -58,27 +58,39 @@ private struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
         if isPresented, coordinator.alert == nil {
             let alert = makeAlert(coordinator: coordinator)
             coordinator.alert = alert
-            present(alert, from: anchor, coordinator: coordinator, retries: 1)
+            // Deferred a turn: the anchor may not be in a window yet during
+            // the update that flips the binding.
+            DispatchQueue.main.async {
+                Self.present(alert, on: anchor, coordinator: coordinator, retries: 1) { isPresented = false }
+            }
         } else if !isPresented, let alert = coordinator.alert {
             coordinator.alert = nil
             alert.dismiss(animated: true)
         }
     }
 
-    /// Deferred a turn: the anchor may not be in a window yet during the
-    /// update that flips the binding. A second turn is allowed before giving
-    /// up, so a slow first layout does not make the action do nothing.
-    private func present(_ alert: UIAlertController, from anchor: UIViewController, coordinator: Coordinator, retries: Int) {
-        DispatchQueue.main.async {
-            guard coordinator.alert === alert else { return }
-            if anchor.viewIfLoaded?.window != nil {
-                anchor.present(alert, animated: true)
-            } else if retries > 0 {
-                present(alert, from: anchor, coordinator: coordinator, retries: retries - 1)
-            } else {
-                coordinator.alert = nil
-                isPresented = false
+    /// Shows the alert, or gives the binding back when it can't be shown:
+    /// otherwise the flag stays true and the sheet never opens again. With
+    /// `retries` left, a missing window gets another main-queue turn first, so
+    /// a slow first layout does not make the action do nothing. An alert that
+    /// was replaced meanwhile is dropped quietly: its successor owns the flag.
+    static func present(
+        _ alert: UIAlertController,
+        on anchor: UIViewController,
+        coordinator: Coordinator,
+        retries: Int = 0,
+        handBack: @escaping () -> Void
+    ) {
+        guard coordinator.alert === alert else { return }
+        if anchor.viewIfLoaded?.window != nil {
+            anchor.present(alert, animated: true)
+        } else if retries > 0 {
+            DispatchQueue.main.async {
+                present(alert, on: anchor, coordinator: coordinator, retries: retries - 1, handBack: handBack)
             }
+        } else {
+            coordinator.alert = nil
+            handBack()
         }
     }
 

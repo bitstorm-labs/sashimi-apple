@@ -1,4 +1,5 @@
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import XCTest
 @testable import Sashimi
 
@@ -27,16 +28,34 @@ final class StationRecognizerTests: XCTestCase {
     }
 
     private func selectRecognizer() -> StationSelectRecognizer {
-        let recognizer = StationSelectRecognizer { _ in }
+        let recognizer = RecordingSelect { _ in }
         recognizer.isActive = { true }
         recognizer.holdDelay = 0.05
         return recognizer
     }
 
+    /// UIKit drops `state` writes on a recognizer that is not attached to a
+    /// view, so these keep the state they were given.
+    private final class RecordingStep: StationStepRecognizer {
+        private var recorded = UIGestureRecognizer.State.possible
+        override var state: UIGestureRecognizer.State {
+            get { recorded }
+            set { recorded = newValue }
+        }
+    }
+
+    private final class RecordingSelect: StationSelectRecognizer {
+        private var recorded = UIGestureRecognizer.State.possible
+        override var state: UIGestureRecognizer.State {
+            get { recorded }
+            set { recorded = newValue }
+        }
+    }
+
     private func presses(_ type: UIPress.PressType) -> Set<UIPress> { [FakePress(type)] }
 
     private func stepRecognizer(shouldStep: Bool, allowed: [UIPress.PressType] = [.upArrow, .downArrow]) -> StationStepRecognizer {
-        let recognizer = StationStepRecognizer { _ in }
+        let recognizer = RecordingStep { _ in }
         recognizer.shouldStep = { shouldStep }
         recognizer.allowedPressTypes = allowed.map { NSNumber(value: $0.rawValue) }
         return recognizer
@@ -68,7 +87,7 @@ final class StationRecognizerTests: XCTestCase {
     }
 
     func testSelectClickEndsAsAClick() {
-        let recognizer = StationSelectRecognizer { _ in }
+        let recognizer = RecordingSelect { _ in }
         recognizer.isActive = { true }
 
         recognizer.pressesBegan(presses(.select), with: UIPressesEvent())
@@ -100,12 +119,12 @@ final class StationRecognizerTests: XCTestCase {
     }
 
     func testSelectFailsWhenInactiveOrForAnotherButton() {
-        let inactive = StationSelectRecognizer { _ in }
+        let inactive = RecordingSelect { _ in }
         inactive.isActive = { false }
         inactive.pressesBegan(presses(.select), with: UIPressesEvent())
         XCTAssertEqual(inactive.state, .failed)
 
-        let wrongButton = StationSelectRecognizer { _ in }
+        let wrongButton = RecordingSelect { _ in }
         wrongButton.isActive = { true }
         wrongButton.pressesBegan(presses(.playPause), with: UIPressesEvent())
         XCTAssertEqual(wrongButton.state, .failed)
