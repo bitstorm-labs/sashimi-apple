@@ -62,6 +62,28 @@ final class DownloadDelegateAndKeyTests: XCTestCase {
         XCTAssertEqual(DownloadRecordKey.make(itemId: "item", serverID: nil, activeServerID: nil), "legacy:item")
     }
 
+    /// A legacy record (no server) in flight publishes under "legacy:item"; a
+    /// button on a page with no server id resolves the active server and must
+    /// still find it.
+    func testALegacyRecordsProgressIsStillFound() {
+        let legacy = DownloadedItem(itemId: "item", name: "Episode", itemType: .episode, quality: .high)
+        legacy.serverID = nil
+        XCTAssertEqual(
+            DownloadRecordKey.progressKey(record: legacy, itemId: "item", serverID: nil, activeServerID: "srv"),
+            "legacy:item"
+        )
+        let scoped = DownloadedItem(itemId: "item", name: "Episode", itemType: .episode, quality: .high)
+        scoped.serverID = "srv"
+        XCTAssertEqual(
+            DownloadRecordKey.progressKey(record: scoped, itemId: "item", serverID: nil, activeServerID: "srv"),
+            "srv:item"
+        )
+        XCTAssertEqual(
+            DownloadRecordKey.progressKey(record: nil, itemId: "item", serverID: nil, activeServerID: "srv"),
+            "srv:item"
+        )
+    }
+
     // MARK: - Offline artwork
 
     private func makeItemFolder(itemId: String, serverID: String?, files: [String]) throws -> URL {
