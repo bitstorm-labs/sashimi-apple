@@ -151,12 +151,14 @@ final class TVSeamAuditTests: XCTestCase {
     /// (a Siri or Spotlight route while Plex is active), so its calls go
     /// through `screenClient(forServerID:)`, never the active client directly.
     func testTitlePageCallsGoThroughTheScreenClient() throws {
-        for file in ["Loading", "Actions", "Episodes", "MoreMenu"] {
-            let path = "Sashimi/Views/Detail/MediaDetailView+\(file).swift"
-            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(path), encoding: .utf8)
+        let folder = Self.repoRoot.appendingPathComponent("Sashimi/Views/Detail")
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".swift") }
+        XCTAssertFalse(files.isEmpty, "found no title-page files to scan")
+        for file in files {
+            let text = try String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)
                 .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
                 .joined(separator: "\n")
-            XCTAssertFalse(text.contains("currentClient"), "\(path) calls the active client, not the page's server")
+            XCTAssertFalse(text.contains("currentClient"), "Views/Detail/\(file) calls the active client, not the page's server")
         }
     }
 
