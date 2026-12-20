@@ -3,7 +3,7 @@ import SwiftUI
 struct MobileHomeView: View {
     @StateObject private var viewModel = HomeViewModel()
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var rowSettings = HomeRowSettings.shared
+    @ObservedObject private var rowSettings = HomeRowSettings.shared
     @ObservedObject private var sharedLists = SharedListsStore.shared
     @StateObject private var channelsViewModel = ChannelsViewModel()
     @State private var tunedChannel: TunedChannel?

@@ -24,7 +24,7 @@ struct SmartPosterImage: View {
               let server = resolvedServerURL else { return nil }
         let itemId = itemIds[currentIndex]
         let type = imageTypes[currentTypeIndex]
-        return SessionManager.shared.currentClient.syncImageURL(
+        return SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
             itemId: itemId,
             imageType: type,
             maxWidth: maxWidth,

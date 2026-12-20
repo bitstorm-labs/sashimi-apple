@@ -2,7 +2,7 @@ import SwiftUI
 
 struct MobileSettingsView: View {
     @ObservedObject private var sessionManager = SessionManager.shared
-    @StateObject private var playbackSettings = PlaybackSettings.shared
+    @ObservedObject private var playbackSettings = PlaybackSettings.shared
     @StateObject private var serverPlugins = ServerPluginsViewModel()
     @StateObject private var quickConnectApproval = QuickConnectApprovalViewModel()
     @ObservedObject private var seerr = SeerrSession.shared

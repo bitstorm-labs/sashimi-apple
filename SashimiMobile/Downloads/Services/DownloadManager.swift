@@ -647,7 +647,7 @@ final class DownloadManager: NSObject, ObservableObject {
             if let source = info.mediaSources?.first {
                 noteSource(source, for: key)
             }
-            compatible = .success(info.mediaSources?.first.map { DeviceMediaCompatibility.canRemuxForDownload($0) } ?? false)
+            compatible = .success(DeviceMediaCompatibility.canRemuxForDownload(info))
         } catch {
             compatible = .failure(error)
         }

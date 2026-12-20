@@ -58,7 +58,7 @@ final class HomeViewModel: ObservableObject {
     #if os(tvOS)
     /// Shared with the Top Shelf extension. iOS has no such extension and no
     /// app-group entitlement, so the write is tvOS-only (#311).
-    private static let appGroupIdentifier = "group.com.mondominator.sashimi"
+    private static let appGroupIdentifier = TopShelfItem.appGroupIdentifier
     #endif
 
     private let dateFormatter: ISO8601DateFormatter = {
@@ -216,7 +216,7 @@ final class HomeViewModel: ObservableObject {
     /// Shelf support (Plex) must not leave the last Jellyfin account's rows.
     static func clearTopShelf() {
         guard let defaults = UserDefaults(suiteName: appGroupIdentifier) else { return }
-        defaults.set([[String: Any]](), forKey: "continueWatchingItems")
+        TopShelfItem.store([], in: defaults)
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
 
@@ -230,7 +230,7 @@ final class HomeViewModel: ObservableObject {
         guard let defaults = UserDefaults(suiteName: Self.appGroupIdentifier),
               let serverURL = UserDefaults.standard.string(forKey: "serverURL") else { return }
 
-        let items: [[String: Any]] = continueWatchingItems.prefix(10).compactMap { item in
+        let items: [TopShelfItem] = continueWatchingItems.prefix(10).compactMap { item in
             let seriesHasBackdrop = item.parentBackdropImageTags?.isEmpty == false
             let imageId: String
             let imageType: String
@@ -265,17 +265,17 @@ final class HomeViewModel: ObservableObject {
                 }
             }
 
-            return [
-                "id": item.id,
-                "name": item.type == .episode ? (item.seriesName ?? item.name) : item.name,
-                "subtitle": subtitle,
-                "imageURL": imageURL.absoluteString,
-                "type": item.type?.rawValue ?? "unknown",
-                "progress": item.progressPercent
-            ]
+            return TopShelfItem(
+                id: item.id,
+                name: item.type == .episode ? (item.seriesName ?? item.name) : item.name,
+                subtitle: subtitle,
+                imageURL: imageURL.absoluteString,
+                type: item.type?.rawValue ?? "unknown",
+                progress: item.progressPercent
+            )
         }
 
-        defaults.set(items, forKey: "continueWatchingItems")
+        TopShelfItem.store(items, in: defaults)
         TVTopShelfContentProvider.topShelfContentDidChange()
     }
     #endif

@@ -119,7 +119,7 @@ struct SearchView: View {
     @State private var selectedGroup: ServerMediaResultGroup?
     @State private var selectedSource: ServerMediaResult?
     @State private var searchTask: Task<Void, Never>?
-    @StateObject private var historyManager = SearchHistoryManager.shared
+    @ObservedObject private var historyManager = SearchHistoryManager.shared
     /// Titles that aren't on the server, from Seerr (only with an account).
     @StateObject private var seerr = SeerrSearchModel()
     @State private var seerrTarget: SeerrTarget?

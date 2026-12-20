@@ -312,9 +312,7 @@ struct DownloadButton: View {
             } else {
                 info = try await JellyfinClient.shared.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
             }
-            let compatible = info.mediaSources?.first
-                .map { DeviceMediaCompatibility.canRemuxForDownload($0) } ?? false
-            originalAllowed = compatible ? .yes : .no
+            originalAllowed = DeviceMediaCompatibility.canRemuxForDownload(info) ? .yes : .no
         } catch {
             originalAllowed = .no
         }

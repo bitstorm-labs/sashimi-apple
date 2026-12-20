@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Certificate Settings
 
 struct CertificateSettingsView: View {
-    @StateObject private var certSettings = CertificateTrustSettings.shared
+    @ObservedObject private var certSettings = CertificateTrustSettings.shared
     @EnvironmentObject private var sessionManager: SessionManager
     @State private var showingWarning = false
     @State private var pendingToggle: (() -> Void)?

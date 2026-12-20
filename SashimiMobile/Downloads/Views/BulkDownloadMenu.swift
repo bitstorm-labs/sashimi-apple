@@ -207,8 +207,7 @@ final class BulkDownloadFlow: ObservableObject {
             let info = try await JellyfinClient.shared.getPlaybackInfo(
                 itemId: sample.id, itemType: sample.type, engine: .avFoundation
             )
-            originalAllowed = info.mediaSources?.first
-                .map { DeviceMediaCompatibility.canRemuxForDownload($0) } ?? false
+            originalAllowed = DeviceMediaCompatibility.canRemuxForDownload(info)
         } catch {
             originalAllowed = false
         }

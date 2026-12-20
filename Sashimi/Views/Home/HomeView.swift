@@ -23,7 +23,7 @@ struct HomeView: View {
     @StateObject private var channelsViewModel = ChannelsViewModel()
     /// One channel tune at a time; drives the tuning card's spinner.
     @StateObject private var channelTuner = ChannelTuner()
-    @StateObject private var homeSettings = HomeScreenSettings.shared
+    @ObservedObject private var homeSettings = HomeScreenSettings.shared
     /// Subscribed shared lists. Loaded beside Home, never ahead of it.
     @ObservedObject private var sharedLists = SharedListsStore.shared
     @State private var openList: SharedList?
