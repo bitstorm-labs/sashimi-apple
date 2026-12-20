@@ -1388,12 +1388,13 @@ extension SessionManager {
     }
 
     /// The client a screen showing `serverID`'s items calls. The active server
-    /// (or none named): `currentClient`. Another saved server only ever opens
-    /// inside a client scope (`beginServerScope`, Jellyfin only), which points
-    /// `JellyfinClient.shared` at it, also while a Plex server is active.
+    /// (or none named): `currentClient`. Another saved server: that server's own
+    /// client (`makeMediaClient`), never the active one, with or without a
+    /// client scope. Only a server that is no longer saved falls back to
+    /// `JellyfinClient.shared`, which a client scope points at it.
     func screenClient(forServerID serverID: String?) -> any MediaServerClient {
         guard let serverID, serverID != activeServerId else { return currentClient }
-        return JellyfinClient.shared
+        return makeMediaClient(for: serverID) ?? JellyfinClient.shared
     }
 
     /// What a screen showing `serverID`'s items may offer: the active

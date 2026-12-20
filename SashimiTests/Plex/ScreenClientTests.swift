@@ -22,11 +22,29 @@ extension SessionManagerPlexTests {
 
         let opened = await manager.beginServerScope(for: jellyfin.id)
         let scope = try XCTUnwrap(opened)
-        XCTAssertTrue((manager.screenClient(forServerID: jellyfin.id) as AnyObject) === JellyfinClient.shared)
+        XCTAssertTrue((manager.screenClient(forServerID: jellyfin.id) as AnyObject) === manager.makeClient(for: jellyfin.id))
         let scoped = await JellyfinClient.shared.currentServerURL
         XCTAssertEqual(scoped, jellyfin.url)
         await manager.endServerScope(scope)
         XCTAssertEqual(manager.capabilities(forServerID: jellyfin.id), .jellyfin)
+    }
+
+    /// A saved server that is not the active one gets its own client even
+    /// outside a scope: never the active server's (here Plex, or the shared
+    /// Jellyfin client that follows the active Jellyfin server).
+    func testANonActiveServerGetsItsOwnClientNotTheActiveOne() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        let plex = try await addPlex(manager)
+        XCTAssertEqual(manager.activeServerId, plex.id)
+
+        let client = manager.screenClient(forServerID: jellyfin.id)
+        XCTAssertEqual(client.kind, .jellyfin)
+        XCTAssertFalse((client as AnyObject) === (manager.currentClient as AnyObject), "the active Plex client answered")
+        XCTAssertTrue((client as AnyObject) === manager.makeClient(for: jellyfin.id))
+
+        await manager.switchServer(to: jellyfin.id)
+        let plexClient = manager.screenClient(forServerID: plex.id)
+        XCTAssertEqual(plexClient.kind, .plex, "the active Jellyfin client answered for the Plex server")
     }
 
     func testProbeAsksTheActivePlexServer() async throws {
