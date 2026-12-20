@@ -83,8 +83,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi
-        MARKETING_VERSION: 1.6.118
-        CURRENT_PROJECT_VERSION: 81
+        MARKETING_VERSION: 1.6.119
+        CURRENT_PROJECT_VERSION: 82
         SWIFT_VERSION: 5.9
         SDKROOT: appletvos
         SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
@@ -179,7 +179,7 @@ targets:
         # Shared bundle ID with the tvOS app for Universal Purchase (one "Sashimi"
         # app spanning Apple TV + iPhone + iPad). Distinguished by platform.
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi
-        MARKETING_VERSION: 1.6.118
+        MARKETING_VERSION: 1.6.119
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: 5.9
         SDKROOT: iphoneos
@@ -260,8 +260,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.topshelf
-        MARKETING_VERSION: 1.6.118
-        CURRENT_PROJECT_VERSION: 81
+        MARKETING_VERSION: 1.6.119
+        CURRENT_PROJECT_VERSION: 82
         SWIFT_VERSION: 5.9
         SDKROOT: appletvos
         SUPPORTED_PLATFORMS: "appletvos appletvsimulator"
