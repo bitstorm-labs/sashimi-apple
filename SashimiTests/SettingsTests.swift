@@ -63,7 +63,7 @@ final class SettingsTests: XCTestCase {
 
         let originalHosts = certSettings.trustedHosts
 
-        certSettings.trustHost(testHost)
+        certSettings.setTrusted(true, host: testHost)
         CertificatePins.set("abc123", for: testHost)
 
         certSettings.untrustHost(testHost)
