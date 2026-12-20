@@ -70,7 +70,7 @@ struct PersonDetailView: View {
     @ViewBuilder
     private var personImage: some View {
         if person.primaryImageTag != nil,
-           let imageURL = JellyfinClient.shared.personImageURL(
+           let imageURL = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageURL(
                personId: person.id,
                maxWidth: 320,
                tag: person.primaryImageTag,

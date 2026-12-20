@@ -110,7 +110,7 @@ extension MediaDetailView {
     private func present(itemId: String, failure: String, _ show: @escaping (BaseItemDto) -> Void) {
         Task {
             do {
-                show(try await SessionManager.shared.currentClient.getItem(itemId: itemId))
+                show(try await client.getItem(itemId: itemId))
             } catch {
                 ToastManager.shared.show(failure)
             }

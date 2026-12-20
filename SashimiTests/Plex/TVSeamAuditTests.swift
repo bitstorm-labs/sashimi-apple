@@ -12,11 +12,8 @@ final class TVSeamAuditTests: XCTestCase {
     static let allowlist: [String: String] = [
         // Jellyfin-only features, hidden on Plex (Task 17 capability gates).
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:deleteItem": "capabilities.deleteItem",
-        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:markFavorite": "capabilities.favorites",
-        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:removeFavorite": "capabilities.favorites",
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Sashimi/Views/Components/MediaRow.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Sashimi/Views/Detail/PersonDetailView.swift:personImageURL": "capabilities.personFilmography",
         "Sashimi/Views/Home/HomeView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/GuideView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/ChannelCardView.swift:syncImageURL": "capabilities.channels",
@@ -148,6 +145,19 @@ final class TVSeamAuditTests: XCTestCase {
         let allowed = Set(Self.allowlist.keys)
         XCTAssertEqual(found.subtracting(allowed).sorted(), [], "new direct uses: move them or allowlist them with a gate")
         XCTAssertEqual(allowed.subtracting(found).sorted(), [], "stale allowlist entries")
+    }
+
+    /// A title page may belong to a saved server other than the active one
+    /// (a Siri or Spotlight route while Plex is active), so its calls go
+    /// through `screenClient(forServerID:)`, never the active client directly.
+    func testTitlePageCallsGoThroughTheScreenClient() throws {
+        for file in ["Loading", "Actions", "Episodes", "MoreMenu"] {
+            let path = "Sashimi/Views/Detail/MediaDetailView+\(file).swift"
+            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(path), encoding: .utf8)
+                .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            XCTAssertFalse(text.contains("currentClient"), "\(path) calls the active client, not the page's server")
+        }
     }
 
     /// LibraryView keeps asking a show library for series: Plex's Watched

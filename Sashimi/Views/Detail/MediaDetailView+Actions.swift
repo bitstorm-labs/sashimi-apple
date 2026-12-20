@@ -15,6 +15,14 @@ extension MediaDetailView {
         selectedServerMedia = source
     }
 
+    /// The client for the server this page shows: the active server's, or, for
+    /// a scoped page of another saved server, that server's. Never
+    /// `JellyfinClient.shared` by name, which is the wrong one while a Plex
+    /// server is active.
+    var client: any MediaServerClient {
+        session.screenClient(forServerID: serverID)
+    }
+
     /// What this page's server supports: Plex has no delete, favorites,
     /// metadata refresh, lists or person pages.
     var capabilities: ServerCapabilities {
@@ -29,6 +37,7 @@ extension MediaDetailView {
     func deleteItem() async {
         guard serverActions.delete else { return }
         do {
+            // Jellyfin-only (`serverActions.delete` is false for Plex).
             try await JellyfinClient.shared.deleteItem(itemId: item.id)
             ToastManager.shared.show(String(localized: "Item deleted"), type: .success)
             // Small delay to let the toast appear before dismissing
@@ -43,7 +52,7 @@ extension MediaDetailView {
 
     func refreshItemState() async {
         do {
-            let refreshedItem = try await SessionManager.shared.currentClient.getItem(itemId: item.id)
+            let refreshedItem = try await client.getItem(itemId: item.id)
 
             isWatched = refreshedItem.userData?.played ?? false
             hasProgress = refreshedItem.progressPercent > 0 && !(refreshedItem.userData?.played ?? false)
@@ -70,9 +79,9 @@ extension MediaDetailView {
         isFavorite = newState
         do {
             if newState {
-                try await JellyfinClient.shared.markFavorite(itemId: item.id)
+                try await client.markFavorite(itemId: item.id)
             } else {
-                try await JellyfinClient.shared.removeFavorite(itemId: item.id)
+                try await client.removeFavorite(itemId: item.id)
             }
             ToastManager.shared.show(
                 newState ? String(localized: "Added to Favorites") : String(localized: "Removed from Favorites"), type: .success
@@ -110,7 +119,7 @@ extension MediaDetailView {
     private func playLocalTrailer() async {
         DetailAmbience.stopForPlayback()
         do {
-            if let trailer = try await SessionManager.shared.currentClient.getLocalTrailers(itemId: item.id).first {
+            if let trailer = try await client.getLocalTrailers(itemId: item.id).first {
                 selectedEpisode = trailer
                 startFromBeginning = true
                 showingPlayer = true
@@ -124,7 +133,7 @@ extension MediaDetailView {
     private func shuffleEpisode() async {
         let seriesId = isSeries ? item.id : (item.seriesId ?? item.id)
         do {
-            if let ep = try await SessionManager.shared.currentClient.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
+            if let ep = try await client.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
                 selectedEpisode = ep
                 startFromBeginning = false
                 DetailAmbience.stopForPlayback()
@@ -240,9 +249,9 @@ extension MediaDetailView {
         }
         do {
             if newState {
-                try await SessionManager.shared.currentClient.markPlayed(itemId: item.id)
+                try await client.markPlayed(itemId: item.id)
             } else {
-                try await SessionManager.shared.currentClient.markUnplayed(itemId: item.id)
+                try await client.markUnplayed(itemId: item.id)
             }
         } catch {
             isWatched = !newState
