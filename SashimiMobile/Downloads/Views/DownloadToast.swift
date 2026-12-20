@@ -28,17 +28,29 @@ struct DownloadToastModifier: ViewModifier {
                     .buttonStyle(.plain)
                     .padding(.top, 60)
                     .transition(.move(edge: .top).combined(with: .opacity))
-                    .onAppear {
-                        Task {
-                            try? await Task.sleep(for: .seconds(3))
-                            withAnimation {
-                                downloadManager.toastMessage = nil
-                            }
+                    // Per message, like ContinueWatchingRemovalToast: an
+                    // .onAppear timer was armed once per view, so a second
+                    // toast was cleared early by the first one's timer.
+                    .task(id: message) {
+                        try? await Task.sleep(for: DownloadToastTiming.visibleFor)
+                        guard !Task.isCancelled else { return }
+                        withAnimation {
+                            DownloadToastTiming.dismiss(message, from: &downloadManager.toastMessage)
                         }
                     }
                 }
             }
             .animation(.easeInOut, value: downloadManager.toastMessage)
+    }
+}
+
+/// When a toast goes away: three seconds after it appeared, and only if it
+/// is still the one showing.
+enum DownloadToastTiming {
+    static let visibleFor: Duration = .seconds(3)
+
+    static func dismiss(_ message: String, from current: inout String?) {
+        if current == message { current = nil }
     }
 }
 

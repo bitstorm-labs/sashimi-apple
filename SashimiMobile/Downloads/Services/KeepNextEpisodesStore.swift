@@ -21,8 +21,13 @@ final class KeepNextEpisodesStore: ObservableObject {
     static let shared = KeepNextEpisodesStore()
 
     static let defaultsKey = "keepNextEpisodesSettings"
+    static let removedDefaultsKey = "keepNextEpisodesRemoved"
 
     @Published private(set) var settings: [String: KeepNextEpisodesSetting] = [:]
+    /// Episodes the user deleted by hand, per show (same keys as `settings`):
+    /// Keep Next leaves them alone rather than downloading them straight
+    /// back. Cleared for an episode when the user downloads it again.
+    private(set) var removed: [String: Set<String>] = [:]
 
     private let defaults: UserDefaults
 
@@ -31,6 +36,10 @@ final class KeepNextEpisodesStore: ObservableObject {
         if let data = defaults.data(forKey: Self.defaultsKey),
            let decoded = try? JSONDecoder().decode([String: KeepNextEpisodesSetting].self, from: data) {
             settings = decoded
+        }
+        if let data = defaults.data(forKey: Self.removedDefaultsKey),
+           let decoded = try? JSONDecoder().decode([String: Set<String>].self, from: data) {
+            removed = decoded
         }
     }
 
@@ -54,6 +63,8 @@ final class KeepNextEpisodesStore: ObservableObject {
         let key = Self.key(serverID: serverID, seriesId: seriesId)
         if count <= 0 {
             settings.removeValue(forKey: key)
+            // Off: nothing left for the memory to protect.
+            if removed.removeValue(forKey: key) != nil { persistRemoved() }
         } else {
             let qualityRaw = quality?.rawValue ?? settings[key]?.qualityRaw ?? DownloadQuality.high.rawValue
             settings[key] = KeepNextEpisodesSetting(
@@ -69,6 +80,62 @@ final class KeepNextEpisodesStore: ObservableObject {
     /// Every show with the setting on; turning it off removes the entry.
     var activeSettings: [KeepNextEpisodesSetting] {
         settings.values.sorted { $0.seriesId < $1.seriesId }
+    }
+
+    // MARK: - Deliberate removals
+
+    /// The user deleted this episode's download. Only remembered for a show
+    /// with Keep Next on: that is the only thing that would bring it back.
+    func noteRemoved(itemId: String, serverID: String, seriesId: String) {
+        let key = Self.key(serverID: serverID, seriesId: seriesId)
+        guard settings[key] != nil, removed[key, default: []].insert(itemId).inserted else { return }
+        persistRemoved()
+    }
+
+    /// The user downloaded the episode again: Keep Next may manage it again.
+    func clearRemoved(itemId: String, serverID: String) {
+        var changed = false
+        for key in removed.keys where key.hasPrefix("\(serverID)|") {
+            if removed[key]?.remove(itemId) != nil {
+                changed = true
+                if removed[key]?.isEmpty == true { removed.removeValue(forKey: key) }
+            }
+        }
+        if changed { persistRemoved() }
+    }
+
+    func removedEpisodes(serverID: String, seriesId: String) -> Set<String> {
+        removed[Self.key(serverID: serverID, seriesId: seriesId)] ?? []
+    }
+
+    // MARK: - Clearing
+
+    /// Delete All Downloads: every show's setting and memory.
+    func removeAll() {
+        settings = [:]
+        removed = [:]
+        persist()
+        persistRemoved()
+    }
+
+    /// A server was removed (or signed out of): its shows' settings go too.
+    func removeAll(serverID: String) {
+        let prefix = "\(serverID)|"
+        let settingKeys = settings.keys.filter { $0.hasPrefix(prefix) }
+        let removedKeys = removed.keys.filter { $0.hasPrefix(prefix) }
+        guard !settingKeys.isEmpty || !removedKeys.isEmpty else { return }
+        settingKeys.forEach { settings.removeValue(forKey: $0) }
+        removedKeys.forEach { removed.removeValue(forKey: $0) }
+        persist()
+        persistRemoved()
+    }
+
+    private func persistRemoved() {
+        if removed.isEmpty {
+            defaults.removeObject(forKey: Self.removedDefaultsKey)
+        } else if let data = try? JSONEncoder().encode(removed) {
+            defaults.set(data, forKey: Self.removedDefaultsKey)
+        }
     }
 
     private func persist() {

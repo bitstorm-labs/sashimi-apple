@@ -16,6 +16,15 @@ final class DownloadStoreLoaderTests: XCTestCase {
         return dir
     }
 
+    /// A private defaults suite: the loader writes the rebuild request, and
+    /// the test host's own defaults must never see it.
+    private func testDefaults() throws -> UserDefaults {
+        let name = "DownloadStoreLoaderTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        return defaults
+    }
+
     private func cocoa(_ code: Int, underlying: NSError? = nil) -> NSError {
         NSError(domain: NSCocoaErrorDomain, code: code, userInfo: underlying.map { [NSUnderlyingErrorKey: $0] } ?? [:])
     }
@@ -45,6 +54,7 @@ final class DownloadStoreLoaderTests: XCTestCase {
         let url = try directory().appendingPathComponent("default.store")
         var attempts = 0
         var setAside: [URL] = []
+        let defaults = try testDefaults()
 
         let result = DownloadStoreLoader.load(
             configuration: ModelConfiguration(url: url),
@@ -53,10 +63,12 @@ final class DownloadStoreLoaderTests: XCTestCase {
                 if attempts == 1 { throw self.cocoa(134_110) }
                 return try DownloadStoreLoader.open(configuration)
             },
-            setAside: { setAside.append($0) }
+            setAside: { setAside.append($0) },
+            defaults: defaults
         )
 
         XCTAssertEqual(result.recovery, .storeSetAside)
+        XCTAssertTrue(defaults.bool(forKey: DownloadLibraryRebuilder.pendingKey), "the list is rebuilt from the files")
         XCTAssertEqual(setAside, [url])
         XCTAssertEqual(try result.container.mainContext.fetch(FetchDescriptor<DownloadedItem>()).count, 0)
     }
@@ -76,7 +88,8 @@ final class DownloadStoreLoaderTests: XCTestCase {
                 }
                 return try DownloadStoreLoader.open(configuration)
             },
-            setAside: { _ in XCTFail("a transient failure never sets the store aside") }
+            setAside: { _ in XCTFail("a transient failure never sets the store aside") },
+            defaults: try testDefaults()
         )
 
         XCTAssertEqual(result.recovery, .inMemory)
@@ -93,17 +106,63 @@ final class DownloadStoreLoaderTests: XCTestCase {
                 guard configuration.isStoredInMemoryOnly else { throw self.cocoa(259) }
                 return try DownloadStoreLoader.open(configuration)
             },
-            setAside: { _ in }
+            setAside: { _ in },
+            defaults: try testDefaults()
         )
 
         XCTAssertEqual(result.recovery, .inMemory)
+    }
+
+    /// #989 review: the store is set aside, then the fresh store also fails
+    /// to open, so this launch runs in memory. The next launch opens an empty
+    /// store with no recovery at all; the request written at set-aside time
+    /// is the only thing that makes it rebuild the list from the files.
+    func testASetAsideWhoseReopenFailsStillRebuildsOnTheNextLaunch() throws {
+        let dir = try directory()
+        let url = dir.appendingPathComponent("default.store")
+        let root = dir.appendingPathComponent("Downloads", isDirectory: true)
+        let video = root.appendingPathComponent("server-srv/ep1/video.mp4")
+        try FileManager.default.createDirectory(at: video.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 7, count: 100).write(to: video)
+        let defaults = try testDefaults()
+
+        // Launch 1: corrupt; set aside; the reopen fails for a transient reason.
+        var setAside: [URL] = []
+        let first = DownloadStoreLoader.load(
+            configuration: ModelConfiguration(url: url),
+            open: { configuration in
+                guard configuration.isStoredInMemoryOnly else {
+                    throw setAside.isEmpty ? self.cocoa(259) : self.cocoa(257)
+                }
+                return try DownloadStoreLoader.open(configuration)
+            },
+            setAside: { setAside.append($0) },
+            defaults: defaults
+        )
+        XCTAssertEqual(first.recovery, .inMemory)
+        XCTAssertEqual(setAside, [url])
+        XCTAssertTrue(defaults.bool(forKey: DownloadLibraryRebuilder.pendingKey), "asked for as soon as the store was set aside")
+        XCTAssertFalse(DownloadLibraryRebuilder.shouldRebuild(recovery: first.recovery, defaults: defaults),
+                       "never into an in-memory store")
+
+        // Launch 2: a fresh, empty store opens normally.
+        let second = DownloadStoreLoader.load(configuration: ModelConfiguration(url: url), setAside: { _ in
+            XCTFail("a healthy store is never set aside")
+        }, defaults: defaults)
+        XCTAssertEqual(second.recovery, .none)
+        XCTAssertTrue(DownloadLibraryRebuilder.shouldRebuild(recovery: second.recovery, defaults: defaults))
+        let created = DownloadLibraryRebuilder.rebuild(
+            root: root, knownServerIDs: ["srv"], in: second.container.mainContext, defaults: defaults
+        )
+        XCTAssertEqual(created, ["srv:ep1"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: video.path), "the file stays where it was")
     }
 
     func testAHealthyStoreOpensAsIs() throws {
         let url = try directory().appendingPathComponent("default.store")
         let result = DownloadStoreLoader.load(configuration: ModelConfiguration(url: url), setAside: { _ in
             XCTFail("a healthy store is never set aside")
-        })
+        }, defaults: try testDefaults())
         XCTAssertEqual(result.recovery, .none)
         XCTAssertNil(DownloadStoreLoader.notice(for: .none))
     }

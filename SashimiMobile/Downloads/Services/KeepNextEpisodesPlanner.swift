@@ -46,7 +46,11 @@ enum KeepNextEpisodesPlanner {
         var isEmpty: Bool { delete.isEmpty && enqueue.isEmpty }
     }
 
-    static func plan(episodes: [Episode], downloads: [Download], count: Int) -> Plan {
+    /// `removedByUser`: episodes whose download the user deleted by hand.
+    /// They keep their place in the window (like a failed download) but are
+    /// never queued again by this: deleting one used to bring it straight
+    /// back at the next sync.
+    static func plan(episodes: [Episode], downloads: [Download], count: Int, removedByUser: Set<String> = []) -> Plan {
         guard count > 0 else { return Plan() }
         let downloadsByID = Dictionary(downloads.map { ($0.itemId, $0) }, uniquingKeysWith: { first, _ in first })
 
@@ -64,7 +68,7 @@ enum KeepNextEpisodesPlanner {
         var plan = Plan()
         // Already downloaded, queued, or even failed episodes count toward the
         // window; a failed one is left for the user to retry.
-        plan.enqueue = window.map(\.id).filter { downloadsByID[$0] == nil }
+        plan.enqueue = window.map(\.id).filter { downloadsByID[$0] == nil && !removedByUser.contains($0) }
         plan.delete = episodes.compactMap { episode in
             guard let download = downloadsByID[episode.id],
                   watchedSinceDownloaded(episode, download) else { return nil }

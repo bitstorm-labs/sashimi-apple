@@ -16,6 +16,10 @@ struct DownloadsListView: View {
     @State private var isEditing = false
     @State private var selection: Set<String> = []
     @State private var pendingRemoval: RemovalRequest?
+    /// Cached off the render path (see DownloadStorageSummary); refreshed
+    /// when the completed downloads change.
+    @State private var storage: DownloadStorageSummary?
+    @State private var fixedRecordIDs: Set<String> = []
     @AppStorage(DownloadNetworkPolicy.allowCellularKey) private var downloadOverCellular = false
     @AppStorage("showReviewRatings") private var showReviewRatings = true
 
@@ -37,7 +41,7 @@ struct DownloadsListView: View {
     private struct ShowRoute: Hashable, Identifiable {
         let item: BaseItemDto
         let serverID: String?
-        var id: String { "\(serverID ?? "legacy"):\(item.id)" }
+        var id: String { DownloadRecordKey.make(itemId: item.id, serverID: serverID) }
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
@@ -92,7 +96,11 @@ struct DownloadsListView: View {
         } message: { request in
             Text(request.message)
         }
-        .task(id: completedKey) { await refreshWatchState() }
+        .task(id: completedKey) {
+            fixedRecordIDs = DownloadEncodingAudit.fixedRecordIDs()
+            storage = await DownloadStorageSummary.load()
+            await refreshWatchState()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
             Task { await refreshWatchState() }
         }
@@ -160,9 +168,8 @@ struct DownloadsListView: View {
     private var downloadsList: some View {
         let states = watchStates
         let completed = completedItems
-        let active = downloads.filter { isActive($0) }.sorted { $0.dateAdded < $1.dateAdded }
+        let active = downloads.filter { DownloadListSections.isActive(status: $0.status) }.sorted { $0.dateAdded < $1.dateAdded }
         let failed = downloads.filter { $0.status == .failed }
-        let fixedRecordIDs = DownloadEncodingAudit.fixedRecordIDs()
         let lowQuality = completed.filter { downloadManager.needsRedownload($0, fixedRecordIDs: fixedRecordIDs) }
 
         return List {
@@ -189,7 +196,7 @@ struct DownloadsListView: View {
                             detail: downloadManager.progressDetails[item.recordID],
                             waitReason: waitReason,
                             onCancel: {
-                                Task { await downloadManager.cancelDownload(itemId: item.itemId, serverID: item.serverID) }
+                                Task { await downloadManager.deleteDownload(itemId: item.itemId, serverID: item.serverID) }
                             }
                         )
                         .cardRow()
@@ -303,7 +310,7 @@ struct DownloadsListView: View {
 
     private func storageSection(allWatched: [DownloadedItem]) -> some View {
         let completedCount = completedItems.count
-        let totalSize = DownloadFileManager.formattedTotalSize()
+        let totalSize = storage?.usedText ?? ""
 
         return HStack(alignment: .center) {
             if !allWatched.isEmpty && !isEditing {
@@ -330,10 +337,10 @@ struct DownloadsListView: View {
             Spacer(minLength: MobileSpacing.sm)
 
             VStack(alignment: .trailing, spacing: 2) {
-                Text("\(ByteCountFormatter.string(fromByteCount: DownloadFileManager.availableDiskSpace(), countStyle: .file)) available")
+                Text("\(storage?.availableText ?? "…") available")
                     .font(MobileTypography.scaled(14, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
-                if completedCount > 0 {
+                if completedCount > 0, storage != nil {
                     (completedCount == 1 ? Text("1 item · \(totalSize)") : Text("\(completedCount) items · \(totalSize)"))
                         .font(MobileTypography.scaled(12))
                         .foregroundStyle(MobileColors.textTertiary)
@@ -550,13 +557,6 @@ struct DownloadsListView: View {
         await watchStore.refresh(completedItems.map {
             DownloadWatchStateStore.ItemRef(recordID: $0.recordID, itemID: $0.itemId, serverID: $0.serverID)
         })
-    }
-
-    private func isActive(_ item: DownloadedItem) -> Bool {
-        if downloadManager.preparingItems.contains(item.recordID) { return true }
-        if downloadManager.activeDownloads[item.recordID] != nil { return true }
-        let status = item.status
-        return status == .queued || status == .downloading || status == .preparing
     }
 }
 

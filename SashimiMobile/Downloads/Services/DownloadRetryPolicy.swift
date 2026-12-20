@@ -111,7 +111,7 @@ final class DownloadRetryStore {
     }
 
     static func key(itemId: String, serverID: String?) -> String {
-        "\(serverID ?? "legacy"):\(itemId)"
+        DownloadRecordKey.make(itemId: itemId, serverID: serverID)
     }
 
     func entry(itemId: String, serverID: String?) -> DownloadRetryEntry? {
@@ -165,6 +165,23 @@ final class DownloadRetryStore {
 
     func clearAll() {
         entries = [:]
+        persist()
+    }
+
+    /// A legacy record was bound to a server (`DownloadKeyMigration`): its
+    /// entry moves to the server's key with its count and schedule intact.
+    /// An entry already under the new key wins.
+    func rebind(itemId: String, to serverID: String) {
+        guard let entry = entries.removeValue(forKey: Self.key(itemId: itemId, serverID: nil)) else { return }
+        let newKey = Self.key(itemId: itemId, serverID: serverID)
+        if entries[newKey] == nil {
+            entries[newKey] = DownloadRetryEntry(
+                itemId: itemId,
+                serverID: serverID,
+                failures: entry.failures,
+                nextRetryAt: entry.nextRetryAt
+            )
+        }
         persist()
     }
 

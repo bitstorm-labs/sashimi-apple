@@ -22,11 +22,16 @@ final class DownloadManager: NSObject, ObservableObject {
     /// recordID -> bytes, total (exact or estimated), speed and time left.
     /// Republished with `activeDownloads` on the progress timer.
     @Published private(set) var progressDetails: [String: DownloadProgressDetail] = [:]
-    @Published var stateVersion: Int = 0 // bumped on any download state change
+    @Published var stateVersion: Int = 0 { // bumped on any download state change
+        didSet { refreshFailedCount() }
+    }
     /// How the downloads list opened this launch (`DownloadStoreLoader`);
     /// the Downloads screen explains anything but `.none`.
     @Published var storeRecovery: DownloadStoreLoader.Recovery = .none
     @Published var downloadSpeed: String = "" // human-readable bandwidth
+    /// Failed downloads, for the iPad rail's badge. Recounted on each state
+    /// change rather than fetched by the rail's body on every redraw.
+    @Published private(set) var failedCount = 0
 
     // swiftlint:disable:next implicitly_unwrapped_optional
     private var backgroundSession: URLSession!
@@ -51,7 +56,7 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func downloadKey(itemId: String, serverID: String?) -> String {
-        "\(serverID ?? "legacy"):\(itemId)"
+        DownloadRecordKey.make(itemId: itemId, serverID: serverID)
     }
 
     // Pending image/subtitle downloads (non-background, fire-and-forget)
@@ -110,6 +115,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let token: String
         let destination: URL
         let itemID: String
+        let serverID: String
         let keyPath: String
         let fileName: String
     }
@@ -127,7 +133,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Artwork and subtitles are fetched one download at a time.
     private var assetChain: Task<Void, Never>?
     /// Failed downloads already queued again once by the recovery sweep.
-    nonisolated private static let recoveredKey = "downloadInterruptionRecovered"
+    nonisolated static let recoveredKey = "downloadInterruptionRecovered"
 
     var queuedCount: Int {
         pendingJobs.count + appliedSlots.values.filter { $0 == .queued }.count
@@ -194,6 +200,7 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func appBecameActive() {
+        fillRebuiltMetadata()
         guard hasReconciled else { return }
         recoverInterruptedFailures()
         evaluateRetries()
@@ -209,6 +216,48 @@ final class DownloadManager: NSObject, ObservableObject {
         // into the observed context itself needs no merge.
         self.cachedContext = container.mainContext
         persistence.setModelContainer(container)
+        rebuildListIfReset()
+    }
+
+    // MARK: - Rebuilding the list after a store reset (#989)
+
+    /// A store that was set aside leaves the files on disk and the list
+    /// empty: put a record back for each finished download. Pending until it
+    /// has run against a real store (never into this launch's in-memory one,
+    /// which would be lost), so a launch that dies first tries again.
+    private func rebuildListIfReset() {
+        // The request is written by DownloadStoreLoader the moment it sets
+        // a store aside, so a launch whose fresh store also failed to open
+        // still leaves it for the next one.
+        let defaults = UserDefaults.standard
+        guard DownloadLibraryRebuilder.shouldRebuild(recovery: storeRecovery, defaults: defaults),
+              let context = mainContext else { return }
+        let created = DownloadLibraryRebuilder.rebuild(
+            knownServerIDs: SessionManager.shared.servers.map(\.id),
+            in: context
+        )
+        defaults.removeObject(forKey: DownloadLibraryRebuilder.pendingKey)
+        logger.info("Rebuilt \(created.count, privacy: .public) downloads from the files on disk")
+        stateVersion += 1
+        fillRebuiltMetadata()
+    }
+
+    private var isFillingMetadata = false
+
+    /// Names and details for rebuilt records, from their servers, once online.
+    private func fillRebuiltMetadata() {
+        guard !isFillingMetadata, NetworkMonitor.shared.isConnected, let context = mainContext,
+              !(UserDefaults.standard.stringArray(forKey: DownloadLibraryRebuilder.needsMetadataKey) ?? []).isEmpty
+        else { return }
+        isFillingMetadata = true
+        Task { [weak self] in
+            await DownloadLibraryRebuilder.fillMetadata(in: context) { serverID, itemId in
+                guard let self else { throw JellyfinError.notConfigured }
+                return try await self.client(for: serverID).getItem(itemId: itemId)
+            }
+            self?.isFillingMetadata = false
+            self?.stateVersion += 1
+        }
     }
 
     /// The main-actor context for reads and for the writes the UI must see
@@ -352,6 +401,8 @@ final class DownloadManager: NSObject, ObservableObject {
         guard canDownload(from: resolvedServerID),
               enqueue(item: item, quality: quality, serverID: resolvedServerID) else { return }
         retryStore.clear(itemId: item.id, serverID: resolvedServerID)
+        // Downloaded again by hand: Keep Next may manage it again.
+        if let resolvedServerID { KeepNextEpisodesStore.shared.clearRemoved(itemId: item.id, serverID: resolvedServerID) }
         announceIfWaitingForNetwork(count: 1)
     }
 
@@ -412,8 +463,10 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func mainRecord(itemId: String, serverID: String?) -> DownloadedItem? {
+        // By item id: a store-level lookup, not a read of the whole table.
         guard let context = mainContext,
-              let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return nil }
+              let records = try? context.fetch(FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.itemId == itemId }))
+        else { return nil }
         if let serverID {
             if let exact = records.first(where: { $0.itemId == itemId && $0.serverID == serverID }) {
                 return exact
@@ -430,10 +483,65 @@ final class DownloadManager: NSObject, ObservableObject {
             }
             legacy.serverID = serverID
             try? context.save()
+            // Its record ID changes ("legacy:<id>" to "<server>:<id>"): carry
+            // the state kept under the old ID over with it.
+            rebindLegacyState(itemId: itemId, to: serverID)
             return legacy
         }
         return records.first { $0.itemId == itemId && $0.serverID == nil }
             ?? records.first { $0.itemId == itemId }
+    }
+
+    /// Moves every piece of per-download state keyed by the legacy record
+    /// ID to the server-scoped one.
+    private func rebindLegacyState(itemId: String, to serverID: String) {
+        let old = downloadKey(itemId: itemId, serverID: nil)
+        let new = downloadKey(itemId: itemId, serverID: serverID)
+        DownloadKeyMigration.rebindLegacy(itemId: itemId, to: serverID)
+        retryStore.rebind(itemId: itemId, to: serverID)
+        if let input = estimateInputs.removeValue(forKey: old), estimateInputs[new] == nil {
+            estimateInputs[new] = input
+        }
+        if subtitlesVerified.remove(old) != nil { subtitlesVerified.insert(new) }
+    }
+
+    /// A finished download's video is in place: the record says so (on the
+    /// main context, so the queue and rows see it at once).
+    private func recordCompletion(itemId: String, serverID: String?, videoFileName: String) {
+        retryStore.clear(itemId: itemId, serverID: serverID)
+        if let context = mainContext {
+            DownloadRecordWriter.markCompleted(
+                itemId: itemId,
+                serverID: serverID,
+                videoFileName: videoFileName,
+                totalBytes: DownloadFileManager.itemSize(for: itemId, serverID: serverID),
+                in: context
+            )
+        }
+        NotificationCenter.default.post(name: .downloadDidComplete, object: nil)
+    }
+
+    /// Writes a status on the main context (see DownloadRecordWriter).
+    private func writeStatus(itemId: String, serverID: String?, _ status: DownloadStatus, errorMessage: String? = nil) {
+        guard let context = mainContext else { return }
+        DownloadRecordWriter.setStatus(
+            itemId: itemId,
+            serverID: serverID,
+            status: status,
+            errorMessage: errorMessage,
+            in: context
+        )
+    }
+
+    private func refreshFailedCount() {
+        let count = mainContext.map(Self.failedCount(in:)) ?? 0
+        if failedCount != count { failedCount = count }
+    }
+
+    static func failedCount(in context: ModelContext) -> Int {
+        let failed = DownloadStatus.failed.rawValue
+        let descriptor = FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.statusRaw == failed })
+        return (try? context.fetchCount(descriptor)) ?? 0
     }
 
     // MARK: - Handing downloads to the session
@@ -461,6 +569,7 @@ final class DownloadManager: NSObject, ObservableObject {
     private func handOffPending() {
         guard hasReconciled else { return }
         let freeBytes = DownloadFileManager.availableDiskSpace()
+        var budget = DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
         var originals: [String] = []
         for key in pendingOrder {
             guard let job = pendingJobs[key], !checkingOriginal.contains(key) else { continue }
@@ -472,6 +581,10 @@ final class DownloadManager: NSObject, ObservableObject {
             }
             switch DownloadHandOff.step(quality: job.quality, originalVerified: job.originalVerified, freeBytes: freeBytes) {
             case .handOver:
+                // Only what fits beside what is already downloading goes now;
+                // the rest stays queued until those finish (see
+                // DownloadDiskBudget), instead of each failing out of space.
+                guard budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else { continue }
                 handOver(job)
             case .checkOriginal:
                 originals.append(key)
@@ -492,6 +605,29 @@ final class DownloadManager: NSObject, ObservableObject {
             for key in originals {
                 await self?.checkOriginal(key: key)
             }
+        }
+    }
+
+    /// The expected size of a queued download, from its tier, runtime and
+    /// whatever is known about the source; nil when it can't be estimated.
+    private func estimatedBytes(for job: DownloadJob, key: String) -> Int64? {
+        let stored = estimateInput(for: key)
+        return DownloadSizeEstimate.expectedBytes(
+            quality: job.quality,
+            runTimeTicks: job.runTimeTicks,
+            sourceBitrate: stored?.sourceBitrate,
+            sourceVideoBitrate: stored?.sourceVideoBitrate
+        )
+    }
+
+    /// What the downloads already handed to the session still have to write.
+    private func inFlightRemainingBytes() -> Int64 {
+        scheduledTasks.values.reduce(Int64(0)) { total, scheduled in
+            let key = scheduled.recordID
+            let written = byteCounts[key]?.written ?? 0
+            let exact = byteCounts[key].flatMap { $0.expected > 0 ? $0.expected : nil }
+            let expected = exact ?? estimateInput(for: key).flatMap(DownloadSizeEstimate.expectedBytes(for:))
+            return total + max((expected ?? 0) - written, 0)
         }
     }
 
@@ -637,8 +773,8 @@ final class DownloadManager: NSObject, ObservableObject {
             guard appliedSlots[key] != slot else { continue }
             let wasQueued = appliedSlots[key].map { $0 == .queued } ?? true
             appliedSlots[key] = slot
-            if wasQueued != (slot == .queued), let (itemId, serverID) = Self.splitKey(key) {
-                persistence.updateStatus(itemId: itemId, serverID: serverID, status: slot == .queued ? .queued : .downloading)
+            if wasQueued != (slot == .queued), let (itemId, serverID) = DownloadRecordKey.split(key) {
+                writeStatus(itemId: itemId, serverID: serverID, slot == .queued ? .queued : .downloading)
             }
         }
         for key in appliedSlots.keys where slots[key] == nil {
@@ -660,13 +796,6 @@ final class DownloadManager: NSObject, ObservableObject {
         record.status = status
         record.errorMessage = errorMessage
         try? mainContext?.save()
-    }
-
-    /// "server:item" back into its parts ("legacy" is a record without one).
-    nonisolated private static func splitKey(_ key: String) -> (itemId: String, serverID: String?)? {
-        guard let colon = key.firstIndex(of: ":") else { return nil }
-        let server = String(key[..<colon])
-        return (String(key[key.index(after: colon)...]), server == "legacy" ? nil : server)
     }
 
     /// Forgets a task the app no longer tracks (finished, failed, cancelled).
@@ -720,6 +849,10 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func cancelDownload(itemId: String, serverID: String? = nil) async {
+        // Bind a legacy record to this server first, if that is what it is:
+        // the bind moves its folder, and done after the folder delete below
+        // it left the moved files behind with no record.
+        if serverID != nil { _ = mainRecord(itemId: itemId, serverID: serverID) }
         let tasks = await backgroundSession.allTasks
         var cancelledKeys: Set<String> = []
         for task in tasks where taskIdMap[taskKey(task.taskIdentifier)] == itemId
@@ -748,13 +881,29 @@ final class DownloadManager: NSObject, ObservableObject {
         try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
         deleteRecordFromMainContext(itemId: itemId, serverID: serverID)
         DownloadEncodingAudit.forget(recordID: key)
+        DownloadSubtitleCompletion.forget(recordID: key)
+        subtitlesVerified.remove(key)
         recomputeSchedule()
     }
 
-    func deleteDownload(itemId: String, serverID: String? = nil) async {
+    /// `userInitiated` is false only for Keep Next's own clean-up of watched
+    /// episodes; the user's delete of an episode is remembered so Keep Next
+    /// doesn't download it straight back (KeepNextEpisodesStore).
+    func deleteDownload(itemId: String, serverID: String? = nil, userInitiated: Bool = true) async {
+        if userInitiated { noteDeliberateRemoval(itemId: itemId, serverID: serverID) }
         await cancelDownload(itemId: itemId, serverID: serverID)
         retryStore.clear(itemId: itemId, serverID: serverID)
         stateVersion += 1
+    }
+
+    /// An exact lookup: no legacy rebinding (which moves files) on the way
+    /// to a delete. Keep Next only manages server-scoped downloads.
+    private func noteDeliberateRemoval(itemId: String, serverID: String?) {
+        guard let serverID, let context = mainContext,
+              let record = DownloadPersistence.record(itemId: itemId, serverID: serverID, in: context),
+              record.itemType == .episode,
+              let seriesId = record.seriesId else { return }
+        KeepNextEpisodesStore.shared.noteRemoved(itemId: itemId, serverID: serverID, seriesId: seriesId)
     }
 
     /// Deletes several completed downloads at once (Remove watched, Edit-mode
@@ -762,6 +911,7 @@ final class DownloadManager: NSObject, ObservableObject {
     func deleteDownloads(_ items: [(itemId: String, serverID: String?)]) async {
         guard !items.isEmpty else { return }
         for item in items {
+            noteDeliberateRemoval(itemId: item.itemId, serverID: item.serverID)
             await cancelDownload(itemId: item.itemId, serverID: item.serverID)
             retryStore.clear(itemId: item.itemId, serverID: item.serverID)
         }
@@ -849,6 +999,7 @@ final class DownloadManager: NSObject, ObservableObject {
         clearProgress(for: key)
         forgetEstimate(for: key)
         DownloadEncodingAudit.forget(recordID: key)
+        DownloadSubtitleCompletion.forget(recordID: key)
         try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
 
         for subtitle in record.subtitles {
@@ -897,7 +1048,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Marks a download failed and, for a transient failure, schedules its
     /// next automatic retry.
     private func markFailed(itemId: String, serverID: String?, message: String, kind: DownloadFailureKind) {
-        persistence.updateStatus(itemId: itemId, serverID: serverID, status: .failed, errorMessage: message)
+        writeStatus(itemId: itemId, serverID: serverID, .failed, errorMessage: message)
         retryStore.recordFailure(itemId: itemId, serverID: serverID, kind: kind)
         stateVersion += 1
         evaluateRetries()
@@ -973,6 +1124,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     private func downloadConditionsChanged() {
         stateVersion += 1
+        fillRebuiltMetadata()
         guard hasReconciled else { return }
         evaluateRetries()
         // Original checks that waited for the network, and downloads
@@ -1064,9 +1216,17 @@ final class DownloadManager: NSObject, ObservableObject {
     // MARK: - Offline Progress Tracking
 
     func savePlaybackPosition(itemId: String, serverID: String? = nil, positionTicks: Int64) {
+        // The persistence context matches the server exactly, so resolve a
+        // screen's nil (the active server) to the record's own server first:
+        // the active server's record, else a legacy one. Never a rebind,
+        // which would move the file being played.
+        guard let context = mainContext,
+              let record = DownloadPersistence.record(
+                  itemId: itemId, serverID: serverID ?? SessionManager.shared.activeServerId, in: context
+              ) ?? DownloadPersistence.record(itemId: itemId, serverID: nil, in: context) else { return }
         persistence.savePlaybackPosition(
             itemId: itemId,
-            serverID: serverID,
+            serverID: record.serverID,
             positionTicks: positionTicks,
             didSave: Self.noteOfflineProgressChanged
         )
@@ -1087,9 +1247,11 @@ final class DownloadManager: NSObject, ObservableObject {
                     itemId: item.itemID,
                     positionTicks: item.positionTicks
                 )
+                // Compare-and-clear: a position saved during the report stays pending.
                 persistence.clearSyncFlag(
                     itemId: item.itemID,
                     serverID: item.serverID,
+                    reportedTicks: item.positionTicks,
                     didSave: Self.noteOfflineProgressChanged
                 )
             } catch {
@@ -1118,6 +1280,9 @@ final class DownloadManager: NSObject, ObservableObject {
         let insertedCount = inserted.count
         guard insertedCount > 0 else { return }
         inserted.forEach { retryStore.clear(itemId: $0.id, serverID: serverID) }
+        if let serverID {
+            inserted.forEach { KeepNextEpisodesStore.shared.clearRemoved(itemId: $0.id, serverID: serverID) }
+        }
 
         stateVersion += 1
         toastMessage = insertedCount == 1 ? String(localized: "Downloading 1 episode...")
@@ -1140,6 +1305,17 @@ final class DownloadManager: NSObject, ObservableObject {
         estimateInputs.removeAll()
         DownloadEstimateStore.clearAll()
 
+        // Everything kept per download outside SwiftData goes with them, so
+        // nothing stale reaches a later download of the same item.
+        DownloadEncodingAudit.clearAll()
+        DownloadSubtitleCompletion.clearAll()
+        UserDefaults.standard.removeObject(forKey: Self.recoveredKey)
+        subtitlesVerified.removeAll()
+        retriesInFlight.removeAll()
+        // "Delete All" means all: Keep Next would otherwise queue the next
+        // episodes of every opted-in show again at its next sync.
+        KeepNextEpisodesStore.shared.removeAll()
+
         pendingJobs.removeAll()
         pendingOrder.removeAll()
         checkingOriginal.removeAll()
@@ -1157,8 +1333,13 @@ final class DownloadManager: NSObject, ObservableObject {
         // Delete all files
         try? DownloadFileManager.deleteAllDownloads()
 
-        // Delete all records
-        persistence.deleteAllRecords()
+        // Delete all records, on the main context so the list and the
+        // manager's own reads see it at once.
+        if let context = mainContext, let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) {
+            records.forEach { context.delete($0) }
+            try? context.save()
+        }
+        stateVersion += 1
     }
 
     // MARK: - Private Helpers
@@ -1253,10 +1434,14 @@ final class DownloadManager: NSObject, ObservableObject {
         // Queue order: oldest first.
         let requeue = plan.requeue.compactMap { recordsByID[$0] }.sorted { $0.dateAdded < $1.dateAdded }
         for record in requeue {
+            // Read before the reset: a record past Queued was handed over,
+            // so its Original check already passed. (Read after, it was
+            // always Queued, and an Original in flight at relaunch asked the
+            // server again and stalled offline.)
+            let originalVerified = DownloadHandOff.originalVerifiedAfterRelaunch(storedStatus: record.status)
             if record.status != .queued { setStatus(record, .queued) }
             var job = DownloadJob(record: record)
-            // A record past Queued was handed over, so already checked.
-            job.originalVerified = record.status != .queued
+            job.originalVerified = originalVerified
             addPending(job)
         }
 
@@ -1279,11 +1464,13 @@ final class DownloadManager: NSObject, ObservableObject {
         let recovered = Set(defaults.stringArray(forKey: Self.recoveredKey) ?? [])
         let plan = DownloadRelaunchReconciler.plan(
             records: records.map {
-                DownloadRelaunchReconciler.Record(
+                let entry = retryStore.entry(itemId: $0.itemId, serverID: $0.serverID)
+                return DownloadRelaunchReconciler.Record(
                     recordID: $0.recordID,
                     status: $0.status,
                     errorMessage: $0.errorMessage,
-                    hasRetryEntry: retryStore.entry(itemId: $0.itemId, serverID: $0.serverID) != nil
+                    hasRetryEntry: entry != nil,
+                    retryScheduled: entry?.nextRetryAt != nil
                 )
             },
             tasks: [],
@@ -1326,6 +1513,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 token: token,
                 destination: DownloadFileManager.posterPath(for: itemId, serverID: server.id),
                 itemID: itemId,
+                serverID: server.id,
                 keyPath: "posterFileName",
                 fileName: "poster.jpg"
             ))
@@ -1334,6 +1522,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 token: token,
                 destination: DownloadFileManager.backdropPath(for: itemId, serverID: server.id),
                 itemID: itemId,
+                serverID: server.id,
                 keyPath: "backdropFileName",
                 fileName: "backdrop.jpg"
             ))
@@ -1361,6 +1550,7 @@ final class DownloadManager: NSObject, ObservableObject {
             token: token,
             destination: destination,
             itemID: job.itemId,
+            serverID: server.id,
             keyPath: "",
             fileName: ""
         ))
@@ -1371,10 +1561,12 @@ final class DownloadManager: NSObject, ObservableObject {
               let request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: asset.token) else { return }
         do {
             try await DownloadAssetFetcher.live().fetch(request, to: asset.destination)
+            // With its server: an unscoped write could land on another
+            // server's record of the same item id.
             if asset.keyPath == "posterFileName" {
-                persistence.updatePosterFileName(itemId: asset.itemID, fileName: asset.fileName)
+                persistence.updatePosterFileName(itemId: asset.itemID, serverID: asset.serverID, fileName: asset.fileName)
             } else if asset.keyPath == "backdropFileName" {
-                persistence.updateBackdropFileName(itemId: asset.itemID, fileName: asset.fileName)
+                persistence.updateBackdropFileName(itemId: asset.itemID, serverID: asset.serverID, fileName: asset.fileName)
             }
         } catch {
             // Best-effort (images are not critical), but never silent: a trust
@@ -1515,6 +1707,7 @@ final class DownloadManager: NSObject, ObservableObject {
         guard let record = downloadStatus(for: itemId, serverID: serverID), record.isComplete else { return nil }
         let key = downloadKey(itemId: itemId, serverID: record.serverID)
         guard !subtitlesVerified.contains(key),
+              !DownloadSubtitleCompletion.isComplete(recordID: key),
               let context = serverContext(for: record.serverID) else { return nil }
 
         let existing = offlineSubtitles(for: itemId, serverID: record.serverID)
@@ -1527,16 +1720,30 @@ final class DownloadManager: NSObject, ObservableObject {
         ) else { return nil }
 
         subtitlesVerified.insert(key)
+        // Persisted: later launches skip it instead of asking again.
+        DownloadSubtitleCompletion.markComplete(recordID: key)
         guard !added.isEmpty else { return nil }
         return (existing + added).sorted { $0.index < $1.index }
     }
 
-    /// Runs backfillSubtitles over every finished download, one at a time.
+    /// Runs backfillSubtitles over every finished download not yet known to
+    /// be complete, one at a time; nothing at all while offline (each check
+    /// is a PlaybackInfo request).
     func backfillAllSubtitles() async {
+        let completedStatus = DownloadStatus.completed.rawValue
         guard let context = mainContext,
-              let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
-        for item in items where item.isComplete {
-            _ = await backfillSubtitles(itemId: item.itemId, serverID: item.serverID)
+              let items = try? context.fetch(FetchDescriptor<DownloadedItem>(
+                  predicate: #Predicate { $0.statusRaw == completedStatus }
+              )) else { return }
+        let toCheck = Set(DownloadSubtitleCompletion.toCheck(
+            recordIDs: items.map(\.recordID),
+            completed: DownloadSubtitleCompletion.completed().union(subtitlesVerified),
+            isOnline: NetworkMonitor.shared.isConnected
+        ))
+        let targets = items.filter { toCheck.contains($0.recordID) }.map { (itemId: $0.itemId, serverID: $0.serverID) }
+        for target in targets {
+            guard NetworkMonitor.shared.isConnected else { return }
+            _ = await backfillSubtitles(itemId: target.itemId, serverID: target.serverID)
         }
     }
 }
@@ -1587,9 +1794,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
         do {
             try DownloadFileManager.moveFile(from: location, to: destination)
             moveError = nil
-            // The server's stream-copy remux labels HEVC `hev1`, which
-            // AVFoundation plays as audio over a black screen (#817).
-            _ = try? MP4HEVCSampleEntry.makePlayable(fileAt: destination)
+            Self.retagForAVFoundation(destination, itemId: itemId)
         } catch {
             moveError = error
         }
@@ -1603,14 +1808,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                     kind: DownloadRetryPolicy.classify(error: moveError)
                 )
             } else {
-                self.retryStore.clear(itemId: itemId, serverID: serverID)
-                self.persistence.markCompleted(
-                    itemId: itemId,
-                    serverID: serverID,
-                    videoFileName: "video.\(ext)",
-                    totalBytes: DownloadFileManager.itemSize(for: itemId, serverID: serverID)
-                )
-                NotificationCenter.default.post(name: .downloadDidComplete, object: nil)
+                self.recordCompletion(itemId: itemId, serverID: serverID, videoFileName: "video.\(ext)")
             }
 
             let key = self.downloadKey(itemId: itemId, serverID: serverID)
@@ -1625,6 +1823,23 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 await self.cancelTasks(for: key)
             }
             self.recomputeSchedule()
+            // Downloads held back for disk space (DownloadDiskBudget) may fit now.
+            if !self.pendingJobs.isEmpty { self.handOffPending() }
+        }
+    }
+
+    /// The server's stream-copy remux labels HEVC `hev1`, which AVFoundation
+    /// plays as audio over a black screen (#817). This only throws when the
+    /// file can't be opened or written; the player retags again before every
+    /// local play (PlayerViewModel+Loading), so the download stands, but the
+    /// failure is logged rather than swallowed.
+    nonisolated private static func retagForAVFoundation(_ file: URL, itemId: String) {
+        do {
+            _ = try MP4HEVCSampleEntry.makePlayable(fileAt: file)
+        } catch {
+            Logger(subsystem: "com.mondominator.sashimi", category: "DownloadManager").error(
+                "HEVC retag failed for item \(itemId, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
         }
     }
 

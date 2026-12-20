@@ -41,8 +41,20 @@ struct DownloadButton: View {
         case no
     }
 
+    /// The key DownloadManager tracks this download's progress under. A
+    /// page opened without a server id (Home, Library, Search, Watchlist)
+    /// shows the active server's item, and the manager keys that download by
+    /// the active server's id: "legacy:<id>" here never matched, so those
+    /// pages showed no progress or preparing state.
     private var downloadRecordID: String {
-        "\(serverID ?? "legacy"):\(item.id)"
+        DownloadRecordKey.make(itemId: item.id, serverID: resolvedServerID)
+    }
+
+    /// The server the download belongs to. Cancel and delete need it too: an
+    /// unscoped delete removed the legacy folder, not the active server's,
+    /// and left the downloaded file behind with no record.
+    private var resolvedServerID: String? {
+        serverID ?? SessionManager.shared.activeServerId
     }
 
     private var showsBulkMenu: Bool {
@@ -64,6 +76,8 @@ struct DownloadButton: View {
         .onChange(of: item.id) { _, _ in
             originalAllowed = .undetermined
             determiningOptions = false
+            // And the download state, or the new item shows the old one's.
+            refreshState()
         }
         .confirmationDialog("Download Quality", isPresented: $showingQualitySheet) {
             qualityOptions
@@ -76,7 +90,7 @@ struct DownloadButton: View {
         .onAppear { bulkFlow.serverID = serverID }
         .confirmationDialog("Remove Download?", isPresented: $showingDeleteConfirmation) {
             Button("Remove Download", role: .destructive) {
-                Task { await downloadManager.deleteDownload(itemId: item.id, serverID: serverID) }
+                Task { await downloadManager.deleteDownload(itemId: item.id, serverID: resolvedServerID) }
             }
         } message: {
             Text("This will remove the downloaded file from your device.")
@@ -236,13 +250,14 @@ struct DownloadButton: View {
             }
 
         case .queued, .preparing, .downloading:
-            Task { await downloadManager.cancelDownload(itemId: item.id, serverID: serverID) }
+            // A deliberate removal, like Delete (Keep Next won't bring it back).
+            Task { await downloadManager.deleteDownload(itemId: item.id, serverID: resolvedServerID) }
 
         case .completed:
             showingDeleteConfirmation = true
 
         case .failed:
-            Task { await downloadManager.retryDownload(itemId: item.id, serverID: serverID) }
+            Task { await downloadManager.retryDownload(itemId: item.id, serverID: resolvedServerID) }
         }
     }
 

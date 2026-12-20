@@ -138,6 +138,33 @@ enum DownloadStatus: String, Codable {
     static let legacyPausedRawValue = "paused"
 }
 
+// MARK: - Record key
+
+/// "server:item", the one key every download store uses (the manager's
+/// progress maps, the retry, estimate and encoding-audit stores, the rows).
+/// A record without a server (from before multi-server) is "legacy:item".
+enum DownloadRecordKey {
+    static let legacyNamespace = "legacy"
+
+    static func make(itemId: String, serverID: String?) -> String {
+        "\(serverID ?? legacyNamespace):\(itemId)"
+    }
+
+    /// The key a screen should look its download up by. Screens opened
+    /// without a server id (Home, Library, Search) show the active server's
+    /// item, which is what DownloadManager keys that download by.
+    static func make(itemId: String, serverID: String?, activeServerID: String?) -> String {
+        make(itemId: itemId, serverID: serverID ?? activeServerID)
+    }
+
+    /// "server:item" back into its parts ("legacy" is a record without one).
+    static func split(_ key: String) -> (itemId: String, serverID: String?)? {
+        guard let colon = key.firstIndex(of: ":") else { return nil }
+        let server = String(key[..<colon])
+        return (String(key[key.index(after: colon)...]), server == legacyNamespace ? nil : server)
+    }
+}
+
 // MARK: - Downloaded Item
 
 @Model
@@ -190,7 +217,7 @@ final class DownloadedItem {
     /// Stable identity for SwiftUI lists when the same item exists on multiple
     /// saved servers. Legacy records keep the "legacy" namespace.
     var recordID: String {
-        "\(serverID ?? "legacy"):\(itemId)"
+        DownloadRecordKey.make(itemId: itemId, serverID: serverID)
     }
 
     var status: DownloadStatus {

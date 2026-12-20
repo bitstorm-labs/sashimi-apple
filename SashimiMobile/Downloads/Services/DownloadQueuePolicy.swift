@@ -63,6 +63,14 @@ enum DownloadHandOff {
         jobs.map { step(quality: $0.quality, originalVerified: $0.originalVerified, freeBytes: freeBytes) }
     }
 
+    /// A download found unfinished at relaunch, from the status it was
+    /// stored with (read before it is reset to Queued): one past Queued was
+    /// handed to the session, so its Original check already passed and it
+    /// can go straight back without asking the server (which may be offline).
+    static func originalVerifiedAfterRelaunch(storedStatus: DownloadStatus) -> Bool {
+        storedStatus != .queued
+    }
+
     /// `compatible` is the check's answer, or the error that prevented one.
     /// A transient error (no network, timeout, server hiccup) waits; any
     /// other failure keeps the old fail-closed answer, High.
@@ -73,6 +81,36 @@ enum DownloadHandOff {
         case .failure(let error):
             return DownloadRetryPolicy.classify(error: error) == .transient ? .waitForNetwork : .quality(.high)
         }
+    }
+}
+
+// MARK: - Disk space
+
+/// Free space shared out among the downloads handed over in one pass.
+///
+/// Only the fixed 500 MB floor used to be checked, once per pass, so a whole
+/// season was handed over at once and the later episodes ran out of space
+/// one by one into Failed (a permanent failure: no automatic retry). Now a
+/// download whose expected size doesn't fit beside what is already in flight
+/// stays queued until those finish. Nothing is failed on an estimate (it is
+/// a tier's ceiling, often well above the real size): with nothing else in
+/// flight, a download is always handed over.
+struct DownloadDiskBudget {
+    private var available: Int64
+    private var hasCommitments: Bool
+
+    init(freeBytes: Int64, inFlightRemainingBytes: Int64) {
+        available = freeBytes - DownloadQueuePolicy.minimumFreeBytes - max(inFlightRemainingBytes, 0)
+        hasCommitments = inFlightRemainingBytes > 0
+    }
+
+    /// Whether to hand a download over now; if so its size is reserved.
+    mutating func admit(estimatedBytes: Int64?) -> Bool {
+        let size = max(estimatedBytes ?? 0, 0)
+        guard size <= available || !hasCommitments else { return false }
+        available -= size
+        hasCommitments = hasCommitments || size > 0
+        return true
     }
 }
 
@@ -184,6 +222,9 @@ enum DownloadRelaunchReconciler {
         let errorMessage: String?
         /// A transient failure has an automatic-retry entry.
         let hasRetryEntry: Bool
+        /// That entry still has a retry coming: the back-off owns it, so the
+        /// recovery sweep must not requeue it early (and reset the wait).
+        var retryScheduled = false
     }
 
     struct SessionTask: Equatable {
@@ -243,6 +284,7 @@ enum DownloadRelaunchReconciler {
             if isUnfinished(record.status) {
                 if plan.adopt[record.recordID] == nil { plan.requeue.append(record.recordID) }
             } else if record.status == .failed,
+                      !record.retryScheduled,
                       !alreadyRecovered.contains(record.recordID),
                       record.hasRetryEntry || interruptionMessages.contains(record.errorMessage ?? "") {
                 plan.recover.append(record.recordID)

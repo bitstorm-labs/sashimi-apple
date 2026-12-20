@@ -105,14 +105,41 @@ enum DownloadArtwork {
             .appendingPathComponent("Items/\(itemId)/Images/Primary")
             .appending(queryItems: [URLQueryItem(name: "maxWidth", value: "\(maxWidth)")])
     }
+
+    /// The poster saved with the download (the series poster first for an
+    /// episode), in the record's own folder; nil when none was saved.
+    static func localPosterURL(
+        itemId: String,
+        serverID: String?,
+        isEpisode: Bool,
+        root: URL = DownloadFileManager.downloadsRoot
+    ) -> URL? {
+        // The record's server exactly (nil is a legacy record's own folder),
+        // so no active-server candidate.
+        DownloadFileManager.existingFile(
+            named: isEpisode ? ["series_poster.jpg", "poster.jpg"] : ["poster.jpg"],
+            itemId: itemId,
+            serverID: serverID,
+            activeServerID: nil,
+            root: root
+        )
+    }
 }
 
-/// The 60x90 poster (the series poster for episodes).
+/// The 60x90 poster (the series poster for episodes). The copy saved with
+/// the download comes first: the Downloads screen is what people open
+/// offline, where the server's image never loads.
 struct DownloadPoster: View {
     let item: DownloadedItem
 
     var body: some View {
-        if let url = DownloadArtwork.serverImageURL(
+        if let local = DownloadArtwork.localPosterURL(
+            itemId: item.itemId, serverID: item.serverID, isEpisode: item.itemType == .episode
+        ), let image = OfflineArtwork.image(at: local) {
+            image.resizable().scaledToFill()
+                .frame(width: 60, height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else if let url = DownloadArtwork.serverImageURL(
             itemId: item.seriesId ?? item.itemId, serverID: item.serverID, maxWidth: ImageSizing.pixelWidth(points: 60)
         ) {
             LazyImage(request: SashimiImagePipeline.request(url: url, serverID: item.serverID)) { state in
@@ -438,5 +465,18 @@ struct FailedDownloadRow: View {
             }
         }
         .padding(MobileSpacing.md)
+    }
+}
+
+enum DownloadListSections {
+    /// Whether a record belongs in Active: by its status alone. A live
+    /// progress or preparing entry used to count too, and one still
+    /// published for a just-finished download (the completion and the
+    /// progress timer race) put the record in Active and Completed at once.
+    static func isActive(status: DownloadStatus) -> Bool {
+        switch status {
+        case .completed, .failed: return false
+        case .queued, .preparing, .downloading: return true
+        }
     }
 }
