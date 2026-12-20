@@ -742,13 +742,14 @@ actor JellyfinClient {
     /// race URLSession's task creation, which raises on an invalid session).
     private(set) var isClosed = false
     private var requestsInFlight = 0
-    /// Set by the scoped init: this client belongs to one saved server and
-    /// is shared (`ScopedJellyfinClients`), so it must never be repointed.
-    private let isScoped: Bool
-    /// The scoped server's address, readable without the actor for the
-    /// synchronous image URL builders. Nil on the shared client, whose
-    /// fallback is the active server (`imageBaseURL`).
-    nonisolated private let scopedServerURL: URL?
+    /// Made by `ScopedJellyfinClients`: shared by every caller of one saved
+    /// server, so it must never be repointed.
+    private let isPinned: Bool
+    /// A scoped client's current address, readable without the actor for
+    /// the synchronous image URL builders. Nil on the shared client and
+    /// other unscoped ones, whose fallback is the active server
+    /// (`imageBaseURL`). The lock only guards the URL.
+    nonisolated private let scopedImageBase: OSAllocatedUnfairLock<URL?>?
     private let maxRetries = 3
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "JellyfinClient")
 
@@ -844,6 +845,7 @@ actor JellyfinClient {
         scopedServerURL: URL?,
         accessToken: String?,
         userId: String?,
+        pinned: Bool = false,
         bandwidthStore: BandwidthMeasurementStore = .shared
     ) {
         self.deviceId = Self.deviceIdentifier()
@@ -851,8 +853,8 @@ actor JellyfinClient {
         self.accessToken = accessToken
         self.userId = userId
         self.bandwidthStore = bandwidthStore
-        self.isScoped = scopedServerURL != nil
-        self.scopedServerURL = scopedServerURL
+        self.isPinned = pinned
+        self.scopedImageBase = scopedServerURL.map { OSAllocatedUnfairLock(initialState: $0) }
         let delegate = Self.makeCertificateDelegate()
         self.certificateDelegate = delegate
         self.urlSession = Self.makeURLSession(delegate: delegate)
@@ -880,8 +882,15 @@ actor JellyfinClient {
         )
     }
 
+    /// The client `ScopedJellyfinClients` shares for one saved server: like
+    /// the scoped init, and it refuses to be repointed.
+    static func pinned(serverURL: URL, accessToken: String, userId: String) -> JellyfinClient {
+        JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, pinned: true)
+    }
+
     func clearCredentials() {
         guard !refusesRepoint() else { return }
+        scopedImageBase?.withLock { $0 = nil }
         self.serverURL = nil
         self.accessToken = nil
         self.userId = nil
@@ -889,6 +898,7 @@ actor JellyfinClient {
 
     func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil) {
         guard !refusesRepoint() else { return }
+        scopedImageBase?.withLock { $0 = serverURL }
         self.serverURL = serverURL
         self.accessToken = accessToken
         self.userId = userId
@@ -900,11 +910,11 @@ actor JellyfinClient {
         // re-probed afterwards (#631).
     }
 
-    /// A scoped client is shared by every caller of its server
+    /// A pinned client is shared by every caller of its server
     /// (`ScopedJellyfinClients`): repointing it would send one caller's
     /// requests to another server, so it refuses.
     private func refusesRepoint() -> Bool {
-        guard isScoped else { return false }
+        guard isPinned else { return false }
         logger.fault("Refused to repoint a client scoped to one saved server")
         return true
     }
@@ -2355,7 +2365,8 @@ actor JellyfinClient {
     /// what that key mirrors; it is deliberately not repointed by a
     /// temporary server scope, so Home's rows keep the active server's art.
     nonisolated private var imageBaseURL: URL? {
-        scopedServerURL ?? UserDefaults.standard.string(forKey: "serverURL").flatMap(URL.init(string:))
+        if let scopedImageBase { return scopedImageBase.withLock { $0 } }
+        return UserDefaults.standard.string(forKey: "serverURL").flatMap(URL.init(string:))
     }
 
     nonisolated func userImageURL(userId: String, maxWidth: Int = 100) -> URL? {

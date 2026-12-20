@@ -42,7 +42,7 @@ enum ScopedJellyfinClients {
                       protocolClasses: JellyfinClient.testURLProtocolClasses.map { ObjectIdentifier($0) })
         if let hit = entries.withLock({ $0[serverID] }), hit.key == key { return hit.client }
 
-        let made = JellyfinClient(serverURL: url, accessToken: token, userId: userId)
+        let made = JellyfinClient.pinned(serverURL: url, accessToken: token, userId: userId)
         let (winner, replaced) = entries.withLock { cache -> (JellyfinClient, JellyfinClient?) in
             // Another caller may have made one meanwhile; theirs wins.
             if let current = cache[serverID], current.key == key { return (current.client, nil) }

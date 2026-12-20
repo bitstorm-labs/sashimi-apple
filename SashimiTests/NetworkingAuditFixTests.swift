@@ -69,11 +69,13 @@ final class NetworkingAuditFixTests: XCTestCase {
         XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty)
     }
 
-    /// A scoped client is shared by every caller of its server, so it must
-    /// never be repointed.
-    func testAScopedClientIsNeverRepointed() async throws {
+    /// The client `ScopedJellyfinClients` hands out is shared by every
+    /// caller of its server, so it must never be repointed.
+    func testASharedScopedClientIsNeverRepointed() async throws {
         let url = try XCTUnwrap(URL(string: "http://\(uniqueHost())"))
-        let client = JellyfinClient(serverURL: url, accessToken: "t", userId: "u")
+        let id = "audit-\(UUID().uuidString)"
+        let client = ScopedJellyfinClients.client(serverID: id, url: url, token: "t", userId: "u")
+        defer { ScopedJellyfinClients.remove(serverID: id) }
 
         await client.configure(serverURL: try XCTUnwrap(URL(string: "http://elsewhere.local")), accessToken: "x", userId: "y")
         await client.clearCredentials()
