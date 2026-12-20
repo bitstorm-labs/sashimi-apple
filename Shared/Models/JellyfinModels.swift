@@ -209,8 +209,18 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         hasher.combine(id)
     }
 
+    /// Identity plus the watch state a card or hero shows. Hashing stays on
+    /// `id` (equal items still hash alike), but id-only equality made
+    /// `.onChange` blind to a title being watched or its progress moving.
     static func == (lhs: BaseItemDto, rhs: BaseItemDto) -> Bool {
-        lhs.id == rhs.id
+        guard lhs.id == rhs.id else { return false }
+        let left = lhs.userData
+        let right = rhs.userData
+        return left?.played == right?.played
+            && left?.playbackPositionTicks == right?.playbackPositionTicks
+            && left?.isFavorite == right?.isFavorite
+            && left?.playCount == right?.playCount
+            && left?.unplayedItemCount == right?.unplayedItemCount
     }
 
     var displayTitle: String {
@@ -252,6 +262,13 @@ enum ItemType: String, Codable {
     case boxSet = "BoxSet"
     case folder = "Folder"
     case collectionFolder = "CollectionFolder"
+    case playlist = "Playlist"
+    case musicAlbum = "MusicAlbum"
+    case audio = "Audio"
+    case person = "Person"
+    case genre = "Genre"
+    case trailer = "Trailer"
+    case tvChannel = "TvChannel"
     case unknown
 
     init(from decoder: Decoder) throws {
@@ -264,13 +281,14 @@ enum ItemType: String, Codable {
     /// posted to `/Items/{id}/PlaybackInfo`. Container types (Series, Season,
     /// BoxSet, folders) make the server throw `InvalidCastException … to
     /// 'IHasMediaSources'` (HTTP 500) — they must be resolved to an episode
-    /// or movie first. `.unknown` stays playable on purpose: server types this
-    /// enum doesn't model (e.g. "Trailer") are individual videos.
+    /// or movie first, as do Playlist, MusicAlbum, Person and Genre. `.unknown`
+    /// stays playable on purpose: server types this enum doesn't model are
+    /// individual videos. Audio, Trailer and TvChannel have sources of their own.
     var isPlayableMediaType: Bool {
         switch self {
-        case .series, .season, .boxSet, .folder, .collectionFolder:
+        case .series, .season, .boxSet, .folder, .collectionFolder, .playlist, .musicAlbum, .person, .genre:
             return false
-        case .movie, .episode, .video, .unknown:
+        case .movie, .episode, .video, .audio, .trailer, .tvChannel, .unknown:
             return true
         }
     }

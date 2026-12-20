@@ -13,7 +13,7 @@ extension ItemType {
         case .boxSet: return String(localized: "Collection")
         case .folder: return String(localized: "Folder")
         case .collectionFolder: return String(localized: "Library")
-        case .unknown: return String(localized: "Item", comment: "media item of unknown type")
+        case .playlist, .musicAlbum, .audio, .person, .genre, .trailer, .tvChannel, .unknown: return String(localized: "Item", comment: "media item of unknown type")
         }
     }
 }

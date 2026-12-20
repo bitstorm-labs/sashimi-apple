@@ -396,15 +396,23 @@ enum SeerrDates {
     /// TMDB "yyyy-MM-dd" air date (read as midnight UTC).
     static func parse(_ string: String?) -> Date? {
         guard let string, !string.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: string) { return date }
-        let plain = ISO8601DateFormatter()
-        if let date = plain.date(from: string) { return date }
-        let day = ISO8601DateFormatter()
-        day.formatOptions = [.withFullDate]
-        return day.date(from: string)
+        if let date = fractionalFormatter.date(from: string) { return date }
+        if let date = plainFormatter.date(from: string) { return date }
+        return dayFormatter.date(from: string)
     }
+
+    // Built once: this runs per row, and a formatter costs far more than a parse.
+    private static let fractionalFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    private static let plainFormatter = ISO8601DateFormatter()
+    private static let dayFormatter: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        return formatter
+    }()
 }
 
 enum SeerrImages {
