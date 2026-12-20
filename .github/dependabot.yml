@@ -25,7 +25,8 @@ updates:
         update-types: [minor, patch]
 
   # Nuke/NukeUI (Package.swift + Package.resolved; project.yml mirrors the
-  # same "from: 12.0.0" requirement, so a major bump needs project.yml too).
+  # same exact version, and scripts/check-package-pins.rb fails the PR until
+  # project.yml is bumped too: Dependabot only edits Package.swift).
   - package-ecosystem: swift
     directory: /
     schedule:

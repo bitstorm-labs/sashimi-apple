@@ -54,12 +54,12 @@ permissions:
   contents: read
 
 env:
-  # TOOLCHAIN (tvOS): macos-15 + latest-stable (Xcode 26.x). App Store Connect
+  # TOOLCHAIN (tvOS): macos-15 + Xcode 26.3, pinned. App Store Connect
   # rejected a tvOS upload built with Xcode 27.0 ("Unsupported SDK or Xcode
   # version", 2026-09-17), so tvOS stays here until a GA Xcode 27 tvOS upload
-  # is proven. ci.yml's "Build tvOS App" uses the SAME runner + selector --
+  # is proven. ci.yml's "Build tvOS App" uses the SAME runner + version --
   # keep them in step (scripts/check-toolchains.rb fails CI if they drift).
-  XCODE_VERSION: 'latest-stable'
+  XCODE_VERSION: '26.3'
 
 jobs:
   tag-origin:
@@ -169,7 +169,6 @@ jobs:
       - name: Install Certificates
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -180,7 +179,6 @@ jobs:
         if: env.LANE == 'beta'
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -191,7 +189,6 @@ jobs:
         if: env.LANE == 'release' && env.DRY_RUN != 'true'
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

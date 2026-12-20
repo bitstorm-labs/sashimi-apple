@@ -1,53 +1,23 @@
 // swift-tools-version: 5.9
 import PackageDescription
 
+// Dependency manifest only, not a buildable package. The apps are built by
+// Xcode from project.yml (XcodeGen): that file attaches Nuke/NukeUI to
+// SashimiMobile and the Shared/tvOS code uses MPVKit, so SwiftPM has no
+// targets to compile here and `swift build` is not a build check.
+//
+// It exists so Dependabot has a manifest to bump and Package.resolved to
+// refresh. Keep the pins identical to project.yml; scripts/check-package-pins.rb
+// fails CI when they drift. MPVKit is pinned only in project.yml, deliberately
+// out of Dependabot's reach.
 let package = Package(
     name: "Sashimi",
     platforms: [
         .iOS(.v17),
         .tvOS(.v17)
     ],
-    products: [
-        .library(
-            name: "SashimiShared",
-            targets: ["SashimiShared"]
-        ),
-        .library(
-            name: "Sashimi",
-            targets: ["Sashimi"]
-        ),
-        .library(
-            name: "SashimiMobile",
-            targets: ["SashimiMobile"]
-        ),
-    ],
     dependencies: [
-        .package(url: "https://github.com/kean/Nuke.git", from: "13.2.0"),
+        .package(url: "https://github.com/kean/Nuke.git", exact: "13.2.0"),
     ],
-    targets: [
-        // Nuke is deliberately absent here: every import lives in
-        // SashimiMobile/. project.yml already attaches it to that target only,
-        // so declaring it on Shared and tvOS just pulled an unused dependency
-        // into two more build graphs.
-        .target(
-            name: "SashimiShared",
-            path: "Shared"
-        ),
-        .target(
-            name: "Sashimi",
-            dependencies: [
-                "SashimiShared"
-            ],
-            path: "Sashimi"
-        ),
-        .target(
-            name: "SashimiMobile",
-            dependencies: [
-                "SashimiShared",
-                .product(name: "Nuke", package: "Nuke"),
-                .product(name: "NukeUI", package: "Nuke"),
-            ],
-            path: "SashimiMobile"
-        ),
-    ]
+    targets: []
 )

@@ -139,13 +139,15 @@ tag uploaded a second iOS build made with the tvOS job's older Xcode.
 
 | Platform | Runner | Xcode | CI job (required?) | Deploy |
 |----------|--------|-------|--------------------|--------|
-| tvOS | `macos-15` | `latest-stable` (26.x) | Build tvOS App (required) | `deploy.yml` |
-| iOS | `xcode-27` | `latest-stable` (newest GA 27.x) | Build iOS App | `deploy-ios.yml` |
-| Mac | `xcode-27` | `latest-stable` | Build Mac Catalyst App | `deploy-mac.yml` |
+| tvOS | `macos-15` | `26.3` (pinned) | Build tvOS App (required) | `deploy.yml` |
+| iOS | `xcode-27` | `27.3` (pinned) | Build iOS App | `deploy-ios.yml` |
+| Mac | `xcode-27` | `27.3` (pinned) | Build Mac Catalyst App | `deploy-mac.yml` |
 | (next Xcode) | `xcode-27` | `latest` (beta) | Forward compat — non-blocking | — |
 
 Nothing that ships uses bare `latest`: it selects Xcode betas, and App Store
-Connect rejects their uploads ("Unsupported SDK or Xcode version"). tvOS stays on
+Connect rejects their uploads ("Unsupported SDK or Xcode version"). Versions are
+pinned rather than `latest-stable` so a runner-image update can't change the
+compiler under a green build; bump a pair deliberately. tvOS stays on
 Xcode 26 because Apple rejected a tvOS upload built with Xcode 27.0 on 2026-09-17.
 `scripts/check-toolchains.rb` (CI job *Release tooling*) fails if a CI job and its
 deploy drift apart — change both together.
@@ -287,7 +289,7 @@ build is visible to testers.
 
 ## Secrets
 
-Seven repository secrets drive the release and deploy workflows. **Names only — never commit
+Six repository secrets drive the release and deploy workflows. **Names only — never commit
 values, and never paste them into an issue, PR, or doc:**
 
 | Secret | Purpose |
@@ -296,12 +298,12 @@ values, and never paste them into an issue, PR, or doc:**
 | `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect issuer identifier |
 | `APP_STORE_CONNECT_KEY_CONTENT` | base64 of the `.p8` private key |
 | `MATCH_PASSWORD` | Passphrase for the match certificate repo (tvOS/iOS only) |
-| `MATCH_GIT_URL` | Certificate repo URL |
 | `MATCH_GIT_BASIC_AUTHORIZATION` | base64 credentials for cloning that repo |
 | `RELEASE_TOKEN` | Fine-grained PAT (Contents + Pull requests RW) the Release workflow opens the bump PR with — see above |
 
 tvOS/iOS signing certificates and profiles live in a **private** match repository
-(the Mac uses Apple cloud-managed signing instead). If you
+(the Mac uses Apple cloud-managed signing instead). Its URL is set in
+`fastlane/Matchfile`, not in a secret. If you
 need access, ask a maintainer — do not generate new certificates, as that can
 invalidate the existing ones for everyone.
 

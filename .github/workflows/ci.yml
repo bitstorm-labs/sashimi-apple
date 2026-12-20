@@ -5,12 +5,15 @@ name: CI
 # selector its deploy workflow ships with, so green CI means the shipping
 # toolchain builds it:
 #
-#   platform     runner     Xcode selector   deploy workflow
-#   tvOS         macos-15   latest-stable    deploy.yml       (Xcode 26.x; or the
-#                (mac-vm)                                      Mac VM, same OS + Xcode)
-#   iOS          xcode-27   latest-stable    deploy-ios.yml   (newest GA Xcode 27)
-#   Mac          xcode-27   latest-stable    deploy-mac.yml   (newest GA Xcode 27)
+#   platform     runner     Xcode      deploy workflow
+#   tvOS         macos-15   26.3       deploy.yml       (or the Mac VM, same OS + Xcode)
+#                (mac-vm)
+#   iOS          xcode-27   27.3       deploy-ios.yml
+#   Mac          xcode-27   27.3       deploy-mac.yml
 #
+# Versions are pinned, not 'latest-stable': a runner-image update must not
+# change the compiler under a green build (the SashimiMobile sources require
+# Swift 6.4). Bump a pair on purpose, CI job and deploy workflow together.
 # scripts/check-toolchains.rb (the "Release tooling" job) fails if a pair
 # drifts. The Xcode beta only runs in the non-blocking "Forward compat" job.
 
@@ -46,7 +49,7 @@ concurrency:
 jobs:
   build:
     name: Build tvOS App
-    # TOOLCHAIN (tvOS) = deploy.yml: macos-15 + latest-stable (Xcode 26.x).
+    # TOOLCHAIN (tvOS) = deploy.yml: macos-15 + Xcode 26.3.
     # With the repo variable USE_MAC_VM=true, trusted runs (not fork PRs) go to the
     # owner's Mac: a throwaway macOS 15 + Xcode 26.3 VM per job (runner group
     # mac-vm, sashimi-apple only; plans/mac-runner). GitHub's macos-15 pool kept
@@ -61,7 +64,7 @@ jobs:
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: 'latest-stable'
+          xcode-version: '26.3'
 
       - name: Install tvOS Platform
         run: |
@@ -100,6 +103,8 @@ jobs:
         run: xcodebuild -project Sashimi.xcodeproj -scheme Sashimi -showdestinations | head -30
 
       - name: Build for tvOS Simulator
+        # `xcodebuild test` builds what it tests; the nightly tests-only run skips these.
+        if: ${{ !inputs.tests_only }}
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
           xcodebuild build \
@@ -111,6 +116,7 @@ jobs:
             | xcpretty --color
 
       - name: Build for tvOS Device (Release)
+        if: ${{ !inputs.tests_only }}
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
           xcodebuild build \
@@ -162,8 +168,8 @@ jobs:
 
   build-ios:
     name: Build iOS App
-    # TOOLCHAIN (iOS) = deploy-ios.yml: xcode-27 + latest-stable (newest GA
-    # Xcode 27). xcode-27 is a public-preview image (actions/runner-images#14404).
+    # TOOLCHAIN (iOS) = deploy-ios.yml: xcode-27 + Xcode 27.3. xcode-27 is a
+    # public-preview image (actions/runner-images#14404).
     runs-on: xcode-27
     timeout-minutes: 60
 
@@ -174,7 +180,7 @@ jobs:
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: 'latest-stable'
+          xcode-version: '27.3'
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -196,6 +202,7 @@ jobs:
         run: xcodebuild -resolvePackageDependencies -project Sashimi.xcodeproj -scheme SashimiMobile
 
       - name: Build for iOS Simulator
+        if: ${{ !inputs.tests_only }}
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
           xcodebuild build \
@@ -256,7 +263,7 @@ jobs:
 
   build-mac:
     name: Build Mac Catalyst App
-    # TOOLCHAIN (Mac) = deploy-mac.yml: xcode-27 + latest-stable.
+    # TOOLCHAIN (Mac) = deploy-mac.yml: xcode-27 + Xcode 27.3.
     if: ${{ !inputs.tests_only }}
     runs-on: xcode-27
     timeout-minutes: 60
@@ -268,7 +275,7 @@ jobs:
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: 'latest-stable'
+          xcode-version: '27.3'
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -405,6 +412,9 @@ jobs:
 
       - name: Release version planning tests
         run: scripts/test/next_version_test.sh
+
+      - name: Version bump script tests
+        run: scripts/test/bump_version_test.sh
 
       - name: CI and deploy toolchains match
         run: ruby scripts/check-toolchains.rb

@@ -1,9 +1,11 @@
 # frozen_string_literal: true
 
 # Fails if a CI build job and the deploy job for the same platform drift onto
-# different runner images or Xcode selectors, or if anything that ships uses a
-# bare 'latest' (which picks Xcode betas; App Store Connect rejects their
-# uploads). A green PR has to prove the toolchain we actually ship with.
+# different runner images or Xcode versions, or if anything that ships uses
+# anything but an exact pinned version (bare 'latest' picks Xcode betas, which
+# App Store Connect rejects; 'latest-stable' lets a runner-image update change
+# the compiler under a green build). A green PR has to prove the toolchain we
+# actually ship with.
 #
 #   ruby scripts/check-toolchains.rb
 require "yaml"
@@ -55,8 +57,8 @@ Dir[File.join(WORKFLOWS, "*.yml")].sort.each do |path|
 
     toolchains[[file, id]] = [runner_of(job["runs-on"]), version]
     allowed_beta = BETA_ALLOWED.include?([file, id])
-    if version != "latest-stable" && !allowed_beta
-      errors << "#{file} job '#{id}' selects Xcode '#{version}'; shipping/required jobs must use 'latest-stable'"
+    if !version.match?(/\A\d+\.\d+(\.\d+)?\z/) && !allowed_beta
+      errors << "#{file} job '#{id}' selects Xcode '#{version}'; shipping/required jobs must pin an exact version like '27.3'"
     end
     if allowed_beta && job["continue-on-error"] != true
       errors << "#{file} job '#{id}' uses an Xcode beta and must be continue-on-error: true"
