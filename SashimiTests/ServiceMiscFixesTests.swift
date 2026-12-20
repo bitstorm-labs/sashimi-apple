@@ -62,4 +62,15 @@ final class ServiceMiscFixesTests: XCTestCase {
             XCTAssertEqual(SubtitleManager.activeCue(at: time, in: cues)?.id, linear?.id, "t=\(time)")
         }
     }
+
+    /// A 100 s sign with 30 short cues starting inside it: a fixed look-back
+    /// window misses the sign once more than a few cues sit in front of it.
+    func testALongCueStaysActiveUnderManyShortOnes() {
+        var cues = [cue(0, 100)]
+        cues += (0..<30).map { cue(Double($0) * 2 + 1, Double($0) * 2 + 1.5) }
+        XCTAssertEqual(SubtitleManager.activeCue(at: 90, in: cues)?.startTime, 0)
+        XCTAssertEqual(SubtitleManager.activeCue(at: 3.2, in: cues)?.startTime, 0,
+                       "the earliest-starting active cue wins, as `first` did")
+        XCTAssertNil(SubtitleManager.activeCue(at: 100, in: cues))
+    }
 }

@@ -29,8 +29,12 @@ class SubtitleManager: ObservableObject {
                     .sorted { ($0.element.startTime, $0.offset) < ($1.element.startTime, $1.offset) }
                     .map(\.element)
             }
+            prefixMaxEnd = Self.prefixMaxEnds(of: cues)
         }
     }
+    /// `prefixMaxEnd[i]` is the latest end time among `cues[0...i]`, rebuilt
+    /// whenever `cues` is set, so the lookup knows when to stop walking back.
+    private var prefixMaxEnd: [Double] = []
     // The observer token is stored together with a strong reference to the
     // player it was created on: removeTimeObserver must be called on that
     // exact player (calling it on a different player throws
@@ -279,21 +283,32 @@ class SubtitleManager: ObservableObject {
         }
     }
 
+    /// Running maximum of the cues' end times (see `prefixMaxEnd`).
+    static func prefixMaxEnds(of cues: [SubtitleCue]) -> [Double] {
+        var running = -Double.infinity
+        return cues.map { cue in
+            running = max(running, cue.endTime)
+            return running
+        }
+    }
+
     /// The earliest-starting cue showing at `time`, from cues in start order.
-    /// Binary search for the last cue that has started, then a short look back
-    /// for an overlapping earlier one: this runs every 0.1 s over thousands of
-    /// cues.
-    static func activeCue(at time: Double, in cues: [SubtitleCue]) -> SubtitleCue? {
+    /// Binary search for the last cue that has started, then walk back while
+    /// some earlier cue could still be showing (`prefixMaxEnd`): a long cue
+    /// (a sign, a song line) stays found however many short cues start inside
+    /// it, and the walk ends at once when nothing earlier is still showing.
+    /// This runs every 0.1 s over thousands of cues.
+    static func activeCue(at time: Double, in cues: [SubtitleCue], prefixMaxEnd: [Double]? = nil) -> SubtitleCue? {
+        let maxEnds = prefixMaxEnd ?? prefixMaxEnds(of: cues)
         var low = 0
         var high = cues.count
         while low < high {
             let mid = (low + high) / 2
             if cues[mid].startTime <= time { low = mid + 1 } else { high = mid }
         }
-        let overlapWindow = 16
         var found: SubtitleCue?
         var index = low - 1
-        while index >= max(0, low - overlapWindow) {
+        while index >= 0, maxEnds[index] > time {
             if time < cues[index].endTime { found = cues[index] }
             index -= 1
         }
@@ -301,7 +316,7 @@ class SubtitleManager: ObservableObject {
     }
 
     private func updateCurrentCue(at time: Double) {
-        let activeCue = Self.activeCue(at: time, in: cues)
+        let activeCue = Self.activeCue(at: time, in: cues, prefixMaxEnd: prefixMaxEnd)
 
         if activeCue?.id != currentCue?.id {
             currentCue = activeCue
