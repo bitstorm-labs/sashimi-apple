@@ -1,11 +1,5 @@
 import AppIntents
 import Foundation
-import NukeUI
-import SwiftUI
-
-// Keep the iOS 27 system-schema intents together so Siri's search and video
-// contracts share their error and routing behavior.
-// swiftlint:disable file_length
 
 enum SashimiSiriIntentError: LocalizedError, Equatable, Sendable {
     case emptySearchQuery
@@ -37,7 +31,6 @@ enum SashimiSiriIntentError: LocalizedError, Equatable, Sendable {
     }
 }
 
-#if compiler(>=6.4)
 @available(iOS 27.0, *)
 enum SashimiSiriIntentDependencies {
     /// Lets integration tests execute the exact OpenIntent returned by a
@@ -49,26 +42,17 @@ enum SashimiSiriIntentDependencies {
         SashimiOpenMediaIntent(target: entity)
     }
 }
-#endif
 
-#if compiler(>=6.4)
 @available(iOS 26.0, *)
 typealias SashimiInAppSearchResult = ReturnsValue<[SashimiMediaEntity]>
     & OpensIntent
     & ShowsSnippetIntent
     & ProvidesDialog
-#else
-typealias SashimiInAppSearchResult = IntentResult
-#endif
 
-// Xcode 27 introduces the system.searchInApp schema. Keep the iOS 26 SDK
-// fallback buildable while the new toolchain is being installed locally.
-#if compiler(>=6.4)
+// The system.searchInApp schema needs the Xcode 27 SDK, which every iOS and
+// Mac build uses (see the toolchain table in .github/workflows/ci.yml).
 @available(iOS 27.0, *)
 @AppIntent(schema: .system.searchInApp)
-#else
-@available(iOS 17.2, *)
-#endif
 struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
     static var title: LocalizedStringResource {
         "Search Sashimi"
@@ -87,19 +71,11 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
     }
 
     static var authenticationPolicy: IntentAuthenticationPolicy {
-#if compiler(>=6.4)
         // The iOS 27 system schema is exposed to Siri only after local device
         // authentication, even though the intent still uses the app session.
         .requiresLocalDeviceAuthentication
-#else
-        .requiresAuthentication
-#endif
     }
 
-#if compiler(>=6.4)
-    // The iOS 27 system schema makes the enclosing intent iOS 27-available.
-    // Keep this declaration unannotated for that compiler path; otherwise
-    // Swift diagnoses the member as more available than its enclosing scope.
     static let allowedExecutionTargets: IntentExecutionTargets = [.main]
     // ShowInAppSearchResultsIntent does not support the explicit `.background`
     // mode. Its dynamic foreground mode lets the system keep a rich search
@@ -107,13 +83,6 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
     // the foreground below, while explicit title opens return an OpenIntent
     // for the system to run through its normal scene handoff.
     static let supportedModes: IntentModes = [.foreground(.dynamic)]
-#else
-    @available(iOS 26.0, *)
-    // Keep the complete declaration in this branch. Older Swift parsers do
-    // not accept an availability attribute separated from its declaration by
-    // the conditional-compilation terminator.
-    static let supportedModes: IntentModes = [.foreground(.dynamic)]
-#endif
 
     static let searchScopes: [StringSearchScope] = [.movies, .tv, .freeformVideo]
 
@@ -132,8 +101,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
-#if compiler(>=6.4)
-        try await ensureIntentReady()
+        let session = try await SashimiSiriIntentReadiness.requireReachableSession()
 
         if SashimiMediaSearchQuery.isLatestAdditionsRequest(criteria.term) {
             let resolution = try await SashimiLatestAdditionsResolver.resolve()
@@ -146,9 +114,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
                 snippetIntent: SashimiLatestAdditionsSnippetIntent(results: resolution.entities)
             )
         }
-#endif
 
-#if compiler(>=6.4)
         // Apple can choose the system search schema for a phrase that contains
         // a playback verb. Keep this path owned by Sashimi too, so a request
         // such as “resume Ghosts in Sashimi” cannot fall through to another
@@ -168,7 +134,9 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
             }
 
             try await continueInForegroundForPlayback(dialog: dialog)
-            await routePlayback(playbackRequest, entity: entity)
+            await MainActor.run {
+                SashimiIntentCoordinator.shared.requestPlay(entity: entity)
+            }
 
             let playbackEntities = [entity]
             return .result(
@@ -177,13 +145,15 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
                 snippetIntent: SashimiSearchResultsSnippetIntent(results: playbackEntities)
             )
         }
-#endif
 
-#if compiler(>=6.4)
-        let (entities, search) = await searchEntities(for: query)
-#endif
+        let search = await session.search(query: query)
+        try Task.checkCancellation()
+        let entities = SashimiSearchCards.entities(
+            from: search.results,
+            preferredServerID: session.activeServerID,
+            limit: 6
+        )
 
-#if compiler(>=6.4)
         if let seasonRoute = await resolveSeasonShorthand(query: query, entities: entities) {
             let dialog = SashimiPlaybackDialog.make(
                 for: seasonRoute.request,
@@ -196,9 +166,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
                 snippetIntent: EmptySnippetIntent()
             )
         }
-#endif
 
-#if compiler(>=6.4)
         try SashimiSearchCards.checkReachable(search)
         if SashimiMediaSearchQuery.isExplicitOpenRequest(criteria.term), entities.count == 1,
            let entity = entities.first {
@@ -214,7 +182,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
             )
         }
 
-    let dialog = entities.isEmpty
+        let dialog = entities.isEmpty
             ? IntentDialog(
                 full: "Sashimi found no titles for \(query).",
                 supporting: "Try another movie, show, or video title."
@@ -230,37 +198,13 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
             dialog: dialog,
             snippetIntent: SashimiSearchResultsSnippetIntent(results: entities)
         )
-#else
-        return .result()
-#endif
     }
 
-#if compiler(>=6.4)
-    private func ensureIntentReady() async throws {
-        // App Intents can launch a cold app process before ContentView's scene
-        // task has restored the saved session.
-        await SessionManager.shared.restoreSessionForIntent()
-        let availability = await MainActor.run {
-            (
-                isAuthenticated: SessionManager.shared.isAuthenticated,
-                isConnected: NetworkMonitor.shared.isConnected
-            )
-        }
-        guard availability.isAuthenticated else {
-            throw SashimiSiriIntentError.authenticationRequired
-        }
-        guard availability.isConnected else {
-            throw SashimiSiriIntentError.unavailableServer
-        }
-    }
-
-    @available(iOS 27.0, *)
     private func continueInForegroundForPlayback(dialog: IntentDialog) async throws {
         guard systemContext.currentMode == .background else { return }
         try await continueInForeground(dialog, alwaysConfirm: false)
     }
 
-    @available(iOS 27.0, *)
     private func resolveSeasonShorthand(
         query: String,
         entities: [SashimiMediaEntity]
@@ -276,60 +220,42 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
         return (request: request, entity: entity)
     }
 
-    @available(iOS 27.0, *)
     private func resolvePlaybackEntity(
         for request: SashimiPlaybackRequest
     ) async throws -> SashimiMediaEntity {
         let resolution = await SashimiMediaPlaybackResolver.resolve(request: request)
+        try Task.checkCancellation()
         guard let entity = resolution.matches.first else {
-            if resolution.queriedServerCount == 0
-                || resolution.failedServerCount == resolution.queriedServerCount {
-                throw SashimiSiriIntentError.unavailableServer
-            }
-            if case .season = request.selection {
-                throw SashimiSiriIntentError.seasonNotFound
-            }
-            throw SashimiSiriIntentError.playbackNotFound
+            throw resolution.emptyReason(for: request.selection)
         }
         return entity
     }
-
-    @MainActor
-    private func routePlayback(
-        _ request: SashimiPlaybackRequest,
-        entity: SashimiMediaEntity
-    ) {
-        switch request.selection {
-        case .season:
-            SashimiIntentCoordinator.shared.requestOpen(entity: entity)
-        default:
-            SashimiIntentCoordinator.shared.requestPlay(entity: entity)
-        }
-    }
-
-    @available(iOS 27.0, *)
-    private func searchEntities(
-        for query: String
-    ) async -> ([SashimiMediaEntity], MultiServerSearchService.SearchResult) {
-        let search = await MultiServerSearchService.searchWithStatus(query: query, limit: 50)
-        let preferredServerID = await MainActor.run { SessionManager.shared.activeServerId }
-        let entities = SashimiSearchCards.entities(
-            from: search.results,
-            preferredServerID: preferredServerID,
-            limit: 6
-        )
-        return (entities, search)
-    }
-#endif
 }
 
-// The system.open schema is available in the Xcode 27 SDK. On older SDKs this
-// remains a regular OpenIntent, which keeps the route testable without
-// pretending the iOS 27 Siri schema is present.
-#if compiler(>=6.4)
+/// The checks every Siri entry point makes before it asks a server.
+enum SashimiSiriIntentReadiness {
+    /// Signed in, whatever the network. Throws `authenticationRequired`.
+    static func requireSignedInSession() async throws -> SashimiIntentSessionState {
+        let session = await SashimiIntentSession.current()
+        guard session.isAuthenticated else {
+            throw SashimiSiriIntentError.authenticationRequired
+        }
+        return session
+    }
+
+    /// Signed in and online. Throws `authenticationRequired` or
+    /// `unavailableServer`.
+    static func requireReachableSession() async throws -> SashimiIntentSessionState {
+        let session = try await requireSignedInSession()
+        guard session.isConnected else {
+            throw SashimiSiriIntentError.unavailableServer
+        }
+        return session
+    }
+}
+
 @available(iOS 27.0, *)
 @AppIntent(schema: .system.open)
-#endif
 struct SashimiOpenMediaIntent: OpenIntent {
     static var title: LocalizedStringResource {
         "Open Sashimi Title"
@@ -348,21 +274,11 @@ struct SashimiOpenMediaIntent: OpenIntent {
     }
 
     static var authenticationPolicy: IntentAuthenticationPolicy {
-#if compiler(>=6.4)
         .requiresLocalDeviceAuthentication
-#else
-        .requiresAuthentication
-#endif
     }
 
-#if compiler(>=6.4)
-    // See the availability note on SashimiInAppSearchIntent.supportedModes.
     static let allowedExecutionTargets: IntentExecutionTargets = [.main]
     static let supportedModes: IntentModes = [.foreground(.immediate)]
-#else
-    @available(iOS 26.0, *)
-    static let supportedModes: IntentModes = [.foreground(.immediate)]
-#endif
 
     @Parameter(
         title: "Title",
@@ -381,43 +297,22 @@ struct SashimiOpenMediaIntent: OpenIntent {
     func perform() async throws -> some IntentResult {
         // Make cold-launch entity opens use the same persisted-session path as
         // normal app startup before checking the server-scoped target.
-        await SessionManager.shared.restoreSessionForIntent()
-        let availability = await MainActor.run {
-            guard SessionManager.shared.isAuthenticated else {
-                return OpenAvailability.authenticationRequired
-            }
-            guard let server = SessionManager.shared.servers.first(where: { $0.id == target.serverID }) else {
-                return OpenAvailability.unavailableServer
-            }
-            guard SessionManager.shared.token(for: server, allowLegacyFallback: true) != nil else {
-                return OpenAvailability.authenticationRequired
-            }
-            return OpenAvailability.available
-        }
-
-        switch availability {
-        case .available:
-            break
-        case .authenticationRequired:
-            throw SashimiSiriIntentError.authenticationRequired
-        case .unavailableServer:
+        let session = try await SashimiSiriIntentReadiness.requireSignedInSession()
+        guard let server = session.servers.first(where: { $0.id == target.serverID }) else {
             throw SashimiSiriIntentError.unavailableServer
         }
+        guard session.token(for: server) != nil else {
+            throw SashimiSiriIntentError.authenticationRequired
+        }
+        try Task.checkCancellation()
 
         await MainActor.run {
             SashimiIntentCoordinator.shared.requestOpen(entity: target)
         }
         return .result()
     }
-
-    private enum OpenAvailability: Sendable {
-        case available
-        case authenticationRequired
-        case unavailableServer
-    }
 }
 
-#if compiler(>=6.4)
 /// Plays or opens a title using the system video contract Siri understands.
 ///
 /// `PlayVideoIntent` is intentionally the one Sashimi playback entry point.
@@ -477,25 +372,12 @@ struct SashimiPlayVideoIntent: PlayVideoIntent {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
-        await SessionManager.shared.restoreSessionForIntent()
-        let isAuthenticated = await MainActor.run { SessionManager.shared.isAuthenticated }
-        guard isAuthenticated else {
-            throw SashimiSiriIntentError.authenticationRequired
-        }
+        _ = try await SashimiSiriIntentReadiness.requireSignedInSession()
 
         let resolution = await SashimiMediaPlaybackResolver.resolve(request: request)
+        try Task.checkCancellation()
         guard let entity = resolution.matches.first else {
-            if resolution.queriedServerCount == 0
-                || resolution.failedServerCount == resolution.queriedServerCount {
-                throw SashimiSiriIntentError.unavailableServer
-            }
-            if case .resume = request.selection {
-                throw SashimiSiriIntentError.resumeNotFound
-            }
-            if case .season = request.selection {
-                throw SashimiSiriIntentError.seasonNotFound
-            }
-            throw SashimiSiriIntentError.playbackNotFound
+            throw resolution.emptyReason(for: request.selection)
         }
 
         await MainActor.run {
@@ -602,11 +484,7 @@ struct SashimiEntityPlaybackIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        await SessionManager.shared.restoreSessionForIntent()
-        let isAuthenticated = await MainActor.run { SessionManager.shared.isAuthenticated }
-        guard isAuthenticated else {
-            throw SashimiSiriIntentError.authenticationRequired
-        }
+        _ = try await SashimiSiriIntentReadiness.requireSignedInSession()
 
         if target.mediaType == ItemType.season.rawValue {
             await MainActor.run {
@@ -645,15 +523,9 @@ struct SashimiEntityPlaybackIntent: AppIntent {
             : await SashimiMediaPlaybackResolver.resolve(
                 request: request, serverID: target.serverID, itemID: target.itemID
             )
+        try Task.checkCancellation()
         guard let entity = resolution.matches.first else {
-            if resolution.queriedServerCount == 0
-                || resolution.failedServerCount == resolution.queriedServerCount {
-                throw SashimiSiriIntentError.unavailableServer
-            }
-            if mode == .resume {
-                throw SashimiSiriIntentError.resumeNotFound
-            }
-            throw SashimiSiriIntentError.playbackNotFound
+            throw resolution.emptyReason(for: mode.selection)
         }
 
         await MainActor.run {
@@ -670,5 +542,3 @@ struct SashimiEntityPlaybackIntent: AppIntent {
         return itemType.isPlayableMediaType
     }
 }
-
-#endif

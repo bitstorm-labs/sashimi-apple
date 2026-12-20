@@ -28,45 +28,34 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         defaultSelection: SashimiPlaybackSelection = .automatic,
         allowSeasonShorthand: Bool = false
     ) {
-        let collapsed = Self.collapseWhitespace(rawTerm)
-        let explicitSeasonNumber = Self.seasonNumber(in: collapsed)
-        let shorthandSeasonNumber = explicitSeasonNumber == nil && allowSeasonShorthand
-            ? Self.trailingSeasonNumber(in: collapsed)
-            : nil
-        let seasonNumber = explicitSeasonNumber ?? shorthandSeasonNumber
-        let lowercased = collapsed.lowercased()
-        isSeasonShorthand = explicitSeasonNumber == nil && shorthandSeasonNumber != nil
+        // Strip the app name, then the command (“play”, “go to”, “is”…), so a
+        // directive is read only at the start or end of what is left (#997):
+        // a title such as “The Resume Game” keeps its own words.
+        var core = SashimiPhrasePattern.collapseWhitespace(rawTerm)
+        core = Patterns.appSuffix.removing(from: core)
+        core = Patterns.bareAppSuffix.removing(from: core)
+        let isPlayCommand = Patterns.playCommand.matches(core)
+        let hasCommand = Patterns.command.matches(core)
+        core = Patterns.command.removing(from: core)
 
-        if let seasonNumber {
-            selection = .season(number: seasonNumber)
+        if let directive = Self.directive(in: core, afterCommand: hasCommand) {
+            selection = directive.selection
+            title = SashimiMediaSearchQuery.normalizedTerm(directive.title)
             hasExplicitPlaybackDirective = true
-        } else if Self.matches(lowercased, pattern: #"\b(?:up\s+next|next\s+episode)\b"#) {
-            selection = .upNext
+            isSeasonShorthand = false
+        } else if allowSeasonShorthand,
+                  let rest = Patterns.trailingNumber.capture(1, in: core),
+                  let number = Patterns.trailingNumber.capture(2, in: core).flatMap(Self.number(from:)) {
+            selection = .season(number: number)
+            title = SashimiMediaSearchQuery.normalizedTerm(rest)
             hasExplicitPlaybackDirective = true
-        } else if Self.matches(
-            lowercased,
-            pattern: #"\b(?:newest|latest|most\s+recent|recent)\s+episode\b"#
-        ) {
-            selection = .newestEpisode
-            hasExplicitPlaybackDirective = true
-        } else if Self.matches(
-            lowercased,
-            pattern: #"\b(?:resume|continue\s+watching|pick\s+up)\b"#
-        ) {
-            selection = .resume
-            hasExplicitPlaybackDirective = true
+            isSeasonShorthand = true
         } else {
             selection = defaultSelection
-            hasExplicitPlaybackDirective = Self.matches(
-                lowercased,
-                pattern: #"^\s*(?:please\s+)?(?:play|watch|start)\b"#
-            )
+            title = SashimiMediaSearchQuery.normalizedTerm(core)
+            hasExplicitPlaybackDirective = isPlayCommand
+            isSeasonShorthand = false
         }
-
-        title = Self.title(
-            from: collapsed,
-            removeTrailingSeasonNumber: isSeasonShorthand
-        )
     }
 
     static func seasonRequest(title: String, number: Int) -> SashimiPlaybackRequest {
@@ -76,88 +65,44 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         )
     }
 
-    private static func title(
-        from rawValue: String,
-        removeTrailingSeasonNumber: Bool = false
-    ) -> String {
-        var value = rawValue
-
-        // Remove the command prefix before removing the more specific target
-        // phrase. This handles both “play the newest episode of Ghosts” and
-        // “go to season 2 of Ghosts”.
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:please\s+)?(?:go\s+to|open|show(?:\s+me)?|play|resume|watch|start|find|search(?:\s+for)?|is|are|can\s+i\s+(?:watch|see|find)|where\s+can\s+i\s+(?:watch|see)|what\s+can\s+i\s+watch|do\s+you\s+have)\s+"#
-        )
-        // Strip the app name before handling a target phrase at the end. For
-        // example, “open Ghosts season 2 in Sashimi” should lose both the app
-        // wrapper and the season suffix before the title is compared.
-        value = replacing(
-            value,
-            pattern: #"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#
-        )
-        value = replacing(
-            value,
-            pattern: #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:the\s+)?(?:up\s+next|next)(?:\s+episode)?\s+(?:of|for)\s+"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:the\s+)?(?:newest|latest|most\s+recent|recent)\s+episode\s+(?:of|for)\s+"#
-        )
-        value = replacing(
-            value,
-            pattern: #"^\s*(?:the\s+)?season\s+(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:\s+(?:of|for))?\s+"#
-        )
-
-        // Also accept the target phrase after the title, as Siri may put the
-        // spoken command into the term in either order.
-        value = replacing(
-            value,
-            pattern: #"\s+(?:the\s+)?(?:up\s+next|next)(?:\s+episode)?(?:\s+(?:of|for))?\s*$"#
-        )
-        value = replacing(
-            value,
-            pattern: #"\s+(?:the\s+)?(?:newest|latest|most\s+recent|recent)\s+episode(?:\s+(?:of|for))?\s*$"#
-        )
-        value = replacing(
-            value,
-            pattern: #"\s+(?:the\s+)?season\s+(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:\s+(?:of|for))?\s*$"#
-        )
-        if removeTrailingSeasonNumber {
-            value = replacing(
-                value,
-                pattern: #"\s+(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s*$"#
-            )
+    /// The directive at the start or end of `core`, and the title around it.
+    /// Resume is read only when it is the phrase's own verb (“resume Ghosts”),
+    /// never after another command (“play The Resume Game”).
+    private static func directive(
+        in core: String,
+        afterCommand: Bool
+    ) -> (selection: SashimiPlaybackSelection, title: String)? {
+        if let number = Patterns.leadingSeason.capture(1, in: core).flatMap(number(from:)),
+           let rest = Patterns.leadingSeason.capture(2, in: core) {
+            return (.season(number: number), rest)
         }
-
-        return SashimiMediaSearchQuery.normalizedTerm(value)
+        if let rest = Patterns.trailingSeason.capture(1, in: core),
+           let number = Patterns.trailingSeason.capture(2, in: core).flatMap(number(from:)),
+           isTitle(rest) {
+            return (.season(number: number), rest)
+        }
+        if let rest = Patterns.leadingUpNext.capture(1, in: core) {
+            return (.upNext, rest)
+        }
+        if let rest = Patterns.trailingUpNext.capture(1, in: core), isTitle(rest) {
+            return (.upNext, rest)
+        }
+        if let rest = Patterns.leadingNewest.capture(1, in: core) {
+            return (.newestEpisode, rest)
+        }
+        if let rest = Patterns.trailingNewest.capture(1, in: core), isTitle(rest) {
+            return (.newestEpisode, rest)
+        }
+        if !afterCommand, let rest = Patterns.leadingResume.capture(1, in: core) {
+            return (.resume, rest)
+        }
+        return nil
     }
 
-    private static func seasonNumber(in value: String) -> Int? {
-        guard let match = firstMatch(
-            value,
-            pattern: #"\b(?:the\s+)?season\s+(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b"#
-        ),
-        let range = Range(match.range(at: 1), in: value) else {
-            return nil
-        }
-
-        return number(from: String(value[range]))
-    }
-
-    private static func trailingSeasonNumber(in value: String) -> Int? {
-        guard let match = firstMatch(
-            value,
-            pattern: #"\s(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s*$"#
-        ),
-        let range = Range(match.range(at: 1), in: value) else {
-            return nil
-        }
-        return number(from: String(value[range]))
+    /// “The” left in front of a trailing directive means the directive words
+    /// were the title (“The Next Episode”).
+    private static func isTitle(_ value: String) -> Bool {
+        !["the", "a", "an"].contains(value.lowercased())
     }
 
     private static func number(from component: String) -> Int? {
@@ -165,51 +110,44 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         if let number = Int(component) {
             return number
         }
-
-        return [
-            "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
-            "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-            "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
-            "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
-            "nineteen": 19, "twenty": 20
-        ][component]
+        return numberWords.firstIndex(of: component).map { $0 + 1 }
     }
 
-    private static func collapseWhitespace(_ value: String) -> String {
-        value
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
-    }
+    private static let numberWords = [
+        "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+        "eighteen", "nineteen", "twenty"
+    ]
 
-    private static func matches(_ value: String, pattern: String) -> Bool {
-        firstMatch(value, pattern: pattern) != nil
-    }
+    /// English only for now; the other shipped languages are #1029.
+    private enum Patterns {
+        static let number = #"(\d{1,3}|"# + SashimiPlaybackRequest.numberWords.joined(separator: "|") + ")"
 
-    private static func firstMatch(_ value: String, pattern: String) -> NSTextCheckingResult? {
-        guard let expression = try? NSRegularExpression(
-            pattern: pattern,
-            options: [.caseInsensitive]
-        ) else {
-            return nil
-        }
-        let range = NSRange(value.startIndex..., in: value)
-        return expression.firstMatch(in: value, options: [], range: range)
-    }
-
-    private static func replacing(_ value: String, pattern: String) -> String {
-        guard let expression = try? NSRegularExpression(
-            pattern: pattern,
-            options: [.caseInsensitive]
-        ) else {
-            return value
-        }
-        let range = NSRange(value.startIndex..., in: value)
-        return expression.stringByReplacingMatches(
-            in: value,
-            options: [],
-            range: range,
-            withTemplate: ""
+        static let appSuffix = SashimiPhrasePattern(#"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#)
+        static let bareAppSuffix = SashimiPhrasePattern(#"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#)
+        static let playCommand = SashimiPhrasePattern(#"^\s*(?:please\s+)?(?:play|watch|start)\b"#)
+        static let command = SashimiPhrasePattern(
+            #"^\s*(?:please\s+)?(?:go\s+to|open|show(?:\s+me)?|play|watch|start|find|search(?:\s+for)?|is|are|"#
+                + #"can\s+i\s+(?:watch|see|find)|where\s+can\s+i\s+(?:watch|see)|what\s+can\s+i\s+watch|"#
+                + #"do\s+you\s+have)\s+"#
         )
+
+        static let leadingSeason = SashimiPhrasePattern(
+            #"^(?:the\s+)?season\s+"# + number + #"(?:\s+(?:of|for))?\s+(.+)$"#
+        )
+        static let trailingSeason = SashimiPhrasePattern(#"^(.+?)\s+(?:the\s+)?season\s+"# + number + "$")
+        static let leadingUpNext = SashimiPhrasePattern(
+            #"^(?:the\s+)?(?:up\s+next|next)(?:\s+episode)?\s+(?:of|for)\s+(.+)$"#
+        )
+        static let trailingUpNext = SashimiPhrasePattern(#"^(.+?)\s+(?:the\s+)?(?:up\s+next|next\s+episode)$"#)
+        static let leadingNewest = SashimiPhrasePattern(
+            #"^(?:the\s+)?(?:newest|latest|most\s+recent|recent)\s+episode(?:\s+(?:of|for))?\s+(.+)$"#
+        )
+        static let trailingNewest = SashimiPhrasePattern(
+            #"^(.+?)\s+(?:the\s+)?(?:newest|latest|most\s+recent|recent)\s+episode$"#
+        )
+        static let leadingResume = SashimiPhrasePattern(#"^(?:resume|continue\s+watching|keep\s+watching)\s+(.+)$"#)
+        static let trailingNumber = SashimiPhrasePattern(#"^(.+?)\s+"# + number + "$")
     }
 }
 
@@ -257,6 +195,22 @@ enum SashimiMediaPlaybackResolver {
         let matches: [SashimiMediaEntity]
         let queriedServerCount: Int
         let failedServerCount: Int
+
+        /// No server could be asked, or none answered: Siri must say the
+        /// server is unavailable, not that the title wasn't found (#997).
+        var noServerAnswered: Bool {
+            queriedServerCount == 0 || failedServerCount == queriedServerCount
+        }
+
+        /// Why there is no match for `selection`.
+        func emptyReason(for selection: SashimiPlaybackSelection) -> SashimiSiriIntentError {
+            if noServerAnswered { return .unavailableServer }
+            switch selection {
+            case .resume: return .resumeNotFound
+            case .season: return .seasonNotFound
+            default: return .playbackNotFound
+            }
+        }
     }
 
     private struct ServerConnection: Sendable {
@@ -285,7 +239,7 @@ enum SashimiMediaPlaybackResolver {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
 
-        let connections = await serverConnections()
+        let connections = serverConnections(in: await SashimiIntentSession.current())
         let responses = await withTaskGroup(
             of: ServerResponse.self,
             returning: [ServerResponse].self
@@ -333,7 +287,8 @@ enum SashimiMediaPlaybackResolver {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
 
-        guard let connection = await serverConnections().first(where: { $0.id == serverID }) else {
+        let session = await SashimiIntentSession.current()
+        guard let connection = serverConnections(in: session).first(where: { $0.id == serverID }) else {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
 
@@ -362,19 +317,10 @@ enum SashimiMediaPlaybackResolver {
         if let indexNumber = season.indexNumber {
             return indexNumber
         }
-        guard let match = try? NSRegularExpression(
-            pattern: #"\bseason\s+(\d{1,3})\b"#,
-            options: [.caseInsensitive]
-        ).firstMatch(
-            in: season.name,
-            options: [],
-            range: NSRange(season.name.startIndex..., in: season.name)
-        ),
-        let range = Range(match.range(at: 1), in: season.name) else {
-            return nil
-        }
-        return Int(season.name[range])
+        return seasonNamePattern.capture(1, in: season.name).flatMap { Int($0) }
     }
+
+    private static let seasonNamePattern = SashimiPhrasePattern(#"\bseason\s+(\d{1,3})\b"#)
 
     static func titleMatches(query: String, names: [String]) -> Bool {
         let normalizedQuery = normalize(query)
@@ -382,14 +328,10 @@ enum SashimiMediaPlaybackResolver {
         return names.contains { normalize($0) == normalizedQuery }
     }
 
-    @MainActor
-    private static func serverConnections() -> [ServerConnection] {
-        SessionManager.shared.servers.enumerated().compactMap { index, server in
+    private static func serverConnections(in session: SashimiIntentSessionState) -> [ServerConnection] {
+        session.servers.enumerated().compactMap { index, server in
             // Jellyfin requests: a Plex server's address and token stay out.
-            guard server.kind == .jellyfin, let accessToken = SessionManager.shared.token(
-                for: server,
-                allowLegacyFallback: true
-            ) else {
+            guard server.kind == .jellyfin, let accessToken = session.token(for: server) else {
                 return nil
             }
             return ServerConnection(
@@ -398,7 +340,7 @@ enum SashimiMediaPlaybackResolver {
                 url: server.url,
                 accessToken: accessToken,
                 userID: server.userId,
-                rank: serverPreferenceRank(for: server.id, savedIndex: index)
+                rank: serverPreferenceRank(for: server.id, savedIndex: index, session: session)
             )
         }
     }
@@ -412,7 +354,8 @@ enum SashimiMediaPlaybackResolver {
         serverID: String,
         itemID: String
     ) async -> Resolution {
-        guard let connection = await serverConnections().first(where: { $0.id == serverID }) else {
+        let session = await SashimiIntentSession.current()
+        guard let connection = serverConnections(in: session).first(where: { $0.id == serverID }) else {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
         let client = JellyfinClient()
@@ -465,7 +408,7 @@ enum SashimiMediaPlaybackResolver {
         } else {
             return []      // a movie has no next or newest episode
         }
-        return await resolveSeriesTargets(
+        return try await resolveSeriesTargets(
             client: client,
             connection: connection,
             title: show.name,
@@ -474,6 +417,8 @@ enum SashimiMediaPlaybackResolver {
         ).map(\.entity)
     }
 
+    /// Every request error propagates: a server that stops answering part
+    /// way through is a failed server, never an empty answer (#997).
     private static func fetchCandidates(
         from connection: ServerConnection,
         request: SashimiPlaybackRequest
@@ -498,37 +443,21 @@ enum SashimiMediaPlaybackResolver {
                         rank: index
                     )
                 }
-            case .upNext:
-                candidates = await resolveSeriesTargets(
+            case .upNext, .newestEpisode, .season:
+                candidates = try await resolveSeriesTargets(
                     client: client,
                     connection: connection,
                     title: request.title,
-                    selection: .upNext
-                )
-            case .newestEpisode:
-                candidates = await resolveSeriesTargets(
-                    client: client,
-                    connection: connection,
-                    title: request.title,
-                    selection: .newestEpisode
-                )
-            case .season(let number):
-                candidates = await resolveSeriesTargets(
-                    client: client,
-                    connection: connection,
-                    title: request.title,
-                    selection: .season(number: number)
+                    selection: request.selection
                 )
             case .automatic:
-                candidates = await resolveAutomaticTargets(
+                candidates = try await resolveAutomaticTargets(
                     client: client,
                     connection: connection,
                     title: request.title
                 )
             }
             return ServerResponse(candidates: candidates, succeeded: true)
-        } catch is CancellationError {
-            return ServerResponse(candidates: [], succeeded: false)
         } catch {
             return ServerResponse(candidates: [], succeeded: false)
         }
@@ -538,10 +467,8 @@ enum SashimiMediaPlaybackResolver {
         client: JellyfinClient,
         connection: ServerConnection,
         title: String
-    ) async -> [Candidate] {
-        guard let results = try? await client.search(query: title, limit: 50) else {
-            return []
-        }
+    ) async throws -> [Candidate] {
+        let results = try await client.search(query: title, limit: 50)
 
         let matchingResults = results.filter { result in
             titleMatches(query: title, names: [result.name, result.seriesName].compactMap { $0 })
@@ -557,7 +484,7 @@ enum SashimiMediaPlaybackResolver {
             )]
         }
 
-        return await resolveSeriesTargets(
+        return try await resolveSeriesTargets(
             client: client,
             connection: connection,
             title: title,
@@ -572,86 +499,64 @@ enum SashimiMediaPlaybackResolver {
         title: String,
         selection: SashimiPlaybackSelection,
         matchingSeries suppliedSeries: [BaseItemDto]? = nil
-    ) async -> [Candidate] {
+    ) async throws -> [Candidate] {
         let series: [BaseItemDto]
         if let suppliedSeries {
             series = suppliedSeries
-        } else if let results = try? await client.search(query: title, limit: 50) {
-            series = results.filter { result in
+        } else {
+            series = try await client.search(query: title, limit: 50).filter { result in
                 result.type == .series
                     && titleMatches(query: title, names: [result.name, result.seriesName].compactMap { $0 })
             }
-        } else {
-            return []
         }
 
         var candidates: [Candidate] = []
         for (seriesIndex, show) in series.enumerated() {
+            let target: BaseItemDto?
+            var names = [show.name]
             switch selection {
             case .upNext:
-                guard let episode = try? await client.getNextUp(seriesId: show.id, limit: 1).first else {
-                    continue
-                }
-                candidates.append(candidate(
-                    item: episode,
-                    connection: connection,
-                    names: [episode.name, episode.seriesName, show.name].compactMap { $0 },
-                    rank: seriesIndex
-                ))
+                target = try await client.getNextUp(seriesId: show.id, limit: 1).first
             case .newestEpisode:
-                guard let episodes = try? await client.getEpisodes(seriesId: show.id),
-                      let episode = newestEpisode(from: episodes) else { continue }
-                candidates.append(candidate(
-                    item: episode,
-                    connection: connection,
-                    names: [episode.name, episode.seriesName, show.name].compactMap { $0 },
-                    rank: seriesIndex
-                ))
+                target = newestEpisode(from: try await client.getEpisodes(seriesId: show.id))
             case .season(let number):
-                guard let seasons = try? await client.getSeasons(seriesId: show.id),
-                      let season = seasons.first(where: { seasonNumber(for: $0) == number }) else {
-                    continue
-                }
-                candidates.append(candidate(
-                    item: season,
-                    connection: connection,
-                    names: [season.name, show.name].compactMap { $0 },
-                    rank: seriesIndex
-                ))
+                target = try await client.getSeasons(seriesId: show.id)
+                    .first(where: { seasonNumber(for: $0) == number })
             case .automatic:
-                guard let episode = await automaticEpisode(client: client, series: show) else {
-                    continue
-                }
-                candidates.append(candidate(
-                    item: episode,
-                    connection: connection,
-                    names: [episode.name, episode.seriesName, show.name].compactMap { $0 },
-                    rank: seriesIndex
-                ))
+                target = try await automaticEpisode(client: client, series: show)
             case .resume:
-                continue
+                target = nil
             }
+            guard let target else { continue }
+            if target.type != .season, let seriesName = target.seriesName {
+                names.insert(seriesName, at: 0)
+            }
+            names.insert(target.name, at: 0)
+            candidates.append(candidate(item: target, connection: connection, names: names, rank: seriesIndex))
         }
         return candidates
     }
 
+    /// The episode "play <show>" starts: the one in Continue Watching, then
+    /// Up Next, then the first unwatched, then the first. An empty answer
+    /// moves to the next choice; a failed request fails the server.
     private static func automaticEpisode(
         client: JellyfinClient,
         series: BaseItemDto
-    ) async -> BaseItemDto? {
+    ) async throws -> BaseItemDto? {
         // PlayVideoIntent may receive only the title even when the person said
         // “resume”. Prefer a matching Continue Watching item first so the
         // system video contract still picks up the saved playback position.
-        if let resumed = try? await client.getResumeItems(limit: 50).first(where: {
+        if let resumed = try await client.getResumeItems(limit: 50).first(where: {
             $0.seriesId == series.id
                 || titleMatches(query: series.name, names: [$0.seriesName].compactMap { $0 })
         }) {
             return resumed
         }
-        if let nextUp = try? await client.getNextUp(seriesId: series.id, limit: 1).first {
+        if let nextUp = try await client.getNextUp(seriesId: series.id, limit: 1).first {
             return nextUp
         }
-        if let unwatched = try? await client.getItems(
+        if let unwatched = try await client.getItems(
             parentId: series.id,
             includeTypes: [.episode],
             sortBy: "ParentIndexNumber,IndexNumber",
@@ -660,7 +565,7 @@ enum SashimiMediaPlaybackResolver {
         ).items.first {
             return unwatched
         }
-        return try? await client.getEpisodes(seriesId: series.id).first
+        return try await client.getEpisodes(seriesId: series.id).first
     }
 
     private static func candidate(
@@ -708,10 +613,17 @@ enum SashimiMediaPlaybackResolver {
         return candidate.name.localizedStandardCompare(current.name) == .orderedDescending
     }
 
-    private static func parseDate(_ value: String?) -> Date? {
+    /// Jellyfin's PremiereDate carries seven fractional digits
+    /// (`2026-03-01T20:00:00.0000000Z`), which a default ISO 8601 formatter
+    /// rejects (#997). Both styles are values Foundation caches, so nothing
+    /// is allocated per comparison.
+    static func parseDate(_ value: String?) -> Date? {
         guard let value else { return nil }
-        return ISO8601DateFormatter().date(from: value)
+        return (try? fractionalDateStyle.parse(value)) ?? (try? wholeSecondDateStyle.parse(value))
     }
+
+    private static let fractionalDateStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let wholeSecondDateStyle = Date.ISO8601FormatStyle()
 
     private static func normalize(_ value: String) -> String {
         value
@@ -722,12 +634,9 @@ enum SashimiMediaPlaybackResolver {
             .filter { $0.isLetter || $0.isNumber }
     }
 
-    @MainActor
-    private static func serverPreferenceRank(for id: String, savedIndex: Int) -> Int {
-        let activeID = SessionManager.shared.activeServerId
-        let defaultID = SessionManager.shared.defaultServerId
-        if id == activeID { return 0 }
-        if id == defaultID { return 1 }
+    private static func serverPreferenceRank(for id: String, savedIndex: Int, session: SashimiIntentSessionState) -> Int {
+        if id == session.activeServerID { return 0 }
+        if id == session.defaultServerID { return 1 }
         return savedIndex + 2
     }
 }

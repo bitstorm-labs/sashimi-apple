@@ -1,7 +1,6 @@
 import AppIntents
 import Foundation
 
-#if compiler(>=6.4)
 /// Returns media entities directly to Siri so it can present rich, tappable
 /// title results. This is intentionally separate from the system
 /// `searchInApp` intent: that schema is the right path for handing a query to
@@ -57,19 +56,7 @@ struct SashimiTitleSearchIntent: AppIntent {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
-        await SessionManager.shared.restoreSessionForIntent()
-        let availability = await MainActor.run {
-            (
-                isAuthenticated: SessionManager.shared.isAuthenticated,
-                isConnected: NetworkMonitor.shared.isConnected
-            )
-        }
-        guard availability.isAuthenticated else {
-            throw SashimiSiriIntentError.authenticationRequired
-        }
-        guard availability.isConnected else {
-            throw SashimiSiriIntentError.unavailableServer
-        }
+        let session = try await SashimiSiriIntentReadiness.requireReachableSession()
 
         if SashimiMediaSearchQuery.isLatestAdditionsRequest(searchTerm) {
             let resolution = try await SashimiLatestAdditionsResolver.resolve()
@@ -90,18 +77,9 @@ struct SashimiTitleSearchIntent: AppIntent {
         let playbackRequest = SashimiPlaybackRequest(rawTerm: searchTerm)
         if playbackRequest.hasExplicitPlaybackDirective {
             let resolution = await SashimiMediaPlaybackResolver.resolve(request: playbackRequest)
+            try Task.checkCancellation()
             guard let entity = resolution.matches.first else {
-                if resolution.queriedServerCount == 0
-                    || resolution.failedServerCount == resolution.queriedServerCount {
-                    throw SashimiSiriIntentError.unavailableServer
-                }
-                if case .resume = playbackRequest.selection {
-                    throw SashimiSiriIntentError.resumeNotFound
-                }
-                if case .season = playbackRequest.selection {
-                    throw SashimiSiriIntentError.seasonNotFound
-                }
-                throw SashimiSiriIntentError.playbackNotFound
+                throw resolution.emptyReason(for: playbackRequest.selection)
             }
 
             let dialog = SashimiPlaybackDialog.make(for: playbackRequest, entity: entity)
@@ -126,7 +104,8 @@ struct SashimiTitleSearchIntent: AppIntent {
             )
         }
 
-        let search = await MultiServerSearchService.searchWithStatus(query: query, limit: 50)
+        let search = await session.search(query: query)
+        try Task.checkCancellation()
 
         // Siri may pass a season request as “Ghosts 2” after reducing the
         // spoken phrase. Try that interpretation only when title search has no
@@ -152,8 +131,7 @@ struct SashimiTitleSearchIntent: AppIntent {
 
         // One card per title (a title on two servers used to show twice, so
         // "Open X" listed cards instead of opening it), active server first.
-        let preferredServerID = await MainActor.run { SessionManager.shared.activeServerId }
-        let entities = SashimiSearchCards.entities(from: search.results, preferredServerID: preferredServerID)
+        let entities = SashimiSearchCards.entities(from: search.results, preferredServerID: session.activeServerID)
         guard !entities.isEmpty else {
             throw SashimiSiriIntentError.noResults
         }
@@ -186,13 +164,11 @@ struct SashimiTitleSearchIntent: AppIntent {
         )
     }
 
-    @available(iOS 27.0, *)
     private func continueInForegroundForPlayback(dialog: IntentDialog) async throws {
         guard systemContext.currentMode == .background else { return }
         try await continueInForeground(dialog, alwaysConfirm: false)
     }
 }
-#endif
 
 /// The title cards a Siri search shows (#409).
 enum SashimiSearchCards {

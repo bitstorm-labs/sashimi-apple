@@ -55,6 +55,18 @@ enum SashimiSpotlightRefreshPlan: Equatable, Sendable {
 final class SashimiMediaSpotlightIndexer {
     static let shared = SashimiMediaSpotlightIndexer()
 
+    /// What a refresh reads and does, replaceable in tests.
+    struct Dependencies: Sendable {
+        var isIndexingAvailable: @Sendable () -> Bool
+        /// Waits for the session, then lists the servers to index. Nil when
+        /// signed out.
+        var connections: @MainActor @Sendable () async -> [ServerConnection]?
+        var fetchServer: @Sendable (ServerConnection) async -> SashimiSpotlightServerFetch
+        var apply: @Sendable (SashimiSpotlightRefreshPlan) async -> Void
+        /// How long a refresh waits for more requests to join it.
+        var coalescingDelay: Duration
+    }
+
     private static let indexName = "com.mondominator.sashimi.media"
     private static let latestLimit = 100
     private static let resumeLimit = 50
@@ -63,20 +75,60 @@ final class SashimiMediaSpotlightIndexer {
         category: "MediaSpotlight"
     )
 
+    private let dependencies: Dependencies
     private var refreshTask: Task<Void, Never>?
+    /// Which refresh `refreshTask` is, so a cancelled one can't clear a newer one.
+    private var refreshID = UUID()
+    /// A refresh was asked for while one was already fetching.
+    private var refreshAgain = false
 
-    private init() {}
+    private convenience init() {
+        self.init(dependencies: .live)
+    }
 
+    init(dependencies: Dependencies) {
+        self.dependencies = dependencies
+    }
+
+    /// Asks for the index to be brought up to date. Launch alone asks five
+    /// times (scene active, root task, sign-in, server list, scene phase),
+    /// and each used to fetch every server twice over (#997). Requests within
+    /// `coalescingDelay` share one refresh; a request while a refresh is
+    /// fetching runs one more afterwards, so a sign-in or server change that
+    /// lands mid-refresh is never lost.
     func refresh() {
-        refreshTask?.cancel()
-        refreshTask = Task { [weak self] in
-            await self?.refreshIndex()
+        guard refreshTask == nil else {
+            refreshAgain = true
+            return
+        }
+        let id = UUID()
+        refreshID = id
+        refreshTask = Task { [weak self, delay = dependencies.coalescingDelay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.runRefreshes(id: id)
+        }
+    }
+
+    private func runRefreshes(id: UUID) async {
+        repeat {
+            refreshAgain = false
+            await refreshIndex()
+        } while refreshAgain && !Task.isCancelled
+        if refreshID == id {
+            refreshTask = nil
+        }
+    }
+
+    /// Waits for the refresh in flight, if any (tests).
+    func waitForRefresh() async {
+        while let task = refreshTask {
+            await task.value
         }
     }
 
     /// Performs an index refresh synchronously for IndexedEntityQuery recovery.
     func reindexNow() async {
-        refreshTask?.cancel()
         await refreshIndex()
     }
 
@@ -85,7 +137,7 @@ final class SashimiMediaSpotlightIndexer {
     /// mirrors the Spotlight snapshot: recent titles plus Continue Watching.
     func fetchSuggestedEntities() async -> [SashimiMediaEntity] {
         guard SessionManager.shared.isAuthenticated else { return [] }
-        let connections = savedConnections()
+        let connections = Self.savedConnections()
         guard !connections.isEmpty else { return [] }
 
         var seenIDs = Set<String>()
@@ -96,50 +148,26 @@ final class SashimiMediaSpotlightIndexer {
 
     func clear() {
         refreshTask?.cancel()
-        refreshTask = Task {
-            let index = CSSearchableIndex(name: Self.indexName)
-            try? await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
+        refreshTask = nil
+        refreshID = UUID()
+        refreshAgain = false
+        Task { [apply = dependencies.apply] in
+            await apply(.clear)
         }
     }
 
     private func refreshIndex() async {
-        guard CSSearchableIndex.isIndexingAvailable() else { return }
-        // A refresh can run before launch restore finished, or from a background
-        // re-index request: "not signed in yet" must not read as "signed out".
-        // The launch restore, not the intent one: this runs from scenePhase
-        // .active too, before the root view claims the session, and reads every
-        // saved server anyway, so it must not move the app onto the default
-        // server (#958).
-        await SessionManager.shared.restoreSession()
+        guard dependencies.isIndexingAvailable() else { return }
+        let connections = await dependencies.connections()
         guard !Task.isCancelled else { return }
-
-        let isAuthenticated = SessionManager.shared.isAuthenticated
-        let connections = isAuthenticated ? savedConnections() : []
-        let fetches = connections.isEmpty ? [] : await fetchServers(connections)
-        guard !Task.isCancelled else { return }
-
-        let index = CSSearchableIndex(name: Self.indexName)
-        do {
-            switch SashimiSpotlightRefreshPlan.make(isAuthenticated: isAuthenticated, fetches: fetches) {
-            case .clear:
-                try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
-            case .keep:
-                return
-            case .replace(let entities):
-                // Replacing the bounded snapshot removes titles deleted from a
-                // server while keeping stale entries from being offered to Siri.
-                try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
-                guard !entities.isEmpty else { return }
-                try await index.indexAppEntities(entities, priority: 1)
-            case .upsert(let entities):
-                guard !entities.isEmpty else { return }
-                try await index.indexAppEntities(entities, priority: 1)
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            Self.logger.error("Could not refresh the media search index: \(error.localizedDescription, privacy: .private)")
+        let fetches: [SashimiSpotlightServerFetch]
+        if let connections, !connections.isEmpty {
+            fetches = await fetchServers(connections)
+        } else {
+            fetches = []
         }
+        guard !Task.isCancelled else { return }
+        await dependencies.apply(.make(isAuthenticated: connections != nil, fetches: fetches))
     }
 
     /// Jellyfin requests: a Plex server's address and token stay out.
@@ -147,8 +175,8 @@ final class SashimiMediaSpotlightIndexer {
         servers.filter { $0.kind == .jellyfin }
     }
 
-    private func savedConnections() -> [ServerConnection] {
-        Self.indexed(SessionManager.shared.servers).compactMap { server in
+    private static func savedConnections() -> [ServerConnection] {
+        indexed(SessionManager.shared.servers).compactMap { server in
             guard let accessToken = SessionManager.shared.token(
                 for: server,
                 allowLegacyFallback: true
@@ -167,13 +195,14 @@ final class SashimiMediaSpotlightIndexer {
 
     /// One fetch per saved server, in saved-server order.
     private func fetchServers(_ connections: [ServerConnection]) async -> [SashimiSpotlightServerFetch] {
-        await withTaskGroup(
+        let fetchServer = dependencies.fetchServer
+        return await withTaskGroup(
             of: (Int, SashimiSpotlightServerFetch).self,
             returning: [SashimiSpotlightServerFetch].self
         ) { group in
             for (position, connection) in connections.enumerated() {
                 group.addTask {
-                    (position, await Self.fetchServer(connection))
+                    (position, await fetchServer(connection))
                 }
             }
 
@@ -185,7 +214,7 @@ final class SashimiMediaSpotlightIndexer {
         }
     }
 
-    private static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
+    nonisolated fileprivate static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
         let client = JellyfinClient()
         await client.configure(
             serverURL: connection.url,
@@ -215,11 +244,58 @@ final class SashimiMediaSpotlightIndexer {
         }
     }
 
-    private struct ServerConnection: Sendable {
+    /// Writes `plan` to the app's Core Spotlight index.
+    nonisolated fileprivate static func apply(_ plan: SashimiSpotlightRefreshPlan) async {
+        let index = CSSearchableIndex(name: indexName)
+        do {
+            switch plan {
+            case .clear:
+                try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
+            case .keep:
+                return
+            case .replace(let entities):
+                // Replacing the bounded snapshot removes titles deleted from a
+                // server while keeping stale entries from being offered to Siri.
+                try await index.deleteAppEntities(ofType: SashimiMediaEntity.self)
+                guard !entities.isEmpty else { return }
+                try await index.indexAppEntities(entities, priority: 1)
+            case .upsert(let entities):
+                guard !entities.isEmpty else { return }
+                try await index.indexAppEntities(entities, priority: 1)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            logger.error("Could not refresh the media search index: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    struct ServerConnection: Sendable {
         let id: String
         let name: String
         let url: URL
         let accessToken: String
         let userID: String
     }
+}
+
+@available(iOS 18.0, *)
+extension SashimiMediaSpotlightIndexer.Dependencies {
+    static let live = Self(
+        isIndexingAvailable: { CSSearchableIndex.isIndexingAvailable() },
+        connections: {
+            // A refresh can run before launch restore finished, or from a
+            // background re-index request: "not signed in yet" must not read
+            // as "signed out". The launch restore, not the intent one: this
+            // runs from scenePhase .active too, before the root view claims
+            // the session, and reads every saved server anyway, so it must
+            // not move the app onto the default server (#958).
+            await SessionManager.shared.restoreSession()
+            guard SessionManager.shared.isAuthenticated else { return nil }
+            return SashimiMediaSpotlightIndexer.savedConnections()
+        },
+        fetchServer: { await SashimiMediaSpotlightIndexer.fetchServer($0) },
+        apply: { await SashimiMediaSpotlightIndexer.apply($0) },
+        coalescingDelay: .milliseconds(500)
+    )
 }

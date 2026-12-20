@@ -1,7 +1,6 @@
 import AppIntents
 import Foundation
 
-#if compiler(>=6.4)
 /// Fetches the default server's newest items for every Siri surface that can
 /// answer a latest-additions request. Keeping the server selection and error
 /// handling here prevents the search schema and App Shortcut from drifting
@@ -52,27 +51,18 @@ enum SashimiLatestAdditionsResolver {
     }
 
     private static func defaultServerConnection() async throws -> ServerConnection {
-        await SessionManager.shared.restoreSessionForIntent()
-        return try await MainActor.run {
-            guard SessionManager.shared.isAuthenticated else {
-                throw SashimiSiriIntentError.authenticationRequired
-            }
-            guard NetworkMonitor.shared.isConnected,
-                  let server = SessionManager.shared.defaultJellyfinServer,
-                  let accessToken = SessionManager.shared.token(
-                      for: server,
-                      allowLegacyFallback: true
-                  ) else {
-                throw SashimiSiriIntentError.unavailableServer
-            }
-            return ServerConnection(
-                id: server.id,
-                name: server.displayName,
-                url: server.url,
-                accessToken: accessToken,
-                userID: server.userId
-            )
+        let session = try await SashimiSiriIntentReadiness.requireReachableSession()
+        guard let server = session.defaultJellyfinServer,
+              let accessToken = session.token(for: server) else {
+            throw SashimiSiriIntentError.unavailableServer
         }
+        return ServerConnection(
+            id: server.id,
+            name: server.displayName,
+            url: server.url,
+            accessToken: accessToken,
+            userID: server.userId
+        )
     }
 
     private struct ServerConnection: Sendable {
@@ -130,4 +120,3 @@ struct SashimiLatestAdditionsIntent: AppIntent {
         )
     }
 }
-#endif

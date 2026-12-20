@@ -2,7 +2,6 @@ import AppIntents
 import NukeUI
 import SwiftUI
 
-#if compiler(>=6.4)
 /// The interactive Siri result surface. Every poster is a real App Intent
 /// button, so tapping a result invokes the server-aware OpenIntent and lands on
 /// that title's Sashimi detail page.
@@ -148,4 +147,3 @@ private struct SashimiIntentPosterView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
-#endif
