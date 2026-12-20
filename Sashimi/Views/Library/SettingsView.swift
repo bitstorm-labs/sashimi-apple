@@ -7,12 +7,6 @@ import os
 private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "SettingsView")
 
 struct SettingsView: View {
-    // App icon picker is hidden: alternate icons are temporarily disabled for
-    // the first TestFlight beta (see project.yml — each icon needs a 1280x768
-    // App Store variant) and SashimiApp resets to the default icon at every
-    // launch, so any selection would silently revert. Re-enable post-beta.
-    private static let appIconPickerEnabled = false
-
     var showSignOut: Bool = true
     var onBackAtRoot: (() -> Void)?
     /// Supplied by the rail so the first settings row can claim default focus
@@ -114,16 +108,6 @@ struct SettingsView: View {
                                 navigationPath.append(SettingsDestination.certificates)
                             }
 
-                            if Self.appIconPickerEnabled {
-                                SettingsOptionRow(
-                                    icon: "app.badge",
-                                    title: String(localized: "App Icon"),
-                                    subtitle: String(localized: "Change app icon")
-                                ) {
-                                    navigationPath.append(SettingsDestination.appIcon)
-                                }
-                            }
-
                             // About section
                             VStack(spacing: 12) {
                                 SettingsInfoRow(label: String(localized: "Version"), value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? String(localized: "Unknown"))
@@ -160,8 +144,6 @@ struct SettingsView: View {
                     PlaybackSettingsView()
                 case .certificates:
                     CertificateSettingsView()
-                case .appIcon:
-                    AppIconSettingsView()
                 case .serverPlugins:
                     ServerPluginsView(model: serverPlugins)
                 case .requests:
@@ -204,7 +186,6 @@ enum SettingsDestination: Hashable {
     case homeScreen
     case playback
     case certificates
-    case appIcon
     case serverPlugins
     case requests
 }
@@ -528,18 +509,6 @@ class HomeScreenSettings: ObservableObject {
             rowConfigs[index].isVisible.toggle()
             saveSettings()
         }
-    }
-
-    func isRowVisible(_ type: HomeRowType) -> Bool {
-        rowConfigs.first { $0.type == type }?.isVisible ?? true
-    }
-
-    func isLibraryVisible(_ libraryId: String) -> Bool {
-        rowConfigs.first { $0.libraryId == libraryId }?.isVisible ?? true
-    }
-
-    func orderedLibraryIds() -> [String] {
-        rowConfigs.compactMap { $0.libraryId }
     }
 
     /// Settings' one list (#841): the rows, with Lists and the libraries Home
@@ -1372,127 +1341,6 @@ struct LanguagePickerView: View {
 #Preview {
     SettingsView()
         .environmentObject(SessionManager.shared)
-}
-
-// MARK: - App Icon Settings
-
-private struct AppIconOption {
-    let id: String?
-    let name: String
-    let previewImage: String
-}
-
-struct AppIconSettingsView: View {
-    @State private var currentIcon: String? = UIApplication.shared.alternateIconName
-    @FocusState private var focusedIcon: String?
-    @State private var showingErrorAlert = false
-    @State private var showingSuccessAlert = false
-    @State private var alertMessage = ""
-    @State private var successIconName = ""
-
-    private let icons: [AppIconOption] = [
-        AppIconOption(id: nil, name: String(localized: "Default", comment: "app icon name"), previewImage: "AppIconPreviewDefault"),
-        AppIconOption(id: "CatIcon", name: String(localized: "Cat", comment: "app icon name"), previewImage: "AppIconPreviewCat"),
-        AppIconOption(id: "ChopsticksIcon", name: String(localized: "Chopsticks", comment: "app icon name"), previewImage: "AppIconPreviewChopsticks"),
-        AppIconOption(id: "WhitefishIcon", name: String(localized: "Whitefish", comment: "app icon name"), previewImage: "AppIconPreviewWhitefish"),
-        AppIconOption(id: "FoxIcon", name: String(localized: "Fox", comment: "app icon name"), previewImage: "AppIconPreviewFoxIcon"),
-        AppIconOption(id: "PandaIcon", name: String(localized: "Panda", comment: "app icon name"), previewImage: "AppIconPreviewPandaIcon"),
-        AppIconOption(id: "RacoonIcon", name: String(localized: "Racoon", comment: "app icon name"), previewImage: "AppIconPreviewRacoonIcon"),
-        AppIconOption(id: "ShrimpIcon", name: String(localized: "Shrimp", comment: "app icon name"), previewImage: "AppIconPreviewShrimpIcon"),
-        AppIconOption(id: "TunaIcon", name: String(localized: "Tuna", comment: "app icon name"), previewImage: "AppIconPreviewTunaIcon")
-    ]
-
-    private let columns = [
-        GridItem(.fixed(180), spacing: 20),
-        GridItem(.fixed(180), spacing: 20),
-        GridItem(.fixed(180), spacing: 20)
-    ]
-
-    var body: some View {
-        SettingsContainer {
-            LazyVGrid(columns: columns, spacing: 20) {
-                ForEach(icons, id: \.name) { icon in
-                    AppIconButton(
-                        name: icon.name,
-                        previewImage: icon.previewImage,
-                        isSelected: currentIcon == icon.id,
-                        isFocused: focusedIcon == icon.name
-                    ) {
-                        changeIcon(to: icon.id, name: icon.name)
-                    }
-                    .focused($focusedIcon, equals: icon.name)
-                }
-            }
-            .padding(.horizontal, 60)
-            .padding(.bottom, 60)
-        }
-        .alert("Error", isPresented: $showingErrorAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(alertMessage)
-        }
-        .alert("Icon Updated", isPresented: $showingSuccessAlert) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("App icon changed to \(successIconName)")
-        }
-    }
-
-    private func changeIcon(to iconName: String?, name: String) {
-        // Public API only — the previous private-selector workaround
-        // (_setAlternateIconName:completionHandler:) is an App Review
-        // rejection risk. See issue #174.
-        guard UIApplication.shared.supportsAlternateIcons else { return }
-
-        UIApplication.shared.setAlternateIconName(iconName) { error in
-            DispatchQueue.main.async {
-                if let error = error {
-                    alertMessage = error.localizedDescription
-                    showingErrorAlert = true
-                } else {
-                    currentIcon = iconName
-                    successIconName = name
-                    showingSuccessAlert = true
-                }
-            }
-        }
-    }
-}
-
-struct AppIconButton: View {
-    let name: String
-    let previewImage: String
-    let isSelected: Bool
-    let isFocused: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            ZStack(alignment: .bottomTrailing) {
-                Image(previewImage)
-                    .resizable().scaledToFit()
-                    .frame(width: 170, height: 102)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(isFocused ? SashimiTheme.focus : .clear, lineWidth: 3)
-                    )
-                    .shadow(color: isFocused ? SashimiTheme.focus.opacity(0.5) : .clear, radius: 8)
-
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.white, .green)
-                        .padding(6)
-                }
-            }
-            .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.3), value: isFocused)
-        }
-        .buttonStyle(.card)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
 }
 
 // MARK: - Servers (multi-server management)

@@ -13,18 +13,10 @@ struct SashimiApp: App {
 
     init() {
         configureAudioSession()
-        resetAppIconToDefault()
         SashimiImagePipeline.configureCaches()
         SashimiImagePipeline.install()
         SashimiImagePipeline.resetCachesIfNeeded()
         SettingsSyncService.shared.startApp(layout: HomeRowsSettingsSync(), sideMenu: SideMenuSettingsSync())
-    }
-
-    private func resetAppIconToDefault() {
-        // Reset to default icon in case a previous alternate icon attempt left it broken
-        if UIApplication.shared.alternateIconName != nil {
-            UIApplication.shared.setAlternateIconName(nil) { _ in }
-        }
     }
 
     private func configureAudioSession() {

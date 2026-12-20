@@ -12,7 +12,7 @@ enum PlaybackEngineFactory {
         #endif
     }
 
-    /// `nil` for `.avFoundation` and `.vlc`, and for `.mpv` where libmpv is
+    /// `nil` for `.avFoundation`, and for `.mpv` where libmpv is
     /// not linked.
     @MainActor static func makeEngine(_ kind: PlaybackEngineKind) -> (any PlaybackEngine)? {
         switch kind {
@@ -22,7 +22,7 @@ enum PlaybackEngineFactory {
             #else
             return nil
             #endif
-        case .avFoundation, .vlc:
+        case .avFoundation:
             return nil
         }
     }

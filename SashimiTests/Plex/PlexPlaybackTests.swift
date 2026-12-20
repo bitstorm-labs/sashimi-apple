@@ -104,8 +104,8 @@ final class PlexPlaybackTests: XCTestCase {
 
     func testDirectPlayWhenDecisionSaysDirectPlay() async throws {
         try routeMovie(decision: "decision-directplay")
-        // The fixture is an MKV, which only the VLC engine plays directly.
-        let response = try await play(try await makeClient(), engine: .vlc)
+        // The fixture is an MKV, which only an engine that demuxes everything plays directly.
+        let response = try await play(try await makeClient(), engine: .mpv)
         let source = try XCTUnwrap(response.mediaSources?.first)
         XCTAssertEqual(source.id, partId)
         XCTAssertEqual(source.supportsDirectPlay, true)
@@ -136,7 +136,7 @@ final class PlexPlaybackTests: XCTestCase {
 
     func testTranscodeWhenDecisionSaysTranscode() async throws {
         try routeMovie(decision: "decision-transcode")
-        let response = try await play(try await makeClient(), engine: .vlc)
+        let response = try await play(try await makeClient(), engine: .mpv)
         let source = try XCTUnwrap(response.mediaSources?.first)
         XCTAssertEqual(source.supportsDirectPlay, false)
         let url = try XCTUnwrap(source.transcodingUrl)
@@ -196,7 +196,7 @@ final class PlexPlaybackTests: XCTestCase {
 
     func testQualityCapSetsBitrateAndResolution() async throws {
         try routeMovie(decision: "decision-transcode")
-        let response = try await play(try await makeClient(), engine: .vlc, maxBitrate: 8_000_000, maxWidth: 1920)
+        let response = try await play(try await makeClient(), engine: .mpv, maxBitrate: 8_000_000, maxWidth: 1920)
         let query = try decisionRequest().query
         XCTAssertEqual(query["maxVideoBitrate"], "8000")
         XCTAssertEqual(query["videoResolution"], "1920x1080")
@@ -227,7 +227,7 @@ final class PlexPlaybackTests: XCTestCase {
         try routeMovie(decision: "decision-directplay")
         let store = BandwidthMeasurementStore(defaults: defaults)
         store.record(bitsPerSecond: 90_000_000, for: try XCTUnwrap(URL(string: base)))
-        let response = try await play(try await makeClient(bandwidthStore: store), engine: .vlc)
+        let response = try await play(try await makeClient(bandwidthStore: store), engine: .mpv)
         XCTAssertEqual(try decisionRequest().query["directPlay"], "1", "the 33 Mbps source fits a 76 Mbps cap")
         XCTAssertEqual(response.mediaSources?.first?.supportsDirectPlay, true)
     }
@@ -236,7 +236,7 @@ final class PlexPlaybackTests: XCTestCase {
     /// it where Jellyfin has TranscodeReasons (link readings, Auto's width).
     func testDecisionReportsAVideoReencode() async throws {
         try routeMovie(decision: "decision-transcode")
-        let transcode = try await play(try await makeClient(), engine: .vlc, maxBitrate: 8_000_000)
+        let transcode = try await play(try await makeClient(), engine: .mpv, maxBitrate: 8_000_000)
         XCTAssertEqual(transcode.mediaSources?.first?.videoIsReencoded, true)
         XCTAssertEqual(transcode.mediaSources?.first?.reencodesVideo, true)
 
@@ -252,7 +252,7 @@ final class PlexPlaybackTests: XCTestCase {
     /// stereo MP3. Every request now lets the stream keep AC3/E-AC3.
     func testEveryRequestLetsTheStreamKeepSurroundAudio() async throws {
         try routeMovie(decision: "decision-transcode")
-        let response = try await play(try await makeClient(), engine: .vlc, maxBitrate: 8_000_000)
+        let response = try await play(try await makeClient(), engine: .mpv, maxBitrate: 8_000_000)
         let extra = try XCTUnwrap(try decisionRequest().query["X-Plex-Client-Profile-Extra"])
         XCTAssertEqual(extra, PlexClient.surroundAudioProfile)
         XCTAssertTrue(extra.hasPrefix("append-transcode-target-codec(type=videoProfile&context=streaming&protocol=hls"), extra)
@@ -304,7 +304,7 @@ final class PlexPlaybackTests: XCTestCase {
 
     func testForceTranscodeBeatsForceDirectPlay() async throws {
         try routeMovie(decision: "decision-directplay")
-        let response = try await play(try await makeClient(), engine: .vlc, forceDirectPlay: true, forceTranscode: true)
+        let response = try await play(try await makeClient(), engine: .mpv, forceDirectPlay: true, forceTranscode: true)
         XCTAssertEqual(try decisionRequest().query["directPlay"], "0")
         XCTAssertEqual(response.mediaSources?.first?.supportsDirectPlay, false)
         XCTAssertNotNil(response.mediaSources?.first?.transcodingUrl)
@@ -366,7 +366,7 @@ extension PlexPlaybackTests {
 
     func testPGSSubtitleForcesBurnIn() async throws {
         try routeMovie(decision: "decision-transcode")
-        let response = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(1_442_534))
+        let response = try await play(try await makeClient(), engine: .mpv, tracks: subtitleTracks(1_442_534))
         let put = try XCTUnwrap(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").first)
         XCTAssertEqual(put.query["subtitleStreamID"], "1442534")
         XCTAssertEqual(put.headers["X-Plex-Token"], token)
@@ -388,7 +388,7 @@ extension PlexPlaybackTests {
     func testEmbeddedSRTIsDeliveredAsWebVTTNotBurned() async throws {
         try routeMovie(decision: "decision-transcode")
         let client = try await makeClient()
-        let response = try await play(client, engine: .vlc, tracks: subtitleTracks(442_532))
+        let response = try await play(client, engine: .mpv, tracks: subtitleTracks(442_532))
         let put = try XCTUnwrap(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").first)
         XCTAssertEqual(put.query["subtitleStreamID"], "442532")
         let query = try decisionRequest().query
@@ -412,7 +412,7 @@ extension PlexPlaybackTests {
     func testExternalSRTIsSideloadedNotBurned() async throws {
         try routeMovie(decision: "decision-transcode")
         let client = try await makeClient()
-        _ = try await play(client, engine: .vlc, tracks: subtitleTracks(1_442_535))
+        _ = try await play(client, engine: .mpv, tracks: subtitleTracks(1_442_535))
         XCTAssertEqual(try decisionRequest().query["subtitles"], "none")
 
         let request = await client.subtitleRequest(itemId: itemId, mediaSourceId: partId, subtitleIndex: 1_442_535)
@@ -493,7 +493,7 @@ extension PlexPlaybackTests {
     func testRefusedTrackSelectionStillPlays() async throws {
         try routeMovie(decision: "decision-transcode")
         JellyfinRouteStub.routes["PUT /library/parts/\(partId)"] = (403, "")
-        let response = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(1_442_534))
+        let response = try await play(try await makeClient(), engine: .mpv, tracks: subtitleTracks(1_442_534))
         XCTAssertEqual(JellyfinRouteStub.requests("PUT", "/library/parts/\(partId)").count, 1)
         // The server didn't store the pick, so nothing is burned in for it.
         XCTAssertEqual(try decisionRequest().query["subtitles"], "none")
@@ -571,28 +571,26 @@ extension PlexPlaybackTests {
         XCTAssertEqual(external.appliedSubtitleStreamIndex, StreamTrackRequest.noSubtitle)
     }
 
-    /// The VLC decision (Task 14): VLC is observation-only in phase 1 (the
-    /// player is AVPlayer either way), so a subtitle only the stream can
-    /// carry still goes through Plex's transcoder; with no such subtitle the
-    /// VLC profile may direct play.
-    func testVLCEngineStillTranscodesInStreamSubtitles() async throws {
+    /// A subtitle only the stream can carry still goes through Plex's
+    /// transcoder; with no such subtitle the mpv profile may direct play.
+    func testMPVEngineStillTranscodesInStreamSubtitles() async throws {
         try routeMovie(decision: "decision-transcode")
-        _ = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(442_532))
+        _ = try await play(try await makeClient(), engine: .mpv, tracks: subtitleTracks(442_532))
         var query = try decisionRequest().query
         XCTAssertEqual(query["directPlay"], "0")
         XCTAssertEqual(query["subtitles"], "segmented")
 
         JellyfinRouteStub.reset()
         try routeMovie(decision: "decision-transcode")
-        _ = try await play(try await makeClient(), engine: .vlc, tracks: subtitleTracks(1_442_534))
+        _ = try await play(try await makeClient(), engine: .mpv, tracks: subtitleTracks(1_442_534))
         query = try decisionRequest().query
         XCTAssertEqual(query["directPlay"], "0")
         XCTAssertEqual(query["subtitles"], "burn")
 
         JellyfinRouteStub.reset()
         try routeMovie(decision: "decision-transcode")
-        _ = try await play(try await makeClient(), engine: .vlc)
-        XCTAssertEqual(try decisionRequest().query["directPlay"], "1", "nothing in the stream: VLC can play the file")
+        _ = try await play(try await makeClient(), engine: .mpv)
+        XCTAssertEqual(try decisionRequest().query["directPlay"], "1", "nothing in the stream: mpv can play the file")
     }
 
     func testTrackSelectionAuthFailureStillThrows() async throws {

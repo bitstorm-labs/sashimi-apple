@@ -4,11 +4,6 @@ import Foundation
 /// the title's video range against the display. Pure, so every rule is
 /// pinned by `PlaybackEngineSelectionTests`.
 enum PlaybackEngineSelection {
-    /// Whether mpv renders Dolby Vision profile 5 (range `DOVI`, no HDR10
-    /// base layer) correctly on a non-DV display. Flipped only by a passing
-    /// device check (plan 3); until then profile 5 stays on AVPlayer.
-    static let mpvRendersDolbyVisionProfile5 = false
-
     static func engine( // swiftlint:disable:this function_parameter_count
         setting: PlayerEngineSetting,
         videoRangeType: String?,
@@ -28,8 +23,8 @@ enum PlaybackEngineSelection {
             // A DV display plays every DV flavour best through AVPlayer.
             if range.hasPrefix("DOVI"), displaySupportsDolbyVision { return .avFoundation }
             // Profile 5 has no fallback layer: on a non-DV display it needs a
-            // tone-map mpv has not yet been checked to get right.
-            if range == "DOVI", !mpvRendersDolbyVisionProfile5 { return .avFoundation }
+            // tone-map mpv has not been checked to get right.
+            if range == "DOVI" { return .avFoundation }
             return .mpv
         }
     }

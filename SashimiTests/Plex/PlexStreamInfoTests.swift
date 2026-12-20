@@ -56,10 +56,10 @@ final class PlexStreamInfoTests: XCTestCase {
         JellyfinRouteStub.routes["GET /video/:/transcode/universal/decision"] = (200, decisionBody)
     }
 
-    /// Plays the movie; the fixture is an MKV, so `.vlc` is the engine that
+    /// Plays the movie; the fixture is an MKV, so `.mpv` is the engine that
     /// can ask for direct play.
     @discardableResult
-    private func play(_ client: PlexClient, engine: PlaybackEngineKind = .vlc) async throws -> String {
+    private func play(_ client: PlexClient, engine: PlaybackEngineKind = .mpv) async throws -> String {
         let response = try await client.getPlaybackInfo(
             itemId: itemId, itemType: .movie, engine: engine, maxBitrate: nil, maxWidth: nil,
             forceDirectPlay: false, forceTranscode: false,

@@ -42,7 +42,7 @@ final class SettingsTests: XCTestCase {
 
         // Test adding a host
         let testHost = "test.local.server"
-        certSettings.trustHost(testHost)
+        certSettings.setTrusted(true, host: testHost)
         XCTAssertTrue(certSettings.isHostTrusted(testHost))
 
         // Test removing a host

@@ -128,6 +128,7 @@ final class BandwidthMeasurementStore: @unchecked Sendable {
         previous?.cancel()
     }
 
+    #if DEBUG
     /// Cancels and forgets every probe. Tests call this after each case so a
     /// probe one test started cannot retry into the next test's stub.
     func cancelAllProbes() {
@@ -137,6 +138,7 @@ final class BandwidthMeasurementStore: @unchecked Sendable {
         }
         running.forEach { $0.cancel() }
     }
+    #endif
 
     func skippedOnMeteredNetwork(for url: URL?) -> Bool {
         guard let url else { return false }

@@ -59,7 +59,7 @@ final class HomeRowsAcrossServersTests: XCTestCase {
         let reopened = HomeScreenSettings(defaults: defaults)
         reopened.updateWithLibraries(serverA)
         XCTAssertEqual(libraryRows(reopened), ["a-tv", "a-movies"], "server A's order survives a visit to B")
-        XCTAssertEqual(reopened.isLibraryVisible("a-tv"), false, "and so does its hidden row")
+        XCTAssertEqual(reopened.rowConfigs.first { $0.libraryId == "a-tv" }?.isVisible, false, "and so does its hidden row")
     }
 
     /// A Home load that failed reports no libraries; that is not "the server
@@ -71,7 +71,7 @@ final class HomeRowsAcrossServersTests: XCTestCase {
         settings.updateWithLibraries(serverA)
 
         XCTAssertEqual(libraryRows(settings), ["a-tv", "a-movies"])
-        XCTAssertFalse(settings.isLibraryVisible("a-tv"))
+        XCTAssertEqual(settings.rowConfigs.first { $0.libraryId == "a-tv" }?.isVisible, false)
     }
 
     /// The same, when something saves while the load is failing.
@@ -84,6 +84,6 @@ final class HomeRowsAcrossServersTests: XCTestCase {
         let reopened = HomeScreenSettings(defaults: defaults)
         reopened.updateWithLibraries(serverA)
         XCTAssertEqual(libraryRows(reopened), ["a-tv", "a-movies"])
-        XCTAssertFalse(reopened.isLibraryVisible("a-tv"))
+        XCTAssertEqual(reopened.rowConfigs.first { $0.libraryId == "a-tv" }?.isVisible, false)
     }
 }
