@@ -98,7 +98,8 @@ final class NetworkingAuditFixTests: XCTestCase {
 
     func testAClosedClientOpensNoRemoteControlSocket() async throws {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(uniqueHost())")), accessToken: "t", userId: "u")
-        let request = try XCTUnwrap(await client.remoteControlSocketRequest())
+        let maybeRequest = await client.remoteControlSocketRequest()
+        let request = try XCTUnwrap(maybeRequest)
         await client.close()
         await waitUntilClosed(client)
 
@@ -109,9 +110,11 @@ final class NetworkingAuditFixTests: XCTestCase {
 
     func testAnOpenClientStillOpensItsRemoteControlSocket() async throws {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(uniqueHost())")), accessToken: "t", userId: "u")
-        let request = try XCTUnwrap(await client.remoteControlSocketRequest())
+        let maybeRequest = await client.remoteControlSocketRequest()
+        let request = try XCTUnwrap(maybeRequest)
 
-        let socket = try XCTUnwrap(await client.makeRemoteControlSocket(request))
+        let maybeSocket = await client.makeRemoteControlSocket(request)
+        let socket = try XCTUnwrap(maybeSocket)
 
         socket.cancel()
         await client.close()
