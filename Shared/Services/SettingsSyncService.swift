@@ -51,16 +51,21 @@ struct SettingsSyncBinding {
         defaults.object(forKey: localKey) != nil
     }
 
-    private static func binding(_ name: String, local: String? = nil, _ fallback: SettingsSync.Value,
-                                didApply: (@MainActor () -> Void)? = nil) -> SettingsSyncBinding {
-        guard let key = SettingsSync.key(name) else { preconditionFailure("unknown sync key \(name)") }
+    /// Nil for a name missing from the key table: that setting just does not
+    /// sync, rather than the app crashing at launch.
+    static func binding(_ name: String, local: String? = nil, _ fallback: SettingsSync.Value,
+                        didApply: (@MainActor () -> Void)? = nil) -> SettingsSyncBinding? {
+        guard let key = SettingsSync.key(name) else {
+            logger.error("Settings sync: no key named \(name, privacy: .public); skipped")
+            return nil
+        }
         return SettingsSyncBinding(key: key, localKey: local ?? name, defaultValue: fallback, didApply: didApply)
     }
 
     /// This platform's scalar settings. 24-Hour Time syncs on tvOS only:
     /// iPhone, iPad and Mac follow the system clock format.
     @MainActor static var platform: [SettingsSyncBinding] {
-        var bindings: [SettingsSyncBinding] = [
+        var bindings: [SettingsSyncBinding?] = [
             binding("autoPlayNextEpisode", .bool(true)),
             binding("autoSkipIntro", .bool(false)),
             binding("autoSkipCredits", .bool(false)),
@@ -80,7 +85,7 @@ struct SettingsSyncBinding {
         #if os(tvOS)
         bindings.append(binding("use24HourTime", .bool(false)))
         #endif
-        return bindings
+        return bindings.compactMap { $0 }
     }
 }
 

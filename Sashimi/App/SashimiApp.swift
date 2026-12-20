@@ -3,7 +3,7 @@ import NukeUI
 import AVFoundation
 import os
 
-private let logger = Logger(subsystem: "com.sashimi.app", category: "App")
+private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "App")
 
 @main
 struct SashimiApp: App {

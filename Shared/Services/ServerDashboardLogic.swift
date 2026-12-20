@@ -191,18 +191,40 @@ enum ServerDashboardLogic {
 
     // MARK: - Redaction
 
-    private static let ipv4 = try? NSRegularExpression(pattern: #"\b(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"#)
+    private static let ipv4 = try? NSRegularExpression(
+        pattern: #"(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d]|\.\d)"#
+    )
     private static let ipv6 = try? NSRegularExpression(
         pattern: #"(?<![\w:.])([0-9A-Fa-f]{0,4})((?::[0-9A-Fa-f]{0,4}){2,7})(?![\w:])"#
     )
+
+    /// Octets in range, and not a version ("v10.11.5.0", "Version 10.11.5.0").
+    private static func isAddress(_ match: NSTextCheckingResult, in text: String) -> Bool {
+        for group in 1...4 {
+            guard let range = Range(match.range(at: group), in: text), let octet = Int(text[range]), octet <= 255 else { return false }
+        }
+        guard let whole = Range(match.range, in: text) else { return false }
+        let before = text[..<whole.lowerBound]
+        // "v10.11.5.0", but not "dev 10.0.0.1" or "drive10.0.0.1".
+        if let last = before.last, last == "v" || last == "V" {
+            return before.dropLast().last?.isLetter == true
+        }
+        let word = before.trimmingCharacters(in: CharacterSet(charactersIn: " :")).split(separator: " ").last
+        return word?.lowercased() != "version"
+    }
 
     /// Addresses keep their first octet (IPv4) or first group (IPv6) only:
     /// "185.220.101.4" → "185.x.x.x".
     static func redactIPs(_ text: String) -> String {
         var result = text
         if let ipv4 {
-            let range = NSRange(result.startIndex..., in: result)
-            result = ipv4.stringByReplacingMatches(in: result, range: range, withTemplate: "$1.x.x.x")
+            let matches = ipv4.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()
+            for match in matches {
+                guard let whole = Range(match.range, in: result), let firstRange = Range(match.range(at: 1), in: result),
+                      isAddress(match, in: result) else { continue }
+                let first = result[firstRange]
+                result.replaceSubrange(whole, with: "\(first).x.x.x")
+            }
         }
         guard let ipv6 else { return result }
         let matches = ipv6.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()

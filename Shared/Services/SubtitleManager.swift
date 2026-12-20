@@ -21,7 +21,16 @@ class SubtitleManager: ObservableObject {
     @Published var currentCue: SubtitleCue?
     @Published var isLoading = false
 
-    private(set) var cues: [SubtitleCue] = []
+    /// Kept in start order (the lookup below binary-searches it).
+    private(set) var cues: [SubtitleCue] = [] {
+        didSet {
+            if !zip(cues, cues.dropFirst()).allSatisfy({ $0.startTime <= $1.startTime }) {
+                cues = cues.enumerated()
+                    .sorted { ($0.element.startTime, $0.offset) < ($1.element.startTime, $1.offset) }
+                    .map(\.element)
+            }
+        }
+    }
     // The observer token is stored together with a strong reference to the
     // player it was created on: removeTimeObserver must be called on that
     // exact player (calling it on a different player throws
@@ -270,10 +279,29 @@ class SubtitleManager: ObservableObject {
         }
     }
 
-    private func updateCurrentCue(at time: Double) {
-        let activeCue = cues.first { cue in
-            time >= cue.startTime && time < cue.endTime
+    /// The earliest-starting cue showing at `time`, from cues in start order.
+    /// Binary search for the last cue that has started, then a short look back
+    /// for an overlapping earlier one: this runs every 0.1 s over thousands of
+    /// cues.
+    static func activeCue(at time: Double, in cues: [SubtitleCue]) -> SubtitleCue? {
+        var low = 0
+        var high = cues.count
+        while low < high {
+            let mid = (low + high) / 2
+            if cues[mid].startTime <= time { low = mid + 1 } else { high = mid }
         }
+        let overlapWindow = 16
+        var found: SubtitleCue?
+        var index = low - 1
+        while index >= max(0, low - overlapWindow) {
+            if time < cues[index].endTime { found = cues[index] }
+            index -= 1
+        }
+        return found
+    }
+
+    private func updateCurrentCue(at time: Double) {
+        let activeCue = Self.activeCue(at: time, in: cues)
 
         if activeCue?.id != currentCue?.id {
             currentCue = activeCue
