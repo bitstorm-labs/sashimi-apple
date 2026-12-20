@@ -57,6 +57,8 @@ final class StationSelectRecognizer: UIGestureRecognizer {
 
     private(set) var kind: Kind = .click
     var isActive: () -> Bool = { false }
+    /// How long Select is held before it counts as a hold (a test shortens it).
+    var holdDelay: TimeInterval = 0.6
     /// Runs with the kind once the click or hold has ended.
     private var onEnded: (Kind) -> Void = { _ in }
     private var holdTimer: DispatchWorkItem?
@@ -86,7 +88,7 @@ final class StationSelectRecognizer: UIGestureRecognizer {
             self.state = .ended
         }
         holdTimer = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: timer)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {

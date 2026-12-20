@@ -17,6 +17,22 @@ final class StationRecognizerTests: XCTestCase {
         override var type: UIPress.PressType { pressType }
     }
 
+    /// The hold timer is a main-queue block; a block queued with the same
+    /// delay afterwards runs after it, so this returns once the hold window
+    /// has certainly been handled, without a guessed sleep.
+    private func afterTheHoldWindow(of recognizer: StationSelectRecognizer) async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.asyncAfter(deadline: .now() + recognizer.holdDelay) { continuation.resume() }
+        }
+    }
+
+    private func selectRecognizer() -> StationSelectRecognizer {
+        let recognizer = StationSelectRecognizer { _ in }
+        recognizer.isActive = { true }
+        recognizer.holdDelay = 0.05
+        return recognizer
+    }
+
     private func presses(_ type: UIPress.PressType) -> Set<UIPress> { [FakePress(type)] }
 
     private func stepRecognizer(shouldStep: Bool, allowed: [UIPress.PressType] = [.upArrow, .downArrow]) -> StationStepRecognizer {
@@ -63,24 +79,22 @@ final class StationRecognizerTests: XCTestCase {
         XCTAssertEqual(recognizer.state, .ended)
     }
 
-    func testSelectHeldPastTheThresholdEndsAsAHoldWithoutARelease() async throws {
-        let recognizer = StationSelectRecognizer { _ in }
-        recognizer.isActive = { true }
+    func testSelectHeldPastTheThresholdEndsAsAHoldWithoutARelease() async {
+        let recognizer = selectRecognizer()
 
         recognizer.pressesBegan(presses(.select), with: UIPressesEvent())
-        try await Task.sleep(for: .milliseconds(900))
+        await afterTheHoldWindow(of: recognizer)
 
         XCTAssertEqual(recognizer.kind, .hold)
         XCTAssertEqual(recognizer.state, .ended)
     }
 
-    func testReleasingBeforeTheThresholdNeverBecomesAHold() async throws {
-        let recognizer = StationSelectRecognizer { _ in }
-        recognizer.isActive = { true }
+    func testReleasingBeforeTheThresholdNeverBecomesAHold() async {
+        let recognizer = selectRecognizer()
 
         recognizer.pressesBegan(presses(.select), with: UIPressesEvent())
         recognizer.pressesEnded(presses(.select), with: UIPressesEvent())
-        try await Task.sleep(for: .milliseconds(900))
+        await afterTheHoldWindow(of: recognizer)
 
         XCTAssertEqual(recognizer.kind, .click)
     }
@@ -97,13 +111,12 @@ final class StationRecognizerTests: XCTestCase {
         XCTAssertEqual(wrongButton.state, .failed)
     }
 
-    func testACancelledPressEndsNeitherAClickNorAHold() async throws {
-        let recognizer = StationSelectRecognizer { _ in }
-        recognizer.isActive = { true }
+    func testACancelledPressEndsNeitherAClickNorAHold() async {
+        let recognizer = selectRecognizer()
 
         recognizer.pressesBegan(presses(.select), with: UIPressesEvent())
         recognizer.pressesCancelled(presses(.select), with: UIPressesEvent())
-        try await Task.sleep(for: .milliseconds(900))
+        await afterTheHoldWindow(of: recognizer)
 
         XCTAssertEqual(recognizer.state, .cancelled)
         XCTAssertEqual(recognizer.kind, .click)

@@ -8,6 +8,11 @@ import XCTest
 /// Content is on, is hardware-only; these cover what the class decides
 /// itself: it asks the window every time, leaves no criteria behind, and is
 /// safe to clear repeatedly or without a window.
+///
+/// Known limit: the tvOS simulator does not honour `preferredDisplayCriteria`,
+/// so the "nothing left behind" assertions below pass even if `apply` did
+/// nothing. Only the window-lookup count and the no-crash cases can fail on
+/// the simulator; the criteria themselves need a real Apple TV.
 @MainActor
 final class DisplayCriteriaControllerTests: XCTestCase {
     private let plan = DisplayCriteriaPlan(transfer: .pq, refreshRate: 23.976, width: 3840, height: 2160)

@@ -86,7 +86,14 @@ final class PlayerStationAndNavigationTests: XCTestCase {
         JellyfinRouteStub.delays["GET /VirtualChannels/chan2/NowPlaying"] = 0.3
 
         let tune = Task { await vm.tuneStation(id: "chan2") }
-        try await Task.sleep(for: .milliseconds(100))
+        // Stop only once the lookup is really in flight (the stub records a
+        // request as it starts, then holds the answer), not after a guess.
+        let deadline = Date().addingTimeInterval(5)
+        while JellyfinRouteStub.requests("GET", "/VirtualChannels/chan2/NowPlaying").isEmpty, Date() < deadline {
+            await Task.yield()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertFalse(JellyfinRouteStub.requests("GET", "/VirtualChannels/chan2/NowPlaying").isEmpty)
         vm.beginStop(reason: .userStop)
         await tune.value
 
