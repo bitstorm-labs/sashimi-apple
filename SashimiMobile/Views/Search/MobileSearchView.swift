@@ -53,8 +53,6 @@ private func searchResultSubtitle(_ item: BaseItemDto) -> String {
 }
 
 struct MobileSearchView: View {
-    private let initialQuery: String?
-    private let onInitialQueryConsumed: (() -> Void)?
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var searchText = ""
     @State private var searchResults: [ServerMediaResultGroup] = []
@@ -66,7 +64,6 @@ struct MobileSearchView: View {
     @State private var searchServerWarning: String?
     @State private var recentSearches: [String] = RecentSearches.load()
     @State private var searchTask: Task<Void, Never>?
-    @State private var isApplyingInitialQuery = false
     // Only commit a query to history after the user pauses typing on a query
     // that returned results (avoids logging every keystroke prefix).
     @State private var historyTask: Task<Void, Never>?
@@ -83,18 +80,11 @@ struct MobileSearchView: View {
     private let submitCount: Int
 
     init(
-        initialQuery: String? = nil,
-        onInitialQueryConsumed: (() -> Void)? = nil,
         query externalQuery: Binding<String>? = nil,
         submitCount: Int = 0
     ) {
-        self.initialQuery = initialQuery
-        self.onInitialQueryConsumed = onInitialQueryConsumed
         self.externalQuery = externalQuery
         self.submitCount = submitCount
-        _searchText = State(
-            initialValue: SashimiMediaSearchQuery.normalizedTerm(initialQuery ?? "")
-        )
     }
 
     /// The live query, wherever it's stored.
@@ -175,7 +165,6 @@ struct MobileSearchView: View {
             .dismissesOnOutsideTap()
         }
         .onChange(of: currentQuery) { _, newValue in
-            guard !isApplyingInitialQuery else { return }
             searchTask?.cancel()
             let query = newValue
             searchTask = Task {
@@ -195,40 +184,17 @@ struct MobileSearchView: View {
         .onChange(of: submitCount) { _, _ in
             submitNow()
         }
-        .task(id: initialQuery) {
-            guard let initialQuery, !initialQuery.isEmpty else {
-                // A header-owned query outlives this view (the tab's stack is
-                // rebuilt on re-selection), so rerun it rather than show
-                // "No Results" for text that was never searched here.
-                if externalQuery != nil, !currentQuery.isEmpty, searchResults.isEmpty {
-                    await performSearch(query: currentQuery)
-                }
-                return
+        .task {
+            // A header-owned query outlives this view (the tab's stack is
+            // rebuilt on re-selection), so rerun it rather than show
+            // "No Results" for text that was never searched here.
+            if externalQuery != nil, !currentQuery.isEmpty, searchResults.isEmpty {
+                await performSearch(query: currentQuery)
             }
-            let normalizedQuery = SashimiMediaSearchQuery.normalizedTerm(initialQuery)
-            guard !normalizedQuery.isEmpty else {
-                onInitialQueryConsumed?()
-                return
-            }
-
-            isApplyingInitialQuery = currentQuery != normalizedQuery
-            if isApplyingInitialQuery {
-                currentQuery = normalizedQuery
-            }
-            defer {
-                isApplyingInitialQuery = false
-                // A canceled task must still acknowledge the one-shot route;
-                // otherwise a recreated search view replays the same request.
-                onInitialQueryConsumed?()
-            }
-            await performSearch(query: normalizedQuery)
-            guard !Task.isCancelled else { return }
         }
         .onDisappear {
             searchTask?.cancel()
             historyTask?.cancel()
-            // Covers a view that disappears before its .task is scheduled.
-            onInitialQueryConsumed?()
         }
     }
 

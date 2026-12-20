@@ -17,18 +17,17 @@ final class DownloadQueuePolicyTests: XCTestCase {
     // MARK: - Hand-off: every queued download gets its task at once
 
     func testQueuedDownloadsAreAllHandedOverWithoutWaitingForEachOther() {
-        let steps = DownloadHandOff.plan(
-            Array(repeating: (quality: DownloadQuality.low, originalVerified: false), count: 3),
-            freeBytes: Self.plentyOfSpace
-        )
+        let steps = Array(repeating: DownloadQuality.low, count: 3).map {
+            DownloadHandOff.step(quality: $0, originalVerified: false, freeBytes: Self.plentyOfSpace)
+        }
         XCTAssertEqual(steps, [.handOver, .handOver, .handOver])
     }
 
     func testUncheckedOriginalAsksTheServerFirstButDoesNotHoldUpTheRest() {
-        let steps = DownloadHandOff.plan(
-            [(.original, false), (.medium, false), (.original, true)],
-            freeBytes: Self.plentyOfSpace
-        )
+        let jobs: [(quality: DownloadQuality, originalVerified: Bool)] = [(.original, false), (.medium, false), (.original, true)]
+        let steps = jobs.map {
+            DownloadHandOff.step(quality: $0.quality, originalVerified: $0.originalVerified, freeBytes: Self.plentyOfSpace)
+        }
         XCTAssertEqual(steps, [.checkOriginal, .handOver, .handOver])
     }
 

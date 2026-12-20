@@ -75,7 +75,7 @@ enum SidebarSelection: Hashable {
     /// that has left the rail goes Home: signed out of Seerr or no longer an
     /// administrator on Requests or Dashboard, and as much a library or
     /// SashimiTV hidden from Home & Side Menu while open.
-    /// Search stays: a Siri or Shortcuts search opens it even when it is
+    /// Search stays: the Mac's Find command opens it even when it is
     /// hidden from the menu. A library matches by id, so one renamed on the
     /// server is still the same section.
     static func kept(_ selection: SidebarSelection, railItems: [SidebarSelection]) -> SidebarSelection {
@@ -106,8 +106,6 @@ enum SidebarSelection: Hashable {
 }
 
 struct MainNavigationView: View {
-    var searchRequest: SashimiIntentCoordinator.SearchRequest?
-    var onSearchRequestConsumed: (UUID) -> Void = { _ in }
     @State private var selection: SidebarSelection = .home
     /// The rail is always on screen; this is whether it is expanded to
     /// icon + label over the content.
@@ -212,13 +210,9 @@ struct MainNavigationView: View {
             showingDownloads = true
         }
         .onAppear {
-            applySearchRequest()
             if !networkMonitor.isOnline {
                 leaveUnavailableSection()
             }
-        }
-        .onChange(of: searchRequest?.id) { _, _ in
-            applySearchRequest()
         }
         .onChange(of: networkMonitor.isOnline) { _, isOnline in
             if isOnline {
@@ -286,11 +280,8 @@ struct MainNavigationView: View {
         selection = .home
     }
 
-    /// Opening Search by hand puts the caret in the field. A Siri/App Intents
-    /// search arrives with its query already running, so it keeps the results
-    /// uncovered by the keyboard.
+    /// Opening Search puts the caret in the field.
     private func focusSearchFieldIfTyping() {
-        guard searchRequest == nil else { return }
         // The field is inserted by this same update; focus it on the next
         // pass, once it exists.
         DispatchQueue.main.async {
@@ -417,12 +408,6 @@ struct MainNavigationView: View {
                 MobileGuideView()
             case .search:
                 MobileSearchView(
-                    initialQuery: searchRequest?.query,
-                    onInitialQueryConsumed: {
-                        if let id = searchRequest?.id {
-                            onSearchRequestConsumed(id)
-                        }
-                    },
                     query: $searchQuery,
                     submitCount: searchSubmitCount
                 )
@@ -446,14 +431,6 @@ struct MainNavigationView: View {
                 )
             }
         }
-    }
-
-    private func applySearchRequest() {
-        guard searchRequest != nil, networkMonitor.isOnline else { return }
-        if selection != .search {
-            selection = .search
-        }
-        navigationResetId += 1
     }
 
     /// Global download activity for the rail's Downloads row: the progress

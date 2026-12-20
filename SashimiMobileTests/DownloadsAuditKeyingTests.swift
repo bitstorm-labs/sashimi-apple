@@ -93,6 +93,14 @@ final class DownloadsAuditKeyingTests: XCTestCase {
         XCTAssertNil(DownloadArtwork.localPosterURL(itemId: "none", serverID: "srv", isEpisode: false, root: root))
     }
 
+    /// An episode's own poster.jpg is its 16:9 still: never shown in the
+    /// portrait tile (the server's series poster is used instead).
+    func testAnEpisodeNeverShowsItsOwnStillInTheDownloadsTile() throws {
+        try write("server-srv/ep/poster.jpg")
+
+        XCTAssertNil(DownloadArtwork.localPosterURL(itemId: "ep", serverID: "srv", isEpisode: true, root: root))
+    }
+
     // MARK: 10. Rebinding a legacy download carries its state over
 
     /// Migration test: a legacy download's record ID changes when it is bound

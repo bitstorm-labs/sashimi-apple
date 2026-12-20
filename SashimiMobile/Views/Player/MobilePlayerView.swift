@@ -470,9 +470,6 @@ extension MobilePlayerView {
             case .closePlayer: closePlayer()
             }
             return
-        case .closePlayer:
-            closePlayer()
-            return
         case .toggleSubtitles:
             // Switched by PlayerCommandBinding, which remembers the last track.
             break

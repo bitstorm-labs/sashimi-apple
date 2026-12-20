@@ -4,8 +4,6 @@ struct PhoneTabView: View {
     @ObservedObject private var networkMonitor = NetworkMonitor.shared
     @ObservedObject private var downloadManager = DownloadManager.shared
     @ObservedObject private var sessionManager = SessionManager.shared
-    var searchRequest: SashimiIntentCoordinator.SearchRequest?
-    var onSearchRequestConsumed: (UUID) -> Void = { _ in }
     @State private var selectedTab: PhoneTab = .home
 
     private enum PhoneTab: Hashable {
@@ -47,14 +45,7 @@ struct PhoneTabView: View {
 
             NavigationStack {
                 if networkMonitor.isOnline {
-                    MobileSearchView(
-                        initialQuery: searchRequest?.query,
-                        onInitialQueryConsumed: {
-                            if let id = searchRequest?.id {
-                                onSearchRequestConsumed(id)
-                            }
-                        }
-                    )
+                    MobileSearchView()
                 } else {
                     OfflineUnavailableView(title: String(localized: "Search"))
                 }
@@ -95,16 +86,5 @@ struct PhoneTabView: View {
         .downloadToast {
             selectedTab = .downloads
         }
-        .onAppear {
-            applySearchRequest()
-        }
-        .onChange(of: searchRequest?.id) { _, _ in
-            applySearchRequest()
-        }
-    }
-
-    private func applySearchRequest() {
-        guard searchRequest != nil, networkMonitor.isOnline else { return }
-        selectedTab = .search
     }
 }
