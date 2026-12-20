@@ -640,7 +640,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let compatible: Result<Bool, Error>
         do {
             // Downloads always use the AVPlayer profile: offline playback is
-            // AVPlayer, which can't open an MKV that a VLC profile would let
+            // AVPlayer, which can't open an MKV that an mpv profile would let
             // the server hand over untouched.
             let client = try await client(for: job.serverID)
             let info = try await client.getPlaybackInfo(itemId: job.itemId, engine: .avFoundation)
