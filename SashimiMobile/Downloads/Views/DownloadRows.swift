@@ -106,8 +106,9 @@ enum DownloadArtwork {
             .appending(queryItems: [URLQueryItem(name: "maxWidth", value: "\(maxWidth)")])
     }
 
-    /// The poster saved with the download (the series poster first for an
-    /// episode), in the record's own folder; nil when none was saved.
+    /// The poster saved with the download, in the record's own folder; nil when
+    /// none was saved. An episode only ever gets the series poster: its own
+    /// poster.jpg is the 16:9 still, which the 60 pt portrait tile would crop.
     static func localPosterURL(
         itemId: String,
         serverID: String?,
@@ -117,7 +118,7 @@ enum DownloadArtwork {
         // The record's server exactly (nil is a legacy record's own folder),
         // so no active-server candidate.
         DownloadFileManager.existingFile(
-            named: isEpisode ? ["series_poster.jpg", "poster.jpg"] : ["poster.jpg"],
+            named: isEpisode ? ["series_poster.jpg"] : ["poster.jpg"],
             itemId: itemId,
             serverID: serverID,
             activeServerID: nil,
