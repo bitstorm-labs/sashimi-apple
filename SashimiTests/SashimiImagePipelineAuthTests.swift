@@ -32,6 +32,7 @@ final class SashimiImagePipelineAuthTests: XCTestCase {
         }
         for key in keychainToClean { _ = KeychainHelper.delete(forKey: key) }
         keychainToClean = []
+        SashimiImagePipeline.credentialsChanged()
         super.tearDown()
     }
 
@@ -42,6 +43,8 @@ final class SashimiImagePipelineAuthTests: XCTestCase {
             XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken.\(id)"))
             keychainToClean.append("accessToken.\(id)")
         }
+        // Requests read a cached snapshot of the saved servers and tokens.
+        SashimiImagePipeline.credentialsChanged()
     }
 
     func testTheTokenIsInTheHeaderAndNotInTheURLOrCacheKey() throws {
@@ -49,7 +52,11 @@ final class SashimiImagePipelineAuthTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://img.example:8920/Items/a/Images/Primary?tag=t1"))
 
         for request in [SashimiImagePipeline.request(url: url), SashimiImagePipeline.request(url: url, serverID: "img-auth")] {
-            XCTAssertEqual(request.urlRequest?.value(forHTTPHeaderField: "X-Emby-Token"), "secret-token")
+            // Jellyfin's token travels in the Authorization header (the legacy
+            // X-Emby-Token is answered with 401 on Jellyfin 12).
+            let header = try XCTUnwrap(request.urlRequest?.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertTrue(header.contains("Token=\"secret-token\""))
+            XCTAssertNil(request.urlRequest?.value(forHTTPHeaderField: "X-Emby-Token"))
             XCTAssertEqual(request.url, url, "the URL is untouched, so the cache key is the artwork's own")
             XCTAssertFalse(request.urlRequest?.url?.absoluteString.contains("secret-token") ?? true)
             XCTAssertFalse((request.imageId ?? "").contains("secret-token"))
@@ -62,10 +69,11 @@ final class SashimiImagePipelineAuthTests: XCTestCase {
         try saveJellyfin(id: "img-missing", url: "https://img.example:8920", token: nil)
         UserDefaults.standard.set("https://img.example:8920", forKey: "serverURL")
         XCTAssertTrue(KeychainHelper.save("legacy-token", forKey: "accessToken"))
+        SashimiImagePipeline.credentialsChanged()
         let url = try XCTUnwrap(URL(string: "https://img.example:8920/Items/a/Images/Primary"))
 
         let scoped = SashimiImagePipeline.request(url: url, serverID: "img-missing").urlRequest
-        XCTAssertNil(scoped?.value(forHTTPHeaderField: "X-Emby-Token"))
+        XCTAssertNil(scoped?.value(forHTTPHeaderField: "Authorization"))
         XCTAssertNil(scoped?.value(forHTTPHeaderField: "X-Plex-Token"))
         XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Sashimi-Scoped-Server"), "true",
                        "the loader must not add the global token either")
@@ -75,6 +83,6 @@ final class SashimiImagePipelineAuthTests: XCTestCase {
         try saveJellyfin(id: "img-origin", url: "https://img.example:8920", token: "secret-token")
         let other = try XCTUnwrap(URL(string: "https://cdn.elsewhere.example/poster.jpg"))
         let request = SashimiImagePipeline.request(url: other, serverID: "img-origin").urlRequest
-        XCTAssertNil(request?.value(forHTTPHeaderField: "X-Emby-Token"))
+        XCTAssertNil(request?.value(forHTTPHeaderField: "Authorization"))
     }
 }
