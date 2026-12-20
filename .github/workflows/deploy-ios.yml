@@ -50,13 +50,16 @@ permissions:
   contents: read
 
 env:
-  # TOOLCHAIN (iOS + Mac): xcode-27 + latest-stable = the newest GA Xcode 27.
-  # Never bare 'latest': it picked an Xcode beta and App Store Connect rejected
-  # the upload ("Unsupported SDK or Xcode version"). ci.yml's "Build iOS App"
-  # uses the SAME runner + selector (scripts/check-toolchains.rb enforces it).
+  # TOOLCHAIN (iOS + Mac): xcode-27 + Xcode 27.3, pinned. Never bare 'latest'
+  # (it picked an Xcode beta and App Store Connect rejected the upload,
+  # "Unsupported SDK or Xcode version"), and not 'latest-stable' either: the
+  # SashimiMobile sources require Swift 6.4 (#error in SashimiAppShortcuts), so
+  # a silent image bump must not change the compiler. Bump on purpose, here and
+  # in ci.yml's "Build iOS App" / "Build Mac Catalyst App" together
+  # (scripts/check-toolchains.rb enforces it).
   # xcode-27 is GitHub's Xcode 27 image, still a public preview --
   # actions/runner-images#14404.
-  XCODE_VERSION: 'latest-stable'
+  XCODE_VERSION: '27.3'
 
 jobs:
   tag-origin:
@@ -110,7 +113,6 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
       RELEASE_NOTES: ${{ inputs.notes }}
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-      LANE: ${{ inputs.environment == 'appstore' && 'release' || 'beta' }}
 
     steps:
       - name: Checkout
@@ -163,7 +165,6 @@ jobs:
       - name: Install Certificates
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
@@ -171,10 +172,8 @@ jobs:
         run: bundle exec fastlane ios certificates
 
       - name: Deploy to TestFlight${{ inputs.dry_run && ' (dry run, no upload)' || '' }}
-        if: env.LANE == 'beta'
         env:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
-          MATCH_GIT_URL: ${{ secrets.MATCH_GIT_URL }}
           MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

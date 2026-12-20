@@ -304,9 +304,13 @@ targets:
       - target: Sashimi
 
 packages:
+  # Both packages are pinned exactly: nothing resolved for the generated
+  # project is committed, so a range would float to the newest 13.x on every
+  # release build. Package.swift mirrors Nuke for Dependabot
+  # (scripts/check-package-pins.rb); bump both together.
   Nuke:
     url: https://github.com/kean/Nuke.git
-    from: "13.2.0"
+    exactVersion: 13.2.0
   MPVKit:
     url: https://github.com/mpvkit/MPVKit.git
     exactVersion: 1.1.1

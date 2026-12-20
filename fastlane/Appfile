@@ -4,14 +4,8 @@
 # App identifiers
 app_identifier "com.mondominator.sashimi"
 
-# Apple ID (your Apple Developer account email)
-# apple_id "your-email@example.com"
-
 # Team ID from Apple Developer Portal
 team_id "S6WU9SVVDW"
-
-# App Store Connect Team ID (may be different from Developer Portal)
-# itc_team_id "YOUR_ITC_TEAM_ID"
 
 # For all lanes
 for_lane :beta do

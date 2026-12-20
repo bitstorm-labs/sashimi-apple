@@ -54,13 +54,13 @@ permissions:
   contents: read
 
 env:
-  # TOOLCHAIN (iOS + Mac, same as deploy-ios.yml): xcode-27 + latest-stable = the newest GA Xcode 27.
+  # TOOLCHAIN (iOS + Mac, same as deploy-ios.yml): xcode-27 + Xcode 27.3, pinned.
   # Never bare 'latest': it picked an Xcode beta and App Store Connect rejected
   # the upload ("Unsupported SDK or Xcode version"). ci.yml's "Build Mac Catalyst App"
-  # uses the SAME runner + selector (scripts/check-toolchains.rb enforces it).
+  # uses the SAME runner + version (scripts/check-toolchains.rb enforces it).
   # xcode-27 is GitHub's Xcode 27 image, still a public preview --
   # actions/runner-images#14404.
-  XCODE_VERSION: 'latest-stable'
+  XCODE_VERSION: '27.3'
 
 jobs:
   tag-origin:
@@ -114,7 +114,6 @@ jobs:
       RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
       RELEASE_NOTES: ${{ inputs.notes }}
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
-      LANE: ${{ inputs.environment == 'appstore' && 'release' || 'beta' }}
 
     steps:
       - name: Checkout
@@ -156,7 +155,6 @@ jobs:
           echo "$APP_STORE_CONNECT_KEY_CONTENT" | base64 --decode > ~/.appstoreconnect/private_keys/AuthKey_"$APP_STORE_CONNECT_KEY_ID".p8
 
       - name: Deploy to TestFlight${{ inputs.dry_run && ' (dry run, no upload)' || '' }}
-        if: env.LANE == 'beta'
         env:
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

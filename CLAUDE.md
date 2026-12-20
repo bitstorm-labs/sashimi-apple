@@ -20,17 +20,15 @@ The project is a single Universal Purchase product with separate tvOS and iOS (a
 ## Build Commands
 
 ```bash
-# Build with Swift Package Manager
-swift build
+# Generate the Xcode project from project.yml (requires XcodeGen)
+xcodegen generate
 
-# Build with Xcode (uses project.yml with XcodeGen)
+# Build with Xcode. There is no `swift build`: Package.swift is a dependency
+# manifest for Dependabot with no targets, so the apps only build through Xcode.
 xcodebuild -project Sashimi.xcodeproj -scheme Sashimi -destination 'platform=tvOS Simulator,name=Apple TV'
 
 # Build the iOS app (iPhone/iPad)
 xcodebuild -project Sashimi.xcodeproj -scheme SashimiMobile -destination 'platform=iOS Simulator,name=iPhone 16'
-
-# Generate Xcode project from project.yml (requires XcodeGen)
-xcodegen generate
 ```
 
 ## Claude Code helpers
@@ -50,13 +48,13 @@ personal and gitignored):
 - **Models** (`Shared/Models/`): Codable DTOs matching Jellyfin API responses (shared between targets)
 
 ### Core Services
-- **JellyfinClient** (`Shared/Services/JellyfinClient.swift`): Swift `actor` handling all Jellyfin REST API communication. Singleton accessed via `JellyfinClient.shared`. Manages authentication headers, device identification, and playback URL generation.
+- **JellyfinClient** (`Shared/Services/JellyfinClient.swift`): Swift `actor` handling all Jellyfin REST API communication. Singleton at `JellyfinClient.shared`. Manages authentication headers, device identification, and playback URL generation. Views and view models should not assume it is the active server: they reach the client through `SessionManager.shared.currentClient` (Jellyfin or Plex, whichever is active) or `SessionManager.shared.screenClient(forServerID:)` (a screen showing another saved server's items); a few Jellyfin-only paths still call `JellyfinClient.shared` directly.
 - **SessionManager** (`Shared/Services/SessionManager.swift`): `@MainActor` `ObservableObject` singleton managing auth state, server metadata in UserDefaults, access tokens in the Keychain, and session restoration.
 
 ### Data Flow
 1. App entry (`SashimiApp.swift` or `SashimiMobileApp.swift`) injects `SessionManager` as an `@EnvironmentObject`
 2. Root content shows the appropriate authentication flow or authenticated navigation based on `sessionManager.isAuthenticated`
-3. Views create their own `@StateObject` view models, which call `JellyfinClient.shared` methods
+3. Views create their own `@StateObject` view models, which call the client through `SessionManager.shared.currentClient` (or `screenClient(forServerID:)`) and, on Jellyfin-only paths, `JellyfinClient.shared`
 4. API responses are decoded into `BaseItemDto` and related model types
 
 ### Key Model Types
@@ -126,7 +124,7 @@ When adding new views that display media items, pass `libraryName` to `MediaPost
 ### Tests and verification
 
 - Add or update focused tests in `SashimiTests/` for model decoding, validation, URL construction, playback selection, session behavior, downloads, and view-model state transitions. Tests must exercise the production path and assert the behavior that changed, not merely echo mock data.
-- For target-specific changes, build and test the affected Xcode scheme. For `Shared/` changes, validate both tvOS and iOS when the environment permits. Run SwiftLint in strict mode and use `swift build` only as a package-level check, not as a substitute for an affected Xcode build.
+- For target-specific changes, build and test the affected Xcode scheme. For `Shared/` changes, validate both tvOS and iOS when the environment permits. Run SwiftLint in strict mode. `swift build` is not a check here (Package.swift has no targets).
 - Behaviour that depends on server responses is testable without a server: set `JellyfinClient.testURLProtocolClasses` to a `URLProtocol` stub before creating the client (see `SashimiTests/ServerContinueWatchingTests.swift`). "No way to mock the network" is no longer a reason to skip a test.
 - Report exactly what was and was not verified. Distinguish simulator/build results from hardware-only behavior such as tvOS remote focus, offline playback, AVPlayer codec behavior, Picture-in-Picture, and physical-remote interaction.
 

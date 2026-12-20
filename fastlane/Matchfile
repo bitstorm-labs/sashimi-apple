@@ -1,7 +1,8 @@
 # Matchfile - Code signing configuration
 # https://docs.fastlane.tools/actions/match/
 
-# Git repo for storing certificates (private repo recommended)
+# Git repo for storing certificates. The single source for the URL: when set
+# here, match ignores the MATCH_GIT_URL env var, so workflows don't pass it.
 git_url "https://github.com/bitstorm-labs/certificates.git"
 
 # Storage mode - git is most common, but can use google_cloud or s3
@@ -18,6 +19,3 @@ team_id "S6WU9SVVDW"
 
 # Platform
 platform "tvos"
-
-# Username (Apple ID)
-# username "your-email@example.com"

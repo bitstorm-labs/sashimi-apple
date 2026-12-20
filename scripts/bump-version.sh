@@ -59,17 +59,11 @@ echo "Bumping version: $CURRENT_VERSION -> $NEW_VERSION"
 # Update project.yml. This bumps every target whose MARKETING_VERSION matches
 # Global on purpose: Sashimi, SashimiMobile and TopShelf ship under ONE App Store
 # listing (Universal Purchase), so their marketing versions stay in lockstep.
-# This sed rewrites all three.
-sed -i.bak "s/MARKETING_VERSION: $CURRENT_VERSION/MARKETING_VERSION: $NEW_VERSION/g" "$PROJECT_FILE" && rm -f "$PROJECT_FILE.bak"
-
-# Get current build number and increment
-CURRENT_BUILD=$(grep "CURRENT_PROJECT_VERSION:" "$PROJECT_FILE" | head -1 | sed 's/.*CURRENT_PROJECT_VERSION: //')
-NEW_BUILD=$((CURRENT_BUILD + 1))
-
-echo "Bumping build: $CURRENT_BUILD -> $NEW_BUILD"
-
-# Same global rewrite as above -- all targets share the build number.
-sed -i.bak "s/CURRENT_PROJECT_VERSION: $CURRENT_BUILD/CURRENT_PROJECT_VERSION: $NEW_BUILD/g" "$PROJECT_FILE" && rm -f "$PROJECT_FILE.bak"
+# The build number is not touched: fastlane overwrites it with the epoch build
+# number on every beta lane (docs/RELEASING.md, "Build numbers are epoch seconds").
+# Dots are escaped and the line is anchored, so 1.6.11 cannot match 1.6.111.
+ESCAPED_VERSION=${CURRENT_VERSION//./\\.}
+sed -E -i.bak "s/^([[:space:]]*MARKETING_VERSION:[[:space:]]*)\"?$ESCAPED_VERSION\"?[[:space:]]*$/\1$NEW_VERSION/" "$PROJECT_FILE" && rm -f "$PROJECT_FILE.bak"
 
 # Regenerate Xcode project
 if command -v xcodegen &> /dev/null; then
@@ -80,7 +74,6 @@ fi
 echo ""
 echo "Version updated successfully!"
 echo "  Version: $NEW_VERSION"
-echo "  Build: $NEW_BUILD"
 echo ""
 echo "Next steps (see docs/RELEASING.md):"
 echo "  Prefer the one-click Release workflow, which does the bump, merge, tags"

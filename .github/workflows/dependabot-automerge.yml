@@ -2,7 +2,8 @@ name: Dependabot auto-merge
 
 # Queues Dependabot's patch/minor PRs (including grouped ones) on the merge
 # queue. The queue still waits for the required checks ("Build tvOS App",
-# "SwiftLint"), so nothing lands red. Major bumps are left for a human.
+# "SwiftLint"), so nothing lands red. Major bumps are not queued here: the
+# dep-merge job merges them once their checks are green (policy 2026-12-15).
 
 on: pull_request
 
