@@ -58,13 +58,6 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         }
     }
 
-    static func seasonRequest(title: String, number: Int) -> SashimiPlaybackRequest {
-        SashimiPlaybackRequest(
-            rawTerm: "Season \(number) of \(title)",
-            defaultSelection: .season(number: number)
-        )
-    }
-
     /// The directive at the start or end of `core`, and the title around it.
     /// Resume is read only when it is the phrase's own verb (“resume Ghosts”),
     /// never after another command (“play The Resume Game”).

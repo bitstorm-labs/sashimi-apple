@@ -27,7 +27,6 @@ enum MobileColors {
     static let success = Color.green
     static let warning = Color.orange
     static let error = Color.red
-    static let overlay = Color.black.opacity(0.7)
     // Watchlist: the "Use Plex too?" card and the "Synced with Plex" line.
     static let plexCardBackground = Color(red: 0.11, green: 0.16, blue: 0.23)
     static let syncedText = Color(red: 0.62, green: 0.86, blue: 0.70)
@@ -40,16 +39,12 @@ enum MobileCornerRadius {
     static let small: CGFloat = 6
     static let medium: CGFloat = 8
     static let large: CGFloat = 12
-    static let xl: CGFloat = 16
 }
 
 // MARK: - Animation
 
 enum MobileAnimation {
-    static let fast: Double = 0.15
     static let normal: Double = 0.25
-    static let slow: Double = 0.4
-    static let spring = SwiftUI.Animation.spring(response: 0.3, dampingFraction: 0.7)
 }
 
 // MARK: - Spacing (iPad-appropriate)
@@ -140,22 +135,8 @@ enum MobileSizing {
 
     // Card sizes (tvOS: 220x330 → iPad: 140x210)
     static let posterWidth: CGFloat = 140
-    static let posterHeight: CGFloat = 210
-
-    // Landscape cards (tvOS: 320x180 → iPad: 220x124)
-    static let landscapeCardWidth: CGFloat = 220
-    static let landscapeCardHeight: CGFloat = 124
-
-    // Continue watching cards (slightly larger for prominence)
-    static let continueWatchingWidth: CGFloat = 160
-    static let continueWatchingHeight: CGFloat = 90
     /// Home's Continue Watching cards on iPad and Mac (the row's default).
     static let homeContinueWatchingWidth: CGFloat = 280
-
-    // Icon sizes
-    static let iconSmall: CGFloat = 16
-    static let iconMedium: CGFloat = 20
-    static let iconLarge: CGFloat = 28
 
     // FinTV channel cards. Wider than any other card because the caption
     // carries a metadata line and two lines of synopsis, not just a title.
@@ -166,9 +147,7 @@ enum MobileSizing {
 
 enum PhoneSizing {
     static let posterWidth: CGFloat = 110
-    static let posterHeight: CGFloat = 165
     static let continueWatchingWidth: CGFloat = 200
-    static let episodeCardHeight: CGFloat = 80
     static let channelCardWidth: CGFloat = 300
 }
 
@@ -176,8 +155,6 @@ enum PhoneSizing {
 
 enum PosterAspectRatio {
     static let portrait: CGFloat = 2 / 3  // 0.667 - movie posters
-    static let landscape: CGFloat = 16 / 9  // 1.778 - backdrops
-    static let square: CGFloat = 1
 }
 
 // MARK: - Accent on a Plex server

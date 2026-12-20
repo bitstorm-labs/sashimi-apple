@@ -17,7 +17,6 @@ enum AppCommand: Equatable {
     /// Esc in the player: leave full screen if the window is full screen,
     /// otherwise close the player.
     case escape
-    case closePlayer
 
     // Navigation
     /// ⌘1…⌘9: the nth rail destination, 1-based.
@@ -90,7 +89,7 @@ extension AppCommand {
             return CommandShortcut(key: .character("f"), modifiers: [.command])
         case .settings:
             return CommandShortcut(key: .character(","), modifiers: [.command])
-        case .setQuality, .closePlayer:
+        case .setQuality:
             return nil
         }
     }

@@ -114,10 +114,6 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
         try values.encodeIfPresent(year, forKey: .year)
     }
 
-    var sashimiIdentifier: SashimiMediaEntityIdentifier? {
-        SashimiMediaEntityIdentifier(rawValue: id)
-    }
-
     var displayRepresentation: DisplayRepresentation {
         var details: [String] = []
         if let mediaType {

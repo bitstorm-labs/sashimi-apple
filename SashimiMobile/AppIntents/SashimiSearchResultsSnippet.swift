@@ -31,15 +31,6 @@ struct SashimiSearchResultsSnippetIntent: SnippetIntent {
 }
 
 @available(iOS 27.0, *)
-struct SashimiSearchResultsSnippet: View {
-    let results: [SashimiMediaEntity]
-
-    var body: some View {
-        SashimiMediaResultsSnippet(heading: String(localized: "Search Results"), results: results)
-    }
-}
-
-@available(iOS 27.0, *)
 struct SashimiLatestAdditionsSnippetIntent: SnippetIntent {
     static var title: LocalizedStringResource {
         "Sashimi Latest Additions"
