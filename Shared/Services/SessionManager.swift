@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import os
 
-private let logger = Logger(subsystem: "com.sashimi.app", category: "SessionManager")
+private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "SessionManager")
 
 enum LogoutReason {
     case userInitiated

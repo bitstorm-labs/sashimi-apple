@@ -134,7 +134,14 @@ final class ServerDiscovery: ObservableObject {
                     recvfrom(sock, &buffer, buffer.count, 0, addr, &fromLength)
                 }
             }
-            guard received > 0 else { continue }   // timeout tick; keep waiting
+            if received < 0 {
+                // The receive timeout is a tick; any other error repeats at once,
+                // so retrying would spin a core until the window closes.
+                if errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR { continue }
+                logger.error("discovery: receive failed (errno \(errno))")
+                break
+            }
+            guard received > 0 else { continue }
 
             guard let reply = try? JSONDecoder().decode(
                 DiscoveryReply.self,

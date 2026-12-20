@@ -4,7 +4,7 @@ import os
 
 enum KeychainHelper {
     private static let service = "com.sashimi.jellyfin"
-    private static let logger = Logger(subsystem: "com.sashimi.app", category: "Keychain")
+    private static let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Keychain")
 
 #if targetEnvironment(simulator)
     // Simulator builds do not have a stable application access group when the
