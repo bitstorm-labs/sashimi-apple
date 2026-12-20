@@ -101,7 +101,6 @@ enum PlayerInfoText {
     static func playerBadge(engineKind: PlaybackEngineKind?) -> String {
         switch engineKind {
         case .mpv: return "mpv"
-        case .vlc: return "VLC"
         case .avFoundation, nil: return String(localized: "Apple")
         }
     }

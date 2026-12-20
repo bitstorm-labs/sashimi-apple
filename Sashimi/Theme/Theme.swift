@@ -102,11 +102,6 @@ enum Typography {
 // MARK: - Sizing (10-foot UI minimums)
 
 enum Sizing {
-    /// Minimum focusable element width
-    static let minFocusableWidth: CGFloat = 120
-    /// Minimum focusable element height
-    static let minFocusableHeight: CGFloat = 80
-
     // Card sizes
     static let posterWidth: CGFloat = 220
     static let posterHeight: CGFloat = 330

@@ -298,10 +298,12 @@ final class HomeViewModel: ObservableObject {
         lastLoadedAt = nil
     }
 
+    #if DEBUG
     /// Test hook: pretend Home last loaded at `date`.
     func setLastLoadedForTesting(_ date: Date?) {
         lastLoadedAt = date
     }
+    #endif
 
     /// Reload when Home comes back on screen or the app returns to the
     /// foreground, unless it loaded moments ago or a load is under way.

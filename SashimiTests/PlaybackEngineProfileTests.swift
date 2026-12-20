@@ -1,8 +1,7 @@
 import XCTest
 @testable import Sashimi
 
-/// Phase 1 of the VLCKit work: the device profile is engine-shaped, and the
-/// `.vlc` shape hinges on the `Container` key being *absent* from the
+/// The device profile is engine-shaped, and the `.mpv` shape hinges on the `Container` key being *absent* from the
 /// direct-play profile — an invariant no log line can show. These tests are
 /// the acceptance guard for that, plus the width and dynamic-range conditions.
 final class PlaybackEngineProfileTests: XCTestCase {
@@ -13,15 +12,12 @@ final class PlaybackEngineProfileTests: XCTestCase {
     func testMPVProfileIsTheDirectPlayEverythingShape() async {
         let client = JellyfinClient.shared
         let mpv = await client.videoDeviceProfile(engine: .mpv, streamingBitrate: 20_000_000, maxWidth: nil)
-        let vlc = await client.videoDeviceProfile(engine: .vlc, streamingBitrate: 20_000_000, maxWidth: nil)
-        XCTAssertEqual(NSDictionary(dictionary: mpv), NSDictionary(dictionary: vlc))
         XCTAssertTrue(directPlayProfiles(mpv).allSatisfy { $0["Container"] == nil })
     }
 
     func testDemuxesEverything() {
         XCTAssertFalse(PlaybackEngineKind.avFoundation.demuxesEverything)
         XCTAssertTrue(PlaybackEngineKind.mpv.demuxesEverything)
-        XCTAssertTrue(PlaybackEngineKind.vlc.demuxesEverything)
     }
 
     // MARK: - AVFoundation profile: unchanged, MP4-family only
@@ -48,26 +44,26 @@ final class PlaybackEngineProfileTests: XCTestCase {
         XCTAssertTrue(subs.allSatisfy { ($0["Method"] as? String) == "External" })
     }
 
-    // MARK: - VLC profile: the Container key must be absent
+    // MARK: - mpv profile: the Container key must be absent
 
     /// The whole mechanism. `Container: ""` becomes the one-element list [""]
     /// server-side and matches nothing (worse than today); only the key being
     /// absent parses as "no restriction" and lets MKV direct-play.
-    func testVLCDirectPlayOmitsContainerKeyEntirely() async {
+    func testMPVDirectPlayOmitsContainerKeyEntirely() async {
         let client = JellyfinClient.shared
-        let profile = await client.videoDeviceProfile(engine: .vlc, streamingBitrate: 20_000_000, maxWidth: nil)
+        let profile = await client.videoDeviceProfile(engine: .mpv, streamingBitrate: 20_000_000, maxWidth: nil)
 
         let entries = directPlayProfiles(profile)
-        XCTAssertFalse(entries.isEmpty, "VLC must still declare a direct-play profile")
+        XCTAssertFalse(entries.isEmpty, "mpv must still declare a direct-play profile")
         for entry in entries {
-            XCTAssertNil(entry["Container"], "VLC direct play must NOT carry a Container key (absent, not empty)")
+            XCTAssertNil(entry["Container"], "mpv direct play must NOT carry a Container key (absent, not empty)")
             XCTAssertNil(entry["Container"] as? String, "and certainly not an empty string")
         }
     }
 
-    func testVLCProfileStillKeepsATranscodingProfile() async {
+    func testMPVProfileStillKeepsATranscodingProfile() async {
         let client = JellyfinClient.shared
-        let profile = await client.videoDeviceProfile(engine: .vlc, streamingBitrate: 20_000_000, maxWidth: nil)
+        let profile = await client.videoDeviceProfile(engine: .mpv, streamingBitrate: 20_000_000, maxWidth: nil)
         let transcoding = (profile["TranscodingProfiles"] as? [[String: Any]]) ?? []
         XCTAssertFalse(transcoding.isEmpty, "explicit quality tiers need a transcode URL to come back")
         // Still fMP4, not ts — same reason as AVPlayer path.
@@ -76,12 +72,12 @@ final class PlaybackEngineProfileTests: XCTestCase {
         XCTAssertEqual(transcoding.first?["MaxAudioChannels"] as? String, "8")
     }
 
-    func testVLCProfileDeclaresEmbeddedSubtitles() async {
+    func testMPVProfileDeclaresEmbeddedSubtitles() async {
         let client = JellyfinClient.shared
-        let profile = await client.videoDeviceProfile(engine: .vlc, streamingBitrate: 20_000_000, maxWidth: nil)
+        let profile = await client.videoDeviceProfile(engine: .mpv, streamingBitrate: 20_000_000, maxWidth: nil)
         let subs = (profile["SubtitleProfiles"] as? [[String: Any]]) ?? []
         let embedded = subs.filter { ($0["Method"] as? String) == "Embed" }
-        XCTAssertTrue(embedded.contains { ($0["Format"] as? String) == "ass" }, "ASS must be Embed so VLC renders styling")
+        XCTAssertTrue(embedded.contains { ($0["Format"] as? String) == "ass" }, "ASS must be Embed so mpv renders styling")
         XCTAssertTrue(embedded.contains { ($0["Format"] as? String) == "pgssub" }, "image subs must be Embed to avoid burn-in transcode")
     }
 
@@ -212,10 +208,10 @@ final class PlaybackEngineProfileTests: XCTestCase {
         }
     }
 
-    func testVLCProfileHasNoCodecTagCondition() async {
-        // libVLC decodes hev1 fine; the tag rule is AVPlayer-only.
+    func testMPVProfileHasNoCodecTagCondition() async {
+        // mpv decodes hev1 fine; the tag rule is AVPlayer-only.
         let profile = await JellyfinClient.shared.videoDeviceProfile(
-            engine: .vlc, streamingBitrate: 100_000_000, maxWidth: nil
+            engine: .mpv, streamingBitrate: 100_000_000, maxWidth: nil
         )
         XCTAssertTrue(conditions(profile, property: "VideoCodecTag").isEmpty)
     }

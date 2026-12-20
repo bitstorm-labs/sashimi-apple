@@ -7,7 +7,6 @@ import XCTest
 final class PlayerBadgeTests: XCTestCase {
     func testBadgeNamesThePlayer() {
         XCTAssertEqual(PlayerInfoText.playerBadge(engineKind: .mpv), "mpv")
-        XCTAssertEqual(PlayerInfoText.playerBadge(engineKind: .vlc), "VLC")
         XCTAssertEqual(PlayerInfoText.playerBadge(engineKind: .avFoundation), "Apple")
     }
 

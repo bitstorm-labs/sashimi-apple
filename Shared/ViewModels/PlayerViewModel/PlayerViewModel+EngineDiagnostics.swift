@@ -124,7 +124,6 @@ extension PlayerViewModel {
         switch kind {
         case .avFoundation: return "Apple"
         case .mpv: return "mpv"
-        case .vlc: return "VLC"
         }
     }
 

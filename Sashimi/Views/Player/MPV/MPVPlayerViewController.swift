@@ -107,8 +107,6 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
 
     required init?(coder: NSCoder) { nil }
 
-    var controlsLevel: MPVControlsState.Level { controls.level }
-
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black

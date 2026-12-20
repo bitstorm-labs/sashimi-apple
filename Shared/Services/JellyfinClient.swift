@@ -237,10 +237,6 @@ class CertificateTrustSettings: ObservableObject {
         defaults.removeObject(forKey: CertificateTrustKeys.legacyExpired)
     }
 
-    func trustHost(_ host: String) {
-        setTrusted(true, host: host)
-    }
-
     func untrustHost(_ host: String) {
         setTrusted(false, host: host)
     }
@@ -959,6 +955,7 @@ actor JellyfinClient {
         )
     }
 
+    #if DEBUG
     /// Records a measurement for this client's server, visible to every client
     /// of that server. The probe records through the store directly, because
     /// it may outlive a repoint of this client; this is the seam for tests.
@@ -966,6 +963,7 @@ actor JellyfinClient {
         guard let serverURL else { return }
         bandwidthStore.record(bitsPerSecond: bitsPerSecond, for: serverURL)
     }
+    #endif
 
     /// Kicks a background re-probe when the measurement is stale
     /// (`ServerBandwidth.maxAge`). Called on the Auto path at playback time;
@@ -1808,7 +1806,7 @@ actor JellyfinClient {
     /// The device profile sent with every PlaybackInfo request: what the
     /// *engine this playback will use* can play natively, and the ceilings
     /// the server must respect. Internal (not private) so the profile shape
-    /// is unit-testable — the `.vlc` shape depends on a key being absent,
+    /// is unit-testable — the `.mpv` shape depends on a key being absent,
     /// which is invisible in any log line.
     func videoDeviceProfile(
         engine: PlaybackEngineKind,
@@ -1823,7 +1821,7 @@ actor JellyfinClient {
                 maxWidth: maxWidth,
                 supportsDolbyVision: supportsDolbyVision
             )
-        case .mpv, .vlc:
+        case .mpv:
             return directPlayEverythingProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth)
         }
     }
@@ -1955,7 +1953,7 @@ actor JellyfinClient {
     }
 
     private func directPlayEverythingProfile(streamingBitrate: Int, maxWidth: Int?) -> [String: Any] {
-        // mpv (through FFmpeg) and libVLC both demux essentially every
+        // mpv (through FFmpeg) demuxes essentially every
         // container, so the direct-play entry names NO container at all.
         // The "Container" key must be ABSENT — not "", not NSNull(). Jellyfin parses a null/missing
         // container list as "no restriction" (which is what lets MKV
@@ -1985,7 +1983,7 @@ actor JellyfinClient {
                     "Container": "mp4",
                     "Type": "Video",
                     "VideoCodec": "h264,hevc",
-                    // Widened vs AVPlayer: VLC decodes all of these in HLS.
+                    // Widened vs AVPlayer: mpv decodes all of these in HLS.
                     "AudioCodec": "aac,ac3,eac3,mp3,flac,opus",
                     "Protocol": "hls",
                     "Context": "Streaming",
@@ -1996,7 +1994,7 @@ actor JellyfinClient {
             "ContainerProfiles": [],
             "CodecProfiles": widthCodecProfiles(maxWidth: maxWidth),
             // Embedded formats ride along inside the direct-played file and
-            // VLC renders them (incl. ASS styling and image subs), which
+            // mpv renders them (incl. ASS styling and image subs), which
             // removes SubtitleCodecNotSupported as a transcode reason.
             "SubtitleProfiles": [
                 ["Format": "subrip", "Method": "Embed"],

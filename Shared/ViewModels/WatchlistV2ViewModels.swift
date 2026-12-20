@@ -338,7 +338,6 @@ enum WatchlistV2Text {
     static let searchUnavailable = String(localized: "This server can't search for titles to add yet.")
     static let typeToSearch = String(localized: "Type at least two letters.")
     static let requested = String(localized: "Requested")
-    static let detailsUnavailable = String(localized: "Details aren't available")
     static let couldntChange = String(localized: "Couldn't change the Watchlist")
     static let setByYourServer = String(localized: "Set by your server")
     static let requestsServer = String(localized: "Requests server")

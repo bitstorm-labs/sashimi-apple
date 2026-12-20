@@ -58,8 +58,6 @@ extension MPVPlayerViewController {
         )
     }
 
-    var skipPillShows: Bool { skipVC.map { !$0.view.isHidden } ?? false }
-
     /// The top of the bar's controls (the buttons over the progress and
     /// time lines), in the host view's coordinates.
     var barContentTop: CGFloat {

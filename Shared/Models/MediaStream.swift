@@ -19,8 +19,8 @@ struct MediaStream: Codable {
     let videoRangeType: String?
     let bitRate: Int?
     /// Server-relative URL for fetching an external (sidecar) subtitle
-    /// stream. Only populated for external streams; the VLC engine attaches
-    /// these as playback children instead of overlaying VTT app-side.
+    /// stream. Only populated for external streams; an engine that renders
+    /// subtitles itself loads these instead of overlaying VTT app-side.
     let deliveryUrl: String?
     /// How the server intends the stream to reach the client
     /// ("Embed", "External", "Encode", "Hls", "Drop").

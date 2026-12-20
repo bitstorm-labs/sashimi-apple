@@ -42,12 +42,14 @@ final class WatchlistPageViewModel: ObservableObject {
     /// The Seerr server and user the shared answers belong to ("server#user").
     private static var cacheOwner: String?
 
+    #if DEBUG
     /// Forgets everything Seerr said. Tests start from here.
     static func resetSharedLookups() {
         titleCache = SeerrTitleCache()
         failedLookups = []
         cacheOwner = nil
     }
+    #endif
     private static let maxConcurrentLookups = 4
 
     @Published private(set) var tiles: [WatchlistTile] = []

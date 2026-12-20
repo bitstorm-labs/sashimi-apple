@@ -6,17 +6,21 @@ import XCTest
 /// ellipsised there ("v1.6…"), then (#936) shrank to ~9pt to fit. It must now
 /// draw at full size (20pt): the label gets the rail width less a small inset.
 final class RailVersionLabelTests: XCTestCase {
+    private var collapsedLabelWidth: CGFloat {
+        RailVersionLabel.collapsedContentWidth + 2 * RailVersionLabel.collapsedOutset
+    }
+
     private func width(_ text: String, scale: CGFloat) -> CGFloat {
         let font = UIFont.systemFont(ofSize: RailVersionLabel.fontSize * scale, weight: .medium)
         return (text as NSString).size(withAttributes: [.font: font]).width
     }
 
     func testCurrentVersionFitsCollapsedRailAtFullSize() {
-        XCTAssertLessThanOrEqual(width("v1.6.105", scale: 1), RailVersionLabel.collapsedLabelWidth)
+        XCTAssertLessThanOrEqual(width("v1.6.105", scale: 1), collapsedLabelWidth)
     }
 
     func testLongVersionFitsAtFullSize() {
-        XCTAssertLessThanOrEqual(width("v1.12.105", scale: 1), RailVersionLabel.collapsedLabelWidth)
+        XCTAssertLessThanOrEqual(width("v1.12.105", scale: 1), collapsedLabelWidth)
     }
 
     func testLabelStaysInsideTheRail() {

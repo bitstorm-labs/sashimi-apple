@@ -1,7 +1,7 @@
 import Combine
 import UIKit
 
-/// The surface a non-AVPlayer playback engine (mpv now, VLC later) implements.
+/// The surface a non-AVPlayer playback engine (mpv) implements.
 /// `PlayerViewModel` keeps owning reporting, segments, Up Next and recovery and
 /// reads everything an engine knows through one `PlaybackEngineState` value.
 @MainActor protocol PlaybackEngine: AnyObject {

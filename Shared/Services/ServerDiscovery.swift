@@ -78,12 +78,6 @@ final class ServerDiscovery: ObservableObject {
         }
     }
 
-    func stopDiscovery() {
-        listenTask?.cancel()
-        listenTask = nil
-        isSearching = false
-    }
-
     /// Broadcasts the probe and gathers replies.
     ///
     /// Runs off the main actor on a blocking BSD socket: Network.framework has

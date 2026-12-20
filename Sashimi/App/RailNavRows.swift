@@ -107,5 +107,4 @@ enum RailVersionLabel {
     /// How far the collapsed label extends into each side's 32pt padding.
     static let collapsedOutset: CGFloat = 24
     static let collapsedContentWidth: CGFloat = 56
-    static var collapsedLabelWidth: CGFloat { collapsedContentWidth + 2 * collapsedOutset }
 }

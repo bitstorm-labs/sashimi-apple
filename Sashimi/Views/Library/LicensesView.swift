@@ -3,8 +3,6 @@ import SwiftUI
 /// Settings > Licenses: the open-source libraries bundled with the app, each
 /// with its full licence text, and how to relink the LGPL ones.
 struct LicensesView: View {
-    static let sourceURL = "https://github.com/bitstorm-labs/sashimi-apple"
-
     static var relinkNotice: String {
         String(localized: "Sashimi's source code is available at https://github.com/bitstorm-labs/sashimi-apple. The libraries below that are licensed under the LGPL (including mpv, FFmpeg, libplacebo, GnuTLS, Nettle and GMP) are statically linked into the app. You can replace any of them by rebuilding the app from that source with a modified MPVKit or libmpv; see docs/LICENSES-mpv.md in the repository. Nettle and GMP are offered under the LGPL v3 or the GPL v2; Sashimi uses them under the LGPL v3.")
     }

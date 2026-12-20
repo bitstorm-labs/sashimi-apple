@@ -23,11 +23,6 @@ struct ChannelCard: Identifiable, Equatable {
 
     var endsAt: Date? { nowPlaying?.endUtc }
 
-    var minutesRemaining: Int {
-        guard let now = nowPlaying else { return 0 }
-        return max(0, Int(now.endUtc.timeIntervalSinceNow / 60))
-    }
-
     /// Time left rendered against a supplied instant, so a view driving a clock
     /// can re-render it every second without re-fetching anything.
     func timeRemaining(at date: Date) -> String {
@@ -49,11 +44,6 @@ final class ChannelsViewModel: ObservableObject {
     @Published private(set) var channels: [VirtualChannel] = []
     @Published private(set) var isLoading = false
     @Published private(set) var loadFailed = false
-
-    /// Off-air channels stay in the list; a channel that is off air now will be
-    /// back on later, and hiding it would make the list flicker in and out
-    /// across the day.
-    @Published private(set) var offAirChannelIDs: Set<String> = []
 
     private let client: JellyfinClient
     /// The active server's capabilities: no SashimiTV on Plex.
@@ -100,7 +90,6 @@ final class ChannelsViewModel: ObservableObject {
         var built: [ChannelCard] = []
         for channel in channels {
             let now = try? await client.getChannelNowPlaying(channelId: channel.id)
-            if now == nil { offAirChannelIDs.insert(channel.id) } else { offAirChannelIDs.remove(channel.id) }
             var item: BaseItemDto?
             var next: BaseItemDto?
             if let now {
@@ -121,11 +110,9 @@ final class ChannelsViewModel: ObservableObject {
     func tuneIn(to channel: VirtualChannel) async -> (itemID: String, context: ChannelPlaybackContext)? {
         do {
             guard let now = try await client.getChannelNowPlaying(channelId: channel.id) else {
-                offAirChannelIDs.insert(channel.id)
                 return nil
             }
 
-            offAirChannelIDs.remove(channel.id)
             return (
                 now.itemId,
                 ChannelPlaybackContext(channelID: channel.id, now: now)

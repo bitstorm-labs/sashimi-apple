@@ -101,7 +101,7 @@ final class RequestsHomeRowTests: XCTestCase {
 
         let relaunched = settings()
         XCTAssertEqual(relaunched.rowConfigs.first?.id, "requests")
-        XCTAssertEqual(relaunched.isRowVisible(.requests), false)
+        XCTAssertEqual(relaunched.rowConfigs.first { $0.type == .requests }?.isVisible, false)
     }
 
     // MARK: One entry, one place

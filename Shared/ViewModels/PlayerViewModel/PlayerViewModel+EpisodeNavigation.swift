@@ -4,6 +4,7 @@ import os
 private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "PlayerViewModel")
 
 extension PlayerViewModel {
+    #if DEBUG
     /// Starts or refreshes navigation for the current episode. A non-episode
     /// deliberately becomes `.notApplicable`, so movies and standalone videos
     /// never acquire episode controls by accident.
@@ -12,6 +13,7 @@ extension PlayerViewModel {
         transitionState.currentItem = item
         await refreshEpisodeNavigation(for: item)
     }
+    #endif
 
     func startNavigationLookup(for item: BaseItemDto) {
         navigationTask?.cancel()

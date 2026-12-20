@@ -28,10 +28,6 @@ final class PlaybackEngineSelectionTests: XCTestCase {
         }
     }
 
-    func testDolbyVisionProfile5StaysOnAVPlayerUntilADeviceCheckPasses() {
-        XCTAssertFalse(PlaybackEngineSelection.mpvRendersDolbyVisionProfile5)
-    }
-
     func testSettingCopy() {
         XCTAssertEqual(PlayerEngineSetting.allCases.map(\.title), ["Automatic", "mpv", "Apple"])
         XCTAssertEqual(

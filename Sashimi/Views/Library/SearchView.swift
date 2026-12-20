@@ -58,11 +58,6 @@ final class SearchHistoryManager: ObservableObject {
         addSearch(query)
     }
 
-    func removeSearch(_ query: String) {
-        recentSearches.removeAll { $0 == query }
-        saveHistory()
-    }
-
     func clearHistory() {
         recentSearches = []
         saveHistory()
