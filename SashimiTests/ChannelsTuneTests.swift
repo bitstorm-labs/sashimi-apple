@@ -1,7 +1,7 @@
 import XCTest
 @testable import Sashimi
 
-private final class ChannelStub: URLProtocol {
+private class ChannelStub: URLProtocol {
     nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
     nonisolated(unsafe) static var requested: [String] = []
     private static let lock = NSLock()
