@@ -201,6 +201,13 @@ final class WatchlistTitleModel: ObservableObject {
     private let seerr: SeerrSession
     private var seerrChanges: AnyCancellable?
     private var sessionChanges: AnyCancellable?
+    /// What `seerrModel` was last built for: the title and the session's client.
+    private var requestStateKey: RequestStateKey?
+
+    private struct RequestStateKey: Equatable {
+        let tmdbId: Int?
+        let client: ObjectIdentifier?
+    }
 
     init(seed: WatchlistTitleSeed, service: WatchlistService = WatchlistService(), store: WatchlistStore = .shared,
          seerr: SeerrSession = .shared) {
@@ -211,7 +218,7 @@ final class WatchlistTitleModel: ObservableObject {
         entryId = seed.watchlistEntryId
         // A Requests sign-in made from this page shows Request when it lands.
         sessionChanges = seerr.$state.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
-            Task { await self?.loadRequestState() }
+            Task { await self?.loadRequestStateIfSessionChanged() }
         }
     }
 
@@ -278,8 +285,20 @@ final class WatchlistTitleModel: ObservableObject {
         await loadRequestState()
     }
 
+    /// A session state change that leaves the client alone (signing in again
+    /// while signed in, a failed attempt) has nothing new to look up.
+    private func loadRequestStateIfSessionChanged() async {
+        guard currentRequestStateKey != requestStateKey else { return }
+        await loadRequestState()
+    }
+
+    private var currentRequestStateKey: RequestStateKey {
+        RequestStateKey(tmdbId: seerrTarget?.tmdbId, client: seerr.client.map(ObjectIdentifier.init))
+    }
+
     /// Requests' state for the title, with this device's own Seerr session.
     func loadRequestState() async {
+        requestStateKey = currentRequestStateKey
         guard let target = seerrTarget, seerr.client != nil else {
             seerrModel = nil
             seerrChanges = nil

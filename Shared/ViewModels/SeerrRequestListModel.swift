@@ -111,6 +111,7 @@ final class SeerrRequestListModel: ObservableObject {
     /// Requests fetched so far (rows can be fewer: some name no title).
     private var fetched = 0
     private var generation = 0
+    private var inFlightLoads = 0
 
     init(session: SeerrSession = .shared, pageSize: Int = 20) {
         self.session = session
@@ -194,9 +195,13 @@ final class SeerrRequestListModel: ObservableObject {
         }
         let generation = generation
         let requestedBy = effectiveScope == .mine ? user.id : nil
+        inFlightLoads += 1
         isLoading = true
         defer {
-            isLoading = false
+            // Overlapping loads (a reload during a paging fetch): the flag
+            // stays on until the last one ends.
+            inFlightLoads -= 1
+            isLoading = inFlightLoads > 0
             hasLoaded = true
         }
         do {

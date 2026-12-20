@@ -9,13 +9,16 @@ struct ListCard: Identifiable, Hashable {
     /// The cover's posters (`SharedLists.coverPosterIds`): up to three, drawn
     /// as a poster stack, or none.
     let coverIds: [String]
+    /// Its titles could not be loaded, so `count` is unknown, not zero.
+    var contentsFailed = false
 
     var id: String { list.id }
 
     /// "Public · 12 titles", or "Marge · 18 titles" for someone else's list.
     func subtitle(isOwn: Bool) -> String {
         let who = isOwn ? (list.isPublic ? String(localized: "Public") : String(localized: "Private")) : (ownerName ?? String(localized: "Shared list"))
-        return "\(who) · \(ListText.titles(count))"
+        let what = contentsFailed ? String(localized: "Couldn't load titles") : ListText.titles(count)
+        return "\(who) · \(what)"
     }
 }
 
@@ -59,9 +62,11 @@ final class ListsPageViewModel: ObservableObject {
             let cards = await withTaskGroup(of: (Int, ListCard).self) { group in
                 for (index, list) in lists.enumerated() {
                     group.addTask { [service, store] in
-                        let contents = (try? await service.contents(of: list.id)) ?? .empty
+                        let loaded = try? await service.contents(of: list.id)
+                        let contents = loaded ?? .empty
                         let owner = await store.ownerName(of: list)
-                        return (index, ListCard(list: list, ownerName: owner, count: contents.items.count, coverIds: contents.coverIds))
+                        return (index, ListCard(list: list, ownerName: owner, count: contents.items.count,
+                                                coverIds: contents.coverIds, contentsFailed: loaded == nil))
                     }
                 }
                 var cards: [(Int, ListCard)] = []
@@ -258,10 +263,13 @@ final class AddToListViewModel: ObservableObject {
         let list: SharedList
         let count: Int
         let alreadyOn: Bool
+        /// The list's titles could not be loaded, so `alreadyOn` is unknown.
+        var contentsFailed = false
 
         var id: String { list.id }
         var detail: String {
-            alreadyOn ? String(localized: "Already on this list") : "\(list.isPublic ? String(localized: "Public") : String(localized: "Private")) · \(count)"
+            if contentsFailed { return String(localized: "Couldn't check this list") }
+            return alreadyOn ? String(localized: "Already on this list") : "\(list.isPublic ? String(localized: "Public") : String(localized: "Private")) · \(count)"
         }
     }
 
@@ -350,10 +358,20 @@ final class AddToListViewModel: ObservableObject {
         guard case .library(let item) = subject else { return }
         let userId = await service.client.currentUserId
         let lists = ((try? await service.lists()) ?? []).filter { $0.isOwned(by: userId) }
-        var loaded: [Choice] = []
-        for list in lists {
-            let contents = (try? await service.contents(of: list.id)) ?? .empty
-            loaded.append(Choice(list: list, count: contents.items.count, alreadyOn: service.shows(item, in: contents)))
+        let service = service
+        let loaded = await withTaskGroup(of: (Int, Choice).self) { group in
+            for (index, list) in lists.enumerated() {
+                group.addTask {
+                    let contents = try? await service.contents(of: list.id)
+                    let choice = Choice(list: list, count: contents?.items.count ?? 0,
+                                        alreadyOn: contents.map { service.shows(item, in: $0) } ?? false,
+                                        contentsFailed: contents == nil)
+                    return (index, choice)
+                }
+            }
+            var choices: [(Int, Choice)] = []
+            for await choice in group { choices.append(choice) }
+            return choices.sorted { $0.0 < $1.0 }.map(\.1)
         }
         choices = loaded
     }

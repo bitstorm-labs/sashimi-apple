@@ -16,6 +16,34 @@ enum WatchlistKind: String, Codable, Sendable {
 
 extension WatchlistKind: CaseIterable {}
 
+extension KeyedDecodingContainer {
+    /// An array whose unreadable elements (a kind this client doesn't know)
+    /// are skipped, so one odd entry doesn't blank the whole page.
+    func decodeLossy<Element: Decodable>(_ type: [Element].Type, forKey key: Key) throws -> [Element] {
+        var list = try nestedUnkeyedContainer(forKey: key)
+        var elements: [Element] = []
+        while !list.isAtEnd {
+            if let element = try? list.decode(Element.self) {
+                elements.append(element)
+            } else {
+                // A failed decode doesn't advance; consume the element.
+                _ = try list.decode(SkippedElement.self)
+            }
+        }
+        return elements
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// `decodeLossy`, with a missing or null key reading as no elements.
+    func decodeLossyIfPresent<Element: Decodable>(_ type: [Element].Type, forKey key: Key) throws -> [Element] {
+        guard contains(key), try !decodeNil(forKey: key) else { return [] }
+        return try decodeLossy(type, forKey: key)
+    }
+}
+
+private struct SkippedElement: Decodable {}
+
 struct WatchlistIds: Hashable, Sendable {
     var tmdb: String?
     var tvdb: String?
@@ -119,7 +147,7 @@ struct WatchlistResponse: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         plex = try c.decodeIfPresent(PlexLink.self, forKey: .plex)
         cardDismissed = try c.decode(Bool.self, forKey: .cardDismissed)
-        entries = try c.decode([WatchlistEntry].self, forKey: .entries)
+        entries = try c.decodeLossy([WatchlistEntry].self, forKey: .entries)
         plexOptedOut = try c.decodeIfPresent(Bool.self, forKey: .plexOptedOut) ?? false
     }
 }

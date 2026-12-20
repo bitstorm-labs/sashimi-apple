@@ -290,6 +290,71 @@ final class SharedListsServiceTests: XCTestCase {
         XCTAssertEqual(JellyfinRouteStub.requests("GET", "/SashimiLists/Watchlist").count, 1, "the Watchlist row asked the stub")
     }
 
+    func testCreateDeletesTheListWhenAddingTheFirstTitleFails() async throws {
+        JellyfinRouteStub.routes["POST /Playlists"] = (200, #"{"Id":"new"}"#)
+        JellyfinRouteStub.routes["POST /Playlists/new/Users/\(user)"] = (204, "")
+        JellyfinRouteStub.routes["POST /Playlists/new/Items"] = (400, "")
+        JellyfinRouteStub.routes["DELETE /Items/new"] = (204, "")
+
+        do {
+            _ = try await service().create(name: "X", isPublic: true, adding: .listFixture(id: "m1", type: .movie))
+            XCTFail("the failed add must be reported")
+        } catch {}
+
+        XCTAssertEqual(JellyfinRouteStub.requests("DELETE", "/Items/new").count, 1,
+                       "no empty public list is left behind")
+    }
+
+    // MARK: One bad list
+
+    func testOneListWhoseSharingLookupFailsDoesNotBlankThePage() async throws {
+        JellyfinRouteStub.routes["GET /Items"] = (200, items([playlist("bad"), playlist("good")]))
+        JellyfinRouteStub.routes["GET /Playlists/bad"] = (400, "")
+        JellyfinRouteStub.routes["GET /Playlists/good"] = (200, #"{"OpenAccess":true,"Shares":[{"UserId":"marge","CanEdit":true}]}"#)
+
+        let lists = try await service().lists()
+
+        XCTAssertEqual(lists.map(\.id), ["good"])
+    }
+
+    func testEveryLookupFailingStillReportsTheError() async throws {
+        JellyfinRouteStub.routes["GET /Items"] = (200, items([playlist("a"), playlist("b")]))
+        JellyfinRouteStub.routes["GET /Playlists/a"] = (400, "")
+        JellyfinRouteStub.routes["GET /Playlists/b"] = (400, "")
+
+        do {
+            _ = try await service().lists()
+            XCTFail("an unreachable server is an error, not an empty page")
+        } catch {}
+    }
+
+    func testAListWhoseTitlesFailToLoadIsMarkedNotZero() async throws {
+        routeTwoLists()
+        JellyfinRouteStub.routes["GET /Playlists/theirs/Items"] = (400, "")
+        let service = try service()
+        let model = ListsPageViewModel(service: service, store: SharedListsStore(service: service))
+
+        await model.load()
+
+        let card = try XCTUnwrap(model.others.first)
+        XCTAssertTrue(card.contentsFailed)
+        XCTAssertEqual(card.subtitle(isOwn: false), "Marge · Couldn't load titles")
+        XCTAssertFalse(try XCTUnwrap(model.mine.first).contentsFailed)
+    }
+
+    func testThePickerDoesNotClaimAListIsEmptyWhenItsTitlesFailToLoad() async throws {
+        routeTwoLists()
+        JellyfinRouteStub.routes["GET /Playlists/mine/Items"] = (400, "")
+        let watchlist = WatchlistStore(service: WatchlistService(client: JellyfinClient(
+            serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: user)))
+        let model = AddToListViewModel(item: .listFixture(id: "m1", type: .movie), service: try service(), watchlist: watchlist)
+
+        await model.load()
+
+        XCTAssertEqual(model.choices.first?.contentsFailed, true)
+        XCTAssertEqual(model.choices.first?.detail, "Couldn't check this list")
+    }
+
     // MARK: Who made it (#784)
 
     /// Jellyfin 12.4 wiped every self-share when a user was deleted: the

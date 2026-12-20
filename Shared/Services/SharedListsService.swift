@@ -118,7 +118,9 @@ struct SharedListsService {
     private func resolve(_ playlists: [BaseItemDto]) async throws -> [SharedList] {
         let me = await client.currentUserId
         let owners = (try? await client.getListOwners(playlistIds: playlists.map(\.id))) ?? [:]
-        return try await withThrowingTaskGroup(of: (Int, SharedList?).self) { group in
+        // One list whose lookup fails (timeout, 500) is left out rather than
+        // failing the whole page; only when every lookup failed is it an error.
+        return try await withThrowingTaskGroup(of: (Int, SharedList?, Error?).self) { group in
             for (index, playlist) in playlists.enumerated() {
                 group.addTask {
                     do {
@@ -126,16 +128,23 @@ struct SharedListsService {
                             id: playlist.id, name: playlist.name, imageTag: playlist.imageTags?["Primary"],
                             pluginOwner: owners[playlist.id], me: me
                         )
-                        return (index, list)
+                        return (index, list, nil)
                     } catch where Self.isGone(error) {
-                        return (index, nil)
+                        return (index, nil, nil)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        return (index, nil, error)
                     }
                 }
             }
             var found: [(Int, SharedList)] = []
-            for try await (index, list) in group {
+            var firstFailure: Error?
+            for try await (index, list, failure) in group {
                 if let list { found.append((index, list)) }
+                if let failure, firstFailure == nil { firstFailure = failure }
             }
+            if found.isEmpty, let firstFailure { throw firstFailure }
             return found.sorted { $0.0 < $1.0 }.map(\.1)
         }
     }
@@ -221,7 +230,14 @@ struct SharedListsService {
             throw error
         }
         if let entry {
-            try await client.addToPlaylist(playlistId: listId, itemIds: [entry.id])
+            do {
+                try await client.addToPlaylist(playlistId: listId, itemIds: [entry.id])
+            } catch {
+                // The caller sees a failure, so no empty (possibly public) list
+                // may be left behind.
+                try? await client.deleteItem(itemId: listId)
+                throw error
+            }
         }
         return listId
     }

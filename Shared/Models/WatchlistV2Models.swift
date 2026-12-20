@@ -87,8 +87,8 @@ struct WatchlistSearchResponse: Decodable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         query = try c.decode(String.self, forKey: .query)
-        onServer = try c.decodeIfPresent([WatchlistSearchHit].self, forKey: .onServer) ?? []
-        notOnServer = try c.decodeIfPresent([WatchlistSearchHit].self, forKey: .notOnServer) ?? []
+        onServer = try c.decodeLossyIfPresent([WatchlistSearchHit].self, forKey: .onServer)
+        notOnServer = try c.decodeLossyIfPresent([WatchlistSearchHit].self, forKey: .notOnServer)
     }
 }
 

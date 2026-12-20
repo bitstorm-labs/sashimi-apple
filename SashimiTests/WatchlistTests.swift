@@ -53,6 +53,17 @@ final class WatchlistTests: XCTestCase {
         XCTAssertFalse(try decode(camelJSON).plexOptedOut, "an older plugin doesn't say")
     }
 
+    /// A kind a newer plugin adds must cost one entry, not the page.
+    func testAnEntryOfAnUnknownKindIsSkippedNotFatal() throws {
+        let response = try decode("""
+        {"cardDismissed":false,"entries":[
+          {"id":"a","type":"Movie","title":"Heat","tmdbId":"949"},
+          {"id":"b","type":"Game","title":"Odd"},
+          {"id":"c","type":"Series","title":"Severance","tmdbId":"95396"}]}
+        """)
+        XCTAssertEqual(response.entries.map(\.id), ["a", "c"])
+    }
+
     func testDecodesTheContractShapeInCamelCase() throws {
         let response = try decode(camelJSON)
         XCTAssertEqual(response.plex, PlexLink(username: "plexuser", needsReconnect: false))

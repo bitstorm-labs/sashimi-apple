@@ -239,6 +239,24 @@ final class SeerrRequestManagementTests: XCTestCase {
         XCTAssertEqual(skips, ["0", "3"])
     }
 
+    /// A reload that lands while an older load is still out must not switch
+    /// the loading flag off: paging would start mid-reload.
+    func testOverlappingLoadsKeepTheLoadingFlagUntilTheLastEnds() async throws {
+        let session = await session(id: 45, permissions: 32)
+        SeerrStubServer.on("GET", "/api/v1/request", body: page([request(id: 1, status: 2, by: 45)]))
+        SeerrStubServer.delays["GET /api/v1/request"] = 0.6
+        let model = SeerrRequestListModel(session: session, pageSize: 3)
+        let slow = Task { await model.reload() }
+        while SeerrStubServer.requests("GET", "/api/v1/request").isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        SeerrStubServer.delays = [:]
+
+        await model.reload()
+        XCTAssertTrue(model.isLoading, "the first load is still out")
+
+        await slow.value
+        XCTAssertFalse(model.isLoading)
+    }
+
     func testRowsDescribeTheRequest() throws {
         let json = """
         {"id":8,"status":2,"type":"tv","createdAt":"2026-11-02T10:00:00.000Z","seasons":[{"seasonNumber":1},{"seasonNumber":2},{"seasonNumber":3}],
