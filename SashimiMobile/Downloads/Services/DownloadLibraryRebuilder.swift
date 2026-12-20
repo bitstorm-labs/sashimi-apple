@@ -22,6 +22,14 @@ enum DownloadLibraryRebuilder {
     /// Set when a store is set aside; cleared once the list is rebuilt, so a
     /// launch that dies before then rebuilds on the next one.
     static let pendingKey = "downloadsRebuildPending"
+    /// Whether this launch should rebuild the list: one was asked for (by
+    /// `DownloadStoreLoader` when it set a store aside, on this launch or an
+    /// earlier one) and the store is a real one. Never into an in-memory
+    /// store, which would be lost; the request stays for the next launch.
+    static func shouldRebuild(recovery: DownloadStoreLoader.Recovery, defaults: UserDefaults = .standard) -> Bool {
+        recovery != .inMemory && defaults.bool(forKey: pendingKey)
+    }
+
     /// Rebuilt records still waiting for their server's metadata.
     static let needsMetadataKey = "downloadsRebuiltNeedingMetadata"
 

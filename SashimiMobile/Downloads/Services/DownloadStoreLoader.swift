@@ -40,7 +40,8 @@ enum DownloadStoreLoader {
     static func load(
         configuration: ModelConfiguration = ModelConfiguration(),
         open: (ModelConfiguration) throws -> ModelContainer = DownloadStoreLoader.open,
-        setAside: (URL) throws -> Void = DownloadStoreLoader.setAside
+        setAside: (URL) throws -> Void = DownloadStoreLoader.setAside,
+        defaults: UserDefaults = .standard
     ) -> (container: ModelContainer, recovery: Recovery) {
         let failure: Failure
         do {
@@ -52,6 +53,12 @@ enum DownloadStoreLoader {
         if failure == .unrecoverable {
             do {
                 try setAside(configuration.url)
+                // The old list is gone from here on, whatever happens next:
+                // ask for the rebuild now. If the fresh store then fails to
+                // open, this launch runs in memory (the rebuild waits for a
+                // real store) and the next launch opens an empty store with
+                // `.none`; only this flag tells it the list must be rebuilt.
+                defaults.set(true, forKey: DownloadLibraryRebuilder.pendingKey)
                 return (try open(configuration), .storeSetAside)
             } catch {
                 logger.error("Downloads store failed after setting it aside: \(String(describing: error), privacy: .public)")

@@ -226,12 +226,11 @@ final class DownloadManager: NSObject, ObservableObject {
     /// has run against a real store (never into this launch's in-memory one,
     /// which would be lost), so a launch that dies first tries again.
     private func rebuildListIfReset() {
+        // The request is written by DownloadStoreLoader the moment it sets
+        // a store aside, so a launch whose fresh store also failed to open
+        // still leaves it for the next one.
         let defaults = UserDefaults.standard
-        if storeRecovery == .storeSetAside {
-            defaults.set(true, forKey: DownloadLibraryRebuilder.pendingKey)
-        }
-        guard defaults.bool(forKey: DownloadLibraryRebuilder.pendingKey),
-              storeRecovery != .inMemory,
+        guard DownloadLibraryRebuilder.shouldRebuild(recovery: storeRecovery, defaults: defaults),
               let context = mainContext else { return }
         let created = DownloadLibraryRebuilder.rebuild(
             knownServerIDs: SessionManager.shared.servers.map(\.id),
