@@ -52,10 +52,12 @@ enum WrappedPolicy {
         return years
     }
 
-    /// The card that takes the poster's colours: the show, else the movie.
+    /// The card that takes the poster's colours: the show, else the movie. A
+    /// title the server couldn't match has no id, hence no poster, so it must
+    /// not shadow a matched one.
     static func posterCard(for wrapped: Wrapped) -> WrappedCard? {
-        if wrapped.showOfYear != nil { return .showOfYear }
-        if wrapped.movieOfYear != nil { return .movieOfYear }
+        if let id = wrapped.showOfYear?.id, !id.isEmpty { return .showOfYear }
+        if let id = wrapped.movieOfYear?.id, !id.isEmpty { return .movieOfYear }
         return nil
     }
 }

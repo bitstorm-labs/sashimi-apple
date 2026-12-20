@@ -39,6 +39,18 @@ final class WrappedPolicyTests: XCTestCase {
         XCTAssertNil(WrappedPolicy.posterCard(for: try decode(WrappedFixtures.closedJSON)))
     }
 
+    func testUnmatchedShowOfTheYearDoesNotBlockAMatchedMovie() throws {
+        let json = WrappedFixtures.fullJSON
+            .replacingOccurrences(of: #""showOfYear":{"id":"s1""#, with: #""showOfYear":{"id":null"#)
+            .replacingOccurrences(of: #""movieOfYear":{"id":null"#, with: #""movieOfYear":{"id":"m1""#)
+        XCTAssertEqual(WrappedPolicy.posterCard(for: try decode(json)), .movieOfYear)
+    }
+
+    func testNoPosterCardWhenNeitherTitleIsMatched() throws {
+        let json = WrappedFixtures.fullJSON.replacingOccurrences(of: #""showOfYear":{"id":"s1""#, with: #""showOfYear":{"id":"""#)
+        XCTAssertNil(WrappedPolicy.posterCard(for: try decode(json)), "an empty id is unmatched; the movie has none either")
+    }
+
     func testOneShowSkipsTheTopShowsList() throws {
         let json = WrappedFixtures.fullJSON.replacingOccurrences(
             of: #"\"topShows\":\[[^\]]*\]"#, with: #""topShows":[{"id":"s1","name":"Doctor Who","seconds":252000}]"#,
