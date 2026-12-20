@@ -9802,40 +9802,6 @@
         }
       }
     },
-    "Auto-skip requires the intro-skipper plugin on your server." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatisches Überspringen setzt das Intro-Skipper-Plugin auf deinem Server voraus."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La omisión automática requiere el plugin intro-skipper en tu servidor."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le saut automatique nécessite le plug-in intro-skipper sur votre serveur."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動スキップには、サーバにintro-skipperプラグインが必要です。"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O salto automático requer o plugin intro-skipper no seu servidor."
-          }
-        }
-      }
-    },
     "Available" : {
       "localizations" : {
         "de" : {
@@ -52951,6 +52917,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível reproduzir aleatoriamente. Tente novamente."
+          }
+        }
+      }
+    },
+    "Auto-skip uses the skip segments your server provides: built in on Jellyfin 10.10 and later, or from the intro-skipper plugin on older versions." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisches Überspringen nutzt die Segmente deines Servers: ab Jellyfin 10.10 eingebaut, bei älteren Versionen über das Intro-Skipper-Plugin."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La omisión automática usa los segmentos que ofrece tu servidor: integrados desde Jellyfin 10.10 o mediante el plugin intro-skipper en versiones anteriores."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le saut automatique utilise les segments fournis par votre serveur : intégrés depuis Jellyfin 10.10, ou via le plugin intro-skipper sur les versions plus anciennes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動スキップは、サーバーが提供するスキップ区間を使用します。Jellyfin 10.10 以降は標準機能、それ以前のバージョンでは intro-skipper プラグインが必要です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O pulo automático usa os segmentos fornecidos pelo seu servidor: nativos a partir do Jellyfin 10.10 ou via plugin intro-skipper em versões anteriores."
           }
         }
       }

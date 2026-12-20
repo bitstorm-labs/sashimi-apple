@@ -976,7 +976,7 @@ struct PlaybackSettingsView: View {
                     }
                 }
 
-                Text("Auto-skip requires the intro-skipper plugin on your server.")
+                Text("Auto-skip uses the skip segments your server provides: built in on Jellyfin 10.10 and later, or from the intro-skipper plugin on older versions.")
                     .font(Typography.captionSmall)
                     .foregroundStyle(SashimiTheme.textTertiary)
                     .padding(.horizontal, 8)
