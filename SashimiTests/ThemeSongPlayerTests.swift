@@ -91,11 +91,11 @@ final class ThemeSongPlayerTests: XCTestCase {
         let theme = try XCTUnwrap(items.first)
         XCTAssertEqual(theme.id, "502e1840465f20b46ae1bbc6412466ed")
         XCTAssertEqual(theme.name, "theme")
-        // Server sends Type "Audio", which ItemType has no case for; it must
-        // fall back to .unknown (via ItemType's custom init) rather than
-        // throwing - if that fallback is ever "tidied away", this item (and
-        // every real theme song) stops decoding.
-        XCTAssertEqual(theme.type, .unknown)
+        // The server sends Type "Audio", which ItemType decodes as .audio.
+        // An unmodelled type would fall back to .unknown (ItemType's custom
+        // init) rather than throw: either way this item must keep decoding,
+        // or every real theme song stops working.
+        XCTAssertEqual(theme.type, .audio)
     }
 
     func testThemeMediaResponseDecodesEmptyResultToEmptyArray() throws {
