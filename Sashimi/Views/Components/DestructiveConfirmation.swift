@@ -58,19 +58,27 @@ private struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
         if isPresented, coordinator.alert == nil {
             let alert = makeAlert(coordinator: coordinator)
             coordinator.alert = alert
-            // Deferred a turn: the anchor may not be in a window yet during
-            // the update that flips the binding.
-            DispatchQueue.main.async {
-                guard coordinator.alert === alert, anchor.viewIfLoaded?.window != nil else {
-                    coordinator.alert = nil
-                    isPresented = false
-                    return
-                }
-                anchor.present(alert, animated: true)
-            }
+            present(alert, from: anchor, coordinator: coordinator, retries: 1)
         } else if !isPresented, let alert = coordinator.alert {
             coordinator.alert = nil
             alert.dismiss(animated: true)
+        }
+    }
+
+    /// Deferred a turn: the anchor may not be in a window yet during the
+    /// update that flips the binding. A second turn is allowed before giving
+    /// up, so a slow first layout does not make the action do nothing.
+    private func present(_ alert: UIAlertController, from anchor: UIViewController, coordinator: Coordinator, retries: Int) {
+        DispatchQueue.main.async {
+            guard coordinator.alert === alert else { return }
+            if anchor.viewIfLoaded?.window != nil {
+                anchor.present(alert, animated: true)
+            } else if retries > 0 {
+                present(alert, from: anchor, coordinator: coordinator, retries: retries - 1)
+            } else {
+                coordinator.alert = nil
+                isPresented = false
+            }
         }
     }
 

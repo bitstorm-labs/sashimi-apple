@@ -63,6 +63,9 @@ struct RequestsPageView: View {
             .padding(.vertical, 50)
         }
         .scrollClipDisabled()
+        // On the page, not the Discover section: that section leaves the
+        // hierarchy on every tab flip and each return refetched every row.
+        .task(id: session.requestsRevision) { await discover.load() }
     }
 
     private var header: some View {
@@ -127,7 +130,6 @@ struct RequestsPageView: View {
                 }
             }
         }
-        .task(id: session.requestsRevision) { await discover.load() }
     }
 
     private var searchField: some View {
