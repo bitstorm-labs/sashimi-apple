@@ -5,6 +5,7 @@ import XCTest
 /// button's progress key and the offline artwork lookup. The delegate wiring
 /// itself (task map, SwiftData) needs a live background session and is
 /// covered by the helpers it calls.
+@MainActor
 final class DownloadDelegateAndKeyTests: XCTestCase {
     private func response(status: Int, url: String = "https://example.test/Videos/1/stream.mkv",
                           headers: [String: String]? = nil) -> HTTPURLResponse {
