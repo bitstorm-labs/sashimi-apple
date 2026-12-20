@@ -100,8 +100,8 @@ struct MobileChannelCard: View {
         .disabled(card.isOffAir)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(card.isOffAir
-            ? "\(card.channel.name), off air"
-            : "\(card.channel.name), now airing \(title)")
+            ? LocalizedStringKey("\(card.channel.name), off air")
+            : LocalizedStringKey("\(card.channel.name), now airing \(title)"))
         .macHoverHighlight()
     }
 

@@ -100,14 +100,14 @@ struct MobilePlayerOverlay: View {
                         .exclusively(before: TapGesture().onEnded { toggleControls() })
                 )
                 .accessibilityAddTraits(.isButton)
-                .accessibilityLabel(isVisible ? "Hide Playback Controls" : "Show Playback Controls")
+                .accessibilityLabel(isVisible ? LocalizedStringKey("Hide Playback Controls") : LocalizedStringKey("Show Playback Controls"))
                 .accessibilityAction { toggleControls() }
         } else {
             Button(action: toggleControls) {
                 Color.clear.contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isVisible ? "Hide Playback Controls" : "Show Playback Controls")
+            .accessibilityLabel(isVisible ? LocalizedStringKey("Hide Playback Controls") : LocalizedStringKey("Show Playback Controls"))
         }
     }
 

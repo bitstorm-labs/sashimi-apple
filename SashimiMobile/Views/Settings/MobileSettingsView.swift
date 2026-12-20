@@ -423,7 +423,7 @@ struct HomeRowOrderView: View {
             }
         }
         .readableSettingsColumn()
-        .navigationTitle(showsSideMenu ? "Home & Side Menu" : "Row Order")
+        .navigationTitle(showsSideMenu ? LocalizedStringKey("Home & Side Menu") : LocalizedStringKey("Row Order"))
         .task {
             if showsSideMenu {
                 railLibraries = (try? await SessionManager.shared.currentClient.getLibraryViews()) ?? []

@@ -142,7 +142,7 @@ struct MobileRequestsSettingsView: View {
             case .awaitingPlex, .signingIn:
                 HStack {
                     ProgressView()
-                    Text(session.state == .signingIn ? "Signing in…" : "Waiting for Plex…")
+                    Text(session.state == .signingIn ? LocalizedStringKey("Signing in…") : LocalizedStringKey("Waiting for Plex…"))
                         .foregroundStyle(MobileColors.textSecondary)
                     Spacer()
                     Button("Cancel") {

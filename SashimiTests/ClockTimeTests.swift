@@ -22,6 +22,13 @@ final class ClockTimeTests: XCTestCase {
         XCTAssertFalse(ClockTime.weekdayTime(date, wide: true, style: .twelveHour).contains("15:"))
     }
 
+    func testMinutesAfterMidnight() {
+        XCTAssertEqual(ClockTime.time(minutesAfterMidnight: 1080, style: .twentyFourHour), "18:00")
+        XCTAssertEqual(ClockTime.time(minutesAfterMidnight: 1440, style: .twentyFourHour), "00:00", "midnight wraps")
+        XCTAssertEqual(ClockTime.time(minutesAfterMidnight: -60, style: .twentyFourHour), "23:00")
+        XCTAssertTrue(ClockTime.time(minutesAfterMidnight: 90, style: .twelveHour).hasPrefix("1:30"))
+    }
+
     func testTVOSFollowsTheToggleAndItsDefault() {
         let defaults = UserDefaults(suiteName: "ClockTimeTests")!
         defaults.removePersistentDomain(forName: "ClockTimeTests")

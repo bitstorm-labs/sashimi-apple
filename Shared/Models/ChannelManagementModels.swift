@@ -125,14 +125,15 @@ struct ManagedDaypart: Codable, Identifiable, Equatable {
         ruleSummary = try container.decodeIfPresent(String.self, forKey: .ruleSummary)
     }
 
-    /// "18:00–23:00", or nil for an all-day daypart, where a time range says nothing.
-    var timeRangeLabel: String? {
+    /// "18:00–23:00" or "6:00 PM–11:00 PM" per the clock setting and locale,
+    /// or nil for an all-day daypart, where a time range says nothing.
+    var timeRangeLabel: String? { timeRange(style: ClockTime.preference()) }
+
+    func timeRange(style: ClockTime.Style) -> String? {
         guard !(startMinutes == 0 && (endMinutes == 1440 || endMinutes == 0)) else { return nil }
-        func clock(_ minutes: Int) -> String {
-            let wrapped = ((minutes % 1440) + 1440) % 1440
-            return String(format: "%02d:%02d", wrapped / 60, wrapped % 60)
-        }
-        return "\(clock(startMinutes))–\(clock(endMinutes))"
+        let start = ClockTime.time(minutesAfterMidnight: startMinutes, style: style)
+        let end = ClockTime.time(minutesAfterMidnight: endMinutes, style: style)
+        return "\(start)–\(end)"
     }
 }
 

@@ -239,7 +239,7 @@ struct DownloadSelectionMark: View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
             .font(MobileTypography.scaled(22))
             .foregroundStyle(isSelected ? MobileColors.accent : MobileColors.textTertiary)
-            .accessibilityLabel(isSelected ? "Selected" : "Not selected")
+            .accessibilityLabel(isSelected ? LocalizedStringKey("Selected") : LocalizedStringKey("Not selected"))
     }
 }
 
@@ -367,7 +367,7 @@ struct DownloadShowHeader: View {
                     .font(MobileTypography.scaled(17, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
-                Text(episodeCount == 1 ? "1 episode" : "\(episodeCount) episodes")
+                Text(episodeCount == 1 ? LocalizedStringKey("1 episode") : LocalizedStringKey("\(episodeCount) episodes"))
                     .font(MobileTypography.caption)
                     .foregroundStyle(MobileColors.textSecondary)
 

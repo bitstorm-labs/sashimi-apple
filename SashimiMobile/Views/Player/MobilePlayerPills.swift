@@ -215,7 +215,7 @@ struct MobilePlayerPillRow: View {
         .buttonStyle(.plain)
         .disabled(!pictureInPicture.isPossible)
         .opacity(pictureInPicture.isPossible ? 1 : 0.45)
-        .accessibilityLabel(pictureInPicture.isActive ? "Exit Picture in Picture" : "Picture in Picture")
+        .accessibilityLabel(pictureInPicture.isActive ? LocalizedStringKey("Exit Picture in Picture") : LocalizedStringKey("Picture in Picture"))
     }
 
     // MARK: Helpers

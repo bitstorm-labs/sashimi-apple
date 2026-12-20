@@ -157,7 +157,7 @@ struct MobileSeerrDetailView: View {
                         Task { await model.requestMovie() }
                     }
                 } label: {
-                    Label(model.isSubmitting ? "Requesting…" : "Request", systemImage: "plus")
+                    Label(model.isSubmitting ? LocalizedStringKey("Requesting…") : LocalizedStringKey("Request"), systemImage: "plus")
                         .font(MobileTypography.scaled(16, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)

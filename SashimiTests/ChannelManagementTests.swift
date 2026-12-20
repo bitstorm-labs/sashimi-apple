@@ -31,9 +31,19 @@ final class ChannelManagementDecodingTests: XCTestCase {
         XCTAssertNil(channel.dayparts[0].ruleSummary)
         XCTAssertEqual(channel.dayparts[1].ruleSummary, "Science Fiction")
         XCTAssertTrue(channel.dayparts[1].isSeasonal)
-        XCTAssertEqual(channel.dayparts[0].timeRangeLabel, "06:00–12:00")
+        XCTAssertEqual(channel.dayparts[0].timeRange(style: .twentyFourHour), "06:00–12:00")
         XCTAssertEqual(channel.addedItemCount, 2)
         XCTAssertTrue(channel.hasRule)
+    }
+
+    /// #1005: the daypart range followed a fixed "%02d:%02d", ignoring the 24-hour setting.
+    func testDaypartRangeFollowsTheClockSetting() {
+        let evening = ManagedDaypart(index: 0, name: "Evening", startMinutes: 1080, endMinutes: 1380)
+        XCTAssertEqual(evening.timeRange(style: .twentyFourHour), "18:00–23:00")
+        let twelve = evening.timeRange(style: .twelveHour) ?? ""
+        XCTAssertTrue(twelve.hasPrefix("6:00"), twelve)
+        XCTAssertFalse(twelve.contains("18:00"), twelve)
+        XCTAssertTrue(twelve.contains("11:00"), twelve)
     }
 
     func testOptionalChannelFieldsMayBeAbsent() throws {

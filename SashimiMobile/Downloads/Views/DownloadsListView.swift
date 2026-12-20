@@ -213,7 +213,7 @@ struct DownloadsListView: View {
                     }
                 } header: {
                     sectionHeader(String(localized: "Completed")) {
-                        Button(isEditing ? "Done" : "Edit") {
+                        Button(isEditing ? LocalizedStringKey("Done") : LocalizedStringKey("Edit")) {
                             withAnimation {
                                 if isEditing {
                                     endEditing()
@@ -454,7 +454,7 @@ struct DownloadsListView: View {
                     .foregroundStyle(MobileColors.textSecondary)
             }
             Spacer(minLength: 0)
-            Button(items.count == 1 ? "Re-download" : "Re-download All") {
+            Button(items.count == 1 ? LocalizedStringKey("Re-download") : LocalizedStringKey("Re-download All")) {
                 let targets = items.map { (itemId: $0.itemId, serverID: $0.serverID) }
                 Task { await downloadManager.redownload(targets) }
             }
@@ -472,7 +472,7 @@ struct DownloadsListView: View {
         let allSelected = !completed.isEmpty && selected.count == completed.count
 
         return HStack {
-            Button(allSelected ? "Deselect All" : "Select All") {
+            Button(allSelected ? LocalizedStringKey("Deselect All") : LocalizedStringKey("Select All")) {
                 selection = allSelected ? [] : Set(completed.map(\.recordID))
             }
             .font(MobileTypography.scaled(15, weight: .medium))
@@ -483,7 +483,7 @@ struct DownloadsListView: View {
             Button(role: .destructive) {
                 requestRemoval(of: selected, title: String(localized: "Delete selected downloads?"), what: .download)
             } label: {
-                Text(selected.isEmpty ? "Delete" : "Delete \(selected.count) (\(Self.bytesText(selected)))")
+                Text(selected.isEmpty ? LocalizedStringKey("Delete") : LocalizedStringKey("Delete \(selected.count) (\(Self.bytesText(selected)))"))
                     .font(MobileTypography.scaled(15, weight: .semibold))
                     .foregroundStyle(selected.isEmpty ? MobileColors.textTertiary : .white)
                     .padding(.horizontal, MobileSpacing.md)

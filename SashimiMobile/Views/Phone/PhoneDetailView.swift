@@ -265,7 +265,7 @@ struct PhoneDetailView: View {
             Button {
                 Task { await refreshMetadata() }
             } label: {
-                Label(isRefreshing ? "Refreshing..." : "Refresh Metadata", systemImage: "arrow.clockwise")
+                Label(isRefreshing ? LocalizedStringKey("Refreshing...") : LocalizedStringKey("Refresh Metadata"), systemImage: "arrow.clockwise")
             }
             .disabled(isRefreshing)
         }
@@ -851,7 +851,7 @@ struct PhoneDetailView: View {
             }
             .buttonStyle(.bordered)
             .tint(.white)
-            .accessibilityLabel(isWatched ? "Watched" : "Mark Watched")
+            .accessibilityLabel(isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
         case .download:
             downloadButton
         case .addToList:
@@ -919,7 +919,7 @@ struct PhoneDetailView: View {
                         overviewExpanded.toggle()
                     }
                 } label: {
-                    Text(overviewExpanded ? "Show Less" : "Show More")
+                    Text(overviewExpanded ? LocalizedStringKey("Show Less") : LocalizedStringKey("Show More"))
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.link)
                 }

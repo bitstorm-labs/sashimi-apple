@@ -9,6 +9,12 @@ enum KeepNextEpisodesOption {
         String(localized: "Keeping next \(count)")
     }
 
+    /// The quality dialog's line when turning "keep next" on. One catalog entry
+    /// with plural variations, so each language picks its own singular form.
+    static func confirmationMessage(_ count: Int) -> String {
+        String(localized: "Keep the next \(count) episodes downloaded")
+    }
+
     static func countTitle(_ count: Int) -> String {
         count == 1 ? String(localized: "Next episode") : String(localized: "Next \(count) episodes")
     }

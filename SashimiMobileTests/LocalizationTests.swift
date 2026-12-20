@@ -43,4 +43,32 @@ final class LocalizationTests: XCTestCase {
         // ItemType.displayName goes through String(localized:), so it follows the app language.
         XCTAssertEqual(ItemType.movie.displayName, String(localized: "Movie"))
     }
+
+    /// #1005: the keep-next dialog built "episode"/"N episodes" in English by hand.
+    /// One plural-aware entry now covers every language.
+    func testKeepNextConfirmationPluralisesPerLanguage() throws {
+        let expected: [String: (one: String, three: String)] = [
+            "es": ("Mantener descargado el próximo episodio", "Mantener descargados los próximos 3 episodios"),
+            "de": ("Die nächste Folge heruntergeladen halten", "Die nächsten 3 Folgen heruntergeladen halten"),
+            "fr": ("Garder le prochain épisode téléchargé", "Garder les 3 prochains épisodes téléchargés"),
+            "pt-BR": ("Manter o próximo episódio baixado", "Manter os próximos 3 episódios baixados"),
+            "ja": ("次の1エピソードをダウンロード済みに保つ", "次の3エピソードをダウンロード済みに保つ")
+        ]
+        for (language, text) in expected {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            let locale = Locale(identifier: language)
+            let one = String(localized: "Keep the next \(1) episodes downloaded", bundle: bundle, locale: locale)
+            let three = String(localized: "Keep the next \(3) episodes downloaded", bundle: bundle, locale: locale)
+            XCTAssertEqual(one, text.one, language)
+            XCTAssertEqual(three, text.three, language)
+        }
+    }
+
+    func testStationBannerCountdownIsBuiltFromLocalizedParts() {
+        XCTAssertEqual(MobileStationBannerView.scheduleLine(start: "18:00", end: "19:00", minutesLeft: 0), "18:00 – 19:00")
+        let line = MobileStationBannerView.scheduleLine(start: "18:00", end: "19:00", minutesLeft: 12)
+        XCTAssertTrue(line.hasPrefix("18:00 – 19:00 · "), line)
+        XCTAssertTrue(line.contains("12"), line)
+    }
 }
