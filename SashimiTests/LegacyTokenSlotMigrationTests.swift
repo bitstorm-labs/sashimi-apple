@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import Sashimi
 
@@ -194,7 +195,79 @@ final class LegacyTokenSlotMigrationTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.string(forKey: "accessToken"))
     }
 
-    // MARK: - Sign-out
+    // MARK: - Failures keep the token
+
+    /// A Keychain that answers for some keys and fails the rest.
+    private func keychain(
+        unavailable: Set<String> = [],
+        failSave: Bool = false,
+        failDelete: Bool = false
+    ) -> SessionManager.LegacySlotKeychain {
+        var live = SessionManager.LegacySlotKeychain.live
+        let liveLookup = live.lookup
+        live.lookup = { key in unavailable.contains(key) ? .unavailable(errSecInteractionNotAllowed) : liveLookup(key) }
+        if failSave { live.save = { _, _ in false } }
+        if failDelete { live.delete = { _ in false } }
+        return live
+    }
+
+    /// Before first unlock the Keychain cannot answer: that is not "no
+    /// token", so the marker and the slot stay for the next launch.
+    func testAnUnreadableSlotChangesNothing() {
+        let saved = server("slot-locked")
+        fillSlot("locked-token", owner: saved.id)
+
+        manager([saved], active: saved.id).migrateLegacyTokenSlot(keychain: keychain(unavailable: ["accessToken"]))
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "locked-token")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"), saved.id,
+                       "the owner marker went while the slot could not be read")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(saved.id)"))
+    }
+
+    /// The owner's own key could not be read: overwriting or deleting would
+    /// be a guess, so nothing changes.
+    func testAnUnreadableScopedKeyChangesNothing() {
+        let saved = server("slot-scoped-locked")
+        fillSlot("slot-token", owner: saved.id)
+
+        manager([saved], active: saved.id)
+            .migrateLegacyTokenSlot(keychain: keychain(unavailable: ["accessToken.\(saved.id)"]))
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "slot-token", "the slot went with its token unmoved")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"), saved.id)
+    }
+
+    /// The scoped save fails: the slot stays, and the next launch moves it.
+    func testAFailedSaveKeepsTheSlotAndTheNextLaunchMovesIt() {
+        let saved = server("slot-save-fails")
+        fillSlot("retry-token", owner: saved.id)
+        let manager = manager([saved], active: saved.id)
+
+        manager.migrateLegacyTokenSlot(keychain: keychain(failSave: true))
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "retry-token")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"), saved.id)
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(saved.id)"))
+
+        manager.migrateLegacyTokenSlot()
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved.id)"), "retry-token")
+        assertSlotGone()
+    }
+
+    /// The slot could not be deleted: its marker stays with it, so the next
+    /// launch still knows whose it is.
+    func testAFailedDeleteKeepsTheMarker() {
+        let saved = server("slot-delete-fails")
+        fillSlot("kept-token", owner: saved.id)
+
+        manager([saved], active: saved.id).migrateLegacyTokenSlot(keychain: keychain(failDelete: true))
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved.id)"), "kept-token")
+        XCTAssertEqual(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"), saved.id,
+                       "the marker went though the slot is still there")
+    }
 
     /// Signing out deletes a slot an old build left behind; with the
     /// serverURL/userId mirror still written it would otherwise let the pre

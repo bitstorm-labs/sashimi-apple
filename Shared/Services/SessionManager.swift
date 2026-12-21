@@ -552,6 +552,20 @@ final class SessionManager: ObservableObject {
         )
     }
 
+    /// The Keychain calls the legacy slot's migration makes. Tests substitute
+    /// failures the simulator's Keychain cannot produce.
+    struct LegacySlotKeychain {
+        var lookup: (String) -> KeychainHelper.Lookup
+        var save: (String, String) -> Bool
+        var delete: (String) -> Bool
+
+        static let live = LegacySlotKeychain(
+            lookup: { KeychainHelper.lookup(forKey: $0) },
+            save: { KeychainHelper.save($0, forKey: $1) },
+            delete: { KeychainHelper.delete(forKey: $0) }
+        )
+    }
+
     /// Older builds mirrored the active Jellyfin server's token into one
     /// unscoped Keychain slot, and read it back as a fallback for the active
     /// server. Runs at launch restore, before anything reads a token:
@@ -559,26 +573,48 @@ final class SessionManager: ObservableObject {
     /// is empty, then the slot and its owner marker are deleted. A scoped
     /// token already there wins (the slot was only ever a copy of it). A token
     /// with no provable owner is deleted unused, as the old fallback would
-    /// never have sent it either. If the scoped save fails the slot stays,
-    /// so the next launch tries again. With no saved servers the slot is left
-    /// to `migrateLegacySession`, which may still need it.
-    func migrateLegacyTokenSlot() {
+    /// never have sent it either.
+    ///
+    /// Nothing is lost to a failure, and the next launch tries again: a
+    /// Keychain that cannot answer (before first unlock, a background
+    /// launch) changes nothing; a failed scoped save keeps the slot; the
+    /// owner marker goes only once the slot is gone. With no saved servers
+    /// the slot is left to `migrateLegacySession`, which may still need it.
+    func migrateLegacyTokenSlot(keychain: LegacySlotKeychain = .live) {
         guard !servers.isEmpty else { return }
         // A pre-Keychain plaintext copy outlives a migrated session only if a
         // past scrub was interrupted; it is never read once servers exist.
         UserDefaults.standard.removeObject(forKey: legacyUserDefaultsTokenKey)
-        guard let legacyToken = KeychainHelper.get(forKey: keychainAccessTokenKey) else {
+        let legacyToken: String
+        switch keychain.lookup(keychainAccessTokenKey) {
+        case .found(let token):
+            legacyToken = token
+        case .notFound:
             UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
             return
+        case .unavailable:
+            logger.error("Keychain unavailable; the legacy credential migration waits for the next launch")
+            return
         }
-        if let owner = legacyTokenOwner(), token(for: owner) == nil {
-            guard KeychainHelper.save(legacyToken, forKey: tokenKey(owner.id)) else {
-                logger.error("Could not move the legacy credential to its server; will retry next launch")
+        if let owner = legacyTokenOwner() {
+            switch keychain.lookup(tokenKey(owner.id)) {
+            case .found:
+                break
+            case .notFound:
+                guard keychain.save(legacyToken, tokenKey(owner.id)) else {
+                    logger.error("Could not move the legacy credential to its server; will retry next launch")
+                    return
+                }
+                logger.info("Moved the legacy credential to its server-scoped key")
+            case .unavailable:
+                logger.error("Keychain unavailable; the legacy credential migration waits for the next launch")
                 return
             }
-            logger.info("Moved the legacy credential to its server-scoped key")
         }
-        KeychainHelper.delete(forKey: keychainAccessTokenKey)
+        guard keychain.delete(keychainAccessTokenKey) else {
+            logger.error("Could not delete the legacy credential; will retry next launch")
+            return
+        }
         UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
     }
 
@@ -1118,6 +1154,8 @@ final class SessionManager: ObservableObject {
         UserDefaults.standard.set(server.url.absoluteString, forKey: "serverURL")
         UserDefaults.standard.set(server.userId, forKey: "userId")
         UserDefaults.standard.set(server.username, forKey: "userName")
+        // The image pipeline picks the mirror's credential from these keys.
+        SashimiImagePipeline.credentialsChanged()
     }
 
     private func configureClient(for server: ServerConfig, token: String, mirrorDefaults: Bool) async {
@@ -1301,6 +1339,11 @@ final class SessionManager: ObservableObject {
                 saveServers()
             }
         }
+        // Nothing writes the legacy slot any more, but one an old build left
+        // behind (its migration waiting on a locked Keychain) plus the
+        // serverURL/userId mirror would let the pre multi-server migration
+        // sign a signed-out user back in at the next launch.
+        KeychainHelper.delete(forKey: keychainAccessTokenKey)
         await clientConfigurationMutex.lock()
         await JellyfinClient.shared.clearCredentials()
         configuredServerID = nil
@@ -1800,6 +1843,10 @@ extension SessionManager {
         UserDefaults.standard.removeObject(forKey: userDefaultsServerURLKey)
         UserDefaults.standard.set(server.userId, forKey: userDefaultsUserIdKey)
         UserDefaults.standard.set(server.username, forKey: "userName")
+        // Nothing writes the legacy slot any more, but one an old build left
+        // behind must not survive into a Plex session (see teardownSession).
+        KeychainHelper.delete(forKey: keychainAccessTokenKey)
+        SashimiImagePipeline.credentialsChanged()
     }
 
     /// Launch: the saved server at its last good address, without waiting
