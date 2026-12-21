@@ -1,0 +1,196 @@
+import XCTest
+@testable import Sashimi
+
+/// Older builds mirrored the active Jellyfin server's token into one unscoped
+/// Keychain slot ("accessToken") and read it back as a fallback. The slot is
+/// gone (#1063): launch moves an old install's token to its server's scoped
+/// key once and deletes the slot, and nothing writes it again.
+@MainActor
+final class LegacyTokenSlotMigrationTests: XCTestCase {
+    private let defaultKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName",
+                               "legacyAccessTokenServerID", "accessToken"]
+    private var savedDefaults: [String: Any] = [:]
+    private var savedSlot: String?
+    private var scopedKeys: [String] = []
+
+    override func setUp() {
+        super.setUp()
+        for key in defaultKeys {
+            if let value = UserDefaults.standard.object(forKey: key) { savedDefaults[key] = value }
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        savedSlot = KeychainHelper.get(forKey: "accessToken")
+        _ = KeychainHelper.delete(forKey: "accessToken")
+        JellyfinRouteStub.reset()
+        JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
+        JellyfinRouteStub.routes["GET /Playback/BitrateTest"] = (200, String(repeating: "0", count: 1_100_000))
+    }
+
+    override func tearDown() {
+        JellyfinClient.testURLProtocolClasses = []
+        JellyfinRouteStub.reset()
+        for key in defaultKeys {
+            if let value = savedDefaults[key] {
+                UserDefaults.standard.set(value, forKey: key)
+            } else {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        if let savedSlot {
+            _ = KeychainHelper.save(savedSlot, forKey: "accessToken")
+        } else {
+            _ = KeychainHelper.delete(forKey: "accessToken")
+        }
+        for key in scopedKeys { _ = KeychainHelper.delete(forKey: key) }
+        super.tearDown()
+    }
+
+    private func server(_ id: String, url: String = "https://slot.example:8920") -> ServerConfig {
+        ServerConfig(id: id, name: id, url: URL(string: url) ?? URL(fileURLWithPath: "/"),
+                     username: "tester", userId: "user-\(id)")
+    }
+
+    private func manager(_ servers: [ServerConfig], active: String?) -> SessionManager {
+        for saved in servers { scopedKeys.append("accessToken.\(saved.id)") }
+        return SessionManager(restoreOnLaunch: false, initialServers: servers,
+                              initialActiveServerId: active, initialDefaultServerId: servers.first?.id)
+    }
+
+    private func fillSlot(_ token: String, owner: String?) {
+        XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken"))
+        UserDefaults.standard.set(owner, forKey: "legacyAccessTokenServerID")
+    }
+
+    private func assertSlotGone(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken"), "the legacy slot is still there", file: file, line: line)
+        XCTAssertNil(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"), file: file, line: line)
+    }
+
+    // MARK: - Launch
+
+    /// An install that last ran an old build: the active server's token only
+    /// in the slot. Launch signs in with it, keeps it under the server's own
+    /// key, and leaves no unscoped copy behind.
+    func testLaunchMovesTheSlotTokenToItsServerAndDeletesTheSlot() async {
+        let saved = server("slot-launch")
+        scopedKeys.append("accessToken.\(saved.id)")
+        UserDefaults.standard.set(try? JSONEncoder().encode([saved]), forKey: "servers")
+        UserDefaults.standard.set(saved.id, forKey: "activeServerId")
+        UserDefaults.standard.set(saved.id, forKey: "defaultServerId")
+        fillSlot("slot-token", owner: saved.id)
+
+        let manager = SessionManager(restoreOnLaunch: false)
+        await manager.restoreSession()
+        BandwidthMeasurementStore.shared.clearMeasurement(for: saved.url)
+
+        XCTAssertTrue(manager.isAuthenticated)
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved.id)"), "slot-token")
+        assertSlotGone()
+    }
+
+    /// Signing in to a Jellyfin server never writes the unscoped slot.
+    func testActivatingAJellyfinServerNeverWritesTheSlot() async {
+        let saved = server("slot-activate")
+        _ = KeychainHelper.save("scoped-token", forKey: "accessToken.\(saved.id)")
+        let manager = manager([saved], active: nil)
+
+        await manager.switchServer(to: saved.id)
+        BandwidthMeasurementStore.shared.clearMeasurement(for: saved.url)
+
+        XCTAssertEqual(manager.activeServerId, saved.id)
+        assertSlotGone()
+    }
+
+    // MARK: - The migration step
+
+    func testAMarkedOwnerGetsTheTokenEvenWhenAnotherServerIsActive() {
+        let owner = server("slot-owner")
+        let other = server("slot-other", url: "https://other.example")
+        _ = KeychainHelper.save("other-token", forKey: "accessToken.\(other.id)")
+        fillSlot("owner-token", owner: owner.id)
+
+        manager([owner, other], active: other.id).migrateLegacyTokenSlot()
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(owner.id)"), "owner-token")
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(other.id)"), "other-token")
+        assertSlotGone()
+    }
+
+    func testAScopedTokenAlreadyThereWins() {
+        let saved = server("slot-scoped")
+        _ = KeychainHelper.save("current-token", forKey: "accessToken.\(saved.id)")
+        fillSlot("stale-copy", owner: saved.id)
+
+        manager([saved], active: saved.id).migrateLegacyTokenSlot()
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved.id)"), "current-token")
+        assertSlotGone()
+    }
+
+    /// Before the owner marker: one saved server whose address and user agree
+    /// with the old single-server keys is the slot's owner.
+    func testAnUnmarkedSlotMovesToTheMatchingOnlyServer() {
+        let saved = server("slot-unmarked")
+        UserDefaults.standard.set("https://slot.example:8920", forKey: "serverURL")
+        UserDefaults.standard.set(saved.userId, forKey: "userId")
+        fillSlot("unmarked-token", owner: nil)
+
+        manager([saved], active: saved.id).migrateLegacyTokenSlot()
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved.id)"), "unmarked-token")
+        assertSlotGone()
+    }
+
+    /// With several servers and no marker the slot could be anyone's: it is
+    /// dropped without being given to any of them, as the old fallback never
+    /// used it either.
+    func testAnUnmarkedSlotWithSeveralServersGoesToNobody() {
+        let first = server("slot-first")
+        let second = server("slot-second", url: "https://second.example")
+        UserDefaults.standard.set("https://slot.example:8920", forKey: "serverURL")
+        UserDefaults.standard.set(first.userId, forKey: "userId")
+        fillSlot("anyones-token", owner: nil)
+
+        manager([first, second], active: first.id).migrateLegacyTokenSlot()
+
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(first.id)"))
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(second.id)"))
+        assertSlotGone()
+    }
+
+    func testAPlexOwnerNeverGetsTheSlotToken() {
+        let plex = ServerConfig(
+            id: "slot-plex", name: "plex", url: URL(string: "https://plex.example:32400") ?? URL(fileURLWithPath: "/"),
+            username: "owner", userId: "account", kind: .plex,
+            plex: PlexServerInfo(machineIdentifier: "m", accountUUID: "a", isOwned: true, sourceTitle: nil,
+                                 connections: [], lastGoodURI: nil)
+        )
+        fillSlot("jellyfin-token", owner: plex.id)
+
+        manager([plex], active: plex.id).migrateLegacyTokenSlot()
+
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.\(plex.id)"))
+        assertSlotGone()
+    }
+
+    /// No saved servers yet: the pre multi-server migration may still need
+    /// the slot, so it is left alone.
+    func testWithNoSavedServersTheSlotIsLeftForTheSessionMigration() {
+        fillSlot("pre-multi-server-token", owner: nil)
+
+        manager([], active: nil).migrateLegacyTokenSlot()
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "pre-multi-server-token")
+    }
+
+    /// A plaintext copy from pre-Keychain builds is never read once servers
+    /// exist, so it does not stay on disk.
+    func testAPlaintextCopyIsScrubbedOnceServersExist() {
+        let saved = server("slot-plaintext")
+        UserDefaults.standard.set("plaintext-token", forKey: "accessToken")
+
+        manager([saved], active: saved.id).migrateLegacyTokenSlot()
+
+        XCTAssertNil(UserDefaults.standard.string(forKey: "accessToken"))
+    }
+}

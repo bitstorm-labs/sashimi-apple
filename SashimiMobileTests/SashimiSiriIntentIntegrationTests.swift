@@ -220,7 +220,7 @@ final class SashimiSiriIntentIntegrationTests: XCTestCase {
                 guard let server = SessionManager.shared.servers.first(where: { $0.id == serverID }) else {
                     return nil
                 }
-                return SessionManager.shared.token(for: server, allowLegacyFallback: true)
+                return SessionManager.shared.token(for: server)
             }
             guard let token else { continue }
 

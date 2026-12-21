@@ -144,7 +144,7 @@ final class JellyfinGuardRailTests: XCTestCase {
         )
         XCTAssertNil(borrowed)
 
-        // Unscoped: the active server's URL and the legacy token. Activating the
+        // Unscoped: the active server's URL and its scoped token. Activating the
         // server populates the manager's URL the way a real sign-in does.
         let signedOut = SessionManager(restoreOnLaunch: false, initialServers: [server])
         let signedOutRequest = await SubtitleManager.subtitleRequest(
@@ -157,7 +157,7 @@ final class JellyfinGuardRailTests: XCTestCase {
         )
         let unscoped = try XCTUnwrap(unscopedRequest)
         XCTAssertEqual(unscoped.url?.absoluteString, "https://jf.example:8920/base/Videos/i/i/Subtitles/3/Stream.vtt")
-        XCTAssertEqual(unscoped.value(forHTTPHeaderField: "Authorization"), JellyfinClient.authorizationHeader(token: "scoped-tok"), "activation mirrors the server's token into the legacy slot")
+        XCTAssertEqual(unscoped.value(forHTTPHeaderField: "Authorization"), JellyfinClient.authorizationHeader(token: "scoped-tok"), "the active server's own scoped token")
         XCTAssertFalse(unscoped.url?.absoluteString.contains("tok") ?? true, "the token never goes into the URL")
         BandwidthMeasurementStore.shared.clearMeasurement(for: server.url)
     }

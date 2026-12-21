@@ -150,9 +150,15 @@ final class PlexArtworkTests: XCTestCase {
         return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.jellyfinImageToken)
     }
 
-    private func setLegacy(url: String, token: String) {
+    /// The legacy `serverURL` mirror at `url`, and an active Jellyfin server
+    /// whose token is what that origin is sent. The server is saved at another
+    /// origin so these requests reach the mirror fallback, not a saved match.
+    private func setLegacy(url: String, token: String) throws {
+        let active = ServerConfig(id: "jf-active", name: "jf", url: try XCTUnwrap(URL(string: "https://active.example")),
+                                  username: "u", userId: "u")
+        try save([active], tokens: [active.id: token])
+        UserDefaults.standard.set(active.id, forKey: "activeServerId")
         UserDefaults.standard.set(url, forKey: "serverURL")
-        XCTAssertTrue(KeychainHelper.save(token, forKey: "accessToken"))
     }
 
     func testPipelineSendsPlexTokenForPlexServer() throws {
@@ -171,16 +177,14 @@ final class PlexArtworkTests: XCTestCase {
     // MARK: - Credential selection
 
     func testUnmatchedPlexTVURLGetsNoCredentialEvenWithLegacyToken() throws {
-        try save([], tokens: [:])
-        setLegacy(url: "https://jf.example:8920", token: "legacy-tok")
+        try setLegacy(url: "https://jf.example:8920", token: "legacy-tok")
         let result = try headers("https://metadata-static.plex.tv/people/abc.jpg")
         XCTAssertNil(result.emby)
         XCTAssertNil(result.plex)
     }
 
     func testLegacyTokenOnlyForLegacyServerOrigin() throws {
-        try save([], tokens: [:])
-        setLegacy(url: "https://jf.example:8920/base", token: "legacy-tok")
+        try setLegacy(url: "https://jf.example:8920/base", token: "legacy-tok")
         XCTAssertEqual(try headers("https://jf.example:8920/base/Items/a/Images/Primary").emby, "legacy-tok")
         XCTAssertNil(try headers("https://elsewhere.example/img.jpg").emby)
         XCTAssertNil(try headers("https://abc.1-2-3-4.plex.direct:32400/photo").emby)
@@ -244,8 +248,7 @@ final class PlexArtworkTests: XCTestCase {
     }
 
     func testLegacyServerURLOnPlexHostNeverGetsLegacyCredential() throws {
-        try save([], tokens: [:])
-        setLegacy(url: "https://abc.192-0-2-5.plex.direct:32400", token: "legacy-tok")
+        try setLegacy(url: "https://abc.192-0-2-5.plex.direct:32400", token: "legacy-tok")
         let result = try headers("https://abc.192-0-2-5.plex.direct:32400/photo/:/transcode")
         XCTAssertNil(result.emby)
         XCTAssertNil(result.plex)

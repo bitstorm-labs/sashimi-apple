@@ -1350,7 +1350,7 @@ final class DownloadManager: NSObject, ObservableObject {
         guard let resolvedServerID,
               let server = SessionManager.shared.servers.first(where: { $0.id == resolvedServerID }),
               server.kind == .jellyfin,
-              let token = SessionManager.shared.token(for: server, allowLegacyFallback: true) else {
+              let token = SessionManager.shared.token(for: server) else {
             return nil
         }
         return ServerDownloadContext(server: server, token: token)

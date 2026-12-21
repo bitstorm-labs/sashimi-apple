@@ -22,10 +22,10 @@ enum DownloadURLBuilder {
     /// 401 on every authorized route (the stream and `/Download` included).
     /// Background download tasks created from a URLRequest keep their
     /// headers across app relaunches, so resumed downloads stay authenticated.
-    static func authorizedRequest(for url: URL, accessToken: String? = nil) -> URLRequest? {
-        guard let accessToken = accessToken ?? KeychainHelper.get(forKey: "accessToken") else {
-            return nil
-        }
+    /// - Parameter accessToken: the download's own server's token; nil (no
+    ///   credential for that server) builds no request.
+    static func authorizedRequest(for url: URL, accessToken: String?) -> URLRequest? {
+        guard let accessToken else { return nil }
         var request = URLRequest(url: url)
         request.setValue("MediaBrowser Token=\"\(accessToken)\"", forHTTPHeaderField: "Authorization")
         return request

@@ -246,7 +246,7 @@ enum MultiServerTitleDiscoveryService {
     ) async throws -> LoadResult {
         let tokenProvider = suppliedTokenProvider ?? { server in
             await MainActor.run {
-                SessionManager.shared.token(for: server, allowLegacyFallback: true)
+                SessionManager.shared.token(for: server)
             }
         }
         let clientFactory = suppliedClientFactory ?? { server, token in

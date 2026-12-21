@@ -66,7 +66,7 @@ enum SashimiIntentSession {
         let session = SessionManager.shared
         var tokens: [String: String] = [:]
         for server in session.servers {
-            tokens[server.id] = session.token(for: server, allowLegacyFallback: true)
+            tokens[server.id] = session.token(for: server)
         }
         return SashimiIntentSessionState(
             isAuthenticated: session.isAuthenticated,
