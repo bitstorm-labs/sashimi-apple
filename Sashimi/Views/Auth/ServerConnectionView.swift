@@ -178,7 +178,7 @@ struct ServerConnectionView: View {
     /// The address as a URL once it passes validation; nil otherwise.
     private var validServerURL: URL? {
         guard serverAddressValidation.isValid else { return nil }
-        return URL(string: SignInInput.trimmed(serverAddress))
+        return ServerEditRequest.normalize(serverAddress)
     }
 
     private func cancelQuickConnect() {
@@ -418,21 +418,10 @@ struct ServerConnectionView: View {
             return
         }
 
-        // Check for basic URL format
-        guard let url = URL(string: address) else {
+        // The same rules Edit Server saves with, so an address that saves
+        // there signs in here and is stored identically.
+        guard ServerEditRequest.normalize(address) != nil else {
             serverAddressValidation = .invalid(String(localized: "Invalid URL format"))
-            return
-        }
-
-        // Check for http or https scheme
-        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
-            serverAddressValidation = .invalid(String(localized: "URL must start with http:// or https://"))
-            return
-        }
-
-        // Check for host
-        guard let host = url.host, !host.isEmpty else {
-            serverAddressValidation = .invalid(String(localized: "URL must include a server address"))
             return
         }
 
@@ -501,9 +490,8 @@ struct ServerConnectionView: View {
             return
         }
 
-        let address = SignInInput.trimmed(serverAddress)
         let name = SignInInput.trimmed(username)
-        guard let url = URL(string: address) else {
+        guard let url = ServerEditRequest.normalize(serverAddress) else {
             errorMessage = String(localized: "Invalid server address")
             return
         }

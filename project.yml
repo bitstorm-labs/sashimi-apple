@@ -245,6 +245,8 @@ targets:
       - path: TopShelf
         excludes:
           - "**/.DS_Store"
+      # The payload type the app writes and the extension reads.
+      - path: Shared/Models/TopShelfPayload.swift
     info:
       path: TopShelf/Info.plist
       properties:

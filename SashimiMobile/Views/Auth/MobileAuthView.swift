@@ -221,16 +221,7 @@ struct MobileAuthView: View {
         errorMessage = nil
 
         Task {
-            // Normalize URL
-            var urlString = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !urlString.hasPrefix("http://") && !urlString.hasPrefix("https://") {
-                urlString = "https://" + urlString
-            }
-            if urlString.hasSuffix("/") {
-                urlString = String(urlString.dropLast())
-            }
-
-            guard let url = URL(string: urlString) else {
+            guard let url = ServerEditRequest.normalize(serverURL) else {
                 await MainActor.run {
                     isConnecting = false
                     errorMessage = String(localized: "Invalid server URL")

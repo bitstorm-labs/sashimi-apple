@@ -344,7 +344,7 @@ struct HomeRowConfig: Codable, Identifiable, Equatable {
 }
 
 @MainActor
-class HomeScreenSettings: ObservableObject {
+final class HomeScreenSettings: ObservableObject {
     static let shared = HomeScreenSettings()
 
     @Published var rowConfigs: [HomeRowConfig] = []
@@ -533,7 +533,7 @@ class HomeScreenSettings: ObservableObject {
 }
 
 struct HomeScreenSettingsView: View {
-    @StateObject private var settings = HomeScreenSettings.shared
+    @ObservedObject private var settings = HomeScreenSettings.shared
     @ObservedObject private var sideMenu = SideMenuSettings.shared
     @ObservedObject private var seerr = SeerrSession.shared
     @ObservedObject private var watchlist = WatchlistStore.shared
@@ -921,7 +921,7 @@ struct SettingsToggleRow: View {
 // MARK: - Playback Settings View
 
 struct PlaybackSettingsView: View {
-    @StateObject private var settings = PlaybackSettings.shared
+    @ObservedObject private var settings = PlaybackSettings.shared
     @ObservedObject private var viewModes = VideoViewModeStore.shared
     /// Nil until the client answers; drives the Auto-quality diagnostics row.
     @State private var bandwidthStatus: JellyfinClient.BandwidthStatus?
@@ -1258,7 +1258,7 @@ struct ResumeThresholdSettingsView: View {
 }
 
 struct TVShuffleSettingsView: View {
-    @StateObject private var settings = PlaybackSettings.shared
+    @ObservedObject private var settings = PlaybackSettings.shared
 
     var body: some View {
         SettingsContainer {

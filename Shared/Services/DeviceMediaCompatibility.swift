@@ -97,6 +97,17 @@ enum DeviceMediaCompatibility {
         hasPlayableStreams(source, deviceSupportsDolbyVision: deviceSupportsDolbyVision)
     }
 
+    /// `canRemuxForDownload` for the first source of a playback-info answer,
+    /// the one an Original download is built from. No source fails closed.
+    static func canRemuxForDownload(
+        _ info: PlaybackInfoResponse,
+        deviceSupportsDolbyVision: Bool = DeviceMediaCompatibility.deviceSupportsDolbyVision
+    ) -> Bool {
+        info.mediaSources?.first.map {
+            canRemuxForDownload($0, deviceSupportsDolbyVision: deviceSupportsDolbyVision)
+        } ?? false
+    }
+
     /// At least one decodable video stream (with the DV P5 gate) and at least
     /// one decodable audio stream. Fails closed on missing data.
     private static func hasPlayableStreams(_ source: MediaSourceInfo, deviceSupportsDolbyVision: Bool) -> Bool {

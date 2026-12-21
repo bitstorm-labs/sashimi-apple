@@ -20,18 +20,7 @@ extension PlayerViewModel {
               let playSessionId,
               currentMediaSource?.transcodingUrl != nil else { return }
 
-        diag(.encodingStop, [
-            PlayerDiagnostics.field("reason", reason.rawValue),
-            PlayerDiagnostics.field("playSession", playSessionId)
-        ])
-        do {
-            try await client.stopActiveEncoding(playSessionId: playSessionId)
-        } catch {
-            logger.error("stopActiveEncoding failed: \(error.localizedDescription, privacy: .public)")
-            diagFailure(.encodingStop, [
-                PlayerDiagnostics.field("reason", reason.rawValue)
-            ] + PlayerDiagnostics.fields(for: error))
-        }
+        await Self.stopActiveEncoding(playSessionID: playSessionId, reason: reason, client: client, tag: sessionTag)
     }
 
     /// Stops playback: everything local happens before this returns, the
