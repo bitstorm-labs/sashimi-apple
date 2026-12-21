@@ -283,4 +283,22 @@ final class LegacyTokenSlotMigrationTests: XCTestCase {
 
         XCTAssertNil(KeychainHelper.get(forKey: "accessToken"))
     }
+
+    /// A slot skipped at a locked-Keychain launch, owned by another saved
+    /// server: signing out of the active one moves it to its owner before
+    /// deleting it, so that server stays signed in.
+    func testSigningOutMovesALeftoverSlotToItsOwnerFirst() async {
+        let active = server("slot-signout-active")
+        let owner = server("slot-signout-owner", url: "https://owner.example")
+        _ = KeychainHelper.save("active-token", forKey: "accessToken.\(active.id)")
+        let manager = manager([active, owner], active: active.id)
+        fillSlot("owner-token", owner: owner.id)
+
+        manager.logout(reason: .userInitiated)
+        await manager.pendingTeardown?.value
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(owner.id)"), "owner-token",
+                       "the slot was deleted before its token reached its server")
+        assertSlotGone()
+    }
 }
