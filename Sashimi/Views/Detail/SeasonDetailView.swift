@@ -202,7 +202,8 @@ struct SeasonDetailView: View {
                         EpisodeCard(
                             episode: episode,
                             isCurrentEpisode: episode.id == model.playTarget?.episode.id,
-                            showEpisodeThumbnail: true
+                            showEpisodeThumbnail: true,
+                            isYouTube: EpisodeCard.showsYouTubeStyle(forced: forceYouTubeStyle, episode: episode)
                         ) {
                             showingEpisode = episode
                         }

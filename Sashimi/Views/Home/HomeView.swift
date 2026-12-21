@@ -1,6 +1,11 @@
 import SwiftUI
 
 struct HomeView: View {
+    /// How often Home re-fetches its rows while nothing covers it.
+    private static let autoRefreshInterval: TimeInterval = 30
+    /// Debug-only: lets the app settle before `SASHIMI_TUNE_STATION` tunes.
+    private static let debugTuneDelaySeconds: UInt64 = 8
+
     /// The parent focus scope (from MainTabView) so the hero can claim default
     /// focus on Home — otherwise focus lands on the nav rail instead.
     var focusNamespace: Namespace.ID?
@@ -178,7 +183,7 @@ struct HomeView: View {
                     StationReminders.shared.tick()
                 }
                 guard let station = ProcessInfo.processInfo.environment["SASHIMI_TUNE_STATION"] else { return }
-                try? await Task.sleep(nanoseconds: 8 * NSEC_PER_SEC)
+                try? await Task.sleep(nanoseconds: Self.debugTuneDelaySeconds * NSEC_PER_SEC)
                 let guide = GuideViewModel()
                 guard let tuned = await guide.tuneIn(to: station),
                       let item = try? await JellyfinClient.shared.getItem(itemId: tuned.itemID) else {
@@ -431,7 +436,7 @@ extension HomeView {
 
     private func startAutoRefresh() {
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { _ in
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: Self.autoRefreshInterval, repeats: true) { _ in
             // Skip while something is presented over Home (see `isCovered`:
             // detail, players, lists, Seerr pages, the Wrapped story, deep
             // links). The fullScreenCovers among them do NOT remove the

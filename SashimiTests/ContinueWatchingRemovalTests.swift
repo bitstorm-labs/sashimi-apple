@@ -271,6 +271,21 @@ final class ContinueWatchingRemovalServerTests: XCTestCase {
         XCTAssertTrue(ContinueWatchingHideStore(defaults: defaults).entries(scope: "http://stub.local|u1").isEmpty)
     }
 
+    /// Undo that the server refused used to end silently, as if it had worked.
+    func testAFailedUndoIsReported() async throws {
+        serve(resume: [Entry(id: "e5", series: "s", ticks: 1_200)], nextUp: [])
+        RemovalStubServer.set("POST /UserItems/e5/UserData", 200)
+        RemovalStubServer.set("POST /ContinueWatching/Hidden/e5", 204)
+        let model = try viewModel()
+        let removed = await model.removeFromContinueWatching(try item(Entry(id: "e5", series: "s", ticks: 1_200)))
+        let receipt = try XCTUnwrap(removed)
+
+        RemovalStubServer.set("DELETE /ContinueWatching/Hidden/e5", 400)
+        await model.undoRemoval(receipt)
+
+        XCTAssertEqual(model.removalNotice, .undoFailed(try item(Entry(id: "e5", series: "s"))))
+    }
+
     func testOlderJellyfinTakesThePerUserUserDataRoute() async throws {
         serve(resume: [Entry(id: "m", type: "Movie", ticks: 50)], nextUp: [])
         RemovalStubServer.set("POST /Users/\(user)/Items/m/UserData", 200)

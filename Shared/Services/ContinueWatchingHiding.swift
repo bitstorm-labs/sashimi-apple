@@ -184,6 +184,8 @@ struct ContinueWatchingRemovalReceipt: Equatable {
 enum ContinueWatchingRemovalNotice: Equatable {
     case removed(ContinueWatchingRemovalReceipt)
     case failed(BaseItemDto)
+    /// Undo could not put the item back on the server.
+    case undoFailed(BaseItemDto)
 
     var receipt: ContinueWatchingRemovalReceipt? {
         if case .removed(let receipt) = self { return receipt }
@@ -194,6 +196,7 @@ enum ContinueWatchingRemovalNotice: Equatable {
         switch self {
         case .removed: return String(localized: "Removed from Continue Watching")
         case .failed: return String(localized: "Couldn't remove from Continue Watching")
+        case .undoFailed: return String(localized: "Couldn't restore to Continue Watching")
         }
     }
 
@@ -201,6 +204,7 @@ enum ContinueWatchingRemovalNotice: Equatable {
         switch (lhs, rhs) {
         case (.removed(let left), .removed(let right)): return left == right
         case (.failed(let left), .failed(let right)): return left.id == right.id
+        case (.undoFailed(let left), .undoFailed(let right)): return left.id == right.id
         default: return false
         }
     }

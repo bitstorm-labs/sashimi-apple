@@ -87,20 +87,46 @@ final class ChannelsViewModel: ObservableObject {
     /// air, or whose current item has since been deleted, must not stop the rest
     /// of the row from rendering.
     private func loadCards() async {
-        var built: [ChannelCard] = []
-        for channel in channels {
-            let now = try? await client.getChannelNowPlaying(channelId: channel.id)
-            var item: BaseItemDto?
-            var next: BaseItemDto?
-            if let now {
-                item = try? await client.getItem(itemId: now.itemId)
-                if let nextID = now.nextItemId {
-                    next = try? await client.getItem(itemId: nextID)
+        let client = self.client
+        let previous = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // Channels are independent, so ask for them together (up to three
+        // requests each) and keep the server's order.
+        let built = await withTaskGroup(of: (Int, ChannelCard).self) { group in
+            for (index, channel) in channels.enumerated() {
+                group.addTask {
+                    (index, await Self.card(for: channel, using: client, previous: previous[channel.id]))
                 }
             }
-            built.append(ChannelCard(channel: channel, nowPlaying: now, item: item, nextItem: next))
+            var results: [(Int, ChannelCard)] = []
+            for await result in group { results.append(result) }
+            return results.sorted { $0.0 < $1.0 }.map(\.1)
         }
         cards = built
+    }
+
+    /// A request that failed is not "off air": the row keeps what it last
+    /// showed for that channel rather than flipping it to off air on a blip.
+    nonisolated private static func card(
+        for channel: VirtualChannel,
+        using client: JellyfinClient,
+        previous: ChannelCard?
+    ) async -> ChannelCard {
+        let now: ChannelNowPlaying?
+        do {
+            now = try await client.getChannelNowPlaying(channelId: channel.id)
+        } catch {
+            return previous ?? ChannelCard(channel: channel, nowPlaying: nil, item: nil, nextItem: nil)
+        }
+        guard let now else {
+            return ChannelCard(channel: channel, nowPlaying: nil, item: nil, nextItem: nil)
+        }
+        let nextID = now.nextItemId
+        async let item = try? client.getItem(itemId: now.itemId)
+        async let next: BaseItemDto? = {
+            guard let nextID else { return nil }
+            return try? await client.getItem(itemId: nextID)
+        }()
+        return ChannelCard(channel: channel, nowPlaying: now, item: await item, nextItem: await next)
     }
 
     /// Resolve what to play for a channel.

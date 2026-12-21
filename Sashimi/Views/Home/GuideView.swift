@@ -9,6 +9,9 @@ import SwiftUI
 /// is clipped; both are what made the time-proportional grid this replaced
 /// unusable on a remote.
 struct GuideView: View {
+    /// How often the guide redraws "now" and the minutes left; every 15th tick refetches.
+    private static let tickSeconds: UInt64 = 60
+
     var onBackAtRoot: (() -> Void)?
     var focusNamespace: Namespace.ID?
     /// Set when the guide is laid over a playing channel: picking something
@@ -113,7 +116,7 @@ struct GuideView: View {
             // let a once-a-minute tick redraw what is on and the minutes left.
             var ticks = 0
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 60 * NSEC_PER_SEC)
+                try? await Task.sleep(nanoseconds: Self.tickSeconds * NSEC_PER_SEC)
                 guard !Task.isCancelled else { break }
                 minute = Date()
                 ticks += 1

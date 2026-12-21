@@ -11,6 +11,12 @@ enum ActiveServerSearch {
         let failed: Bool
     }
 
+    /// What is sent to the server: the on-screen keyboard's trailing space (or a
+    /// leading one) is not part of the title being looked for.
+    static func term(from typed: String) -> String {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     @MainActor
     static func search(query: String, session: SessionManager = .shared) async -> Outcome {
         guard let server = session.activeServer, server.kind == .plex else {
