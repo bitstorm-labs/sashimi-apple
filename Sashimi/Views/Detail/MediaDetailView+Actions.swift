@@ -1,4 +1,7 @@
+import os
 import SwiftUI
+
+private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "MediaDetailView")
 
 extension MediaDetailView {
     func queueServerMedia(_ source: ServerMediaResult) {
@@ -46,7 +49,8 @@ extension MediaDetailView {
             hasProgress = refreshedItem.progressPercent > 0 && !(refreshedItem.userData?.played ?? false)
             isFavorite = refreshedItem.userData?.isFavorite ?? false
         } catch {
-            // Silently ignore - non-critical refresh
+            // Non-critical: the buttons keep their last state.
+            logger.error("Refreshing item state failed: \(error.localizedDescription, privacy: .public)")
         }
 
         // Watching an episode changes which one is next, and whether the strip
@@ -105,21 +109,29 @@ extension MediaDetailView {
     /// local trailer exists (LocalTrailerCount > 0), matching Roku.
     private func playLocalTrailer() async {
         DetailAmbience.stopForPlayback()
-        if let trailer = try? await SessionManager.shared.currentClient.getLocalTrailers(itemId: item.id).first {
-            selectedEpisode = trailer
-            startFromBeginning = true
-            showingPlayer = true
+        do {
+            if let trailer = try await SessionManager.shared.currentClient.getLocalTrailers(itemId: item.id).first {
+                selectedEpisode = trailer
+                startFromBeginning = true
+                showingPlayer = true
+            }
+        } catch {
+            ToastManager.shared.show(String(localized: "Couldn't play the trailer"))
         }
     }
 
     /// Shuffle: play a random episode of this series.
     private func shuffleEpisode() async {
         let seriesId = isSeries ? item.id : (item.seriesId ?? item.id)
-        if let ep = try? await SessionManager.shared.currentClient.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
-            selectedEpisode = ep
-            startFromBeginning = false
-            DetailAmbience.stopForPlayback()
-            showingPlayer = true
+        do {
+            if let ep = try await SessionManager.shared.currentClient.getRandomItem(parentId: seriesId, itemTypes: [.episode]) {
+                selectedEpisode = ep
+                startFromBeginning = false
+                DetailAmbience.stopForPlayback()
+                showingPlayer = true
+            }
+        } catch {
+            ToastManager.shared.show(String(localized: "Couldn't shuffle. Try again."))
         }
     }
 

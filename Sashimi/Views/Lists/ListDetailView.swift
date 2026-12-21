@@ -214,7 +214,11 @@ struct ListDetailView: View {
     private func shuffle() async {
         guard let pick = model.contents.items.randomElement() else { return }
         if pick.type == .series {
-            playing = try? await JellyfinClient.shared.getRandomItem(parentId: pick.id, itemTypes: [.episode])
+            do {
+                playing = try await JellyfinClient.shared.getRandomItem(parentId: pick.id, itemTypes: [.episode])
+            } catch {
+                ToastManager.shared.show(String(localized: "Couldn't shuffle. Try again."))
+            }
         } else {
             playing = pick
         }

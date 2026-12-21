@@ -438,12 +438,24 @@ struct MarqueeText: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
                 .background(GeometryReader { textGeo in
-                    Color.clear.onAppear {
-                        textWidth = textGeo.size.width
-                        containerWidth = geo.size.width
-                    }
+                    // Re-measured when the width changes, not just on appear:
+                    // a reused view given new text kept the old width.
+                    Color.clear
+                        .onAppear {
+                            textWidth = textGeo.size.width
+                            containerWidth = geo.size.width
+                        }
+                        .onChange(of: textGeo.size.width) { _, width in
+                            textWidth = width
+                            containerWidth = geo.size.width
+                        }
+                        .onChange(of: geo.size.width) { _, width in containerWidth = width }
                 })
                 .offset(x: shouldScroll ? offset : baseOffset(for: geo.size.width))
+                .onChange(of: text) { _, _ in
+                    animationTask?.cancel()
+                    offset = 0
+                }
                 .onChange(of: isScrolling) { _, scrolling in
                     // Skip animation if Reduce Motion is enabled
                     guard !reduceMotion else { return }

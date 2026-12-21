@@ -215,7 +215,13 @@ struct WatchlistSearchView: View {
                 ForEach(hits) { hit in
                     WatchlistSearchRow(hit: hit, isAdded: model.isAdded(hit), isAdding: model.isAdding(hit)) {
                         if let itemId = hit.itemId {
-                            Task { openItem = try? await JellyfinClient.shared.getItem(itemId: itemId) }
+                            Task {
+                                do {
+                                    openItem = try await JellyfinClient.shared.getItem(itemId: itemId)
+                                } catch {
+                                    ToastManager.shared.show(String(localized: "Couldn't open item"))
+                                }
+                            }
                         } else {
                             openSeed = hit.titleSeed
                         }
