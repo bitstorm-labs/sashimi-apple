@@ -95,6 +95,75 @@ final class DestructiveConfirmationPresenterTests: XCTestCase {
         XCTAssertEqual(alert.title, "Delete?")
         XCTAssertTrue(flag.value)
     }
+
+    /// The alert can be asked for before the dialog it follows has started to
+    /// leave. UIKit refuses that presentation and only logs it, so the flag
+    /// used to stay true with nothing on screen, and no later confirmation
+    /// could open either. It now retries for a few main-queue turns and then
+    /// gives the binding back.
+    func testAPresentationRefusedByADialogStillUpHandsTheFlagBack() async throws {
+        let setup = try await hostWithDialog()
+        let host = setup.host, dialog = setup.dialog
+        defer { setup.window.isHidden = true }
+        let coordinator = DestructiveConfirmationPresenter.Coordinator()
+        let alert = DestructiveConfirmationAlert.make(
+            title: "Delete?", message: "", confirmTitle: "Delete", onConfirm: {}, onCancel: {}
+        )
+        coordinator.alert = alert
+        var handedBack = false
+
+        DestructiveConfirmationPresenter.present(alert, on: host, coordinator: coordinator, retries: 2) {
+            handedBack = true
+        }
+        try await waitUntil { handedBack }
+
+        XCTAssertTrue(handedBack, "the flag stayed true with no alert on screen")
+        XCTAssertNil(coordinator.alert)
+        XCTAssertTrue(host.presentedViewController === dialog)
+    }
+
+    /// The same, when the dialog starts leaving within the retries: the
+    /// alert opens after it.
+    func testAPresentationRefusedByADialogStillUpOpensOnceItLeaves() async throws {
+        let setup = try await hostWithDialog()
+        let host = setup.host, dialog = setup.dialog
+        defer { setup.window.isHidden = true }
+        let coordinator = DestructiveConfirmationPresenter.Coordinator()
+        let alert = DestructiveConfirmationAlert.make(
+            title: "Delete?", message: "", confirmTitle: "Delete", onConfirm: {}, onCancel: {}
+        )
+        coordinator.alert = alert
+        var handedBack = false
+
+        DestructiveConfirmationPresenter.present(alert, on: host, coordinator: coordinator, retries: 3) {
+            handedBack = true
+        }
+        host.dismiss(animated: true)
+        try await waitUntil { host.presentedViewController === alert }
+
+        XCTAssertTrue(host.presentedViewController === alert)
+        XCTAssertFalse(dialog.isBeingDismissed)
+        XCTAssertFalse(handedBack)
+    }
+
+    private struct DialogHost {
+        let window: UIWindow
+        let host: UIViewController
+        let dialog: UIAlertController
+    }
+
+    private func hostWithDialog() async throws -> DialogHost {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await waitUntil { host.viewIfLoaded?.window != nil }
+        let dialog = UIAlertController(title: "Request", message: nil, preferredStyle: .alert)
+        dialog.addAction(UIAlertAction(title: "Close", style: .cancel))
+        await withCheckedContinuation { done in host.present(dialog, animated: false) { done.resume() } }
+        return DialogHost(window: window, host: host, dialog: dialog)
+    }
 }
 
 private final class ObservedFlag: ObservableObject {
