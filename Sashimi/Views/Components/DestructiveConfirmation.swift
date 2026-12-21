@@ -61,7 +61,9 @@ struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
             // Deferred a turn: the anchor may not be in a window yet during
             // the update that flips the binding.
             DispatchQueue.main.async {
-                Self.present(alert, on: anchor, coordinator: coordinator, retries: 1) { isPresented = false }
+                Self.present(alert, on: anchor, coordinator: coordinator, retries: Self.presentRetries) {
+                    isPresented = false
+                }
             }
         } else if !isPresented, let alert = coordinator.alert {
             coordinator.alert = nil
@@ -69,11 +71,19 @@ struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
         }
     }
 
+    /// Main-queue turns the presenter waits for a window, or for a dialog
+    /// still on screen to start leaving, before it gives the binding back.
+    static let presentRetries = 3
+
     /// Shows the alert, or gives the binding back when it can't be shown:
     /// otherwise the flag stays true and the sheet never opens again. With
     /// `retries` left, a missing window gets another main-queue turn first, so
-    /// a slow first layout does not make the action do nothing. An alert that
-    /// was replaced meanwhile is dropped quietly: its successor owns the flag.
+    /// a slow first layout does not make the action do nothing. So does a
+    /// presentation UIKit refuses (another controller is up and not leaving,
+    /// such as the dialog this alert follows before its dismissal starts).
+    /// One being dismissed is fine: UIKit shows the alert once it has gone.
+    /// An alert that was replaced meanwhile is dropped quietly: its successor
+    /// owns the flag.
     static func present(
         _ alert: UIAlertController,
         on anchor: UIViewController,
@@ -81,10 +91,25 @@ struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
         retries: Int = 0,
         handBack: @escaping () -> Void
     ) {
-        guard coordinator.alert === alert else { return }
-        if anchor.viewIfLoaded?.window != nil {
+        guard coordinator.alert === alert, alert.presentingViewController == nil else { return }
+        if anchor.viewIfLoaded?.window != nil, !presentationInTheWay(of: anchor) {
             anchor.present(alert, animated: true)
-        } else if retries > 0 {
+            // Refused after all (UIKit only logs it): treat it like no window.
+            guard alert.presentingViewController == nil, !dismissalInFlight(over: anchor) else { return }
+            retryOrHandBack(alert, on: anchor, coordinator: coordinator, retries: retries, handBack: handBack)
+        } else {
+            retryOrHandBack(alert, on: anchor, coordinator: coordinator, retries: retries, handBack: handBack)
+        }
+    }
+
+    private static func retryOrHandBack(
+        _ alert: UIAlertController,
+        on anchor: UIViewController,
+        coordinator: Coordinator,
+        retries: Int,
+        handBack: @escaping () -> Void
+    ) {
+        if retries > 0 {
             DispatchQueue.main.async {
                 present(alert, on: anchor, coordinator: coordinator, retries: retries - 1, handBack: handBack)
             }
@@ -92,6 +117,23 @@ struct DestructiveConfirmationPresenter: UIViewControllerRepresentable {
             coordinator.alert = nil
             handBack()
         }
+    }
+
+    /// The root of `anchor`'s presentation context, which UIKit presents from.
+    private static func presentationContext(of anchor: UIViewController) -> UIViewController {
+        var context = anchor
+        while let parent = context.parent { context = parent }
+        return context
+    }
+
+    /// Another controller is up and not on its way out: UIKit would refuse.
+    private static func presentationInTheWay(of anchor: UIViewController) -> Bool {
+        guard let presented = presentationContext(of: anchor).presentedViewController else { return false }
+        return !presented.isBeingDismissed
+    }
+
+    private static func dismissalInFlight(over anchor: UIViewController) -> Bool {
+        presentationContext(of: anchor).presentedViewController?.isBeingDismissed ?? false
     }
 
     static func dismantleUIViewController(_ anchor: UIViewController, coordinator: Coordinator) {
