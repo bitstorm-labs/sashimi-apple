@@ -85,7 +85,7 @@ struct MobileHomeView: View {
             // answers 404 and yields an empty row, so this must never gate the
             // rest of Home on it.
             await channelsViewModel.load()
-            await keepChannelsCurrent()
+            await channelsViewModel.keepCurrent()
         }
         .fullScreenCover(item: $tunedChannel) { tuned in
             MobilePlayerView(item: tuned.item, channelContext: tuned.context)
@@ -288,37 +288,11 @@ struct MobileHomeView: View {
         .frame(maxWidth: .infinity, minHeight: 300)
     }
 
-    /// Resolve what the channel is airing and open the player on it.
-    ///
-    /// Resolved at the moment of tapping rather than from the card: the row may
-    /// have been on screen for a while, and a channel moves on whether or not
-    /// anyone is looking at it.
     private func tuneToChannel(_ card: ChannelCard) {
         Task {
-            guard let tuned = await channelsViewModel.tuneIn(to: card.channel) else {
-                // Went off air between rendering and tapping. Refresh so the row
-                // tells the truth rather than appearing to do nothing.
-                await channelsViewModel.load()
-                return
+            if let tuned = await channelsViewModel.tunedChannel(for: card) {
+                tunedChannel = tuned
             }
-            guard let item = try? await JellyfinClient.shared.getItem(itemId: tuned.itemID) else { return }
-            tunedChannel = TunedChannel(item: item, context: tuned.context)
-        }
-    }
-
-    /// Keep the FinTV row honest while Home is on screen.
-    ///
-    /// Wake when the soonest programme actually ends rather than on a fixed
-    /// tick — a poll shows a finished programme for up to its whole interval,
-    /// and that is exactly the moment someone is looking at it. Five minutes is
-    /// only a ceiling, for when nothing ends soon and because the schedule can
-    /// be rebuilt underneath us when the library changes.
-    private func keepChannelsCurrent() async {
-        while !Task.isCancelled {
-            let wait = ChannelRefreshSchedule.wait(untilSoonestOf: channelsViewModel.cards.compactMap(\.endsAt))
-            try? await Task.sleep(nanoseconds: UInt64(wait * Double(NSEC_PER_SEC)))
-            guard !Task.isCancelled else { break }
-            await channelsViewModel.load()
         }
     }
 }

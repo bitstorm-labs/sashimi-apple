@@ -147,4 +147,35 @@ final class ChannelsViewModel: ObservableObject {
             return nil
         }
     }
+
+    /// Resolve what a tapped card is airing and fetch it, ready to present.
+    ///
+    /// Resolved at the moment of tapping rather than from the card: the row may
+    /// have been on screen for a while, and a channel moves on whether or not
+    /// anyone is looking at it. A channel that went off air in between reloads
+    /// the row, so it tells the truth rather than appearing to do nothing.
+    func tunedChannel(for card: ChannelCard) async -> TunedChannel? {
+        guard let tuned = await tuneIn(to: card.channel) else {
+            await load()
+            return nil
+        }
+        guard let item = try? await client.getItem(itemId: tuned.itemID) else { return nil }
+        return TunedChannel(item: item, context: tuned.context)
+    }
+
+    /// Keep the row honest while Home is on screen until the task is cancelled.
+    ///
+    /// Wake when the soonest programme actually ends rather than on a fixed
+    /// tick — a poll shows a finished programme for up to its whole interval,
+    /// and that is exactly the moment someone is looking at it. Five minutes is
+    /// only a ceiling, for when nothing ends soon and because the schedule can
+    /// be rebuilt underneath us when the library changes.
+    func keepCurrent() async {
+        while !Task.isCancelled {
+            let wait = ChannelRefreshSchedule.wait(untilSoonestOf: cards.compactMap(\.endsAt))
+            try? await Task.sleep(nanoseconds: UInt64(wait * Double(NSEC_PER_SEC)))
+            guard !Task.isCancelled else { break }
+            await load()
+        }
+    }
 }

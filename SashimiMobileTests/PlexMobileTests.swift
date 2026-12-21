@@ -371,8 +371,6 @@ final class MobileSeamAuditTests: XCTestCase {
         "AppIntents/SashimiIntentMediaDestinationView.swift:getItem": "inside a Jellyfin server scope",
         "Views/Auth/MobileAuthView.swift:configure": "Jellyfin sign-in",
         "Views/Auth/MobileAuthView.swift:default": "Jellyfin sign-in (Connect's address check)",
-        "Views/Home/MobileHomeView.swift:getItem": "SashimiTV (capabilities.channels)",
-        "Views/Phone/PhoneHomeView.swift:getItem": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileChannelsRow.swift:syncImageURL": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileGuideView.swift:getItem": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileReminderBanner.swift:getItem": "SashimiTV (capabilities.channels)",
