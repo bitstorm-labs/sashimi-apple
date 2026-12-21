@@ -40,6 +40,12 @@ updates:
     groups:
       swift-minor-patch:
         update-types: [minor, patch]
+    # Nuke 14 needs Swift tools 6.4 (Xcode 27); tvOS still builds and ships on
+    # Xcode 26.3 (see deploy.yml / ci.yml). Hold the major until tvOS moves to
+    # Xcode 27, then delete this block. Tracked in the issue linked from #918.
+    ignore:
+      - dependency-name: "github.com/kean/nuke"
+        update-types: ["version-update:semver-major"]
 
   # fastlane (Gemfile / Gemfile.lock)
   - package-ecosystem: bundler
