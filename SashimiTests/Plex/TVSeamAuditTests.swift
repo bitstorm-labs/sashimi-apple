@@ -12,11 +12,8 @@ final class TVSeamAuditTests: XCTestCase {
     static let allowlist: [String: String] = [
         // Jellyfin-only features, hidden on Plex (Task 17 capability gates).
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:deleteItem": "capabilities.deleteItem",
-        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:markFavorite": "capabilities.favorites",
-        "Sashimi/Views/Detail/MediaDetailView+Actions.swift:removeFavorite": "capabilities.favorites",
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Sashimi/Views/Components/MediaRow.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Sashimi/Views/Detail/PersonDetailView.swift:personImageURL": "capabilities.personFilmography",
         "Sashimi/Views/Home/HomeView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/GuideView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/ChannelCardView.swift:syncImageURL": "capabilities.channels",
@@ -148,6 +145,21 @@ final class TVSeamAuditTests: XCTestCase {
         let allowed = Set(Self.allowlist.keys)
         XCTAssertEqual(found.subtracting(allowed).sorted(), [], "new direct uses: move them or allowlist them with a gate")
         XCTAssertEqual(allowed.subtracting(found).sorted(), [], "stale allowlist entries")
+    }
+
+    /// A title page may belong to a saved server other than the active one
+    /// (a Siri or Spotlight route while Plex is active), so its calls go
+    /// through `screenClient(forServerID:)`, never the active client directly.
+    func testTitlePageCallsGoThroughTheScreenClient() throws {
+        let folder = Self.repoRoot.appendingPathComponent("Sashimi/Views/Detail")
+        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasSuffix(".swift") }
+        XCTAssertFalse(files.isEmpty, "found no title-page files to scan")
+        for file in files {
+            let text = try String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)
+                .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                .joined(separator: "\n")
+            XCTAssertFalse(text.contains("currentClient"), "Views/Detail/\(file) calls the active client, not the page's server")
+        }
     }
 
     /// LibraryView keeps asking a show library for series: Plex's Watched
