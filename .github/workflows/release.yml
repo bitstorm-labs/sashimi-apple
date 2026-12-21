@@ -244,11 +244,20 @@ jobs:
           # Real release: push + PR with RELEASE_TOKEN so CI runs on the PR.
           export GH_TOKEN="$RELEASE_TOKEN"
           branch="release/v$VERSION"
-          push_with_token "HEAD:refs/heads/$branch"
-          url=$(gh pr create --base main --head "$branch" \
-            --title "chore: $VERSION" \
-            --body "Version bump for the $VERSION release, opened by the Release workflow ($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID). Merges itself when the required checks pass.")
-          echo "Bump PR: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          # A run that timed out waiting for its bump PR (a busy merge queue) leaves
+          # the PR open on this branch; every later run then failed to push it
+          # (non-fast-forward) and no release went out until someone stepped in
+          # (2026-12-20/21: 1.6.121). Reuse that PR: re-queue it and wait.
+          url=$(gh pr list --head "$branch" --base main --state open --json url --jq '.[0].url // ""')
+          if [ -n "$url" ]; then
+            echo "Reusing the open bump PR: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            push_with_token "HEAD:refs/heads/$branch"
+            url=$(gh pr create --base main --head "$branch" \
+              --title "chore: $VERSION" \
+              --body "Version bump for the $VERSION release, opened by the Release workflow ($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID). Merges itself when the required checks pass.")
+            echo "Bump PR: $url" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           # Queues the PR (merge queue) / enables auto-merge; merges on green.
           gh pr merge "$url" --auto --squash
 
