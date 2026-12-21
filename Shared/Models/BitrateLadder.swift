@@ -9,6 +9,9 @@ enum BitrateLadder {
         let bitrate: Int
         /// "4K", "1080p" ...; nil for Auto.
         let tier: String?
+        /// The label's resolution as a pixel-width cap: nil for Auto and for
+        /// every 4K option (20 Mbps and above never scale the picture down).
+        let maxWidth: Int?
         /// "80 Mbps", "720 kbps"; nil for Auto.
         let rate: String?
 
@@ -26,17 +29,24 @@ enum BitrateLadder {
     }
 
     static let options: [Option] = [
-        Option(bitrate: 0, tier: nil, rate: nil),
-        Option(bitrate: 120_000_000, tier: "4K", rate: "120 Mbps"),
-        Option(bitrate: 80_000_000, tier: "4K", rate: "80 Mbps"),
-        Option(bitrate: 40_000_000, tier: "1080p", rate: "40 Mbps"),
-        Option(bitrate: 20_000_000, tier: "1080p", rate: "20 Mbps"),
-        Option(bitrate: 8_000_000, tier: "720p", rate: "8 Mbps"),
-        Option(bitrate: 4_000_000, tier: "480p", rate: "4 Mbps"),
-        Option(bitrate: 2_000_000, tier: "720p", rate: "2 Mbps"),
-        Option(bitrate: 1_000_000, tier: "480p", rate: "1 Mbps"),
-        Option(bitrate: 720_000, tier: "360p", rate: "720 kbps"),
+        Option(bitrate: 0, tier: nil, maxWidth: nil, rate: nil),
+        Option(bitrate: 120_000_000, tier: "4K", maxWidth: nil, rate: "120 Mbps"),
+        Option(bitrate: 80_000_000, tier: "4K", maxWidth: nil, rate: "80 Mbps"),
+        Option(bitrate: 40_000_000, tier: "4K", maxWidth: nil, rate: "40 Mbps"),
+        Option(bitrate: 20_000_000, tier: "4K", maxWidth: nil, rate: "20 Mbps"),
+        Option(bitrate: 8_000_000, tier: "1080p", maxWidth: 1920, rate: "8 Mbps"),
+        Option(bitrate: 4_000_000, tier: "720p", maxWidth: 1280, rate: "4 Mbps"),
+        Option(bitrate: 2_000_000, tier: "720p", maxWidth: 1280, rate: "2 Mbps"),
+        Option(bitrate: 1_000_000, tier: "480p", maxWidth: 854, rate: "1 Mbps"),
+        Option(bitrate: 720_000, tier: "360p", maxWidth: 640, rate: "720 kbps"),
     ]
+
+    /// The width cap that goes with a Maximum Bitrate setting: the label's
+    /// resolution, from the option the value maps to. Nil for Auto and 4K.
+    static func maxWidth(forBitrate bitrate: Int) -> Int? {
+        let target = mapped(bitrate)
+        return options.first { $0.bitrate == target }?.maxWidth
+    }
 
     static let floorBitrate = 720_000
 

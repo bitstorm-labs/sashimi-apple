@@ -10,27 +10,30 @@ final class LowBandwidthPlaybackTests: XCTestCase {
     func testLowBandwidthTiersExist() {
         XCTAssertEqual(QualityOption.quality720pLow.maxBitrate, 2_000_000)
         XCTAssertEqual(QualityOption.quality720pLow.maxWidth, 1280)
-        XCTAssertEqual(QualityOption.quality480pLow.maxBitrate, 1_000_000)
-        XCTAssertEqual(QualityOption.quality480pLow.maxWidth, 854)
+        XCTAssertEqual(QualityOption.quality480p.maxBitrate, 1_000_000)
+        XCTAssertEqual(QualityOption.quality480p.maxWidth, 854)
         XCTAssertEqual(QualityOption.quality360p.maxBitrate, 720_000)
         XCTAssertEqual(QualityOption.quality360p.maxWidth, 640)
     }
 
     func testMenuSectionsKeepTheOriginalTiersFirst() {
-        XCTAssertEqual(QualityOption.standardTiers, [.auto, .quality1080p, .quality720p, .quality480p])
-        XCTAssertEqual(QualityOption.lowBandwidthTiers, [.quality720pLow, .quality480pLow, .quality360p])
+        XCTAssertEqual(QualityOption.standardTiers, [
+            .auto, .quality4K120, .quality4K80, .quality4K40, .quality4K20, .quality1080p, .quality720p
+        ])
+        XCTAssertEqual(QualityOption.lowBandwidthTiers, [.quality720pLow, .quality480p, .quality360p])
     }
 
     func testMenuTitlesDistinguishTiersSharingAResolution() {
         XCTAssertEqual(QualityOption.auto.menuTitle, "Auto")
-        XCTAssertEqual(QualityOption.quality720p.menuTitle, "720p · 8 Mbps")
+        XCTAssertEqual(QualityOption.quality720p.menuTitle, "720p · 4 Mbps")
         XCTAssertEqual(QualityOption.quality720pLow.menuTitle, "720p · 2 Mbps")
         XCTAssertEqual(QualityOption.quality360p.menuTitle, "360p · 720 kbps")
         XCTAssertEqual(Set(QualityOption.allCases.map(\.menuTitle)).count, QualityOption.allCases.count)
     }
 
-    func testOriginalRawValuesAreStable() {
-        XCTAssertEqual(QualityOption.allCases.prefix(4).map(\.rawValue), ["auto", "1080", "720", "480"])
+    func testRawValuesAreStable() {
+        XCTAssertEqual(QualityOption.allCases.map(\.rawValue),
+                       ["auto", "4k-120m", "4k-80m", "4k-40m", "4k-20m", "1080", "720", "720-2m", "480-1m", "360", "original"])
     }
 
     func testBitrateLabel() {
@@ -42,16 +45,18 @@ final class LowBandwidthPlaybackTests: XCTestCase {
     // MARK: - Step-down
 
     func testStepDownHalvesToTheNextTierWithItsWidth() {
-        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 20_000_000), .quality720p)
-        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 8_000_000), .quality480p)
+        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 120_000_000), .quality4K40)
+        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 40_000_000), .quality4K20)
+        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 20_000_000), .quality1080p)
+        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 8_000_000), .quality720p)
         XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 4_000_000), .quality720pLow)
-        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 2_000_000), .quality480pLow)
+        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 2_000_000), .quality480p)
         XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 1_000_000), .quality360p)
     }
 
     func testLiveAutoStreamStepsToA4MbpsTier() {
         // The observed 9.5 Mbps Auto stream.
-        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 9_500_000), .quality480p)
+        XCTAssertEqual(QualityOption.steppedDown(fromBitrate: 9_500_000), .quality720p)
     }
 
     func testStepDownStopsAtTheFloor() {
@@ -80,7 +85,7 @@ final class LowBandwidthPlaybackTests: XCTestCase {
         let throughput = Plan.Throughput(observedBitrate: 6_000_000, indicatedBitrate: 9_500_000)
         XCTAssertEqual(
             Plan.decide(isStall: true, rebuildAttempts: 0, currentBitrate: 9_500_000, throughput: throughput),
-            .stepDown(to: .quality480p)
+            .stepDown(to: .quality720p)
         )
     }
 
@@ -149,7 +154,7 @@ final class LowBandwidthPlaybackTests: XCTestCase {
             requests.append((bitrate, width, copy))
         })
         viewModel.currentItem = item
-        viewModel.selectedQuality = .quality480p
+        viewModel.selectedQuality = .quality720p
 
         let stall = PlayerViewModel.stallRecoveryReason
         for _ in 0..<3 {
@@ -159,9 +164,9 @@ final class LowBandwidthPlaybackTests: XCTestCase {
         // First: the seek-freeze rebuild at the same quality. Then down a tier
         // each time, with the tier's width, never the same bitrate again.
         XCTAssertEqual(requests.map(\.bitrate), [4_000_000, 2_000_000, 1_000_000])
-        XCTAssertEqual(requests.map(\.width), [854, 1280, 854])
+        XCTAssertEqual(requests.map(\.width), [1280, 1280, 854])
         XCTAssertEqual(requests.map(\.copy), [true, false, false])
-        XCTAssertEqual(viewModel.selectedQuality, .quality480pLow)
+        XCTAssertEqual(viewModel.selectedQuality, .quality480p)
         XCTAssertEqual(viewModel.qualityStatusLabel, "480p · 1 Mbps")
         XCTAssertNotNil(viewModel.playbackNotice)
         viewModel.clearPlaybackNotice()

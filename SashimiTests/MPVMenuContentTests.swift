@@ -24,11 +24,13 @@ final class MPVMenuContentTests: XCTestCase {
 
     func testQualityRowsOnMPVStartWithOriginalAndKeepTodaysTiers() {
         XCTAssertEqual(MPVMenuContent.rows(for: .quality, viewModel: vm, viewModes: store).map(\.id),
-                       ["original", "auto", "1080", "720", "480", "720-2m", "480-1m", "360"])
+                       ["original", "auto", "4k-120m", "4k-80m", "4k-40m", "4k-20m", "1080", "720", "720-2m", "480-1m", "360"])
     }
 
     func testAppleMenuTiersAreUnchanged() {
-        XCTAssertEqual(QualityOption.standardTiers, [.auto, .quality1080p, .quality720p, .quality480p])
+        XCTAssertEqual(QualityOption.standardTiers, [
+            .auto, .quality4K120, .quality4K80, .quality4K40, .quality4K20, .quality1080p, .quality720p
+        ])
         XCTAssertFalse(QualityOption.lowBandwidthTiers.contains(.original))
     }
 
@@ -36,7 +38,9 @@ final class MPVMenuContentTests: XCTestCase {
         XCTAssertNil(QualityOption.original.maxBitrate)
         XCTAssertNil(QualityOption.original.maxWidth)
         XCTAssertEqual(QualityOption.original.menuTitle, "Original")
-        XCTAssertEqual(QualityOption.mpvTiers, [.original, .auto, .quality1080p, .quality720p, .quality480p])
+        XCTAssertEqual(QualityOption.mpvTiers, [
+            .original, .auto, .quality4K120, .quality4K80, .quality4K40, .quality4K20, .quality1080p, .quality720p
+        ])
         // Never a step-down target: it is no cap at all.
         XCTAssertNotEqual(QualityOption.steppedDown(fromBitrate: 100_000_000), .original)
     }
