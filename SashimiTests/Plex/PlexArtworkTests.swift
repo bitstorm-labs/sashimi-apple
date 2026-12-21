@@ -10,6 +10,7 @@ final class PlexArtworkTests: XCTestCase {
     private var savedServers: Any?
     private var savedServerURL: Any?
     private var savedActiveID: Any?
+    private var savedUserID: Any?
     private var savedLegacyToken: String?
     private var keychainToClean: [String] = []
 
@@ -18,6 +19,7 @@ final class PlexArtworkTests: XCTestCase {
         savedServers = UserDefaults.standard.object(forKey: "servers")
         savedServerURL = UserDefaults.standard.object(forKey: "serverURL")
         savedActiveID = UserDefaults.standard.object(forKey: "activeServerId")
+        savedUserID = UserDefaults.standard.object(forKey: "userId")
         savedLegacyToken = KeychainHelper.get(forKey: "accessToken")
     }
 
@@ -27,7 +29,7 @@ final class PlexArtworkTests: XCTestCase {
         } else {
             UserDefaults.standard.removeObject(forKey: "servers")
         }
-        for (key, value) in [("serverURL", savedServerURL), ("activeServerId", savedActiveID)] {
+        for (key, value) in [("serverURL", savedServerURL), ("activeServerId", savedActiveID), ("userId", savedUserID)] {
             if let value {
                 UserDefaults.standard.set(value, forKey: key)
             } else {
@@ -150,15 +152,14 @@ final class PlexArtworkTests: XCTestCase {
         return (request?.value(forHTTPHeaderField: "X-Plex-Token"), request?.jellyfinImageToken)
     }
 
-    /// The legacy `serverURL` mirror at `url`, and an active Jellyfin server
-    /// whose token is what that origin is sent. The server is saved at another
-    /// origin so these requests reach the mirror fallback, not a saved match.
+    /// The legacy `serverURL` / `userId` mirror describing a saved Jellyfin
+    /// server at `url` with `token`, the way activating it writes them.
     private func setLegacy(url: String, token: String) throws {
-        let active = ServerConfig(id: "jf-active", name: "jf", url: try XCTUnwrap(URL(string: "https://active.example")),
-                                  username: "u", userId: "u")
-        try save([active], tokens: [active.id: token])
-        UserDefaults.standard.set(active.id, forKey: "activeServerId")
+        let mirrored = ServerConfig(id: "jf-mirrored", name: "jf", url: try XCTUnwrap(URL(string: url)),
+                                    username: "u", userId: "mirrored-user")
+        try save([mirrored], tokens: [mirrored.id: token])
         UserDefaults.standard.set(url, forKey: "serverURL")
+        UserDefaults.standard.set(mirrored.userId, forKey: "userId")
     }
 
     func testPipelineSendsPlexTokenForPlexServer() throws {
@@ -189,6 +190,24 @@ final class PlexArtworkTests: XCTestCase {
         XCTAssertNil(try headers("https://elsewhere.example/img.jpg").emby)
         XCTAssertNil(try headers("https://abc.1-2-3-4.plex.direct:32400/photo").emby)
         XCTAssertNil(try headers("https://jf.example:9999/x").emby, "different port is a different origin")
+        XCTAssertEqual(try headers("https://jf.example:8920/elsewhere/x").emby, "legacy-tok",
+                       "the mirror's origin outside the saved path still gets the mirrored server's token")
+    }
+
+    /// An intent on the default server writes the mirror for it while the
+    /// app's last active server stays saved as active: the mirror's origin
+    /// gets the mirrored server's token, never the active one's.
+    func testTheMirrorsOriginGetsTheMirroredServersTokenNotTheActiveOnes() throws {
+        let mirrored = ServerConfig(id: "jf-default", name: "jf", url: try XCTUnwrap(URL(string: "https://jf.example:8920/base")),
+                                    username: "u", userId: "default-user")
+        let active = ServerConfig(id: "jf-last", name: "jf", url: try XCTUnwrap(URL(string: "https://other.example")),
+                                  username: "u", userId: "last-user")
+        try save([mirrored, active], tokens: [mirrored.id: "default-tok", active.id: "last-tok"])
+        UserDefaults.standard.set(active.id, forKey: "activeServerId")
+        UserDefaults.standard.set("https://jf.example:8920/base", forKey: "serverURL")
+        UserDefaults.standard.set(mirrored.userId, forKey: "userId")
+
+        XCTAssertEqual(try headers("https://jf.example:8920/elsewhere/x").emby, "default-tok")
     }
 
     func testJellyfinSavedServerStillGetsEmbyToken() throws {
@@ -248,7 +267,11 @@ final class PlexArtworkTests: XCTestCase {
     }
 
     func testLegacyServerURLOnPlexHostNeverGetsLegacyCredential() throws {
-        try setLegacy(url: "https://abc.192-0-2-5.plex.direct:32400", token: "legacy-tok")
+        let jellyfin = ServerConfig(id: "jf-elsewhere", name: "jf", url: try XCTUnwrap(URL(string: "https://jf.example")),
+                                    username: "u", userId: "u")
+        try save([jellyfin], tokens: [jellyfin.id: "legacy-tok"])
+        UserDefaults.standard.set(jellyfin.id, forKey: "activeServerId")
+        UserDefaults.standard.set("https://abc.192-0-2-5.plex.direct:32400", forKey: "serverURL")
         let result = try headers("https://abc.192-0-2-5.plex.direct:32400/photo/:/transcode")
         XCTAssertNil(result.emby)
         XCTAssertNil(result.plex)

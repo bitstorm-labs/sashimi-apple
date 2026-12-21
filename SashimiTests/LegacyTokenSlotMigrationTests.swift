@@ -193,4 +193,21 @@ final class LegacyTokenSlotMigrationTests: XCTestCase {
 
         XCTAssertNil(UserDefaults.standard.string(forKey: "accessToken"))
     }
+
+    // MARK: - Sign-out
+
+    /// Signing out deletes a slot an old build left behind; with the
+    /// serverURL/userId mirror still written it would otherwise let the pre
+    /// multi-server migration sign the user back in at the next launch.
+    func testSigningOutDeletesALeftoverSlot() async {
+        let saved = server("slot-signout")
+        _ = KeychainHelper.save("scoped-token", forKey: "accessToken.\(saved.id)")
+        let manager = manager([saved], active: saved.id)
+        fillSlot("leftover-token", owner: saved.id)
+
+        manager.logout(reason: .userInitiated)
+        await manager.pendingTeardown?.value
+
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken"))
+    }
 }
