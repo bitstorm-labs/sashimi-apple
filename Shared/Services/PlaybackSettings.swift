@@ -5,6 +5,12 @@ import UIKit
 class PlaybackSettings: ObservableObject {
     static let shared = PlaybackSettings()
 
+    /// A saved cap off the shared list (3 Mbps, ...) is mapped to the nearest
+    /// option not higher, once, before anything reads it.
+    init() {
+        BitrateLadder.migrateStored()
+    }
+
     // 0 = Auto (no cap). Must stay the default: before this setting was wired
     // into playback it was cosmetic, so a nonzero default would silently cap
     // users who never opened Video Quality settings.

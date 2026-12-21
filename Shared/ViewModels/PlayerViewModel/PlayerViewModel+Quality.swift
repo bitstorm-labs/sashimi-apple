@@ -512,6 +512,16 @@ extension PlayerViewModel {
         selectedQuality = .auto
     }
 
+    /// The width cap a request carries. An explicit width wins; a request
+    /// under an explicit bitrate or a session tier carries that tier's width;
+    /// otherwise (Auto) the Settings cap's label is the cap, so "1080p - 8 Mbps"
+    /// in Settings really means 1920 wide. 4K options and Auto carry none.
+    func requestWidth(maxBitrate: Int?, maxWidth: Int?) -> Int? {
+        if let maxWidth { return maxWidth }
+        if maxBitrate != nil || selectedQuality != .auto { return selectedQuality.maxWidth }
+        return BitrateLadder.maxWidth(forBitrate: playbackSettings.maxBitrate)
+    }
+
     /// The bitrate cap a request carries, and whether it plays Original
     /// (no cap at all). Otherwise: the explicit override, the session tier,
     /// then the Settings cap.

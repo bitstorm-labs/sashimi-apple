@@ -10,26 +10,28 @@ final class PlayerViewModelTests: XCTestCase {
         XCTAssertEqual(QualityOption.quality1080p.displayName, "1080p")
         XCTAssertEqual(QualityOption.quality720p.displayName, "720p")
         XCTAssertEqual(QualityOption.quality480p.displayName, "480p")
+        XCTAssertEqual(QualityOption.quality4K20.displayName, "4K")
     }
 
     func testQualityOptionBitrates() {
         XCTAssertNil(QualityOption.auto.maxBitrate, "Auto should have no bitrate limit")
-        XCTAssertEqual(QualityOption.quality1080p.maxBitrate, 20_000_000)
-        XCTAssertEqual(QualityOption.quality720p.maxBitrate, 8_000_000)
-        XCTAssertEqual(QualityOption.quality480p.maxBitrate, 4_000_000)
+        XCTAssertEqual(QualityOption.quality4K20.maxBitrate, 20_000_000)
+        XCTAssertEqual(QualityOption.quality1080p.maxBitrate, 8_000_000)
+        XCTAssertEqual(QualityOption.quality720p.maxBitrate, 4_000_000)
+        XCTAssertEqual(QualityOption.quality480p.maxBitrate, 1_000_000)
     }
 
     func testQualityOptionIds() {
         XCTAssertEqual(QualityOption.auto.id, "auto")
         XCTAssertEqual(QualityOption.quality1080p.id, "1080")
         XCTAssertEqual(QualityOption.quality720p.id, "720")
-        XCTAssertEqual(QualityOption.quality480p.id, "480")
+        XCTAssertEqual(QualityOption.quality480p.id, "480-1m")
     }
 
     func testQualityOptionAllCases() {
         let allCases = QualityOption.allCases
-        // Seven Apple-menu tiers plus mpv's Original.
-        XCTAssertEqual(allCases.count, 8)
+        // Ten Apple-menu tiers plus mpv's Original.
+        XCTAssertEqual(allCases.count, 11)
         XCTAssertTrue(allCases.contains(.original))
         XCTAssertTrue(allCases.contains(.auto))
         XCTAssertTrue(allCases.contains(.quality1080p))

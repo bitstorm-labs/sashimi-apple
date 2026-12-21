@@ -37,9 +37,10 @@ extension PlayerViewModel {
         var forcesDirectPlay: Bool { playbackSettings.forceDirectPlay || (playsOriginal && engine == .mpv) }
         // The session tier's width travels with its bitrate (the next episode
         // after a pick or a step-down loads through here with no explicit
-        // width; the two 720p/480p tiers differ only in bitrate, so a width
-        // derived from the bitrate alone would not match the tier).
-        let maxWidth = maxWidth ?? selectedQuality.maxWidth
+        // width; the two 720p tiers differ only in bitrate, so a width
+        // derived from the bitrate alone would not match the tier). With no
+        // tier, the Settings cap's label is the width cap.
+        let maxWidth = requestWidth(maxBitrate: maxBitrate, maxWidth: maxWidth)
 
         // The cap in force, and whether it came from a real measurement or a
         // default (the #341/#342 Auto-cap work). An unexplained transcode is

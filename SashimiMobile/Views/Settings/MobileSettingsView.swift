@@ -174,14 +174,9 @@ struct MobileSettingsView: View {
             // Video Quality Section
             Section("Video Quality") {
                 Picker("Maximum Bitrate", selection: $playbackSettings.maxBitrate) {
-                    Text("Auto").tag(0)
-                    Text("4K (80 Mbps)").tag(80_000_000)
-                    Text("1080p (20 Mbps)").tag(20_000_000)
-                    Text("720p (8 Mbps)").tag(8_000_000)
-                    Text("480p (3 Mbps)").tag(3_000_000)
-                    Text("720p (2 Mbps)").tag(2_000_000)
-                    Text("480p (1 Mbps)").tag(1_000_000)
-                    Text("360p (720 kbps)").tag(720_000)
+                    ForEach(BitrateLadder.options, id: \.bitrate) { option in
+                        Text(option.mobileTitle).tag(option.bitrate)
+                    }
                 }
             }
 
