@@ -47,7 +47,10 @@ struct DownloadButton: View {
     /// the active server's id: "legacy:<id>" here never matched, so those
     /// pages showed no progress or preparing state.
     private var downloadRecordID: String {
-        DownloadRecordKey.make(itemId: item.id, serverID: resolvedServerID)
+        DownloadRecordKey.progressKey(
+            record: downloadManager.downloadStatus(for: item.id, serverID: serverID),
+            itemId: item.id, serverID: serverID, activeServerID: SessionManager.shared.activeServerId
+        )
     }
 
     /// The server the download belongs to. Cancel and delete need it too: an

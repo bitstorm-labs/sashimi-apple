@@ -3,8 +3,13 @@ import Foundation
 enum DownloadFileManager {
     // MARK: - Directory Paths
 
+    /// Tests that delete or fill the Downloads folder point it at a temporary
+    /// directory so they never touch the real one.
+    nonisolated(unsafe) static var rootOverrideForTests: URL?
+
     static var downloadsRoot: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if let rootOverrideForTests { return rootOverrideForTests }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Downloads", isDirectory: true)
     }
 

@@ -1752,6 +1752,18 @@ final class DownloadManager: NSObject, ObservableObject {
 // MARK: - URLSessionDownloadDelegate
 
 extension DownloadManager: URLSessionDownloadDelegate {
+    /// The status of a non-2xx HTTP response, else nil.
+    nonisolated static func failedHTTPStatus(of response: URLResponse?) -> Int? {
+        guard let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) else { return nil }
+        return http.statusCode
+    }
+
+    /// The server names the file: only a plain extension is taken from it.
+    nonisolated static func fileExtension(of response: URLResponse?) -> String {
+        DownloadFileManager.safeExtension(
+            (response?.suggestedFilename).map { ($0 as NSString).pathExtension })
+    }
+
     // Background URLSession requires the file move and state cleanup to remain
     // in one synchronous callback before Apple's temporary file is removed.
     nonisolated func urlSession(
@@ -1760,9 +1772,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
         didFinishDownloadingTo location: URL
     ) {
         let taskId = downloadTask.taskIdentifier
-        // The server names the file: only a plain extension is taken from it.
-        let ext = DownloadFileManager.safeExtension(
-            (downloadTask.response?.suggestedFilename).map { ($0 as NSString).pathExtension })
+        let ext = Self.fileExtension(of: downloadTask.response)
 
         // MUST move file synchronously — temp file at `location` is deleted when this callback returns
         let itemId: String? = UserDefaults.standard.dictionary(forKey: Self.taskMapKey)?[String(taskId)] as? String
@@ -1773,13 +1783,13 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // transport error), with the error page as the "downloaded" body.
         // Without this guard we'd move that page to video.mp4 and mark the
         // item COMPLETED — a broken file masquerading as a finished download.
-        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+        if let status = Self.failedHTTPStatus(of: downloadTask.response) {
             Task { @MainActor in
                 self.markFailed(
                     itemId: itemId,
                     serverID: serverID,
-                    message: String(localized: "Server returned HTTP \(http.statusCode)"),
-                    kind: DownloadRetryPolicy.classify(httpStatusCode: http.statusCode)
+                    message: String(localized: "Server returned HTTP \(status)"),
+                    kind: DownloadRetryPolicy.classify(httpStatusCode: status)
                 )
                 let key = self.downloadKey(itemId: itemId, serverID: serverID)
                 self.clearProgress(for: key)

@@ -157,6 +157,16 @@ enum DownloadRecordKey {
         make(itemId: itemId, serverID: serverID ?? activeServerID)
     }
 
+    /// The key to read an in-flight download's progress under. The record
+    /// publishes under its own key, so a legacy record (no server) is still
+    /// "legacy:item" even while the screen resolves its own server to the
+    /// active one. Without a record yet, the screen's resolved server.
+    static func progressKey(
+        record: DownloadedItem?, itemId: String, serverID: String?, activeServerID: String?
+    ) -> String {
+        record?.recordID ?? make(itemId: itemId, serverID: serverID, activeServerID: activeServerID)
+    }
+
     /// "server:item" back into its parts ("legacy" is a record without one).
     static func split(_ key: String) -> (itemId: String, serverID: String?)? {
         guard let colon = key.firstIndex(of: ":") else { return nil }
