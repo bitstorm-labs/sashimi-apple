@@ -8,8 +8,7 @@ import SwiftUI
 struct SeerrRequestListSection: View {
     @StateObject private var model = SeerrRequestListModel()
     @ObservedObject private var session = SeerrSession.shared
-    @State private var chosen: SeerrRequestRow?
-    @State private var confirming: (action: SeerrRequestAction, row: SeerrRequestRow)?
+    @State private var choice = DialogHandoff<SeerrRequestRow, SeerrRequestConfirmation>()
     @State private var openTarget: SeerrTarget?
 
     var body: some View {
@@ -37,18 +36,17 @@ struct SeerrRequestListSection: View {
             SeerrDetailView(target: target)
         }
         .confirmationDialog(
-            chosen?.displayTitle ?? "",
-            isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }),
+            choice.chosen?.displayTitle ?? "",
+            isPresented: Binding(get: { choice.chosen != nil }, set: { if !$0 { choice.dialogClosed() } }),
             titleVisibility: .visible,
-            presenting: chosen
+            presenting: choice.chosen
         ) { row in
             Button("Open") { openTarget = row.target }
             ForEach(model.actions(for: row)) { action in
                 Button(action.title, role: action.isDestructive ? .destructive : nil) {
                     if action.isDestructive {
-                        // After this dialog has gone, or the alert has
-                        // nothing to present over.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { confirming = (action, row) }
+                        // Asked once this dialog has closed (#1061).
+                        choice.queue(SeerrRequestConfirmation(action: action, row: row))
                     } else {
                         Task { await model.perform(action, on: row) }
                     }
@@ -57,12 +55,12 @@ struct SeerrRequestListSection: View {
             Button("Close", role: .cancel) {}
         }
         .destructiveConfirmation(
-            "\(confirming?.action.title ?? "")?",
-            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-            message: confirming.map { "\($0.row.displayTitle), requested by \($0.row.requesterName)." } ?? "",
-            confirmTitle: confirming?.action.title ?? String(localized: "OK")
+            "\(choice.followUp?.action.title ?? "")?",
+            isPresented: Binding(get: { choice.followUp != nil }, set: { if !$0 { choice.followUp = nil } }),
+            message: choice.followUp.map { "\($0.row.displayTitle), requested by \($0.row.requesterName)." } ?? "",
+            confirmTitle: choice.followUp?.action.title ?? String(localized: "OK")
         ) {
-            guard let confirming else { return }
+            guard let confirming = choice.followUp else { return }
             Task { await model.perform(confirming.action, on: confirming.row) }
         }
     }
@@ -119,7 +117,7 @@ struct SeerrRequestListSection: View {
                         serverURL: session.serverURL,
                         isBusy: model.busy.contains(row.id)
                     ) {
-                        chosen = row
+                        choice.chosen = row
                     }
                     .onAppear { Task { await model.loadMoreIfNeeded(after: row) } }
                 }
@@ -129,6 +127,41 @@ struct SeerrRequestListSection: View {
             }
             .padding(.horizontal, 60)
             .focusSection()
+        }
+    }
+}
+
+/// A destructive action picked in the request's action dialog, waiting on
+/// its own confirmation.
+struct SeerrRequestConfirmation {
+    let action: SeerrRequestAction
+    let row: SeerrRequestRow
+}
+
+/// A dialog whose choice opens a second presentation (a confirmation after an
+/// action sheet). The follow-up is held until the first dialog's binding goes
+/// false, so the two never overlap and no timer guesses how long the first
+/// one takes to leave. SwiftUI may run the button's action before or after
+/// it clears the binding; either order ends with the follow-up shown.
+struct DialogHandoff<Chosen, FollowUp> {
+    /// What the first dialog is showing; nil when it is closed.
+    var chosen: Chosen?
+    /// The second presentation, once the first has closed.
+    var followUp: FollowUp?
+    private var pending: FollowUp?
+
+    /// A choice in the first dialog that needs the second one.
+    mutating func queue(_ next: FollowUp) {
+        pending = next
+        if chosen == nil { dialogClosed() }
+    }
+
+    /// The first dialog's binding went false.
+    mutating func dialogClosed() {
+        chosen = nil
+        if let next = pending {
+            pending = nil
+            followUp = next
         }
     }
 }
