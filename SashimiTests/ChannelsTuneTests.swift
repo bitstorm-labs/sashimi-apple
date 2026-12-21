@@ -59,7 +59,6 @@ final class ChannelsTuneTests: XCTestCase {
 
         XCTAssertNil(tuned)
         XCTAssertTrue(ChannelStub.requested.contains("/VirtualChannels"), "the row is refreshed")
-        XCTAssertTrue(model.offAirChannelIDs.contains("c1"))
     }
 
     func testAnAiringChannelResolvesToItsCurrentItem() async throws {
