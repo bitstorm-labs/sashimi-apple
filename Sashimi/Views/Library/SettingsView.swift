@@ -1123,19 +1123,7 @@ struct VideoQualitySettingsView: View {
     // Default must match PlaybackSettings.maxBitrate (0 = Auto).
     @AppStorage("maxBitrate") private var maxBitrate = 0
 
-    let bitrateOptions = [
-        (label: String(localized: "Auto"), value: 0),
-        (label: "4K - 120 Mbps", value: 120_000_000),
-        (label: "4K - 80 Mbps", value: 80_000_000),
-        (label: "1080p - 40 Mbps", value: 40_000_000),
-        (label: "1080p - 20 Mbps", value: 20_000_000),
-        (label: "720p - 8 Mbps", value: 8_000_000),
-        (label: "480p - 3 Mbps", value: 3_000_000),
-        // Low bandwidth: for connections that cannot sustain 3 Mbps.
-        (label: "720p - 2 Mbps", value: 2_000_000),
-        (label: "480p - 1 Mbps", value: 1_000_000),
-        (label: "360p - 720 kbps", value: 720_000),
-    ]
+    let bitrateOptions = BitrateLadder.options.map { (label: $0.tvTitle, value: $0.bitrate) }
 
     var body: some View {
         SettingsContainer {
