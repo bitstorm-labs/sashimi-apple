@@ -4,7 +4,9 @@ import UIKit
 
 /// Only recognises while a station is playing with the transport bar down, so
 /// AVKit keeps up and down for everything else.
-final class StationStepRecognizer: UIGestureRecognizer {
+/// Not final: the tests subclass it to record `state`, which UIKit ignores
+/// on a recognizer that is not attached to a view.
+class StationStepRecognizer: UIGestureRecognizer {
     var delta = 0
     var shouldStep: () -> Bool = { false }
     /// Runs with `delta` when the press is recognised.
@@ -52,11 +54,14 @@ final class StationStepRecognizer: UIGestureRecognizer {
 /// info banner, a hold opens subtitles and audio. One recogniser tells them
 /// apart by duration, because a tap recogniser and a long-press recogniser
 /// on the same button each claimed the other's presses under AVKit.
-final class StationSelectRecognizer: UIGestureRecognizer {
+/// Not final, for the same reason as `StationStepRecognizer`.
+class StationSelectRecognizer: UIGestureRecognizer {
     enum Kind { case click, hold }
 
     private(set) var kind: Kind = .click
     var isActive: () -> Bool = { false }
+    /// How long Select is held before it counts as a hold (a test shortens it).
+    var holdDelay: TimeInterval = 0.6
     /// Runs with the kind once the click or hold has ended.
     private var onEnded: (Kind) -> Void = { _ in }
     private var holdTimer: DispatchWorkItem?
@@ -86,7 +91,7 @@ final class StationSelectRecognizer: UIGestureRecognizer {
             self.state = .ended
         }
         holdTimer = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + holdDelay, execute: timer)
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent) {
