@@ -178,7 +178,7 @@ struct ServerConnectionView: View {
     /// The address as a URL once it passes validation; nil otherwise.
     private var validServerURL: URL? {
         guard serverAddressValidation.isValid else { return nil }
-        return URL(string: serverAddress)
+        return URL(string: SignInInput.trimmed(serverAddress))
     }
 
     private func cancelQuickConnect() {
@@ -411,7 +411,8 @@ struct ServerConnectionView: View {
 
     // MARK: - Validation Functions
 
-    private func validateServerAddress(_ address: String) {
+    private func validateServerAddress(_ typed: String) {
+        let address = SignInInput.trimmed(typed)
         if address.isEmpty {
             serverAddressValidation = .idle
             return
@@ -439,7 +440,8 @@ struct ServerConnectionView: View {
         serverAddressValidation = .valid
     }
 
-    private func validateUsername(_ name: String) {
+    private func validateUsername(_ typed: String) {
+        let name = SignInInput.trimmed(typed)
         if name.isEmpty {
             usernameValidation = hasAttemptedSubmit ? .invalid(String(localized: "Username is required")) : .idle
             return
@@ -499,7 +501,9 @@ struct ServerConnectionView: View {
             return
         }
 
-        guard let url = URL(string: serverAddress) else {
+        let address = SignInInput.trimmed(serverAddress)
+        let name = SignInInput.trimmed(username)
+        guard let url = URL(string: address) else {
             errorMessage = String(localized: "Invalid server address")
             return
         }
@@ -516,7 +520,7 @@ struct ServerConnectionView: View {
 
         signInTask = Task {
             do {
-                try await sessionManager.login(serverURL: url, username: username, password: password)
+                try await sessionManager.login(serverURL: url, username: name, password: password)
                 guard !Task.isCancelled else { return }
                 password = ""
                 onComplete?()
@@ -544,4 +548,13 @@ struct ServerConnectionView: View {
 #Preview {
     ServerConnectionView()
         .environmentObject(SessionManager.shared)
+}
+
+/// What the sign-in form sends: a trailing space typed or pasted into the
+/// address or username must not make the server look wrong or the account
+/// unknown. The password is left exactly as typed.
+enum SignInInput {
+    static func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }

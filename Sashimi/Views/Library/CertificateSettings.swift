@@ -13,7 +13,12 @@ struct CertificateSettingsView: View {
     }
 
     private var hasValidCert: Bool {
-        isHTTPS && !certSettings.allowSelfSigned && !certSettings.allowExpiredCerts
+        CertificateStatus.isFullyValid(
+            isHTTPS: isHTTPS,
+            allowSelfSigned: certSettings.allowSelfSigned,
+            allowExpired: certSettings.allowExpiredCerts,
+            hostIsPinned: sessionManager.serverURL?.host.map(certSettings.isHostTrusted) ?? false
+        )
     }
 
     var body: some View {
@@ -183,5 +188,14 @@ struct SecurityStatusRow: View {
             RoundedRectangle(cornerRadius: 14)
                 .fill(SashimiTheme.cardBackground)
         )
+    }
+}
+
+/// Whether the server's HTTPS can be shown as plain "HTTPS": a host trusted
+/// by hand is pinned to a certificate the system did not vouch for, so it is
+/// an override even when both toggles are off.
+enum CertificateStatus {
+    static func isFullyValid(isHTTPS: Bool, allowSelfSigned: Bool, allowExpired: Bool, hostIsPinned: Bool) -> Bool {
+        isHTTPS && !allowSelfSigned && !allowExpired && !hostIsPinned
     }
 }
