@@ -102,7 +102,7 @@ struct ContentView: View {
     // Links arriving before session restore completes are stashed and replayed
     // once authentication flips; latest link wins.
     @State private var deepLinkDestination: DeepLinkDestination?
-    @State private var pendingDeepLink: DeepLink?
+    @State private var deepLinkInbox = DeepLinkInbox()
     @State private var deepLinkTask: Task<Void, Never>?
     @ObservedObject private var intentCoordinator = SashimiIntentCoordinator.shared
     @State private var intentMediaEntity: SashimiMediaEntity?
@@ -232,7 +232,7 @@ struct ContentView: View {
                     SashimiMediaSpotlightIndexer.shared.clear()
                 }
                 intentCoordinator.discardPendingRoute()
-                pendingDeepLink = nil
+                deepLinkInbox.discard()
                 deepLinkTask?.cancel()
                 deepLinkDestination = nil
             }
@@ -389,23 +389,21 @@ struct ContentView: View {
     @MainActor
     private func handleDeepLink(_ url: URL) {
         guard let link = DeepLink(url: url) else { return }
-        guard sessionManager.isAuthenticated else {
-            pendingDeepLink = link
-            return
-        }
         // An open Wrapped story would block the deep-link cover: close it and
         // present from its onDismiss, once it has fully gone.
-        if wrappedStore.closeStoryForNavigation() {
-            pendingDeepLink = link
-            return
+        let disposition = deepLinkInbox.receive(
+            link,
+            isAuthenticated: sessionManager.isAuthenticated,
+            closeStoryForNavigation: { wrappedStore.closeStoryForNavigation() }
+        )
+        if case .resolve(let link) = disposition {
+            resolveDeepLink(link)
         }
-        resolveDeepLink(link)
     }
 
     @MainActor
     private func replayPendingDeepLink() {
-        guard sessionManager.isAuthenticated, let link = pendingDeepLink else { return }
-        pendingDeepLink = nil
+        guard let link = deepLinkInbox.replay(isAuthenticated: sessionManager.isAuthenticated) else { return }
         resolveDeepLink(link)
     }
 
