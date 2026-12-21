@@ -20,6 +20,9 @@ struct HeroSection: View {
 
     @State private var autoAdvanceTimer: Timer?
     @State private var slideClock = HeroSlideClock()
+    /// Between onAppear and onDisappear: the timer only runs while it is.
+    @State private var isOnScreen = false
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
 
@@ -329,12 +332,27 @@ struct HeroSection: View {
         // left off rather than giving it a fresh interval: it used to stay
         // up for as long as 12 s (#1062).
         .onAppear {
+            isOnScreen = true
             startAutoAdvance()
         }
         .onDisappear {
+            isOnScreen = false
             slideClock.pause(at: Date())
             stopAutoAdvance()
         }
+        // Time in the background is not time on screen: the clock stops with
+        // the app and the slide resumes where it was when the app returns.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                startAutoAdvance()
+            } else {
+                slideClock.pause(at: Date())
+                stopAutoAdvance()
+            }
+        }
+        // Any move to another slide, the timer's or a swipe, gives that slide
+        // its own full interval.
+        .onChange(of: currentIndex) { _, _ in restartAutoAdvance() }
         .onChange(of: isPaused) { _, paused in
             if paused {
                 stopAutoAdvance()
@@ -387,42 +405,6 @@ struct HeroSection: View {
     /// change under the cursor every few seconds. Swiping still moves it.
     static func autoAdvances(slideCount: Int, isPaused: Bool, reduceMotion: Bool, voiceOver: Bool) -> Bool {
         slideCount > 1 && !isPaused && !reduceMotion && !voiceOver
-    }
-
-    private func startAutoAdvance() {
-        guard Self.autoAdvances(slideCount: slides.count, isPaused: isPaused,
-                                reduceMotion: reduceMotion, voiceOver: voiceOverOn) else { return }
-        // A second onAppear without an intervening onDisappear (tab switch,
-        // navigation pop) would otherwise orphan the previous timer, which
-        // keeps mutating currentIndex — the hero then advances at a multiple
-        // of the intended rate and never settles.
-        autoAdvanceTimer?.invalidate()
-        let now = Date()
-        let firstTick = now.addingTimeInterval(slideClock.resume(at: now, slideDuration: slideDuration))
-        // One tick per slide advances the hero; the first comes when the
-        // slide on screen has had its full interval.
-        let timer = Timer(fire: firstTick, interval: slideDuration, repeats: true) { _ in
-            DispatchQueue.main.async {
-                slideClock.slideStarted(at: Date())
-                withAnimation(.easeInOut(duration: 0.6)) {
-                    currentIndex = (currentIndex + 1) % slides.count
-                }
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        autoAdvanceTimer = timer
-    }
-
-    /// Starts the slide on screen over with a full interval.
-    private func restartAutoAdvance() {
-        stopAutoAdvance()
-        slideClock = HeroSlideClock()
-        startAutoAdvance()
-    }
-
-    private func stopAutoAdvance() {
-        autoAdvanceTimer?.invalidate()
-        autoAdvanceTimer = nil
     }
 
     private func formatEpisodeInfo(_ item: BaseItemDto) -> String {
@@ -521,6 +503,51 @@ private extension View {
         } else {
             aspectRatio(32/9, contentMode: .fit)
         }
+    }
+}
+
+// MARK: - Auto-advance
+
+extension HeroSection {
+    private func startAutoAdvance() {
+        guard isOnScreen, scenePhase == .active else { return }
+        guard Self.autoAdvances(slideCount: slides.count, isPaused: isPaused,
+                                reduceMotion: reduceMotion, voiceOver: voiceOverOn) else { return }
+        // A second onAppear without an intervening onDisappear (tab switch,
+        // navigation pop) would otherwise orphan the previous timer, which
+        // keeps mutating currentIndex — the hero then advances at a multiple
+        // of the intended rate and never settles.
+        autoAdvanceTimer?.invalidate()
+        let now = Date()
+        let firstTick = now.addingTimeInterval(slideClock.resume(at: now, slideDuration: slideDuration))
+        // One tick per slide advances the hero; the first comes when the
+        // slide on screen has had its full interval.
+        let timer = Timer(fire: firstTick, interval: slideDuration, repeats: true) { timer in
+            // Added to the main run loop below, so this runs on the main
+            // thread; a tick already queued when the timer was invalidated
+            // (the hero left, or a restart replaced it) does nothing.
+            MainActor.assumeIsolated {
+                guard timer.isValid, autoAdvanceTimer === timer else { return }
+                slideClock.slideStarted(at: Date())
+                withAnimation(.easeInOut(duration: 0.6)) {
+                    currentIndex = (currentIndex + 1) % slides.count
+                }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoAdvanceTimer = timer
+    }
+
+    /// Starts the slide on screen over with a full interval.
+    private func restartAutoAdvance() {
+        stopAutoAdvance()
+        slideClock = HeroSlideClock()
+        startAutoAdvance()
+    }
+
+    private func stopAutoAdvance() {
+        autoAdvanceTimer?.invalidate()
+        autoAdvanceTimer = nil
     }
 }
 
