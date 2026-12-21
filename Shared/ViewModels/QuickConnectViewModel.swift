@@ -121,6 +121,9 @@ final class QuickConnectViewModel: ObservableObject {
             } catch {
                 return  // cancelled while waiting
             }
+            // Cancelled after the sleep finished but before this task ran
+            // again: the sleep did not throw, so check before polling.
+            guard !Task.isCancelled else { return }
             do {
                 let state = try await service.state(serverURL: serverURL, secret: secret)
                 guard !Task.isCancelled else { return }
