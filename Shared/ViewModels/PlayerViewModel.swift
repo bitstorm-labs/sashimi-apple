@@ -397,6 +397,9 @@ final class PlayerViewModel: ObservableObject {
     /// measure the link and are remembered (see
     /// PlaybackSelection.readingsMeasureLink). Set per stream in setupPlayer.
     var readingsMeasureLink = true
+    /// When the current stream's player was made. One that was ever on a
+    /// metered network since is not remembered as the Wi-Fi's rate.
+    var streamStartedAt = Date()
     /// This item's readings, remembered or not: during a re-encode only they
     /// say anything about the stream that is playing. Reset per item.
     var itemSustainedReadings: [Int] = []

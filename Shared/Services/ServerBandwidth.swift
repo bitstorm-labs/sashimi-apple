@@ -42,9 +42,16 @@ struct ServerBandwidth: Sendable {
         bytesSpent + SustainedBandwidthProbe.defaultMaxBytes <= probeByteBudget
     }
 
-    /// Measured downstream bandwidth (bits/sec) to the server.
+    /// Cellular, a hotspot or Low Data Mode, where the probe never runs.
+    private var isMetered: Bool { NetworkConnectionMonitor.shared.isMetered }
+
+    /// Measured downstream bandwidth (bits/sec) to the server over the
+    /// network in use. Every measurement was taken on an unmetered network,
+    /// so on a metered one there is none: a server measured on Wi-Fi was asked
+    /// for a full 4K remux over cellular. It is kept for the way back.
     var measuredBitrate: Int? {
-        store.measurement(for: serverURL)?.bitsPerSecond
+        guard !isMetered else { return nil }
+        return store.measurement(for: serverURL)?.bitsPerSecond
     }
 
     /// The bitrate to request on "Auto": the measured bandwidth with headroom,
@@ -56,7 +63,7 @@ struct ServerBandwidth: Sendable {
         PlaybackSelection.autoBitrateCap(
             measuredBitrate: measuredBitrate,
             isLocalServer: isLocalServer,
-            isMeteredNetwork: NetworkConnectionMonitor.shared.isMetered
+            isMeteredNetwork: isMetered
         )
     }
 
@@ -67,8 +74,8 @@ struct ServerBandwidth: Sendable {
             cap: autoBitrateCap,
             isLocalServer: isLocalServer,
             isWired: isWired,
-            skippedOnMeteredNetwork: store.skippedOnMeteredNetwork(for: serverURL),
-            sustainedBitrate: store.sustainedBitrate(for: serverURL, isWired: isWired)
+            skippedOnMeteredNetwork: isMetered || store.skippedOnMeteredNetwork(for: serverURL),
+            sustainedBitrate: isMetered ? nil : store.sustainedBitrate(for: serverURL, isWired: isWired)
         )
     }
 
@@ -79,9 +86,11 @@ struct ServerBandwidth: Sendable {
     }
 
     /// Remembers what playback actually downloaded at from this server over
-    /// the current kind of link (an access-log reading).
+    /// the current kind of link (an access-log reading). Not on a metered
+    /// network: the store tells wired from wireless only, and cellular's rate
+    /// would stand in for the Wi-Fi's.
     func recordSustained(bitsPerSecond: Double, bytesTransferred: Int64) {
-        guard let serverURL else { return }
+        guard let serverURL, !isMetered else { return }
         store.recordSustained(
             bitsPerSecond: bitsPerSecond,
             bytesTransferred: bytesTransferred,
@@ -109,9 +118,11 @@ struct ServerBandwidth: Sendable {
     /// Whether no probe has run for this server in this process and there is
     /// no measurement. A player on a server the session did not activate
     /// still gets a measurement, but a round that already ran and failed is
-    /// not repeated on every play.
+    /// not repeated on every play. A round that a metered network stopped
+    /// measured nothing, so it doesn't count once the network is not.
     var hasNeverProbed: Bool {
-        serverURL != nil && measuredBitrate == nil && store.probe(for: serverURL) == nil
+        guard serverURL != nil, measuredBitrate == nil else { return false }
+        return store.probe(for: serverURL) == nil || (!isMetered && store.skippedOnMeteredNetwork(for: serverURL))
     }
 
     /// Gives an in-flight probe a short window to land before an Auto request
@@ -161,16 +172,20 @@ struct ServerBandwidth: Sendable {
         // the activation-time probe starts right after `start()`.
         await NetworkConnectionMonitor.shared.waitForFirstPath()
         guard !Task.isCancelled else { return }
-        if NetworkConnectionMonitor.shared.isMetered {
-            // Cellular, a hotspot or Low Data Mode: never spend the viewer's
-            // data on a 25 MB sample. A measurement taken on the previous
-            // (unmetered) link says nothing about this one either, so drop it
-            // and let Auto use its metered default.
-            store.clearMeasurement(for: serverURL)
+        func stopOnMeteredNetwork() {
             store.setSkippedOnMeteredNetwork(true, for: serverURL)
             logger.info("Bandwidth probe skipped on a metered network; Auto uses the default cap")
+        }
+        if NetworkConnectionMonitor.shared.isMetered {
+            // Cellular, a hotspot or Low Data Mode: never spend the viewer's
+            // data on a 25 MB sample. Auto uses its metered default meanwhile
+            // (`measuredBitrate`).
+            stopOnMeteredNetwork()
             return
         }
+        // Back from a metered network, perhaps on another Wi-Fi: the old
+        // measurement must not stand in while this round runs.
+        if store.skippedOnMeteredNetwork(for: serverURL) { store.clearMeasurement(for: serverURL) }
         store.setSkippedOnMeteredNetwork(false, for: serverURL)
 
         var bytesSpent = 0
@@ -181,9 +196,17 @@ struct ServerBandwidth: Sendable {
                     return
                 }
                 guard (try? await Task.sleep(for: delay)) != nil else { return }
+                guard !NetworkConnectionMonitor.shared.isMetered else { return stopOnMeteredNetwork() }
             }
+            let startedAt = Date()
             let outcome = await attempt(serverURL)
             bytesSpent += outcome.bytesReceived
+            // Moved to cellular during the sample: it is neither link's speed,
+            // and another would spend the viewer's data.
+            guard !NetworkConnectionMonitor.shared.wasMetered(since: startedAt) else {
+                if !Task.isCancelled { stopOnMeteredNetwork() }
+                return
+            }
             guard let bitsPerSecond = outcome.bitsPerSecond, bitsPerSecond > 0 else { continue }
             guard !Task.isCancelled else { return }
             store.record(bitsPerSecond: bitsPerSecond, for: serverURL)
