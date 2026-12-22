@@ -160,7 +160,7 @@ enum SashimiImagePipeline {
     }
 
     /// What the credential lookups read, decoded once: the saved servers,
-    /// their tokens and the legacy single-server slot. Every image request
+    /// their tokens and the legacy `serverURL` mirror. Every image request
     /// used to JSON-decode the whole server list and ask the Keychain for a
     /// token (hundreds per Home scroll, #999). `credentialsChanged()` drops
     /// it; `SessionManager.saveServers` and every Keychain token write call
@@ -172,7 +172,13 @@ enum SashimiImagePipeline {
         let undecodable: Bool
         let activeServerID: String?
         let legacyServerURL: URL?
-        let legacyToken: String?
+        /// The token of the saved Jellyfin server the legacy `serverURL` /
+        /// `userId` mirror describes: what that origin is sent. Taken from
+        /// the mirror itself, not from `activeServerId`, which can name
+        /// another server (an intent on the default server writes the mirror
+        /// and leaves the app's last active server saved). The unscoped
+        /// Keychain slot that used to supply it is gone (#1063).
+        let mirroredJellyfinToken: String?
         /// Saved servers' tokens by server id.
         let tokens: [String: String]
         /// This install's device id, for the `Authorization` header.
@@ -211,6 +217,16 @@ enum SashimiImagePipeline {
         forName: UserDefaults.didChangeNotification, object: nil, queue: nil
     ) { _ in SashimiImagePipeline.credentialsChanged() }
 
+    /// The saved Jellyfin server the legacy mirror describes: same address
+    /// and same user. Nil when none matches, or when the mirror has no user
+    /// and more than one saved server shares the address.
+    static func mirroredJellyfinServer(in servers: [ServerConfig], url: URL?, userID: String?) -> ServerConfig? {
+        guard let url else { return nil }
+        let atURL = servers.filter { $0.kind == .jellyfin && $0.url == url }
+        if let userID { return atURL.first { $0.userId == userID } }
+        return atURL.count == 1 ? atURL.first : nil
+    }
+
     private static func snapshot() -> CredentialSnapshot {
         _ = defaultsObserver
         let (cached, generation) = snapshotLock.withLock { (cachedSnapshot, snapshotGeneration) }
@@ -222,12 +238,16 @@ enum SashimiImagePipeline {
         for server in decoded ?? [] {
             tokens[server.id] = KeychainHelper.get(forKey: "accessToken.\(server.id)")
         }
+        let legacyServerURL = defaults.string(forKey: "serverURL").flatMap(URL.init(string:))
+        let mirrored = mirroredJellyfinServer(
+            in: decoded ?? [], url: legacyServerURL, userID: defaults.string(forKey: "userId")
+        )
         let built = CredentialSnapshot(
             servers: data == nil ? nil : decoded,
             undecodable: data != nil && decoded == nil,
             activeServerID: defaults.string(forKey: "activeServerId"),
-            legacyServerURL: defaults.string(forKey: "serverURL").flatMap(URL.init(string:)),
-            legacyToken: KeychainHelper.get(forKey: "accessToken"),
+            legacyServerURL: legacyServerURL,
+            mirroredJellyfinToken: mirrored.flatMap { tokens[$0.id] },
             tokens: tokens,
             deviceId: defaults.string(forKey: "deviceId")
         )
@@ -246,14 +266,14 @@ enum SashimiImagePipeline {
     /// The header depends on the matched server's kind: Plex servers take
     /// `X-Plex-Token`, Jellyfin the client's `Authorization` header.
     ///
-    /// A URL that identifies no saved server gets the legacy single-server
-    /// token only when it is that legacy server's own origin, and never when
+    /// A URL that identifies no saved server gets the mirrored Jellyfin
+    /// server's token only when it is the legacy `serverURL` mirror's own origin, and never when
     /// it is a plex.tv / plex.direct host. If different servers match equally
     /// well (same origin and path depth) no credential is sent, because the
     /// choice would be a guess (see `preferredMatch`).
     fileprivate static func credential(for url: URL?) -> (header: String, token: String)? {
         let snapshot = snapshot()
-        guard let url else { return snapshot.legacyToken.map(snapshot.jellyfin) }
+        guard let url else { return snapshot.mirroredJellyfinToken.map(snapshot.jellyfin) }
         let servers = snapshot.servers ?? []
 
         var best: (depth: Int, servers: [ServerConfig]) = (-1, [])
@@ -301,7 +321,7 @@ enum SashimiImagePipeline {
               legacy.scheme?.lowercased() == url.scheme?.lowercased(),
               legacy.host?.lowercased() == host,
               effectivePort(for: legacy) == effectivePort(for: url),
-              let token = snapshot.legacyToken else { return nil }
+              let token = snapshot.mirroredJellyfinToken else { return nil }
         return snapshot.jellyfin(token)
     }
 

@@ -212,7 +212,7 @@ final class SessionManagerPlexTests: XCTestCase {
         let (manager, _) = await jellyfinSession()
         let configured = await JellyfinClient.shared.currentServerURL
         XCTAssertNotNil(configured)
-        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "jf-token")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken"), "a Jellyfin activation never writes the legacy slot (#1063)")
 
         let plex = try await addPlex(manager)
 
@@ -223,8 +223,24 @@ final class SessionManagerPlexTests: XCTestCase {
         XCTAssertEqual(manager.activeServerId, plex.id)
     }
 
-    /// Task 9 carry: the image pipeline sends the legacy token as X-Emby-Token
-    /// to the legacy origin, so neither mirror may ever hold a Plex URL or token.
+    /// A legacy slot skipped at a locked-Keychain launch is still there when
+    /// Plex becomes active: it moves to its Jellyfin owner before the Plex
+    /// activation deletes it, so that server stays signed in.
+    func testPlexActivationMovesALeftoverSlotToItsOwnerFirst() async throws {
+        let (manager, jellyfin) = await jellyfinSession()
+        _ = KeychainHelper.delete(forKey: "accessToken.\(jellyfin.id)")
+        XCTAssertTrue(KeychainHelper.save("slot-token", forKey: "accessToken"))
+        UserDefaults.standard.set(jellyfin.id, forKey: "legacyAccessTokenServerID")
+
+        _ = try await addPlex(manager)
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(jellyfin.id)"), "slot-token",
+                       "the slot was deleted before its token reached its server")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken"))
+    }
+
+    /// Task 9 carry: the image pipeline sends the active Jellyfin token to the
+    /// legacy origin, so the mirrors may never hold a Plex URL or token.
     func testLegacyMirrorsNeverHoldPlexURLOrToken() async throws {
         let (manager, jellyfin) = await jellyfinSession()
         let plex = try await addPlex(manager, token: "plex-secret")
@@ -239,7 +255,7 @@ final class SessionManagerPlexTests: XCTestCase {
 
         await manager.switchServer(to: jellyfin.id)
         XCTAssertEqual(UserDefaults.standard.string(forKey: "serverURL"), jellyfinURL)
-        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "jf-token")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken"))
 
         await manager.switchServer(to: plex.id)
         assertNoPlexInMirrors("after switch")
@@ -315,8 +331,8 @@ final class SessionManagerPlexTests: XCTestCase {
         let backToken = await sharedJellyfinToken()
         XCTAssertEqual(backToken, "jf-token")
         XCTAssertEqual(UserDefaults.standard.string(forKey: "serverURL"), jellyfinURL)
-        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken"), "jf-token")
-        XCTAssertEqual(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"), jellyfin.id)
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken"), "no legacy token slot (#1063)")
+        XCTAssertNil(UserDefaults.standard.string(forKey: "legacyAccessTokenServerID"))
         XCTAssertNotNil(manager.servers.first(where: { $0.id == plex.id }))
     }
 }

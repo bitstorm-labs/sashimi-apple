@@ -305,7 +305,7 @@ struct DownloadButton: View {
             let info: PlaybackInfoResponse
             if let serverID {
                 guard let server = SessionManager.shared.servers.first(where: { $0.id == serverID }),
-                      let token = SessionManager.shared.token(for: server, allowLegacyFallback: true) else {
+                      let token = SessionManager.shared.token(for: server) else {
                     originalAllowed = .no
                     return
                 }

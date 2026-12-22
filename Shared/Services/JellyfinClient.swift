@@ -3426,7 +3426,7 @@ enum MultiServerSearchService {
                     token = await tokenProvider(server)
                 } else {
                     token = await MainActor.run {
-                        SessionManager.shared.token(for: server, allowLegacyFallback: true)
+                        SessionManager.shared.token(for: server)
                     }
                 }
                 guard let token else {
@@ -3550,7 +3550,7 @@ enum MultiServerPeopleService {
         let servers = saved.filter { $0.kind == .jellyfin }
         let tokenProvider = suppliedTokenProvider ?? { server in
             await MainActor.run {
-                SessionManager.shared.token(for: server, allowLegacyFallback: true)
+                SessionManager.shared.token(for: server)
             }
         }
         let clientFactory = suppliedClientFactory ?? { server, token in

@@ -177,10 +177,7 @@ final class SashimiMediaSpotlightIndexer {
 
     private static func savedConnections() -> [ServerConnection] {
         indexed(SessionManager.shared.servers).compactMap { server in
-            guard let accessToken = SessionManager.shared.token(
-                for: server,
-                allowLegacyFallback: true
-            ) else {
+            guard let accessToken = SessionManager.shared.token(for: server) else {
                 return nil
             }
             return ServerConnection(

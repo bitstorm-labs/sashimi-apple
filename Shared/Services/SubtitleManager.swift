@@ -131,14 +131,14 @@ class SubtitleManager: ObservableObject {
                 return await client?.subtitleRequest(itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex)
             }
             serverURL = server.url
-            accessToken = sessionManager.token(for: server, allowLegacyFallback: true)
+            accessToken = sessionManager.token(for: server)
         } else if sessionManager.activeServer?.kind == .plex {
             return await sessionManager.currentClient.subtitleRequest(
                 itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex
             )
         } else {
             serverURL = sessionManager.serverURL
-            accessToken = KeychainHelper.get(forKey: "accessToken")
+            accessToken = sessionManager.activeServer.flatMap { sessionManager.token(for: $0) }
         }
         guard let serverURL, let accessToken else { return nil }
         return JellyfinClient.subtitleRequest(

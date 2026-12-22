@@ -290,10 +290,14 @@ final class SessionManager: ObservableObject {
     // Legacy single-server keys (pre multi-server)
     private let userDefaultsServerURLKey = "serverURL"
     private let userDefaultsUserIdKey = "userId"
+    /// The unscoped Keychain token slot older builds mirrored the active
+    /// Jellyfin server's token into (and pre multi-server builds kept their
+    /// only token in). Nothing writes it any more:
+    /// `migrateLegacyTokenSlot` moves what an old install left there to the
+    /// server-scoped key once, then deletes it (#1063).
     private let keychainAccessTokenKey = "accessToken"
-    /// Identifies which saved server last populated the legacy global token
-    /// slot. Token fallback must never mistake that token for another saved
-    /// server's credential.
+    /// Which saved server last populated the legacy token slot (older
+    /// builds). Read once by the slot's migration, then deleted.
     private let legacyTokenServerIDKey = "legacyAccessTokenServerID"
     /// Pre-Keychain builds stored the token in plaintext under this key.
     private let legacyUserDefaultsTokenKey = "accessToken"
@@ -520,27 +524,9 @@ final class SessionManager: ObservableObject {
         serverConnectionRevision += 1
     }
 
-    /// Returns a server-scoped token and repairs installs created before the
-    /// per-server token migration when the active server still has a legacy
-    /// token available. The legacy token is only a safe fallback for the
-    /// active server; it must never be reused for another saved server.
-    func token(for server: ServerConfig, allowLegacyFallback: Bool = false) -> String? {
-        if let token = KeychainHelper.get(forKey: tokenKey(server.id)) {
-            return token
-        }
-        guard allowLegacyFallback,
-              server.id == activeServerId,
-              legacyTokenBelongsTo(server),
-              let legacyToken = KeychainHelper.get(forKey: keychainAccessTokenKey) else {
-            return nil
-        }
-        guard KeychainHelper.save(legacyToken, forKey: tokenKey(server.id)) else {
-            logger.error("Could not migrate the active server's saved credential")
-            return nil
-        }
-        UserDefaults.standard.set(server.id, forKey: legacyTokenServerIDKey)
-        logger.info("Migrated the active server's legacy credential to its server-scoped key")
-        return legacyToken
+    /// The saved server's own token, from its server-scoped Keychain key.
+    func token(for server: ServerConfig) -> String? {
+        KeychainHelper.get(forKey: tokenKey(server.id))
     }
 
     /// The client whose URL, token, and user ID are permanently tied to one
@@ -555,7 +541,7 @@ final class SessionManager: ObservableObject {
     func makeClient(for serverID: String) -> JellyfinClient? {
         guard let server = servers.first(where: { $0.id == serverID }),
               server.kind == .jellyfin,
-              let token = token(for: server, allowLegacyFallback: true) else {
+              let token = token(for: server) else {
             return nil
         }
         return ScopedJellyfinClients.client(
@@ -566,18 +552,91 @@ final class SessionManager: ObservableObject {
         )
     }
 
-    /// Older installs have no marker and are safe to migrate only for the
-    /// active server. New activations record the source server whenever they
-    /// update the legacy slot.
-    private func legacyTokenBelongsTo(_ server: ServerConfig) -> Bool {
-        if let sourceServerID = UserDefaults.standard.string(forKey: legacyTokenServerIDKey) {
-            return sourceServerID == server.id
-        }
+    /// The Keychain calls the legacy slot's migration makes. Tests substitute
+    /// failures the simulator's Keychain cannot produce.
+    struct LegacySlotKeychain {
+        var lookup: (String) -> KeychainHelper.Lookup
+        var save: (String, String) -> Bool
+        var delete: (String) -> Bool
 
-        // A pre-marker install can only be migrated when the old server
-        // identity is still present and agrees with the saved account. Never
-        // infer ownership from "active" alone once more than one server is
-        // saved; the global token may belong to any of them.
+        static let live = LegacySlotKeychain(
+            lookup: { KeychainHelper.lookup(forKey: $0) },
+            save: { KeychainHelper.save($0, forKey: $1) },
+            delete: { KeychainHelper.delete(forKey: $0) }
+        )
+    }
+
+    /// Older builds mirrored the active Jellyfin server's token into one
+    /// unscoped Keychain slot, and read it back as a fallback for the active
+    /// server. Runs at launch restore, before anything reads a token:
+    /// the slot's token moves to its owner's server-scoped key when that key
+    /// is empty, then the slot and its owner marker are deleted. A scoped
+    /// token already there wins (the slot was only ever a copy of it). A token
+    /// with no provable owner is deleted unused, as the old fallback would
+    /// never have sent it either.
+    ///
+    /// Nothing is lost to a failure, and the next launch tries again: a
+    /// Keychain that cannot answer (before first unlock, a background
+    /// launch) changes nothing; a failed scoped save keeps the slot; the
+    /// owner marker goes only once the slot is gone. With no saved servers
+    /// the slot is left to `migrateLegacySession`, which may still need it.
+    func migrateLegacyTokenSlot(keychain: LegacySlotKeychain = .live) {
+        guard !servers.isEmpty else { return }
+        // A pre-Keychain plaintext copy outlives a migrated session only if a
+        // past scrub was interrupted; it is never read once servers exist.
+        UserDefaults.standard.removeObject(forKey: legacyUserDefaultsTokenKey)
+        let legacyToken: String
+        switch keychain.lookup(keychainAccessTokenKey) {
+        case .found(let token):
+            legacyToken = token
+        case .notFound:
+            UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
+            return
+        case .unavailable:
+            logger.error("Keychain unavailable; the legacy credential migration waits for the next launch")
+            return
+        }
+        if let owner = legacyTokenOwner() {
+            switch keychain.lookup(tokenKey(owner.id)) {
+            case .found:
+                break
+            case .notFound:
+                guard keychain.save(legacyToken, tokenKey(owner.id)) else {
+                    logger.error("Could not move the legacy credential to its server; will retry next launch")
+                    return
+                }
+                logger.info("Moved the legacy credential to its server-scoped key")
+            case .unavailable:
+                logger.error("Keychain unavailable; the legacy credential migration waits for the next launch")
+                return
+            }
+        }
+        guard keychain.delete(keychainAccessTokenKey) else {
+            logger.error("Could not delete the legacy credential; will retry next launch")
+            return
+        }
+        UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
+    }
+
+    /// The saved Jellyfin server the legacy slot's token belongs to: the one
+    /// the owner marker names, else (installs from before the marker) the
+    /// active server when `legacyTokenBelongsTo` can prove it.
+    private func legacyTokenOwner() -> ServerConfig? {
+        let candidate: ServerConfig?
+        if let markedID = UserDefaults.standard.string(forKey: legacyTokenServerIDKey) {
+            candidate = servers.first { $0.id == markedID }
+        } else {
+            candidate = activeServer.flatMap { legacyTokenBelongsTo($0) ? $0 : nil }
+        }
+        guard let candidate, candidate.kind == .jellyfin else { return nil }
+        return candidate
+    }
+
+    /// Installs from before the owner marker can only be migrated when the
+    /// old server identity is still present and agrees with the saved
+    /// account. Never infer ownership from "active" alone once more than one
+    /// server is saved; the global token may belong to any of them.
+    private func legacyTokenBelongsTo(_ server: ServerConfig) -> Bool {
         guard servers.count == 1,
               let legacyURLString = UserDefaults.standard.string(forKey: userDefaultsServerURLKey),
               let legacyURL = URL(string: legacyURLString),
@@ -715,6 +774,7 @@ final class SessionManager: ObservableObject {
         if servers.isEmpty {
             migrateLegacySession()
         }
+        migrateLegacyTokenSlot()
 
         var persistenceChanged = ensureDefaultServer()
 
@@ -749,7 +809,7 @@ final class SessionManager: ObservableObject {
             }
         }
 
-        guard let token = token(for: server, allowLegacyFallback: server.kind == .jellyfin) else {
+        guard let token = token(for: server) else {
             // Keep the saved server visible and prefill its address/user in the
             // auth form. A missing token is a re-authentication case, not a
             // reason to make the user configure the server from scratch.
@@ -779,7 +839,7 @@ final class SessionManager: ObservableObject {
     /// Shortcuts and actions without a server keep using the default server.
     private func launchServer() -> ServerConfig? {
         if let lastActive = activeServer,
-           token(for: lastActive, allowLegacyFallback: lastActive.kind == .jellyfin) != nil {
+           token(for: lastActive) != nil {
             return lastActive
         }
         return defaultServer
@@ -990,7 +1050,7 @@ final class SessionManager: ObservableObject {
         guard clientScopeStack.isEmpty,
               let server = activeServer,
               server.kind == .jellyfin,
-              let token = token(for: server, allowLegacyFallback: true) else {
+              let token = token(for: server) else {
             await clientConfigurationMutex.unlock()
             return
         }
@@ -1007,7 +1067,7 @@ final class SessionManager: ObservableObject {
         // Scopes repoint JellyfinClient.shared, so they stay Jellyfin-only.
         guard let server = servers.first(where: { $0.id == serverID }),
               server.kind == .jellyfin,
-              let token = token(for: server, allowLegacyFallback: true) else {
+              let token = token(for: server) else {
             return nil
         }
 
@@ -1087,12 +1147,15 @@ final class SessionManager: ObservableObject {
         return true
     }
 
-    private func mirrorServerDefaults(_ server: ServerConfig, token: String) {
+    /// The active Jellyfin server's address and user under the pre
+    /// multi-server keys, which unscoped routes and the image pipeline still
+    /// read. Never its token (#1063).
+    private func mirrorServerDefaults(_ server: ServerConfig) {
         UserDefaults.standard.set(server.url.absoluteString, forKey: "serverURL")
         UserDefaults.standard.set(server.userId, forKey: "userId")
         UserDefaults.standard.set(server.username, forKey: "userName")
-        _ = KeychainHelper.save(token, forKey: keychainAccessTokenKey)
-        UserDefaults.standard.set(server.id, forKey: legacyTokenServerIDKey)
+        // The image pipeline picks the mirror's credential from these keys.
+        SashimiImagePipeline.credentialsChanged()
     }
 
     private func configureClient(for server: ServerConfig, token: String, mirrorDefaults: Bool) async {
@@ -1104,7 +1167,7 @@ final class SessionManager: ObservableObject {
             return
         }
         if mirrorDefaults {
-            mirrorServerDefaults(server, token: token)
+            mirrorServerDefaults(server)
         }
         await JellyfinClient.shared.configure(serverURL: server.url, accessToken: token, userId: server.userId)
         configuredServerID = server.id
@@ -1113,7 +1176,7 @@ final class SessionManager: ObservableObject {
     private func configureClient(forServerID serverID: String?, mirrorDefaults: Bool = true) async {
         guard let serverID,
               let server = servers.first(where: { $0.id == serverID }),
-              let token = token(for: server, allowLegacyFallback: true) else {
+              let token = token(for: server) else {
             await JellyfinClient.shared.clearCredentials()
             configuredServerID = nil
             return
@@ -1253,6 +1316,10 @@ final class SessionManager: ObservableObject {
     }
 
     private func teardownSession(reason: LogoutReason) async {
+        // A legacy slot left by a launch whose Keychain was locked reaches its
+        // owner server first, while that server is still in the list; the
+        // slot itself is deleted below.
+        migrateLegacyTokenSlot()
         if let active = activeServerId {
             if reason == .sessionExpired {
                 // Keep the entry so the user can re-authenticate; just drop
@@ -1276,8 +1343,10 @@ final class SessionManager: ObservableObject {
                 saveServers()
             }
         }
-        // Clear the mirrored global token so a signed-out app can't authorize a
-        // download/subtitle fetch with the last session's token.
+        // Nothing writes the legacy slot any more, but one an old build left
+        // behind (its migration waiting on a locked Keychain) plus the
+        // serverURL/userId mirror would let the pre multi-server migration
+        // sign a signed-out user back in at the next launch.
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
         await clientConfigurationMutex.lock()
         await JellyfinClient.shared.clearCredentials()
@@ -1334,7 +1403,7 @@ extension SessionManager {
             authenticate: authenticator
         )
 
-        let previousToken = token(for: current, allowLegacyFallback: true)
+        let previousToken = token(for: current)
         if let newToken = prepared.accessToken {
             guard KeychainHelper.save(newToken, forKey: tokenKey(id)) else {
                 throw SessionError.credentialStorageFailed
@@ -1362,7 +1431,7 @@ extension SessionManager {
         // the shared client or start another bandwidth probe for them.
         guard connectionChanged else { return }
 
-        if let token = token(for: prepared.server, allowLegacyFallback: true) {
+        if let token = token(for: prepared.server) {
             reauthServer = nil
             await activate(prepared.server, token: token)
             markActiveConnectionChanged()
@@ -1771,15 +1840,20 @@ extension SessionManager {
     }
 
     /// The legacy single-server keys feed unscoped Jellyfin routes and the
-    /// image pipeline's legacy fallback, which sends the legacy token as
-    /// X-Emby-Token to the legacy origin. With Plex active they must hold
-    /// neither the Plex URL nor its token.
+    /// image pipeline's fallback, which sends the active Jellyfin server's
+    /// token to the legacy origin. With Plex active they must not hold the
+    /// Plex URL.
     private func mirrorPlexServerDefaults(_ server: ServerConfig) {
         UserDefaults.standard.removeObject(forKey: userDefaultsServerURLKey)
         UserDefaults.standard.set(server.userId, forKey: userDefaultsUserIdKey)
         UserDefaults.standard.set(server.username, forKey: "userName")
+        // Nothing writes the legacy slot any more, but one an old build left
+        // behind must not survive into a Plex session (see teardownSession).
+        // It reaches its Jellyfin owner first, if a locked Keychain kept the
+        // launch migration from moving it.
+        migrateLegacyTokenSlot()
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
-        UserDefaults.standard.removeObject(forKey: legacyTokenServerIDKey)
+        SashimiImagePipeline.credentialsChanged()
     }
 
     /// Launch: the saved server at its last good address, without waiting
