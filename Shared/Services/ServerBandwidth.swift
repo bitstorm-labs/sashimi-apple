@@ -42,9 +42,17 @@ struct ServerBandwidth: Sendable {
         bytesSpent + SustainedBandwidthProbe.defaultMaxBytes <= probeByteBudget
     }
 
-    /// Measured downstream bandwidth (bits/sec) to the server.
+    /// Cellular, a hotspot or Low Data Mode, where the probe never runs.
+    private var isMetered: Bool { NetworkConnectionMonitor.shared.isMetered }
+
+    /// Measured downstream bandwidth (bits/sec) to the server over the
+    /// network in use. Every measurement was taken on an unmetered network,
+    /// so on a metered one there is none: a server measured on Wi-Fi was asked
+    /// for a full 4K remux over cellular when the reading had not been dropped
+    /// yet, or never was (a saved server other than the active one).
     var measuredBitrate: Int? {
-        store.measurement(for: serverURL)?.bitsPerSecond
+        guard !isMetered else { return nil }
+        return store.measurement(for: serverURL)?.bitsPerSecond
     }
 
     /// The bitrate to request on "Auto": the measured bandwidth with headroom,
@@ -56,7 +64,7 @@ struct ServerBandwidth: Sendable {
         PlaybackSelection.autoBitrateCap(
             measuredBitrate: measuredBitrate,
             isLocalServer: isLocalServer,
-            isMeteredNetwork: NetworkConnectionMonitor.shared.isMetered
+            isMeteredNetwork: isMetered
         )
     }
 
@@ -67,7 +75,7 @@ struct ServerBandwidth: Sendable {
             cap: autoBitrateCap,
             isLocalServer: isLocalServer,
             isWired: isWired,
-            skippedOnMeteredNetwork: store.skippedOnMeteredNetwork(for: serverURL),
+            skippedOnMeteredNetwork: isMetered || store.skippedOnMeteredNetwork(for: serverURL),
             sustainedBitrate: store.sustainedBitrate(for: serverURL, isWired: isWired)
         )
     }
@@ -79,9 +87,11 @@ struct ServerBandwidth: Sendable {
     }
 
     /// Remembers what playback actually downloaded at from this server over
-    /// the current kind of link (an access-log reading).
+    /// the current kind of link (an access-log reading). Not on a metered
+    /// network: the store tells wired from wireless only, and cellular's rate
+    /// would stand in for the Wi-Fi's.
     func recordSustained(bitsPerSecond: Double, bytesTransferred: Int64) {
-        guard let serverURL else { return }
+        guard let serverURL, !isMetered else { return }
         store.recordSustained(
             bitsPerSecond: bitsPerSecond,
             bytesTransferred: bytesTransferred,
