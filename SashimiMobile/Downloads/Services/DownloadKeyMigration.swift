@@ -13,6 +13,7 @@ enum DownloadKeyMigration {
     static let recordIDSetKeys = [
         DownloadEncodingAudit.fixedRecordsKey,
         DownloadSubtitleCompletion.defaultsKey,
+        DownloadSubtitlesOnServer.defaultsKey,
         DownloadArtworkCompletion.defaultsKey,
         DownloadManager.recoveredKey
     ]

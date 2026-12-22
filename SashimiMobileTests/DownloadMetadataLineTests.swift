@@ -32,11 +32,20 @@ final class DownloadMetadataLineTests: XCTestCase {
 
     /// The second line fits beside the thumbnail: the row's height is the same.
     func testTheRowIsNoTaller() {
-        let row = CompletedDownloadRow(
+        XCTAssertEqual(measure(row(), width: phoneRowWidths[0]).height, 63 + 2 * 10, accuracy: 0.5)
+    }
+
+    /// The note adds its own line across the bottom of the row.
+    func testTheSubtitlesNoteAddsALine() {
+        let without = measure(row(), width: phoneRowWidths[0]).height
+        XCTAssertGreaterThan(measure(row(subtitlesWait: true), width: phoneRowWidths[0]).height, without + 16)
+    }
+
+    private func row(subtitlesWait: Bool = false) -> some View {
+        CompletedDownloadRow(
             item: episode(), isEpisode: true, watchState: .unwatched, communityRating: 7.8,
-            isEditing: false, isSelected: false, onPlay: {}
+            isEditing: false, isSelected: false, subtitlesWaitForWiFi: subtitlesWait, onPlay: {}
         )
-        XCTAssertEqual(measure(row, width: phoneRowWidths[0]).height, 63 + 2 * 10, accuracy: 0.5)
     }
 
     private func episode() -> DownloadedItem {
