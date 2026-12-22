@@ -53,6 +53,7 @@ struct RecentlyAddedLibraryRow: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(SashimiTheme.accent)
+                        .homeCard("retry")
                     }
                     Spacer()
                 }
