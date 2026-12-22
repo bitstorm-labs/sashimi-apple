@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// Back out of a section returns with nothing focused: the card takes focus at
 /// once. Coming back through the rail, focus is the viewer's until they leave
-/// the rail, and only then goes to the card.
+/// the rail; the first card they land on hands it to the remembered one.
 @MainActor
 final class HomeReturn: ObservableObject {
     struct Card: Hashable {
@@ -15,42 +15,90 @@ final class HomeReturn: ObservableObject {
         let id: String
     }
 
+    /// How often a card that doesn't take focus is asked for: it may have left
+    /// Home meanwhile (watched to the end, removed).
+    static let maximumTries = 2
+
     /// The card focused last on Home.
     private(set) var card: Card?
     /// The card with focus now; nil while focus is anywhere else.
     private(set) var focusedCard: Card?
     /// Bumped to make Home focus `card`.
     @Published private(set) var requests = 0
-    /// Another section was shown since `card` had focus.
+    /// Another section was shown since `card` had focus, and it hasn't got it
+    /// back yet.
     private(set) var isPending = false
 
-    /// Focus moved on Home. Not while a return is due: the card the engine
-    /// picks on the way in must not replace the one to go back to.
+    private var isHomeShown = true
+    private var railHasFocus = false
+    /// A request is out and its outcome isn't known.
+    private var isAsking = false
+    private var tries = 0
+
+    /// Focus moved on Home. While a return is due, only the remembered card
+    /// ends it; the card the engine picks on the way in must not replace it.
     func focusMoved(to newCard: Card?) {
         focusedCard = newCard
-        guard !isPending, let newCard else { return }
-        card = newCard
+        guard isPending else {
+            if let newCard { card = newCard }
+            return
+        }
+        if newCard == card {
+            isPending = false
+            isAsking = false
+        } else {
+            askOnceOnHome()
+        }
     }
 
     func leftHome() {
+        isHomeShown = false
         isPending = card != nil
+        isAsking = false
+        tries = 0
     }
 
     func returnedHome(railHasFocus: Bool) {
-        if !railHasFocus { requestIfPending() }
+        isHomeShown = true
+        self.railHasFocus = railHasFocus
+        if isPending, !railHasFocus { ask() }
     }
 
-    func railLostFocus(onHome: Bool) {
-        if onHome { requestIfPending() }
+    /// The rail can also take focus by itself just after Back. The return then
+    /// stays due until the viewer leaves the rail.
+    func railFocusChanged(_ hasFocus: Bool) {
+        railHasFocus = hasFocus
+        if hasFocus {
+            isAsking = false
+            tries = 0
+        } else {
+            askOnceOnHome()
+        }
     }
 
-    /// Home has asked for the card's focus: the viewer's moves count again.
-    func finished() {
-        isPending = false
+    /// The engine has had time to act on `request`. If the card didn't take
+    /// focus, ask once more, then settle for where focus is.
+    func tryEnded(_ request: Int) {
+        guard isPending, isAsking, request == requests else { return }
+        isAsking = false
+        if tries < Self.maximumTries {
+            ask()
+        } else {
+            isPending = false
+            if let focusedCard { card = focusedCard }
+        }
     }
 
-    private func requestIfPending() {
-        if isPending { requests += 1 }
+    /// Waits for a card to have focus: while one of the rail's dialogs closes,
+    /// nothing has, and the rail is about to get it back.
+    private func askOnceOnHome() {
+        if isPending, isHomeShown, !railHasFocus, !isAsking, focusedCard != nil { ask() }
+    }
+
+    private func ask() {
+        isAsking = true
+        tries += 1
+        requests += 1
     }
 }
 
@@ -85,7 +133,7 @@ struct RailSections<Home: View, Section: View>: View {
             }
         }
         .onChange(of: railHasFocus) { _, hasFocus in
-            if !hasFocus { homeReturn.railLostFocus(onHome: showsHome) }
+            homeReturn.railFocusChanged(hasFocus)
         }
     }
 }
@@ -184,12 +232,10 @@ private struct HomeCardMemory: ViewModifier {
         content
             .environment(\.homeCardFocus, $focused)
             .onChange(of: focused) { _, card in homeReturn.focusMoved(to: card) }
-            .onChange(of: homeReturn.requests) { _, _ in
+            .onChange(of: homeReturn.requests) { _, request in
                 // Next pass: this update is the one that enables the cards.
-                DispatchQueue.main.async {
-                    focused = homeReturn.card
-                    homeReturn.finished()
-                }
+                DispatchQueue.main.async { focused = homeReturn.card }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { homeReturn.tryEnded(request) }
             }
     }
 }

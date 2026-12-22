@@ -34,7 +34,7 @@ struct HomeView: View {
     @ObservedObject private var sharedLists = SharedListsStore.shared
     @State private var openList: SharedList?
     /// The Seerr requests row's model and the request page it opened (#861).
-    @StateObject private var seerrRequests = SeerrRequestsModel()
+    @StateObject private var seerrRequests: SeerrRequestsModel
     @State private var seerrTarget: SeerrTarget?
     @EnvironmentObject private var sessionManager: SessionManager
     @State private var selectedItem: BaseItemDto?
@@ -175,7 +175,7 @@ struct HomeView: View {
             .fullScreenCover(item: $openList) { list in
                 ListDetailView(list: list)
             }
-            .seerrHomeRequests(seerrRequests, target: $seerrTarget)
+            .seerrHomeRequests(seerrRequests, isShown: isShown, target: $seerrTarget)
             #if DEBUG
             // Test harness: SASHIMI_TUNE_STATION=<channel id> tunes that station
             // straight after launch, so on-device tests of channel flipping do
@@ -277,6 +277,8 @@ struct HomeView: View {
         .onChange(of: homeSettings.needsRefresh) { _, needsRefresh in
             if needsRefresh {
                 homeSettings.needsRefresh = false
+                // Saved in Settings: one reload on the way back, not one per change.
+                guard isShown else { return viewModel.markStale() }
                 Task { await viewModel.refresh() }
             }
         }
@@ -544,6 +546,7 @@ extension HomeView {
         deepLinkCovering: Bool = false,
         isShown: Bool = true,
         homeReturn: HomeReturn? = nil,
+        seerrRequests: SeerrRequestsModel? = nil,
         viewModel: HomeViewModel? = nil
     ) {
         self.focusNamespace = focusNamespace
@@ -551,6 +554,7 @@ extension HomeView {
         self.onFocusHomeDefault = onFocusHomeDefault
         self.deepLinkCovering = deepLinkCovering
         self.isShown = isShown
+        _seerrRequests = StateObject(wrappedValue: seerrRequests ?? SeerrRequestsModel())
         _homeReturn = StateObject(wrappedValue: homeReturn ?? HomeReturn())
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
     }

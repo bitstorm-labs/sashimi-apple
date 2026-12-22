@@ -27,17 +27,72 @@ final class HomeReturnTests: XCTestCase {
         home.leftHome()
         home.returnedHome(railHasFocus: true)
         XCTAssertEqual(home.requests, 0)
+        home.railFocusChanged(false)
         home.focusMoved(to: other) // the engine's own pick on the way in
-        home.railLostFocus(onHome: true)
         XCTAssertEqual(home.requests, 1)
         XCTAssertEqual(home.card, card)
+        home.focusMoved(to: card)
+        XCTAssertFalse(home.isPending)
+    }
+
+    /// After Back the rail can win focus over the request: the return stays
+    /// due, and is made when the viewer leaves the rail.
+    func testTheRailTakingFocusAfterTheRequestDoesNotLoseTheCard() {
+        let home = HomeReturn()
+        home.focusMoved(to: card)
+        home.leftHome()
+        home.returnedHome(railHasFocus: false)
+        home.railFocusChanged(true)
+        home.tryEnded(1)
+        XCTAssertTrue(home.isPending)
+        XCTAssertEqual(home.requests, 1, "focus is not pulled out of the rail")
+
+        home.railFocusChanged(false)
+        home.focusMoved(to: other)
+        XCTAssertEqual(home.requests, 2)
+        home.focusMoved(to: card)
+        XCTAssertFalse(home.isPending)
+        XCTAssertEqual(home.card, card)
+    }
+
+    /// The card left Home meanwhile: one more try, then focus stays where it is.
+    func testACardThatIsGoneIsGivenUpAfterASecondTry() {
+        let home = HomeReturn()
+        home.focusMoved(to: card)
+        home.leftHome()
+        home.returnedHome(railHasFocus: false)
+        home.focusMoved(to: other)
+        home.tryEnded(1)
+        XCTAssertEqual(home.requests, 2)
+        XCTAssertTrue(home.isPending)
+        home.tryEnded(2)
+        XCTAssertEqual(home.requests, 2)
+        XCTAssertFalse(home.isPending)
+        XCTAssertEqual(home.card, other)
+    }
+
+    /// Between the server switcher closing and the avatar getting focus back,
+    /// neither the rail nor Home has it.
+    func testAGapWithNothingFocusedIsNotLeavingTheRail() {
+        let home = HomeReturn()
+        home.focusMoved(to: card)
+        home.leftHome()
+        home.returnedHome(railHasFocus: true)
+        home.focusMoved(to: nil)
+        home.railFocusChanged(false)
+        home.railFocusChanged(true)
+        XCTAssertEqual(home.requests, 0)
+        XCTAssertTrue(home.isPending)
     }
 
     func testOpeningTheRailWithoutLeavingHomeChangesNothing() {
         let home = HomeReturn()
         home.focusMoved(to: card)
-        home.railLostFocus(onHome: true)
+        home.railFocusChanged(true)
+        home.railFocusChanged(false)
+        home.focusMoved(to: other)
         XCTAssertEqual(home.requests, 0)
+        XCTAssertEqual(home.card, other)
     }
 
     func testLeavingBeforeAnyCardHadFocusKeepsTheDefault() {
@@ -45,16 +100,6 @@ final class HomeReturnTests: XCTestCase {
         home.leftHome()
         home.returnedHome(railHasFocus: false)
         XCTAssertEqual(home.requests, 0)
-        home.focusMoved(to: other)
-        XCTAssertEqual(home.card, other)
-    }
-
-    func testTheViewersMovesCountAgainAfterTheReturn() {
-        let home = HomeReturn()
-        home.focusMoved(to: card)
-        home.leftHome()
-        home.returnedHome(railHasFocus: false)
-        home.finished()
         home.focusMoved(to: other)
         XCTAssertEqual(home.card, other)
     }
@@ -69,11 +114,12 @@ final class HomeReturnTests: XCTestCase {
         @ObservedObject var rail: Rail
         let homeReturn: HomeReturn
         let viewModel: HomeViewModel
+        var requests: SeerrRequestsModel?
         @Namespace private var scope
 
         var body: some View {
             RailSections(showsHome: rail.showsHome, railHasFocus: false, homeReturn: homeReturn) {
-                HomeView(focusNamespace: scope, isShown: rail.showsHome, homeReturn: homeReturn, viewModel: viewModel)
+                HomeView(focusNamespace: scope, isShown: rail.showsHome, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
             } section: {
                 Button("Section") {}
             }
@@ -111,7 +157,7 @@ final class HomeReturnTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         window.rootViewController = UIHostingController(
-            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
+            rootView: Harness(rail: rail, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
                 .environmentObject(SessionManager(restoreOnLaunch: false))
         )
         window.makeKeyAndVisible()
@@ -145,6 +191,56 @@ final class HomeReturnTests: XCTestCase {
         }
         XCTAssertTrue(verticalScrollView(in: window) === rows, "Home was rebuilt")
         XCTAssertEqual(rows.contentOffset.y, offset.y, accuracy: 1)
+    }
+
+    /// Rows Home owns used to reload because Home was rebuilt on every return;
+    /// and a Settings change must not reload Home while it can't be seen.
+    func testAReturnReloadsRequestsAndSettingsChangesWaitForIt() async throws {
+        SeerrStubServer.reset()
+        SeerrClient.testURLProtocolClasses = [SeerrStubServer.self]
+        defer { SeerrClient.testURLProtocolClasses = [] }
+        let session = SeerrSession(defaults: SeerrFixtures.defaults(), credentials: InMemorySeerrCredentials(),
+                                   pollInterval: .zero, plexAccount: FakePlexAccount())
+        _ = session.setServerAddress(SeerrFixtures.server.absoluteString)
+        SeerrStubServer.on("POST", "/api/v1/auth/local", body: SeerrFixtures.user(), headers: ["Set-Cookie": SeerrFixtures.setCookie])
+        await session.signInLocal(email: "mom@example.com", password: "pw")
+        SeerrStubServer.reset()
+        SeerrStubServer.on("GET", "/api/v1/request", body: "{\"results\":[]}")
+        func loads() -> Int { SeerrStubServer.requests("GET", "/api/v1/request").count }
+
+        let savedRows = UserDefaults.standard.data(forKey: "homeScreenRowOrder")
+        let settings = HomeScreenSettings.shared
+        let savedConfigs = settings.rowConfigs
+        let viewModel = try await makeHome()
+        let rail = Rail()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        window.rootViewController = UIHostingController(
+            rootView: Harness(rail: rail, homeReturn: HomeReturn(), viewModel: viewModel, requests: SeerrRequestsModel(session: session))
+                .environmentObject(SessionManager(restoreOnLaunch: false))
+        )
+        window.makeKeyAndVisible()
+        defer {
+            window.rootViewController = nil
+            window.isHidden = true
+            settings.needsRefresh = false
+            settings.rowConfigs = savedConfigs
+            UserDefaults.standard.set(savedRows, forKey: "homeScreenRowOrder")
+        }
+        try await wait("the first load") { loads() == 1 && viewModel.lastLoadedAt != nil && !viewModel.isLoading }
+
+        rail.showsHome = false
+        try await Task.sleep(for: .milliseconds(200))
+        let revision = viewModel.contentRevision
+        settings.needsRefresh = true
+        try await wait("the change is noted") { !settings.needsRefresh }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(viewModel.lastLoadedAt, "stale, so it reloads on the way back")
+        XCTAssertEqual(viewModel.contentRevision, revision, "hidden Home does not reload")
+        XCTAssertEqual(loads(), 1)
+
+        rail.showsHome = true
+        try await wait("requests load again") { loads() == 2 }
+        try await wait("Home reloads") { viewModel.lastLoadedAt != nil }
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {

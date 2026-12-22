@@ -390,7 +390,12 @@ struct MainTabView: View {
     }
 
     private var content: some View {
-        RailSections(showsHome: showsHome, railHasFocus: focusedNav != nil, homeReturn: homeReturn) {
+        RailSections(
+            showsHome: showsHome,
+            // The avatar's dialog and sheet are still the rail.
+            railHasFocus: focusedNav != nil || showServerSwitcher || showAddServer,
+            homeReturn: homeReturn
+        ) {
             HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
                      deepLinkCovering: deepLinkCovering, isShown: showsHome, homeReturn: homeReturn, viewModel: homeViewModel)
         } section: {

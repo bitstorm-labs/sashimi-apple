@@ -75,7 +75,7 @@ final class SeerrRequestsModel: ObservableObject {
     @Published private(set) var hasLoaded = false
     @Published var errorMessage: String?
 
-    private let session: SeerrSession
+    let session: SeerrSession
     private let titles = SeerrTitleCache()
 
     init(session: SeerrSession = .shared) {
