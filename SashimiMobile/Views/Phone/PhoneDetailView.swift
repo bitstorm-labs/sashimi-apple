@@ -1,5 +1,4 @@
 import SwiftUI
-import SwiftData
 import UIKit
 import NukeUI
 
@@ -9,48 +8,24 @@ import NukeUI
 struct PhoneDetailView: View {
     /// "Request Missing Seasons" (Seerr) in the More menu of a show.
     @StateObject private var missingSeasons = SeerrMissingSeasonsOffer()
-    // @State (tvOS parity): list/search endpoints omit heavy fields like
-    // People, so the .task refresh swaps in the full item — with a plain
-    // `let`, cast (and other detail-only fields) silently never showed for
-    // items opened from search.
-    @State var item: BaseItemDto
+    /// What the page shows and does; this view only lays it out.
+    @StateObject private var model: DetailContentModel
     var libraryName: String?
-    // Keep the existing call sites server-agnostic when no scoped source is selected.
-    // swiftlint:disable:next implicit_optional_initialization
-    var serverID: String? = nil
-    // Optional season selected by a Siri deep-link. The route opens the
-    // parent series, then loads this season instead of defaulting to Next Up.
-    // swiftlint:disable:next implicit_optional_initialization
-    var initialSeasonID: String? = nil
+    var serverID: String?
 
-    // MARK: - State (mirrored from MobileDetailView)
+    // MARK: - What it presents
 
     @State private var playingItem: BaseItemDto?
-    @State private var seasons: [BaseItemDto] = []
-    @State private var episodes: [BaseItemDto] = []
-    @State private var selectedSeason: BaseItemDto?
-    @State private var nextEpisodeToPlay: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
-    @State private var isLoadingEpisodes = false
-    @State private var isWatched: Bool = false
-    @State private var hasProgress: Bool = false
-    @State private var seriesCommunityRating: Double?
-    /// The show's airing status, for a season's or episode's status pill.
-    @State private var seriesStatus: String?
-    @State private var seriesCriticRating: Int?
     @State private var showingEpisodeDetail: BaseItemDto?
     @State private var showingPersonDetail: PersonInfo?
     @State private var pendingServerMedia: ServerMediaResult?
     @State private var selectedServerMedia: ServerMediaResult?
-    @State private var mediaInfo: MediaSourceInfo?
-    @State private var navigateToSeriesItem: BaseItemDto?
     @State private var showSeriesDetail = false
     @State private var overviewExpanded = false
     // Admin menu (tvOS parity): File Info / Refresh Metadata / Delete
     @State private var showingFileInfo = false
     @State private var showingDeleteConfirm = false
-    @State private var isRefreshing = false
-    @State private var adminError: String?
     @State private var seasonWatchRequest: SeasonWatchRequest?
     /// The season page (#760): Go to Season, or a season tab tapped again.
     @State private var seasonPage: BaseItemDto?
@@ -62,23 +37,17 @@ struct PhoneDetailView: View {
 
     // MARK: - Computed Properties
 
-    /// The client for the server this page's title is on.
-    private var client: any MediaServerClient { session.screenClient(forServerID: serverID) }
+    /// `initialSeasonID` is the season a Siri deep-link asked for: the route
+    /// opens the parent series on it instead of on Next Up's.
+    init(item: BaseItemDto, libraryName: String? = nil, serverID: String? = nil, initialSeasonID: String? = nil) {
+        self.libraryName = libraryName
+        self.serverID = serverID
+        _model = StateObject(wrappedValue: DetailContentModel(item: item, serverID: serverID, initialSeasonID: initialSeasonID))
+    }
+
+    private var item: BaseItemDto { model.item }
     /// What that server can do; a Plex server hides what it can't.
     private var capabilities: ServerCapabilities { session.capabilities(forServerID: serverID) }
-    /// Refresh Metadata / Delete for this viewer (administrators; `CanDelete`).
-    private var serverActions: ItemServerActions { session.itemServerActions(for: item, serverID: serverID) }
-    private var isSeries: Bool { item.type == .series }
-    private var isEpisode: Bool { item.type == .episode }
-    /// The series whose seasons/episodes this page lists (self for a series,
-    /// the parent for an episode) — drives the shared episode machinery.
-    private var contentSeriesId: String {
-        if isSeries {
-            return item.id
-        }
-        return item.seriesId ?? item.parentId ?? item.id
-    }
-    private var isMovie: Bool { item.type == .movie }
 
     private var currentTitleKey: String {
         ServerMediaResultGrouping.titleKey(for: item)
@@ -88,19 +57,14 @@ struct PhoneDetailView: View {
         serverID ?? SessionManager.shared.activeServerId
     }
 
-    private var isYouTubeStyle: Bool {
-        if let name = libraryName, name.lowercased().contains("youtube") {
-            return true
-        }
-        return item.path?.lowercased().contains("youtube") ?? false
-    }
+    private var isYouTubeStyle: Bool { DetailContentModel.isYouTube(item, libraryName: libraryName) }
 
     private var isYouTubeSeriesStyle: Bool {
-        isSeries && isYouTubeStyle
+        model.isSeries && isYouTubeStyle
     }
 
     private var isYouTubeChannelEpisode: Bool {
-        isEpisode && isYouTubeStyle
+        model.isEpisode && isYouTubeStyle
     }
 
     // MARK: - Body
@@ -117,7 +81,7 @@ struct PhoneDetailView: View {
                     actionButtons
                     overviewSection
 
-                    if isSeries || isEpisode {
+                    if model.isSeries || model.isEpisode {
                         seasonsSection
                     }
 
@@ -142,7 +106,7 @@ struct PhoneDetailView: View {
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
         .navigationDestination(isPresented: $showSeriesDetail) {
-            if let seriesItem = navigateToSeriesItem {
+            if let seriesItem = model.series {
                 PhoneDetailView(item: seriesItem, libraryName: libraryName, serverID: serverID)
             }
         }
@@ -173,22 +137,13 @@ struct PhoneDetailView: View {
         }
         .seerrMissingSeasons(missingSeasons, item: item)
         .task {
-            if NetworkMonitor.shared.isOnline,
-               let freshItem = try? await client.getItem(itemId: item.id) {
-                item = freshItem
-                isWatched = freshItem.userData?.played ?? false
-                hasProgress = freshItem.progressPercent > 0
-            } else {
-                isWatched = item.userData?.played ?? false
-                hasProgress = item.progressPercent > 0
-            }
-            await loadContent()
+            await model.load()
         }
         .onChange(of: playingItem) { _, newValue in
             if newValue == nil {
                 Task {
                     try? await Task.sleep(for: .seconds(1))
-                    await refreshPlaybackState()
+                    await model.refreshPlaybackState()
                 }
             }
         }
@@ -197,32 +152,32 @@ struct PhoneDetailView: View {
         // guess above reads the position from before this viewing.
         .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { note in
             guard let change = PlayedStateChange.from(note) else { return }
-            Task { await applyPlayedStateChange(change) }
+            Task { await model.applyPlayedStateChange(change) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
-            Task { await refreshPlaybackState() }
+            Task { await model.refreshPlaybackState() }
         }
         .alert("File Info", isPresented: $showingFileInfo) {
             Button("OK", role: .cancel) { }
         } message: {
-            let filePath = mediaInfo?.path ?? item.path ?? String(localized: "Path not available")
+            let filePath = model.mediaInfo?.path ?? item.path ?? String(localized: "Path not available")
             Text(filePath)
         }
         .confirmationDialog("Delete Item", isPresented: $showingDeleteConfirm, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                Task { await deleteItem() }
+                Task { if await model.deleteItem() { dismiss() } }
             }
             Button("Cancel", role: .cancel) { }
         } message: {
             Text("Are you sure you want to delete this item? This cannot be undone.")
         }
         .seasonWatchConfirmation($seasonWatchRequest) { request in
-            Task { await applySeasonWatch(request) }
+            Task { await model.applySeasonWatch(request) }
         }
-        .alert("Error", isPresented: .constant(adminError != nil)) {
-            Button("OK") { adminError = nil }
+        .alert("Error", isPresented: .constant(model.errorMessage != nil)) {
+            Button("OK") { model.errorMessage = nil }
         } message: {
-            let errorMessage = adminError ?? ""
+            let errorMessage = model.errorMessage ?? ""
             Text(errorMessage)
         }
     }
@@ -261,15 +216,15 @@ struct PhoneDetailView: View {
         } label: {
             Label("File Info", systemImage: "info.circle")
         }
-        if serverActions.refreshMetadata {
+        if model.serverActions.refreshMetadata {
             Button {
-                Task { await refreshMetadata() }
+                Task { await model.refreshMetadata() }
             } label: {
-                Label(isRefreshing ? LocalizedStringKey("Refreshing...") : LocalizedStringKey("Refresh Metadata"), systemImage: "arrow.clockwise")
+                Label(model.isRefreshing ? LocalizedStringKey("Refreshing...") : LocalizedStringKey("Refresh Metadata"), systemImage: "arrow.clockwise")
             }
-            .disabled(isRefreshing)
+            .disabled(model.isRefreshing)
         }
-        if serverActions.delete {
+        if model.serverActions.delete {
             Button(role: .destructive) {
                 showingDeleteConfirm = true
             } label: {
@@ -308,20 +263,9 @@ struct PhoneDetailView: View {
     private func open(_ entry: DetailMenuEntry) {
         switch entry {
         case .goToSeries(let seriesId):
-            // The page fetches its series as it loads; fetch it now if
-            // More was opened before that finished.
-            Task {
-                if navigateToSeriesItem == nil {
-                    navigateToSeriesItem = try? await client.getItem(itemId: seriesId)
-                }
-                if navigateToSeriesItem != nil { showSeriesDetail = true }
-            }
+            Task { showSeriesDetail = await model.loadedSeries(id: seriesId) != nil }
         case .goToSeason(let seasonId, _):
-            if let season = selectedSeason, season.id == seasonId {
-                seasonPage = season
-            } else {
-                Task { seasonPage = try? await client.getItem(itemId: seasonId) }
-            }
+            Task { seasonPage = await model.season(id: seasonId) }
         case .addToChannel(let target):
             channelTarget = target
         }
@@ -330,32 +274,6 @@ struct PhoneDetailView: View {
     private func openSeasonPage(_ season: BaseItemDto) {
         guard SeasonPageText.canOpen(season, isConnected: NetworkMonitor.shared.isConnected) else { return }
         seasonPage = season
-    }
-
-    private func refreshMetadata() async {
-        guard serverActions.refreshMetadata else { return }
-        isRefreshing = true
-        defer { isRefreshing = false }
-        do {
-            try await JellyfinClient.shared.refreshMetadata(itemId: item.id)
-            // Give the server a beat, then pull the refreshed item.
-            try? await Task.sleep(for: .seconds(2))
-            if let fresh = try? await client.getItem(itemId: item.id) {
-                item = fresh
-            }
-        } catch {
-            adminError = String(localized: "Failed to refresh metadata: \(error.localizedDescription)")
-        }
-    }
-
-    private func deleteItem() async {
-        guard serverActions.delete else { return }
-        do {
-            try await JellyfinClient.shared.deleteItem(itemId: item.id)
-            dismiss()
-        } catch {
-            adminError = String(localized: "Failed to delete: \(error.localizedDescription)")
-        }
     }
 
     // MARK: - Backdrop Section
@@ -405,12 +323,20 @@ struct PhoneDetailView: View {
     }
 
     private var channelAvatarURL: URL? {
-        serverImageURL(item.id, "Primary", maxWidth: ImageSizing.pixelWidth(points: 72))
+        model.imageURL(item.id, "Primary", maxWidth: ImageSizing.pixelWidth(points: 72))
     }
 
     /// Channel avatar for a YouTube EPISODE's header — the series' Primary.
     private func seriesAvatarURL(for seriesId: String) -> URL? {
-        serverImageURL(seriesId, "Primary", maxWidth: ImageSizing.pixelWidth(points: 28))
+        model.imageURL(seriesId, "Primary", maxWidth: ImageSizing.pixelWidth(points: 28))
+    }
+
+    /// `widthPoints` is the picture's drawn width.
+    private func backdropImageURL(widthPoints: CGFloat) -> URL? {
+        model.heroURL(
+            maxWidth: DetailContentModel.phoneHeroWidth(points: widthPoints, isBanner: isYouTubeSeriesStyle),
+            isYouTube: isYouTubeStyle
+        )
     }
 
     /// Whether a genuine landscape backdrop exists. When false, `backdropImageURL`
@@ -422,7 +348,7 @@ struct PhoneDetailView: View {
         // poster — so the blur fallback must not apply. Without this, YouTube
         // videos (no backdrop/parentBackdrop tags) rendered their thumbnail as
         // a blurred smear in the hero.
-        if isEpisode, item.imageTags?["Primary"] != nil { return true }
+        if model.isEpisode, item.imageTags?["Primary"] != nil { return true }
         if item.backdropImageTags?.isEmpty == false { return true }
         if item.seriesId != nil, item.parentBackdropImageTags?.isEmpty == false { return true }
         return false
@@ -432,8 +358,8 @@ struct PhoneDetailView: View {
 
     @ViewBuilder
     private var titleSection: some View {
-        if isEpisode {
-            if !isYouTubeChannelEpisode, let seriesId = item.seriesId, let logoURL = logoImageURL(for: seriesId) {
+        if model.isEpisode {
+            if !isYouTubeChannelEpisode, let seriesId = item.seriesId, let logoURL = model.logoURL(for: seriesId) {
                 LazyImage(request: imageRequest(for: logoURL)) { state in
                     if let image = state.image {
                         image.resizable().scaledToFit().frame(maxHeight: 56)
@@ -468,9 +394,9 @@ struct PhoneDetailView: View {
             }
         }
 
-        if isEpisode {
+        if model.isEpisode {
             episodeTitleText
-        } else if isSeries, !isYouTubeSeriesStyle, let logoURL = logoImageURL(for: item.id) {
+        } else if model.isSeries, !isYouTubeSeriesStyle, let logoURL = model.logoURL(for: item.id) {
             // Bounded container + overlay: LazyImage under a height-only cap
             // reports its IDEAL size (the raw logo pixels) when the ScrollView
             // proposes unbounded height — a wide logo PNG then dictates the
@@ -522,44 +448,6 @@ struct PhoneDetailView: View {
             .clipped()
     }
 
-    private func logoImageURL(for itemId: String) -> URL? {
-        // Deliberately untagged: OfflineShowView looks this exact URL up
-        // cache-only (`returnCacheDataDontLoad`) with no tag to hand.
-        client.syncImageURL(
-            itemId: itemId,
-            imageType: "Logo",
-            maxWidth: ImageSizing.mobileLogoWidth,
-            tag: nil,
-            serverURL: detailServerURL
-        )
-    }
-
-    /// A server image URL carrying the image's tag (looked up on `owner`,
-    /// the page's item by default), so a changed server image is a new
-    /// cache key rather than the stale cached picture.
-    private func serverImageURL(
-        _ itemId: String,
-        _ imageType: String,
-        maxWidth: Int,
-        owner: BaseItemDto? = nil
-    ) -> URL? {
-        guard let serverURL = detailServerURL else { return nil }
-        return client.syncImageURL(
-            itemId: itemId,
-            imageType: imageType,
-            maxWidth: maxWidth,
-            tag: (owner ?? item).imageTag(for: imageType, itemId: itemId),
-            serverURL: serverURL
-        )
-    }
-
-    private var detailServerURL: URL? {
-        if let serverID {
-            return SessionManager.shared.servers.first(where: { $0.id == serverID })?.url
-        }
-        return SessionManager.shared.serverURL
-    }
-
     private func imageRequest(for url: URL?) -> ImageRequest? {
         guard let url else { return nil }
         return SashimiImagePipeline.request(url: url, serverID: serverID)
@@ -568,14 +456,6 @@ struct PhoneDetailView: View {
     /// Premiere date "November 8, 2024" (tvOS parity)
     private var premiereDateLongText: String? {
         DateFormatting.formatLongDate(item.premiereDate)
-    }
-
-    /// "Ends at 9:41 PM" from now + what is left to watch (tvOS parity)
-    private var endsAtText: String? {
-        guard let ticks = item.runTimeTicks, ticks > 0 else { return nil }
-        let remaining = ticks - (item.userData?.playbackPositionTicks ?? 0)
-        guard remaining > 0 else { return nil }
-        return String(localized: "Ends at \(ClockTime.time(Date().addingTimeInterval(Double(remaining) / 10_000_000)))")
     }
 
     // MARK: - Metadata Row
@@ -589,7 +469,7 @@ struct PhoneDetailView: View {
                 Text(parts.joined(separator: " \u{2022} "))
                     .foregroundStyle(MobileColors.textSecondary)
             }
-            if let ends = endsAtText {
+            if let ends = DetailText.endsAt(item) {
                 if !parts.isEmpty {
                     Text("\u{2022}").foregroundStyle(MobileColors.textSecondary)
                 }
@@ -602,17 +482,17 @@ struct PhoneDetailView: View {
         // Ratings + media (quality) chips + status: one line when they fit,
         // wrapping on narrow phones (375pt) instead of clipping the badge.
         WrappingHStack(spacing: MobileSpacing.sm) {
-            ratingsRow
-            if !isSeries {
-                mediaInfoBadges
+            DetailRatingsRow(community: model.communityRating, critic: model.criticRating)
+            if !model.isSeries {
+                DetailMediaBadges(info: model.mediaInfo)
             }
-            if let status = SeriesStatus(item: item, seriesStatus: seriesStatus) {
+            if let status = SeriesStatus(item: item, seriesStatus: model.seriesStatus) {
                 SeriesStatusBadge(status: status)
             }
         }
 
         // Cert chip + genres — movies only (tvOS-style stroked cert chip)
-        if isMovie {
+        if model.isMovie {
             HStack(spacing: MobileSpacing.sm) {
                 if let rating = item.officialRating {
                     Text(rating)
@@ -636,7 +516,7 @@ struct PhoneDetailView: View {
         var parts: [String] = []
         // Movies lead with the release year (right before the runtime);
         // episodes/others keep their full air date.
-        if isMovie, let year = item.productionYear {
+        if model.isMovie, let year = item.productionYear {
             parts.append(String(year))
         } else if let dateText = premiereDateLongText {
             parts.append(dateText)
@@ -644,133 +524,20 @@ struct PhoneDetailView: View {
             parts.append(String(year))
         }
         if let runtime = item.runTimeTicks {
-            parts.append(formatRuntime(runtime))
+            parts.append(DetailText.runtime(runtime))
         }
         return parts
-    }
-
-    // MARK: - Ratings Row
-
-    @ViewBuilder
-    private var ratingsRow: some View {
-        let communityRating = item.communityRating ?? seriesCommunityRating
-        let criticRating = item.criticRating ?? seriesCriticRating
-
-        if communityRating != nil || criticRating != nil {
-            HStack(spacing: MobileSpacing.md) {
-                if let rating = communityRating, rating > 0 {
-                    HStack(spacing: 4) {
-                        Image("TMDBLogo", label: Text("TMDb rating"))
-                            .resizable().scaledToFit()
-                            .frame(height: 16)
-                        Text(String(format: "%.1f", rating))
-                            .font(MobileTypography.scaled(14, weight: .bold))
-                    }
-                }
-
-                if let critic = criticRating {
-                    HStack(spacing: 4) {
-                        Text("\u{1F345}")
-                            .font(MobileTypography.scaled(14))
-                        Text("\(critic)%")
-                            .font(MobileTypography.scaled(14, weight: .bold))
-                    }
-                }
-            }
-            .foregroundStyle(MobileColors.textPrimary)
-        }
-    }
-
-    // MARK: - Media Info Badges
-
-    @ViewBuilder
-    private var mediaInfoBadges: some View {
-        if let info = mediaInfo {
-            HStack(spacing: 6) {
-                if let resolution = info.videoResolution {
-                    mediaInfoBadge(resolution)
-                }
-                if let videoCodec = info.videoCodec {
-                    mediaInfoBadge(formatCodec(videoCodec))
-                }
-                if let audioCodec = info.audioCodec, let channels = info.audioChannels {
-                    audioInfoBadge(codec: audioCodec, channels: channels)
-                }
-                // The audio language that will play, plus the others (#828).
-                if let chip = info.audioLanguageChip(
-                    preferredLanguage: PlaybackSettings.shared.preferredAudioLanguage
-                ) {
-                    mediaInfoBadge(chip.text())
-                }
-            }
-        }
-    }
-
-    /// Audio badge with the real Dolby/DTS wordmark where available (tvOS parity)
-    @ViewBuilder
-    private func audioInfoBadge(codec: String, channels: Int) -> some View {
-        if let logoName = audioCodecLogoName(codec) {
-            HStack(spacing: 4) {
-                Image(logoName)
-                    .resizable().scaledToFit()
-                    .frame(height: 10)
-                Text(formatChannels(channels))
-                    .font(MobileTypography.scaled(11, weight: .bold))
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 4).fill(MobileColors.cardBackground))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.3), lineWidth: 1))
-        } else {
-            mediaInfoBadge("\(formatCodec(codec)) \(formatChannels(channels))")
-        }
-    }
-
-    private func audioCodecLogoName(_ codec: String) -> String? {
-        switch codec.uppercased() {
-        case "AC3": return "DolbyDigital"
-        case "EAC3": return "DolbyDigitalPlus"
-        case "TRUEHD": return "DolbyTrueHD"
-        case "DTS", "DCA": return "DTS"
-        default: return nil
-        }
-    }
-
-    private func mediaInfoBadge(_ text: String) -> some View {
-        Text(text)
-            .font(MobileTypography.scaled(11, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                RoundedRectangle(cornerRadius: 4)
-                    .fill(MobileColors.cardBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 4)
-                    .stroke(Color.white.opacity(0.3), lineWidth: 1)
-            )
     }
 
     /// Play the item's local trailer inline (Trailarr). The button only appears
     /// when a local trailer exists (LocalTrailerCount > 0), matching Roku.
     private func playLocalTrailer() async {
-        // Matches tvOS: stopped before the network round-trip, not after —
-        // otherwise the theme keeps playing through the whole
-        // getLocalTrailers() fetch and never stops at all if it fails.
-        DetailAmbience.stopForPlayback()
-        if let trailer = try? await client.getLocalTrailers(itemId: item.id).first {
-            playingItem = trailer
-        }
+        if let trailer = await model.trailerToPlay() { playingItem = trailer }
     }
 
     /// Shuffle: play a random episode of this series.
     private func shuffleEpisode() async {
-        if let ep = try? await client.getRandomItem(parentId: contentSeriesId, itemTypes: [.episode]) {
-            DetailAmbience.stopForPlayback()
-            playingItem = ep
-        }
+        if let episode = await model.randomEpisodeToPlay() { playingItem = episode }
     }
 
     // MARK: - Action Buttons
@@ -797,11 +564,11 @@ struct PhoneDetailView: View {
 
     /// What Play plays: a series' next episode, otherwise the item.
     private var playItem: BaseItemDto? {
-        isSeries ? nextEpisodeToPlay : item
+        model.isSeries ? model.nextEpisodeToPlay : item
     }
 
     private var playHasProgress: Bool {
-        isSeries ? (nextEpisodeToPlay?.userData?.playbackPositionTicks ?? 0) > 0 : hasProgress
+        model.isSeries ? (model.nextEpisodeToPlay?.userData?.playbackPositionTicks ?? 0) > 0 : model.hasProgress
     }
 
     private var mainRowActions: [DetailRowAction] {
@@ -843,15 +610,15 @@ struct PhoneDetailView: View {
             iconButton("film", label: String(localized: "Play Trailer")) { Task { await playLocalTrailer() } }
         case .watched:
             Button {
-                Task { await toggleWatched() }
+                Task { await model.toggleWatched() }
             } label: {
-                Image(systemName: isWatched ? "checkmark.circle.fill" : "checkmark.circle")
+                Image(systemName: model.isWatched ? "checkmark.circle.fill" : "checkmark.circle")
                     .font(MobileTypography.scaled(20))
-                    .foregroundStyle(isWatched ? MobileColors.accent : MobileColors.textSecondary)
+                    .foregroundStyle(model.isWatched ? MobileColors.accent : MobileColors.textSecondary)
             }
             .buttonStyle(.bordered)
             .tint(.white)
-            .accessibilityLabel(isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
+            .accessibilityLabel(model.isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
         case .download:
             downloadButton
         case .addToList:
@@ -863,21 +630,21 @@ struct PhoneDetailView: View {
 
     @ViewBuilder
     private var downloadButton: some View {
-        if isSeries {
+        if model.isSeries {
             BulkDownloadMenu(
-                seasonEpisodes: episodes,
-                seasonName: selectedSeason?.name,
+                seasonEpisodes: model.episodes,
+                seasonName: model.selectedSeason?.name,
                 seriesId: item.id,
                 serverID: serverID,
                 compact: true
             )
         } else {
-            DownloadButton(item: item, serverID: serverID, quality: nil, offersBulkOptions: isEpisode)
+            DownloadButton(item: item, serverID: serverID, quality: nil, offersBulkOptions: model.isEpisode)
         }
     }
 
     private func playLabel(for playItem: BaseItemDto) -> String {
-        if isSeries, let sNum = playItem.parentIndexNumber, let eNum = playItem.indexNumber {
+        if model.isSeries, let sNum = playItem.parentIndexNumber, let eNum = playItem.indexNumber {
             return playHasProgress ? String(localized: "Resume S\(String(sNum)):E\(String(eNum))")
                 : String(localized: "Play S\(String(sNum)):E\(String(eNum))")
         }
@@ -896,17 +663,9 @@ struct PhoneDetailView: View {
 
     // MARK: - Overview Section
 
-    private func stripURLs(_ text: String) -> String {
-        // swiftlint:disable:next force_try
-        let regex = try! NSRegularExpression(pattern: "https?://\\S+", options: [])
-        return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
-            .replacingOccurrences(of: "  ", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     @ViewBuilder
     private var overviewSection: some View {
-        let cleanOverview = stripURLs(item.overview ?? "")
+        let cleanOverview = DetailText.strippingURLs(item.overview ?? "")
         if !cleanOverview.isEmpty {
             VStack(alignment: .leading, spacing: MobileSpacing.xs) {
                 Text(cleanOverview)
@@ -931,32 +690,29 @@ struct PhoneDetailView: View {
 
     private var seasonsSection: some View {
         VStack(alignment: .leading, spacing: MobileSpacing.md) {
-            if !seasons.isEmpty {
+            if !model.seasons.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: MobileSpacing.sm) {
-                        ForEach(seasons) { season in
+                        ForEach(model.seasons) { season in
                             Button {
                                 // Tapping the season already shown opens its page (#760).
-                                if selectedSeason?.id == season.id {
+                                if model.selectedSeason?.id == season.id {
                                     openSeasonPage(season)
                                     return
                                 }
-                                selectedSeason = season
-                                Task {
-                                    await loadEpisodesForSeason(seriesId: contentSeriesId, season: season)
-                                }
+                                model.select(season)
                             } label: {
                                 Text(season.name)
-                                    .font(.system(size: 14, weight: selectedSeason?.id == season.id ? .bold : .medium))
+                                    .font(.system(size: 14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
-                                    .background(selectedSeason?.id == season.id ? MobileColors.accent : MobileColors.cardBackground)
-                                    .foregroundStyle(selectedSeason?.id == season.id ? .black : .white)
+                                    .background(model.selectedSeason?.id == season.id ? MobileColors.accent : MobileColors.cardBackground)
+                                    .foregroundStyle(model.selectedSeason?.id == season.id ? .black : .white)
                                     .clipShape(Capsule())
                             }
                             .seasonTabMenu(
                                 for: season,
-                                action: seasonWatchAction(for: season),
+                                action: model.seasonWatchAction(for: season),
                                 request: $seasonWatchRequest
                             ) {
                                 openSeasonPage(season)
@@ -966,11 +722,11 @@ struct PhoneDetailView: View {
                 }
             }
 
-            if isLoadingEpisodes {
+            if model.isLoadingEpisodes {
                 ProgressView()
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
-            } else if !episodes.isEmpty {
+            } else if !model.episodes.isEmpty {
                 VStack(alignment: .leading, spacing: MobileSpacing.sm) {
                     Text("Episodes")
                         .font(MobileTypography.headline)
@@ -984,18 +740,12 @@ struct PhoneDetailView: View {
 
     // MARK: - Episode List (Vertical)
 
-    /// The episode this page treats as "current": the open episode itself,
-    /// or the series page's next-up.
-    private var currentEpisodeId: String? {
-        isEpisode ? item.id : nextEpisodeToPlay?.id
-    }
-
     private var episodeList: some View {
         LazyVStack(spacing: MobileSpacing.sm) {
-            ForEach(episodes) { episode in
+            ForEach(model.episodes) { episode in
                 PhoneEpisodeRow(
                     episode: episode,
-                    isCurrentEpisode: episode.id == currentEpisodeId,
+                    isCurrentEpisode: episode.id == model.currentEpisodeId,
                     isYouTube: isYouTubeStyle,
                     serverID: serverID
                 ) {
@@ -1025,316 +775,6 @@ struct PhoneDetailView: View {
                     }
                 }
             }
-        }
-    }
-
-    // MARK: - Data Loading
-
-    private func loadContent() async {
-        if isSeries {
-            await loadSeriesContent()
-        } else if isEpisode {
-            await loadEpisodeContent()
-        }
-
-        guard NetworkMonitor.shared.isOnline else { return }
-
-        if !isSeries {
-            await loadMediaInfo()
-        }
-
-        if isEpisode, let seriesId = item.seriesId {
-            navigateToSeriesItem = try? await client.getItem(itemId: seriesId)
-        }
-    }
-
-    private func loadMediaInfo() async {
-        do {
-            let playbackInfo = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
-            mediaInfo = playbackInfo.mediaSources?.first
-        } catch {
-            // Not critical
-        }
-    }
-
-    private func loadSeriesContent() async {
-        guard NetworkMonitor.shared.isOnline else {
-            await loadOfflineSeriesContent()
-            return
-        }
-        do {
-            seasons = try await client.getSeasons(seriesId: item.id)
-            let requestedSeason = initialSeasonID.flatMap { seasonID in
-                seasons.first { $0.id == seasonID }
-            }
-            await findNextEpisodeToPlay(preferredSeasonID: requestedSeason?.id)
-
-            if let requestedSeason {
-                selectedSeason = requestedSeason
-                await loadEpisodesForSeason(seriesId: item.id, season: requestedSeason)
-            } else if let nextEp = nextEpisodeToPlay, let seasonId = nextEp.seasonId {
-                selectedSeason = seasons.first { $0.id == seasonId }
-                if let season = selectedSeason {
-                    await loadEpisodesForSeason(seriesId: item.id, season: season)
-                }
-            } else if let firstSeason = seasons.first {
-                selectedSeason = firstSeason
-                await loadEpisodesForSeason(seriesId: item.id, season: firstSeason)
-            }
-        } catch {
-            await loadOfflineSeriesContent()
-        }
-    }
-
-    private func loadOfflineSeriesContent() async {
-        let downloaded = offlineEpisodes(for: item.id)
-        guard !downloaded.isEmpty else { return }
-
-        let seasonNumbers = Array(Set(downloaded.compactMap { $0.seasonNumber })).sorted()
-        seasons = seasonNumbers.map { num in
-            BaseItemDto(
-                id: "offline-season-\(num)", name: String(localized: "Season \(String(num))"), type: .season,
-                seriesName: nil, seriesId: item.id, seasonId: nil, parentId: nil,
-                indexNumber: num, parentIndexNumber: nil, overview: nil, runTimeTicks: nil,
-                userData: nil, imageTags: nil, backdropImageTags: nil, parentBackdropImageTags: nil,
-                primaryImageAspectRatio: nil, mediaType: nil, libraryName: nil, productionYear: nil,
-                communityRating: nil, officialRating: nil, genres: nil, taglines: nil,
-                people: nil, criticRating: nil, premiereDate: nil, chapters: nil,
-                path: nil, remoteTrailers: nil, localTrailerCount: nil, mediaStreams: nil
-            )
-        }
-
-        if let firstSeason = seasons.first {
-            selectedSeason = firstSeason
-            episodes = downloaded
-                .filter { $0.seasonNumber == firstSeason.indexNumber }
-                .map { $0.asBaseItemDto }
-        }
-    }
-
-    private func offlineEpisodes(for seriesId: String) -> [DownloadedItem] {
-        guard let container = DownloadManager.shared.modelContainer else { return [] }
-        let context = ModelContext(container)
-        let predicate = #Predicate<DownloadedItem> { $0.statusRaw == "completed" }
-        let descriptor = FetchDescriptor<DownloadedItem>(predicate: predicate)
-        guard let items = try? context.fetch(descriptor) else { return [] }
-        return OfflineSeriesEpisodes.episodes(
-            in: items,
-            seriesId: seriesId,
-            // An episode page asks for its own show: match that show's name.
-            seriesName: item.type == .series ? item.name : item.seriesName,
-            serverID: serverID ?? SessionManager.shared.activeServerId
-        )
-    }
-
-    private func loadEpisodeContent() async {
-        guard let seriesId = item.seriesId else { return }
-        do {
-            let series = try? await client.getItem(itemId: seriesId)
-            seriesCommunityRating = series?.communityRating
-            seriesCriticRating = series?.criticRating
-            seriesStatus = series?.status
-
-            seasons = (try? await client.getSeasons(seriesId: seriesId)) ?? []
-            if let seasonId = item.seasonId {
-                selectedSeason = seasons.first { $0.id == seasonId }
-                episodes = try await client.getEpisodes(seriesId: seriesId, seasonId: seasonId)
-            }
-        } catch {
-            // Silently fail
-        }
-    }
-
-    private func loadEpisodesForSeason(seriesId: String, season: BaseItemDto) async {
-        isLoadingEpisodes = true
-        if NetworkMonitor.shared.isOnline {
-            do {
-                let loaded = try await client.getEpisodes(seriesId: seriesId, seasonId: season.id)
-                // Another chip was tapped meanwhile: its own load fills the list.
-                guard SeasonEpisodesLoad.applies(loadedSeasonID: season.id, selectedSeasonID: selectedSeason?.id) else { return }
-                episodes = loaded
-                isLoadingEpisodes = false
-                return
-            } catch {
-                // Fall through to offline
-            }
-        }
-        guard SeasonEpisodesLoad.applies(loadedSeasonID: season.id, selectedSeasonID: selectedSeason?.id) else { return }
-        let downloaded = offlineEpisodes(for: seriesId)
-        episodes = downloaded
-            .filter { $0.seasonNumber == season.indexNumber }
-            .map { $0.asBaseItemDto }
-        isLoadingEpisodes = false
-    }
-
-    private func findNextEpisodeToPlay(preferredSeasonID: String? = nil) async {
-        nextEpisodeToPlay = nil
-        do {
-            let nextUpItems = try await client.getNextUp(limit: 50)
-            if let next = nextUpItems.first(where: {
-                $0.seriesId == contentSeriesId
-                    && (preferredSeasonID == nil || $0.seasonId == preferredSeasonID)
-            }) {
-                nextEpisodeToPlay = next
-                return
-            }
-            let seasonsToCheck = preferredSeasonID
-                .flatMap { seasonID in seasons.filter { $0.id == seasonID } }
-                ?? seasons
-            for season in seasonsToCheck.specialsLast {
-                let eps = try await client.getEpisodes(
-                    seriesId: contentSeriesId,
-                    seasonId: season.id
-                )
-                if let firstUnwatched = eps.first(where: { !($0.userData?.played ?? false) }) {
-                    nextEpisodeToPlay = firstUnwatched
-                    return
-                }
-            }
-        } catch {
-            // Silently fail
-        }
-    }
-
-    // MARK: - Season watched state
-
-    private func seasonWatchAction(for season: BaseItemDto) -> SeasonWatchAction {
-        // `episodes` only describes the selected season, and only once loaded.
-        let loaded = season.id == selectedSeason?.id && !isLoadingEpisodes ? episodes : nil
-        return SeasonWatchAction.resolve(season: season, loadedEpisodes: loaded)
-    }
-
-    private func applySeasonWatch(_ request: SeasonWatchRequest) async {
-        do {
-            try await request.action.apply(seasonId: request.season.id, using: client)
-        } catch {
-            adminError = SeasonWatchAction.failureMessage
-            return
-        }
-        await reloadAfterSeasonWatchChange()
-    }
-
-    /// Refresh what a season-wide played change touches (watched badges, the
-    /// season list, Next Up / Play), staying on the season on screen.
-    private func reloadAfterSeasonWatchChange() async {
-        if let freshItem = try? await client.getItem(itemId: item.id) {
-            isWatched = freshItem.userData?.played ?? false
-            hasProgress = freshItem.progressPercent > 0 && !isWatched
-        }
-        if let reloaded = try? await client.getSeasons(seriesId: contentSeriesId) {
-            seasons = reloaded
-            selectedSeason = reloaded.first { $0.id == selectedSeason?.id } ?? selectedSeason
-        }
-        if let season = selectedSeason {
-            await loadEpisodesForSeason(seriesId: contentSeriesId, season: season)
-        }
-        if isSeries {
-            await findNextEpisodeToPlay()
-        }
-    }
-
-    private func refreshPlaybackState() async {
-        guard let freshItem = try? await client.getItem(itemId: item.id) else { return }
-        // "Ends at" counts from the item's own position.
-        item = freshItem
-        isWatched = freshItem.userData?.played ?? false
-        hasProgress = freshItem.progressPercent > 0
-        if isSeries {
-            await findNextEpisodeToPlay()
-        }
-    }
-
-    /// A watched mark made anywhere (the episode page over this one, a context
-    /// menu, a season or series mark) shows on this page's episodes (#750).
-    private func applyPlayedStateChange(_ change: PlayedStateChange) async {
-        if change.itemId == item.id {
-            isWatched = change.played
-            if change.played { hasProgress = false }
-        }
-        let seasonId = selectedSeason?.id
-        guard NetworkMonitor.shared.isOnline,
-              let fresh = await change.refreshedEpisodes(
-                showing: episodes,
-                containerIds: [item.id, item.seriesId, item.seasonId],
-                seriesId: contentSeriesId,
-                seasonId: seasonId,
-                client: client
-              ),
-              selectedSeason?.id == seasonId else { return }
-        episodes = fresh
-    }
-
-    private func toggleWatched() async {
-        let newState = !isWatched
-        isWatched = newState
-        if newState {
-            hasProgress = false
-        }
-        do {
-            if newState {
-                try await client.markPlayed(itemId: item.id)
-            } else {
-                try await client.markUnplayed(itemId: item.id)
-            }
-        } catch {
-            isWatched = !newState
-        }
-    }
-
-    // MARK: - URLs
-
-    /// `widthPoints` is the picture's drawn width; before layout (0) it
-    /// assumes a portrait iPhone's full width.
-    private func backdropImageURL(widthPoints: CGFloat) -> URL? {
-        if !NetworkMonitor.shared.isOnline {
-            if isSeries {
-                let downloaded = offlineEpisodes(for: item.id)
-                if let firstEp = downloaded.first {
-                    return OfflineImageHelper.backdropURL(for: firstEp.itemId, serverID: firstEp.serverID)
-                        ?? OfflineImageHelper.thumbnailURL(for: firstEp.itemId, serverID: firstEp.serverID)
-                }
-            }
-            return OfflineImageHelper.backdropURL(for: item.id, serverID: serverID)
-                ?? OfflineImageHelper.thumbnailURL(for: item.id, serverID: serverID)
-        }
-
-        let heroWidth = ImageSizing.backdropPixelWidth(points: widthPoints >= 1 ? widthPoints : 440)
-        let hero = DetailHero.mobileImage(for: item, isYouTubeSeries: isYouTubeSeriesStyle)
-        return serverImageURL(hero.itemId, hero.type, maxWidth: hero.type == "Banner" ? 1920 : heroWidth)
-    }
-
-    // MARK: - Formatting
-
-    private func formatRuntime(_ ticks: Int64) -> String {
-        let seconds = ticks / 10_000_000
-        let hours = seconds / 3600
-        let minutes = (seconds % 3600) / 60
-        return hours > 0 ? String(localized: "\(hours)h \(minutes)m") : String(localized: "\(minutes) min")
-    }
-
-    private func formatCodec(_ codec: String) -> String {
-        let upper = codec.uppercased()
-        switch upper {
-        case "HEVC", "H265": return "HEVC"
-        case "H264", "AVC": return "H.264"
-        case "AV1": return "AV1"
-        case "AAC": return "AAC"
-        case "AC3": return "Dolby Digital"
-        case "EAC3": return "Dolby Digital+"
-        case "TRUEHD": return "Dolby TrueHD"
-        case "DTS": return "DTS"
-        case "FLAC": return "FLAC"
-        default: return upper
-        }
-    }
-
-    private func formatChannels(_ channels: Int) -> String {
-        switch channels {
-        case 1: return String(localized: "Mono")
-        case 2: return String(localized: "Stereo")
-        case 6: return "5.1"
-        case 8: return "7.1"
-        default: return "\(channels)ch"
         }
     }
 }
