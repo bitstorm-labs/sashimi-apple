@@ -28,7 +28,7 @@ struct DownloadAssetFetcher: Sendable {
         #if DEBUG
         if let sessionForTesting { return DownloadAssetFetcher(session: sessionForTesting) }
         #endif
-        DownloadAssetFetcher(session: await JellyfinClient.shared.urlSession)
+        return DownloadAssetFetcher(session: await JellyfinClient.shared.urlSession)
     }
 
     /// Downloads `request` and moves the body to `destination`. Throws on a
