@@ -279,6 +279,29 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         return nil
     }
 
+    /// Two servers saved: a title page's marks go to the server its title is
+    /// on, not to the active one.
+    func testATitlePageCallsTheServerItsTitleIsOn() async throws {
+        let uri = try XCTUnwrap(URL(string: "https://cabin.stub.test:32400"))
+        let cabin = PlexServerChoice(
+            id: "cabin", name: "Cabin", isOwned: true, sourceTitle: nil, accessToken: "cabin-token",
+            connections: [PlexConnectionInfo(uri: uri, isLocal: true, isRelay: false)]
+        )
+        _ = try await session.addPlexServers([cabin], account: PlexAccount(uuid: "account", username: "owner", thumb: nil))
+        let cabinID = try XCTUnwrap(session.activeServerId)
+        addTeardownBlock { @MainActor in await SessionManager.shared.removeServer(id: cabinID) }
+        XCTAssertNotEqual(cabinID, plexID, "the server just added is the active one")
+        let movie = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Movie","Type":"Movie"}"#.utf8))
+        PlexHostStub.routes["/:/scrobble"] = "{}"
+
+        for (serverID, host) in [(plexID, "plex.stub.test"), (cabinID, "cabin.stub.test"), (nil, "cabin.stub.test")] as [(String?, String)] {
+            PlexHostStub.requests = []
+            await DetailContentModel(item: movie, serverID: serverID).toggleWatched()
+            let marks = PlexHostStub.seen().filter { $0.url?.path == "/:/scrobble" }
+            XCTAssertEqual(Set(marks.compactMap { $0.url?.host }), [host])
+        }
+    }
+
     func testSettingsShowsThePlexAccountRowForASignedInAccount() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "plex-row-\(UUID().uuidString)"))
         let account = PlexAccount(uuid: "account", username: "owner", thumb: nil)

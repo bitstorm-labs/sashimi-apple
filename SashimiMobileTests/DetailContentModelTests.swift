@@ -50,6 +50,8 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertEqual(model.seriesStatus, "Continuing")
         XCTAssertEqual(model.series?.id, "show")
         XCTAssertEqual(model.mediaInfo?.id, "m1")
+        let calls = await fake.calls
+        XCTAssertEqual(calls.filter { $0 == "getItem(show)" }.count, 1, "the show is asked for once")
     }
 
     func testASeriesOpensOnTheSeasonOfItsNextEpisode() async throws {
@@ -109,6 +111,48 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertFalse(model.isLoadingEpisodes)
     }
 
+    /// The tabs are up while the page still looks for the next episode: a
+    /// season tapped then must not be put back to the next episode's.
+    func testASeasonTappedWhileTheSeriesLoadsIsKept() async throws {
+        try await scriptSeries(nextUp: [])
+        try await assertATapDuringLoadIsKept(try seriesModel())
+    }
+
+    /// An episode page listed its own season's episodes under the tapped tab.
+    func testASeasonTappedWhileTheEpisodePageLoadsIsKept() async throws {
+        try await scriptSeries(nextUp: [])
+        try await assertATapDuringLoadIsKept(try model(#"{"Id":"a2","Name":"a2","Type":"Episode","SeriesId":"show","SeasonId":"s1"}"#))
+    }
+
+    /// The show's season list came back without the episode's season.
+    func testAnEpisodeWhoseSeasonIsNotListedStillShowsItsSeason() async throws {
+        let episodes = [try episode("q", season: "s9")]
+        await fake.configure { $0.episodesBySeason = ["s9": episodes] }
+        let model = try model(#"{"Id":"q","Name":"q","Type":"Episode","SeriesId":"show","SeasonId":"s9"}"#)
+
+        await model.load()
+
+        XCTAssertNil(model.selectedSeason)
+        XCTAssertEqual(model.episodes.map(\.id), ["q"])
+    }
+
+    private func assertATapDuringLoadIsKept(_ model: DetailContentModel, line: UInt = #line) async throws {
+        await fake.configure { $0.holds = ["getEpisodes(s1)"] }
+        let load = Task { await model.load() }
+        for _ in 0..<500 {
+            if await fake.isHolding("getEpisodes(s1)") { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        await model.select(try season("s2", 2)).value
+        await fake.release("getEpisodes(s1)")
+        await load.value
+
+        XCTAssertEqual(model.selectedSeason?.id, "s2", line: line)
+        XCTAssertEqual(model.episodes.map(\.id), ["b1"], line: line)
+        XCTAssertFalse(model.isLoadingEpisodes, line: line)
+    }
+
     // MARK: - Offline
 
     func testOfflineASeriesListsItsDownloads() async throws {
@@ -158,6 +202,21 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertTrue(model.isWatched, "still watched on the server")
         let calls = await fake.calls
         XCTAssertEqual(calls.filter { $0.contains("mark") }.map { String($0) }, ["markPlayed(m)", "markUnplayed(m)"])
+    }
+
+    /// Not marked after all: Resume and Start Over come back with it.
+    func testARefusedWatchedMarkKeepsTheSavedPosition() async throws {
+        let movie = #"{"Id":"m","Name":"Movie","Type":"Movie","RunTimeTicks":100,"UserData":{"PlaybackPositionTicks":50}}"#
+        let served = try item(movie)
+        await fake.configure { $0.items = ["m": served] }
+        let model = try model(movie)
+        await model.load()
+        await fake.configure { $0.error = FakeMediaServerClient.Failure() }
+
+        await model.toggleWatched()
+
+        XCTAssertFalse(model.isWatched)
+        XCTAssertTrue(model.hasProgress)
     }
 
     /// A season mark goes to the page's own server, not the active one, and
