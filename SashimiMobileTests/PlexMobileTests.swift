@@ -242,6 +242,26 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertEqual(jellyfinRequests, [])
     }
 
+    /// Opening a library asked for every page of it, one after another (#1020).
+    func testOpeningALibraryAsksForItsFirstPageOnly() async throws {
+        let titles = (0..<100).map { "{\"ratingKey\":\"\($0)\",\"type\":\"movie\",\"title\":\"Title \($0)\"}" }
+        PlexHostStub.routes["/library/sections/1/all"] =
+            "{\"MediaContainer\":{\"size\":100,\"totalSize\":250,\"Metadata\":[\(titles.joined(separator: ","))]}}"
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: NavigationStack {
+            MobileLibraryBrowseView(libraryId: "plex-section-1", libraryName: "Movies", collectionType: "movies")
+        })
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        func pagesAsked() -> Int { PlexHostStub.seen().filter { $0.url?.path == "/library/sections/1/all" }.count }
+        for _ in 0..<100 where pagesAsked() == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(pagesAsked(), 1, "nothing was scrolled: the rest waits until it is needed")
+    }
+
     func testSettingsShowsThePlexAccountRowForASignedInAccount() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "plex-row-\(UUID().uuidString)"))
         let account = PlexAccount(uuid: "account", username: "owner", thumb: nil)
