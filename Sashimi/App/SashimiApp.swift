@@ -228,11 +228,11 @@ struct MainTabView: View {
     @Environment(\.resetFocus) private var resetFocus
     @State private var selection: NavID = .home
     @State private var libraries: [JellyfinLibrary] = []
-    /// Home's rows, kept while another rail section is shown. The content
-    /// switch below rebuilds HomeView on the way back, and with its own view
-    /// model that meant a full reload under the loading overlay every time.
-    /// MainTabView itself is rebuilt per session, so this is per server too.
+    /// Home's rows. MainTabView is rebuilt per session, so these are per
+    /// server too.
     @StateObject private var homeViewModel = HomeViewModel()
+    /// The card Home gives focus back to after another section.
+    @StateObject private var homeReturn = HomeReturn()
     // The rail's order comes from here; HomeView owns the same singleton.
     @ObservedObject private var homeSettings = HomeScreenSettings.shared
     /// What the user took out of the rail (#753); the rail follows it live.
@@ -380,39 +380,21 @@ struct MainTabView: View {
         }
     }
 
-    /// Rebuilt by the switch below whenever Home comes back; its rows live in
-    /// `homeViewModel`. Scroll position and focus still start over.
-    private var homeView: some View {
-        HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
-                 deepLinkCovering: deepLinkCovering, viewModel: homeViewModel)
+    /// Home is what the rail falls back to for a library that has gone.
+    private var showsHome: Bool {
+        switch selection {
+        case .home, .avatar: return true
+        case .library(let id): return !libraries.contains { $0.id == id }
+        case .finTV, .search, .lists, .requests, .dashboard, .watchlist, .settings: return false
+        }
     }
 
-    @ViewBuilder
     private var content: some View {
-        switch selection {
-        case .home, .avatar:
-            homeView
-        case .finTV:
-            GuideView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .search:
-            SearchView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .lists:
-            ListsView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .requests:
-            RequestsPageView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .dashboard:
-            ServerDashboardView()
-        case .watchlist:
-            WatchlistPageView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .settings:
-            SettingsView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .library(let id):
-            if let lib = libraries.first(where: { $0.id == id }) {
-                LibraryDetailView(library: LibraryView_Model(from: lib))
-                    .id(id)  // rebuild the grid when switching libraries
-            } else {
-                homeView
-            }
+        RailSections(showsHome: showsHome, railHasFocus: focusedNav != nil, homeReturn: homeReturn) {
+            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
+                     deepLinkCovering: deepLinkCovering, isShown: showsHome, homeReturn: homeReturn, viewModel: homeViewModel)
+        } section: {
+            RailSectionView(selection: selection, libraries: libraries, focusNamespace: mainScope) { selection = .home }
         }
     }
 

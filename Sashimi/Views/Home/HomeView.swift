@@ -18,6 +18,12 @@ struct HomeView: View {
     /// A deep-linked player or detail is presented over everything, Home
     /// included (MainTabView's `deepLinkCovering`).
     var deepLinkCovering = false
+    /// False while another rail section is shown: MainTabView keeps Home alive
+    /// under it (RailSections), so the hero, the refreshes and the default
+    /// focus stop here as they did when Home was removed.
+    var isShown = true
+    /// The card to give focus back to (see `HomeReturn`).
+    @StateObject private var homeReturn: HomeReturn
     @StateObject private var viewModel: HomeViewModel
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var channelsViewModel = ChannelsViewModel()
@@ -68,7 +74,7 @@ struct HomeView: View {
                 // Fixed hero wallpaper pinned to the top, BEHIND the scrolling
                 // rows. It dims to black as the rows scroll up over it, so the
                 // content stays readable and the art never fights the cards.
-                if !heroSlides.isEmpty {
+                if isShown, !heroSlides.isEmpty {
                     HeroSection(
                         slides: heroSlides,
                         libraryNames: viewModel.heroItemLibraryNames,
@@ -111,13 +117,14 @@ struct HomeView: View {
                         // and scrolls back to the top so nothing is left
                         // riding over the hero.
                         TVWrappedHomeRow(
-                            focusScope: focusNamespace,
+                            focusScope: isShown && (returnRowID ?? Self.wrappedRowID) == Self.wrappedRowID ? focusNamespace : nil,
                             onFocused: scrollToTop,
                             onHidden: {
                                 onFocusHomeDefault?()
                                 DispatchQueue.main.async { scrollToTop() }
                             }
                         )
+                        .environment(\.homeRowID, Self.wrappedRowID)
 
                         // Rows in settings order; the hero is a fixed backdrop, so
                         // its config is skipped here. Each row is id'd so the scroll
@@ -130,9 +137,10 @@ struct HomeView: View {
                         ) { index, config in
                             rowView(for: config)
                                 .prefersDefaultFocus(
-                                    focusNamespace != nil && config.id == defaultRowID,
+                                    isShown && focusNamespace != nil && config.id == defaultRowID,
                                     in: focusNamespace ?? standaloneScope
                                 )
+                                .environment(\.homeRowID, config.id)
                                 .id(index + 1)
                         }
 
@@ -142,6 +150,7 @@ struct HomeView: View {
                     }
                     .scrollTargetLayout()
                 }
+                .remembersHomeCard(in: homeReturn)
                 // tvOS focus-scroll doesn't expose a smooth offset, but it does
                 // report which laid-out item is at the top. id 0 is the hero reveal
                 // spacer; anything past it means the rows scrolled up over the hero,
@@ -212,13 +221,14 @@ struct HomeView: View {
                 }
             }
         }
-        .task {
+        .task(id: isShown) {
+            // Runs again each time Home comes back, and ends when it is hidden.
+            guard isShown else { return }
             // Lists load on their own; each row appears when its list has.
             // A server without Lists (Plex) has none to load.
             if listsAllowed { Task { await sharedLists.refresh() } }
-            // MainTabView keeps the view model while another section is
-            // shown, so a return to Home finds its rows already loaded and
-            // only refreshes them when stale, with no loading overlay.
+            // A return to Home finds its rows already loaded and only
+            // refreshes them when stale, with no loading overlay.
             if viewModel.lastLoadedAt == nil && !viewModel.isLoading {
                 await viewModel.loadContent()
             } else {
@@ -244,9 +254,7 @@ struct HomeView: View {
             if count > 0 { onHeroReady?() }
         }
         .onAppear {
-            // Loading happens in .task above, which runs again each time Home
-            // comes back: the rail's content switch rebuilds HomeView, but
-            // MainTabView keeps its view model, so the rows are still there.
+            // Loading happens in .task above.
             startAutoRefresh()
             Task { await sharedLists.refresh() }
         }
@@ -286,6 +294,8 @@ struct HomeView: View {
             viewModel.removalNotice = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidEnd)) { _ in
+            // Played from another section: reload on the way back instead.
+            guard isShown else { return viewModel.markStale() }
             Task { await viewModel.refresh() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { _ in
@@ -461,20 +471,31 @@ extension HomeView {
 // MARK: - Default focus
 
 extension HomeView {
-    /// The first row on screen: Home's default focus unless the Wrapped row shows.
+    private static let wrappedRowID = "wrapped"
+
+    /// Coming back from another section: the row that had focus takes it, not
+    /// the first one, which would scroll Home to the top on the way in.
+    private var returnRowID: String? {
+        guard homeReturn.isPending, let row = homeReturn.card?.row else { return nil }
+        if row == Self.wrappedRowID { return wrappedStore.showsHomeRow ? row : nil }
+        return homeSettings.rowConfigs.contains { $0.id == row && $0.isVisible && rowIsOnScreen($0) } ? row : nil
+    }
+
+    /// Home's default focus: the first row on screen, unless the Wrapped row
+    /// shows or `returnRowID` names another.
     private var defaultRowID: String? {
-        HomeDefaultFocusRow.id(in: homeSettings.rowConfigs,
+        returnRowID ?? HomeDefaultFocusRow.id(in: homeSettings.rowConfigs,
                                wrappedShows: wrappedStore.showsHomeRow && wrappedStore.wrapped != nil,
                                isOnScreen: rowIsOnScreen)
     }
 
-    /// Something is presented over Home: a detail view, a player (an item,
+    /// Another section is shown, or something is presented over Home: a detail view, a player (an item,
     /// a SashimiTV channel or a deep link), a list, a Seerr request page or
     /// the Wrapped story. Home stays in the hierarchy under each of them, so
     /// its refreshes would otherwise keep hitting the server, including the
     /// one transcoding what is playing.
     private var isCovered: Bool {
-        selectedItem != nil || playingItem != nil || tunedChannel != nil || openList != nil
+        !isShown || selectedItem != nil || playingItem != nil || tunedChannel != nil || openList != nil
             || seerrTarget != nil || wrappedStore.isStoryPresented || deepLinkCovering
     }
 
@@ -521,12 +542,16 @@ extension HomeView {
         onHeroReady: (() -> Void)? = nil,
         onFocusHomeDefault: (() -> Void)? = nil,
         deepLinkCovering: Bool = false,
+        isShown: Bool = true,
+        homeReturn: HomeReturn? = nil,
         viewModel: HomeViewModel? = nil
     ) {
         self.focusNamespace = focusNamespace
         self.onHeroReady = onHeroReady
         self.onFocusHomeDefault = onFocusHomeDefault
         self.deepLinkCovering = deepLinkCovering
+        self.isShown = isShown
+        _homeReturn = StateObject(wrappedValue: homeReturn ?? HomeReturn())
         _viewModel = StateObject(wrappedValue: viewModel ?? HomeViewModel())
     }
 }

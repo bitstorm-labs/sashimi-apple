@@ -315,6 +315,7 @@ struct MediaPosterButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard(item.id)
         .onChange(of: isFocused) { _, focused in onFocusChange?(focused) }
         // Fresh state from the server replaces the local mark.
         .onChange(of: item.userData?.played) { _, _ in localMark = nil }

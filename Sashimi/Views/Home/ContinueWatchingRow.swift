@@ -207,6 +207,7 @@ struct ContinueWatchingCard: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused(focus, equals: item.id)
+        .homeCard(item.id)
         .contextMenu {
             // Long-press Select, as on the library posters (MediaRow).
             if let onRemove {

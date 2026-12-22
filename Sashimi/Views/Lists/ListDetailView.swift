@@ -287,6 +287,7 @@ private struct SeeAllCard: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard("see-all")
         .accessibilityLabel("See all")
     }
 }
