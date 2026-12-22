@@ -85,6 +85,35 @@ final class HomeReturnTests: XCTestCase {
         XCTAssertTrue(home.isPending)
     }
 
+    /// Only the remembered row may take focus on the way back: a card the
+    /// engine picks in another row scrolls Home away from where it was.
+    func testBackKeepsFocusToTheRememberedRowUntilItLands() {
+        let home = HomeReturn()
+        home.focusMoved(to: card)
+        XCTAssertNil(home.onlyRow)
+        home.leftHome()
+        XCTAssertEqual(home.onlyRow, card.row, "in force before Home's cards are enabled")
+        home.railFocusChanged(false) // Back pressed in the section, not the rail
+        home.returnedHome(railHasFocus: false)
+        XCTAssertEqual(home.onlyRow, card.row)
+        home.focusMoved(to: card)
+        XCTAssertNil(home.onlyRow)
+    }
+
+    func testTheOtherRowsTakeFocusAgainWhenTheReturnCannotLand() {
+        let home = HomeReturn()
+        home.focusMoved(to: card)
+        home.leftHome()
+        home.returnedHome(railHasFocus: false)
+        home.tryEnded(1) // the card has gone, and nothing else in its row took focus
+        XCTAssertNil(home.onlyRow)
+
+        home.leftHome()
+        home.railFocusChanged(true)
+        home.returnedHome(railHasFocus: true)
+        XCTAssertNil(home.onlyRow, "every row can be entered from the rail")
+    }
+
     func testOpeningTheRailWithoutLeavingHomeChangesNothing() {
         let home = HomeReturn()
         home.focusMoved(to: card)
@@ -169,6 +198,18 @@ final class HomeReturnTests: XCTestCase {
         return HomeViewModel(client: fake)
     }
 
+    private func showHome(rail: Rail, homeReturn: HomeReturn, viewModel: HomeViewModel) throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        window.rootViewController = UIHostingController(
+            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
+                .environmentObject(SessionManager(restoreOnLaunch: false))
+        )
+        window.makeKeyAndVisible()
+        return window
+    }
+
     func testScrollPositionAndFocusedCardAreKept() async throws {
         let settings = HomeScreenSettings.shared
         let savedRows = UserDefaults.standard.data(forKey: "homeScreenRowOrder")
@@ -178,14 +219,7 @@ final class HomeReturnTests: XCTestCase {
         let viewModel = try await makeHome()
         let rail = Rail()
         let homeReturn = HomeReturn()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        window.rootViewController = UIHostingController(
-            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
-                .environmentObject(SessionManager(restoreOnLaunch: false))
-        )
-        window.makeKeyAndVisible()
+        let window = try showHome(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
         defer {
             window.rootViewController = nil
             window.isHidden = true
@@ -229,14 +263,7 @@ final class HomeReturnTests: XCTestCase {
         let viewModel = try await makeHome()
         let rail = Rail()
         let homeReturn = HomeReturn()
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        window.rootViewController = UIHostingController(
-            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
-                .environmentObject(SessionManager(restoreOnLaunch: false))
-        )
-        window.makeKeyAndVisible()
+        let window = try showHome(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
         defer {
             window.rootViewController = nil
             window.isHidden = true

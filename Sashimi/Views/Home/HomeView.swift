@@ -125,6 +125,7 @@ struct HomeView: View {
                             }
                         )
                         .environment(\.homeRowID, Self.wrappedRowID)
+                        .disabled(isHeldBack(Self.wrappedRowID))
 
                         // Rows in settings order; the hero is a fixed backdrop, so
                         // its config is skipped here. Each row is id'd so the scroll
@@ -141,6 +142,7 @@ struct HomeView: View {
                                     in: focusNamespace ?? standaloneScope
                                 )
                                 .environment(\.homeRowID, config.id)
+                                .disabled(isHeldBack(config.id))
                                 .id(index + 1)
                         }
 
@@ -481,6 +483,13 @@ extension HomeView {
         guard homeReturn.isPending, let row = homeReturn.card?.row else { return nil }
         if row == Self.wrappedRowID { return wrappedStore.showsHomeRow ? row : nil }
         return homeSettings.rowConfigs.contains { $0.id == row && $0.isVisible && rowIsOnScreen($0) } ? row : nil
+    }
+
+    /// A row that must not take focus: a return to another one is due, and
+    /// that one is still on Home.
+    private func isHeldBack(_ rowID: String) -> Bool {
+        guard let onlyRow = homeReturn.onlyRow, returnRowID == onlyRow else { return false }
+        return rowID != onlyRow
     }
 
     /// Home's default focus: the first row on screen, unless the Wrapped row

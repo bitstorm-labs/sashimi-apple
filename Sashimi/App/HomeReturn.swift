@@ -29,6 +29,11 @@ final class HomeReturn: ObservableObject {
     /// back yet.
     private(set) var isPending = false
 
+    /// While a return by Back is due: the only row that may take focus. The
+    /// engine picks a card itself as Home comes back, and one in another row
+    /// would scroll Home away from where it was left.
+    @Published private(set) var onlyRow: String?
+
     private var isHomeShown = true
     private var railHasFocus = false
     /// A request is out and its outcome isn't known.
@@ -46,6 +51,7 @@ final class HomeReturn: ObservableObject {
         if newCard == card {
             isPending = false
             isAsking = false
+            onlyRow = nil
         } else {
             askOnceOnHome()
         }
@@ -54,6 +60,7 @@ final class HomeReturn: ObservableObject {
     func leftHome() {
         isHomeShown = false
         isPending = card != nil
+        onlyRow = card?.row
         isAsking = false
         tries = 0
     }
@@ -61,6 +68,7 @@ final class HomeReturn: ObservableObject {
     func returnedHome(railHasFocus: Bool) {
         isHomeShown = true
         self.railHasFocus = railHasFocus
+        if railHasFocus { onlyRow = nil }
         if isPending, !railHasFocus { ask() }
     }
 
@@ -69,6 +77,7 @@ final class HomeReturn: ObservableObject {
     func railFocusChanged(_ hasFocus: Bool) {
         railHasFocus = hasFocus
         if hasFocus {
+            if isHomeShown { onlyRow = nil }
             isAsking = false
             tries = 0
         } else {
@@ -81,6 +90,7 @@ final class HomeReturn: ObservableObject {
     func tryEnded(_ request: Int) {
         guard isPending, isAsking, request == requests else { return }
         isAsking = false
+        onlyRow = nil
         if tries < Self.maximumTries {
             ask()
         } else {
