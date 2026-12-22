@@ -103,7 +103,7 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     func testStartingADownloadOnCellularFetchesNoArtworkOrSubtitles() async throws {
-        onCellular()
+        try await onCellular()
         try insert(.failed)
 
         await manager.retryDownload(itemId: "ep", serverID: serverID)
@@ -115,13 +115,13 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     /// The video finished while the rest was waiting: the download is done,
     /// and Wi-Fi brings what is missing without being asked.
     func testAFinishedDownloadStaysFinishedAndGetsItsAssetsOnWiFi() async throws {
-        onCellular()
+        try await onCellular()
         let item = try insert(.completed)
         await manager.backfillAssets()
         XCTAssertEqual(AssetStub.requests, [])
         XCTAssertEqual(item.status, .completed)
 
-        NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: false, constrained: false)
+        onWiFi()
         try await wait("artwork and subtitles arrive") { self.onDisk == Self.everything }
         try await wait("the pass ends") { self.isSettled }
         XCTAssertEqual(item.status, .completed)
@@ -134,7 +134,7 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     /// Only the artwork used to come before the video was done; one that then
     /// finished with no network had no subtitles.
     func testADownloadStillWaitingGetsItsSubtitlesOnWiFiToo() async throws {
-        onCellular()
+        try await onCellular()
         let item = try insert(.queued)
         await manager.backfillAssets()
         XCTAssertEqual(AssetStub.requests, [])
@@ -266,7 +266,7 @@ final class DownloadAssetsNetworkTests: XCTestCase {
 
     func testWithCellularAllowedNothingWaits() async throws {
         UserDefaults.standard.set(true, forKey: DownloadNetworkPolicy.allowCellularKey)
-        onCellular()
+        try await onCellular()
         try insert(.completed)
         await manager.backfillAssets()
         XCTAssertEqual(onDisk, Self.everything)
@@ -301,8 +301,11 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: false, constrained: false)
     }
 
-    private func onCellular() {
+    /// Long enough for the downloads to see it: they act on a change once it
+    /// has lasted 0.3 s, and one that ends where it began is none.
+    private func onCellular() async throws {
         NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: true, constrained: false)
+        try await Task.sleep(for: .milliseconds(800))
     }
 
     @discardableResult
