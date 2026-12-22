@@ -373,7 +373,8 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     /// presenter with it, and SwiftUI never reports that sheet dismissed. In
     /// the app's own window: the question must still be asked afterwards. One
     /// "sheet is up" flag on the session stayed set and held it back for good;
-    /// with two windows it also made the test above flaky (#1075).
+    /// with two windows it is also a likely cause of the test above being
+    /// flaky (#1075).
     func testTheQuestionIsAskedAfterTheSessionExpiredUnderTheSignInSheet() async throws {
         let server = try XCTUnwrap(session.servers.first)
         let app = try appRoot()

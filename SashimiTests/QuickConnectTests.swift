@@ -73,10 +73,10 @@ final class QuickConnectTests: XCTestCase {
         QuickConnectViewModel(service: stub, pollInterval: interval, maxConsecutiveFailures: failures)
     }
 
-    /// Waits on the condition itself, not a fixed delay.
+    /// Waits on the condition itself; the timeout only ends a hang.
     private func waitUntil(
         _ condition: @autoclosure () -> Bool,
-        timeout: Duration = .seconds(3),
+        timeout: Duration = .seconds(30),
         file: StaticString = #filePath,
         line: UInt = #line
     ) async {
