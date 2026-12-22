@@ -334,6 +334,11 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertEqual(DetailContentModel.phoneHeroWidth(points: 0, isBanner: false), ImageSizing.backdropPixelWidth(points: 440))
     }
 
+    func testABannerIsNeverAskedForSmallerThan1920() {
+        XCTAssertEqual([750, 2600].map { DetailContentModel.heroRequestWidth($0, isBanner: true) }, [1920, 2600])
+        XCTAssertEqual(DetailContentModel.heroRequestWidth(750, isBanner: false), 750)
+    }
+
     func testYouTubeIsRecognisedByLibraryNameOrPath() throws {
         let plain = try item(#"{"Id":"a","Name":"a","Type":"Series"}"#)
         let byPath = try item(#"{"Id":"b","Name":"b","Type":"Series","Path":"/media/YouTube/b"}"#)

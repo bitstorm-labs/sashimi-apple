@@ -18,17 +18,17 @@ final class DetailContentModel: ObservableObject {
     @Published private(set) var isLoadingEpisodes = false
     @Published private(set) var isWatched = false
     @Published private(set) var hasProgress = false
-    /// The episode's series, for Go to Series.
+    /// The episode's series: Go to Series, and the ratings and airing status
+    /// an episode has none of its own of.
     @Published private(set) var series: BaseItemDto?
     @Published private(set) var mediaInfo: MediaSourceInfo?
     @Published private(set) var isRefreshing = false
     /// A failed action's message, shown until dismissed.
     @Published var errorMessage: String?
 
-    /// The show's ratings and airing status, for an episode without its own.
-    @Published private var seriesCommunityRating: Double?
-    @Published private var seriesCriticRating: Int?
-    @Published private(set) var seriesStatus: String?
+    /// Goes up with every season tab tapped, so a load still running can tell
+    /// that the viewer has picked a season since it began.
+    private var seasonPicks = 0
 
     let serverID: String?
     /// The season a Siri deep-link asked for, instead of Next Up's.
@@ -67,8 +67,9 @@ final class DetailContentModel: ObservableObject {
     var isSeries: Bool { item.type == .series }
     var isEpisode: Bool { item.type == .episode }
     var isMovie: Bool { item.type == .movie }
-    var communityRating: Double? { item.communityRating ?? seriesCommunityRating }
-    var criticRating: Int? { item.criticRating ?? seriesCriticRating }
+    var communityRating: Double? { item.communityRating ?? series?.communityRating }
+    var criticRating: Int? { item.criticRating ?? series?.criticRating }
+    var seriesStatus: String? { series?.status }
 
     /// The series whose seasons/episodes this page lists (self for a series,
     /// the parent for an episode).
@@ -84,24 +85,22 @@ final class DetailContentModel: ObservableObject {
     // MARK: - Loading
 
     func load() async {
+        let picks = seasonPicks
         if isOnline, let fresh = try? await client.getItem(itemId: item.id) {
             show(fresh)
         } else {
             show(item)
         }
         if isSeries {
-            await loadSeriesContent()
+            await loadSeriesContent(since: picks)
         } else if isEpisode {
-            await loadEpisodeContent()
+            await loadEpisodeContent(since: picks)
         }
 
         guard isOnline else { return }
         if !isSeries {
             let info = try? await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
             if let info { mediaInfo = info.mediaSources?.first }
-        }
-        if isEpisode, let seriesId = item.seriesId {
-            series = try? await client.getItem(itemId: seriesId)
         }
     }
 
@@ -125,9 +124,11 @@ final class DetailContentModel: ObservableObject {
         return try? await client.getItem(itemId: seasonId)
     }
 
-    private func loadSeriesContent() async {
+    /// `picks` is `seasonPicks` as the load began: a season tapped since then
+    /// stays, with the episodes its own tap loads.
+    private func loadSeriesContent(since picks: Int) async {
         guard isOnline else {
-            loadOfflineSeriesContent()
+            if seasonPicks == picks { loadOfflineSeriesContent() }
             return
         }
         do {
@@ -136,6 +137,7 @@ final class DetailContentModel: ObservableObject {
                 seasons.first { $0.id == seasonID }
             }
             await findNextEpisodeToPlay(preferredSeasonID: requestedSeason?.id)
+            guard seasonPicks == picks else { return }
 
             if let requestedSeason {
                 selectedSeason = requestedSeason
@@ -148,6 +150,7 @@ final class DetailContentModel: ObservableObject {
             }
             if let selectedSeason { await loadEpisodes(of: selectedSeason) }
         } catch {
+            guard seasonPicks == picks else { return }
             loadOfflineSeriesContent()
         }
     }
@@ -195,25 +198,21 @@ final class DetailContentModel: ObservableObject {
 
     /// An episode page lists its whole season, with the show's season list
     /// above it and the show's ratings and status as fallbacks.
-    private func loadEpisodeContent() async {
+    private func loadEpisodeContent(since picks: Int) async {
         guard let seriesId = item.seriesId else { return }
-        let show = try? await client.getItem(itemId: seriesId)
-        seriesCommunityRating = show?.communityRating
-        seriesCriticRating = show?.criticRating
-        seriesStatus = show?.status
-
+        series = try? await client.getItem(itemId: seriesId)
         seasons = (try? await client.getSeasons(seriesId: seriesId)) ?? []
-        if let seasonId = item.seasonId {
-            selectedSeason = seasons.first { $0.id == seasonId }
-            if let loaded = try? await client.getEpisodes(seriesId: seriesId, seasonId: seasonId) {
-                episodes = loaded
-            }
+        guard let seasonId = item.seasonId, seasonPicks == picks else { return }
+        selectedSeason = seasons.first { $0.id == seasonId }
+        if let loaded = try? await client.getEpisodes(seriesId: seriesId, seasonId: seasonId), seasonPicks == picks {
+            episodes = loaded
         }
     }
 
     /// Another season's tab: selected at once, its episodes as they arrive.
     @discardableResult
     func select(_ season: BaseItemDto) -> Task<Void, Never> {
+        seasonPicks += 1
         selectedSeason = season
         return Task { await loadEpisodes(of: season) }
     }
@@ -267,6 +266,7 @@ final class DetailContentModel: ObservableObject {
 extension DetailContentModel {
     func toggleWatched() async {
         let newState = !isWatched
+        let hadProgress = hasProgress
         isWatched = newState
         if newState { hasProgress = false }
         do {
@@ -277,6 +277,7 @@ extension DetailContentModel {
             }
         } catch {
             isWatched = !newState
+            hasProgress = hadProgress
         }
     }
 
@@ -442,13 +443,18 @@ extension DetailContentModel {
         client: any MediaServerClient
     ) -> URL? {
         let hero = DetailHero.mobileImage(for: item, isYouTubeSeries: isYouTubeSeries)
-        return imageURL(hero, of: item, maxWidth: maxWidth, serverID: serverID, client: client)
+        let width = heroRequestWidth(maxWidth, isBanner: hero.type == "Banner")
+        return imageURL(hero, of: item, maxWidth: width, serverID: serverID, client: client)
+    }
+
+    /// A channel banner is a wide strip cropped to a taller frame, so it is
+    /// asked for at 1920 at least, however small the window it is drawn in.
+    static func heroRequestWidth(_ drawnWidth: Int, isBanner: Bool) -> Int {
+        isBanner ? max(1920, drawnWidth) : drawnWidth
     }
 
     /// The iPhone banner's picture width in pixels, drawn `points` wide.
-    /// Before layout (0) it assumes a portrait iPhone's full width. A channel
-    /// banner is a wide strip cropped to a taller frame, so it is asked for
-    /// wider than it is drawn.
+    /// Before layout (0) it assumes a portrait iPhone's full width.
     static func phoneHeroWidth(points: CGFloat, isBanner: Bool) -> Int {
         isBanner ? 1920 : ImageSizing.backdropPixelWidth(points: points >= 1 ? points : 440)
     }
