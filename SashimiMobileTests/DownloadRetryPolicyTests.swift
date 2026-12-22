@@ -91,6 +91,52 @@ final class DownloadRetryPolicyTests: XCTestCase {
         XCTAssertTrue(store.due(at: now.addingTimeInterval(86_400)).isEmpty)
     }
 
+    private func exhausted(_ store: DownloadRetryStore) {
+        for _ in 0..<4 { store.recordFailure(itemId: "ep1", serverID: "s1", kind: .transient, now: now) }
+    }
+
+    func testTheForegroundGivesAnExhaustedDownloadOneMoreTry() {
+        let store = DownloadRetryStore(defaults: defaults)
+        exhausted(store)
+        let later = now.addingTimeInterval(Policy.foregroundRetryInterval)
+
+        store.rearmExhausted(now: later)
+        XCTAssertEqual(store.due(at: later).map(\.itemId), ["ep1"])
+
+        // It fails again: used up again, not a fresh 1, 5, 30 minute round.
+        let failed = store.recordFailure(itemId: "ep1", serverID: "s1", kind: .transient, now: later)
+        XCTAssertEqual(failed?.failures, 5)
+        XCTAssertNil(failed?.nextRetryAt)
+
+        // Deleted on the server since: no more tries.
+        store.recordFailure(itemId: "ep1", serverID: "s1", kind: .permanent, now: later)
+        store.rearmExhausted(now: later.addingTimeInterval(86_400))
+        XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    func testComingBackAtOnceDoesNotRetryAgain() {
+        let store = DownloadRetryStore(defaults: defaults)
+        exhausted(store)
+        store.rearmExhausted(now: now.addingTimeInterval(Policy.foregroundRetryInterval - 1))
+        XCTAssertNil(store.entry(itemId: "ep1", serverID: "s1")?.nextRetryAt)
+    }
+
+    func testTheForegroundDoesNotCutABackOffShort() {
+        let store = DownloadRetryStore(defaults: defaults)
+        let entry = store.recordFailure(itemId: "ep1", serverID: "s1", kind: .transient, now: now)
+        store.rearmExhausted(now: now.addingTimeInterval(10))
+        XCTAssertEqual(store.entry(itemId: "ep1", serverID: "s1"), entry)
+    }
+
+    /// Entries written before `lastFailedAt` existed still load, and are retried.
+    func testAnEntrySavedByAnEarlierBuildIsRetried() throws {
+        let saved = #"{"s1:ep1":{"itemId":"ep1","serverID":"s1","failures":4}}"#
+        defaults.set(Data(saved.utf8), forKey: DownloadRetryStore.defaultsKey)
+        let store = DownloadRetryStore(defaults: defaults)
+        store.rearmExhausted(now: now)
+        XCTAssertEqual(store.due(at: now).map(\.itemId), ["ep1"])
+    }
+
     func testCountSurvivesARelaunch() {
         let store = DownloadRetryStore(defaults: defaults)
         store.recordFailure(itemId: "ep1", serverID: "s1", kind: .transient, now: now)

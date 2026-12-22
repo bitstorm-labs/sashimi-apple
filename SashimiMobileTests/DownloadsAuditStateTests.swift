@@ -138,17 +138,12 @@ final class DownloadsAuditStateTests: XCTestCase {
 
     // MARK: 6. A scheduled retry is not recovered early
 
-    func testAFailureWithARetryComingIsLeftToTheBackOff() {
-        let scheduled = DownloadRelaunchReconciler.Record(
-            recordID: "srv:a", status: .failed, errorMessage: "Timed out", hasRetryEntry: true, retryScheduled: true
+    func testAFailureWithARetryEntryIsLeftToTheRetryStore() {
+        let record = DownloadRelaunchReconciler.Record(
+            recordID: "srv:a", status: .failed, errorMessage: "Could not fetch item info", hasRetryEntry: true
         )
-        let exhausted = DownloadRelaunchReconciler.Record(
-            recordID: "srv:b", status: .failed, errorMessage: "Timed out", hasRetryEntry: true, retryScheduled: false
-        )
-
-        let plan = DownloadRelaunchReconciler.plan(records: [scheduled, exhausted], tasks: [], alreadyRecovered: [])
-
-        XCTAssertEqual(plan.recover, ["srv:b"])
+        let plan = DownloadRelaunchReconciler.plan(records: [record], tasks: [], alreadyRecovered: [])
+        XCTAssertEqual(plan.recover, [])
     }
 
     // MARK: 7. A position saved during the sync is kept

@@ -202,9 +202,17 @@ final class DownloadManager: NSObject, ObservableObject {
     private func appBecameActive() {
         fillRebuiltMetadata()
         guard hasReconciled else { return }
-        recoverInterruptedFailures()
-        evaluateRetries()
+        resumeFailedDownloads(inForeground: true)
         handOffPending()
+    }
+
+    /// Failed downloads start again by themselves, where trying again can
+    /// help and the network rules allow it. Only the foreground gives those
+    /// out of retries another try; a background launch must not spend it.
+    private func resumeFailedDownloads(inForeground: Bool) {
+        recoverInterruptedFailures()
+        if inForeground { retryStore.rearmExhausted() }
+        evaluateRetries()
     }
 
     func setModelContainer(_ container: ModelContainer) {
@@ -1449,8 +1457,8 @@ final class DownloadManager: NSObject, ObservableObject {
         hasReconciled = true
         recomputeSchedule()
         publishProgress()
-        recoverInterruptedFailures()
-        evaluateRetries()
+        // Already active: appBecameActive came too early and left it to this.
+        resumeFailedDownloads(inForeground: UIApplication.shared.applicationState == .active)
         handOffPending()
     }
 
@@ -1465,13 +1473,11 @@ final class DownloadManager: NSObject, ObservableObject {
         let recovered = Set(defaults.stringArray(forKey: Self.recoveredKey) ?? [])
         let plan = DownloadRelaunchReconciler.plan(
             records: records.map {
-                let entry = retryStore.entry(itemId: $0.itemId, serverID: $0.serverID)
-                return DownloadRelaunchReconciler.Record(
+                DownloadRelaunchReconciler.Record(
                     recordID: $0.recordID,
                     status: $0.status,
                     errorMessage: $0.errorMessage,
-                    hasRetryEntry: entry != nil,
-                    retryScheduled: entry?.nextRetryAt != nil
+                    hasRetryEntry: retryStore.entry(itemId: $0.itemId, serverID: $0.serverID) != nil
                 )
             },
             tasks: [],
@@ -1483,7 +1489,6 @@ final class DownloadManager: NSObject, ObservableObject {
         let byID = Dictionary(records.map { ($0.recordID, $0) }, uniquingKeysWith: { first, _ in first })
         for recordID in plan.recover {
             guard let record = byID[recordID] else { continue }
-            retryStore.clear(itemId: record.itemId, serverID: record.serverID)
             requeueFromScratch(record)
         }
     }
