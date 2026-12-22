@@ -91,6 +91,11 @@ struct ServerConnectionView: View {
                 )
             } else {
                 signInForm
+                    // Cancel sits above and far left of the form, out of line
+                    // with every field: without a section as wide as the
+                    // screen, no arrow press leads from it into the form.
+                    .frame(maxWidth: .infinity)
+                    .focusSection()
             }
         }
         .padding(80)
@@ -110,8 +115,15 @@ struct ServerConnectionView: View {
                     .font(.callout)
                 }
                 .padding(40)
+                // Across the top, so Up from the form reaches it.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
             }
         }
+        // Opened from the rail's server switcher, the closing dialog still
+        // owns focus in onAppear and the focus set there is lost, which left
+        // it on Cancel.
+        .defaultFocus($focusedField, prefillServerURL == nil ? .serverAddress : .password)
         .onAppear {
             if let prefillServerURL {
                 serverAddress = prefillServerURL.absoluteString
