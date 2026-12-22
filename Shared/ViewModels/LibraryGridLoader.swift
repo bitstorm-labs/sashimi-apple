@@ -4,8 +4,9 @@ import Foundation
 /// scrolls, the rest of the library for an A-Z jump, and the single item
 /// refreshed after a detail view closes.
 ///
-/// Lives outside `LibraryDetailView` so the paging rules can be tested
-/// against a scripted client; the view owns one per library.
+/// Lives outside the views (tvOS `LibraryDetailView`, iPhone/iPad/Mac
+/// `MobileLibraryBrowseView`) so the paging rules can be tested against a
+/// scripted client; each view owns one per library.
 @MainActor
 final class LibraryGridLoader: ObservableObject {
     /// The ordering and filter every page is asked for.
@@ -16,6 +17,11 @@ final class LibraryGridLoader: ObservableObject {
         var isPlayed: Bool? // nil = no filter
         // swiftlint:disable:next discouraged_optional_boolean
         var isFavorite: Bool? // nil = no filter
+        /// Matched by the server, over the whole library.
+        var searchTerm: String?
+
+        /// Marking an item watched or a favorite can take it out of this list.
+        var filtersByUserState: Bool { isPlayed != nil || isFavorite != nil }
     }
 
     @Published private(set) var items: [BaseItemDto] = []
@@ -24,6 +30,14 @@ final class LibraryGridLoader: ObservableObject {
     @Published private(set) var totalCount = 0
     /// The first page failed; the grid shows a retry instead of "empty".
     @Published private(set) var loadFailed = false
+    /// The latest next page failed; what loaded before it stays.
+    @Published private(set) var loadMoreFailed = false
+
+    /// Where the next page starts in the server's list. Not `items.count`: an
+    /// item the server moved between two pages comes twice and is kept once.
+    private var nextIndex = 0
+    /// The server had nothing past `nextIndex`, whatever its total says.
+    private var reachedEnd = false
 
     /// Bumped whenever the sort/filter changes, so a page that was already in
     /// flight can tell it belongs to a superseded ordering.
@@ -40,7 +54,7 @@ final class LibraryGridLoader: ObservableObject {
         includeTypes: [ItemType]?,
         pageSize: Int = 50,
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
-        showError: @escaping @MainActor (String) -> Void = { ToastManager.shared.show($0) }
+        showError: @escaping @MainActor (String) -> Void
     ) {
         self.parentId = parentId
         self.includeTypes = includeTypes
@@ -49,7 +63,12 @@ final class LibraryGridLoader: ObservableObject {
         self.showError = showError
     }
 
-    var hasMore: Bool { items.count < totalCount }
+    var hasMore: Bool { nextIndex < totalCount && !reachedEnd }
+
+    /// Whether `id` is close enough to the end that the next page should load.
+    func isNearEnd(_ id: String, within count: Int = 20) -> Bool {
+        items.suffix(count).contains { $0.id == id }
+    }
 
     private func page(_ query: Query, limit: Int, startIndex: Int) async throws -> ItemsResponse {
         try await clientProvider().getItems(
@@ -60,8 +79,40 @@ final class LibraryGridLoader: ObservableObject {
             limit: limit,
             startIndex: startIndex,
             isPlayed: query.isPlayed,
-            isFavorite: query.isFavorite
+            isFavorite: query.isFavorite,
+            searchTerm: query.searchTerm
         )
+    }
+
+    /// The page after what is loaded, and where it started.
+    ///
+    /// In a watched or favorite filter the list shrinks as items are marked:
+    /// 3 of the first 100 unwatched watched since, and the server's "from 100"
+    /// skips 3 titles. So the page starts on the last item already loaded, and
+    /// steps back while it doesn't join up with what is shown.
+    private func nextPage(_ query: Query, limit: Int) async throws -> (start: Int, response: ItemsResponse) {
+        guard query.filtersByUserState else {
+            return (nextIndex, try await page(query, limit: limit, startIndex: nextIndex))
+        }
+        let loaded = Set(items.map(\.id))
+        // Stepping back widens the page, so it still reaches as far.
+        let end = nextIndex + limit
+        var start = max(0, nextIndex - 1)
+        while true {
+            let response = try await page(query, limit: end - start, startIndex: start)
+            if start == 0 || response.items.contains(where: { loaded.contains($0.id) }) { return (start, response) }
+            start = max(0, start - limit)
+        }
+    }
+
+    private func append(_ page: (start: Int, response: ItemsResponse)) {
+        let loaded = Set(items.map(\.id))
+        let new = page.response.items.filter { !loaded.contains($0.id) }
+        let end = page.start + page.response.items.count
+        reachedEnd = new.isEmpty && end <= nextIndex
+        nextIndex = end
+        totalCount = page.response.totalRecordCount
+        items.append(contentsOf: new)
     }
 
     /// The first page, unless one is already loaded.
@@ -77,12 +128,16 @@ final class LibraryGridLoader: ObservableObject {
         do {
             let response = try await page(query, limit: pageSize, startIndex: 0)
             guard generation == loadGeneration else { return }
+            loadFailed = false
             items = response.items
+            nextIndex = response.items.count
+            reachedEnd = response.items.isEmpty
             totalCount = response.totalRecordCount
         } catch is CancellationError {
             // Ignore
         } catch {
-            guard generation == loadGeneration else { return }
+            // Another load of the same page may have succeeded meanwhile.
+            guard generation == loadGeneration, items.isEmpty else { return }
             loadFailed = true
             showError(String(localized: "Failed to load library items"))
         }
@@ -96,8 +151,13 @@ final class LibraryGridLoader: ObservableObject {
         // it would interleave two sorts and duplicate rows.
         loadGeneration &+= 1
         items = []
+        nextIndex = 0
+        reachedEnd = false
         totalCount = 0
         loadFailed = false
+        loadMoreFailed = false
+        // The page in flight no longer counts: the new order pages by itself.
+        isLoadingMore = false
         await loadItems(query)
     }
 
@@ -106,33 +166,40 @@ final class LibraryGridLoader: ObservableObject {
         guard !isLoadingMore && hasMore else { return }
 
         isLoadingMore = true
-        // Cleared on every way out, the dropped stale page included: left set,
-        // paging and the A-Z jump stopped for good and the spinner stayed.
-        defer { isLoadingMore = false }
+        loadMoreFailed = false
+        // Cleared on every way out: left set, paging and the A-Z jump stopped
+        // for good and the spinner stayed. `reload` clears it for a page it
+        // supersedes, which must not end the newer order's own loading here.
         let generation = loadGeneration
+        defer { if generation == loadGeneration { isLoadingMore = false } }
         do {
-            let response = try await page(query, limit: pageSize, startIndex: items.count)
+            let next = try await nextPage(query, limit: pageSize)
             // Sort/filter changed while this page was in flight -- discard it.
             guard generation == loadGeneration else { return }
-            items.append(contentsOf: response.items)
+            append(next)
         } catch is CancellationError {
             // Ignore
         } catch {
+            guard generation == loadGeneration else { return }
+            loadMoreFailed = true
             showError(String(localized: "Failed to load more items"))
         }
     }
 
     /// Everything not yet loaded, so an A-Z jump can reach any letter.
     func loadAllRemainingItems(_ query: Query) async {
-        guard !isLoadingMore && items.count < totalCount else { return }
+        guard !isLoadingMore && hasMore else { return }
         isLoadingMore = true
-        defer { isLoadingMore = false } // see loadMoreItems
         let generation = loadGeneration
+        defer { if generation == loadGeneration { isLoadingMore = false } } // see loadMoreItems
         do {
-            let response = try await page(query, limit: totalCount - items.count, startIndex: items.count)
-            // Sort/filter changed mid-flight -- this page is from the old ordering.
-            guard generation == loadGeneration else { return }
-            items.append(contentsOf: response.items)
+            // Normally one page; more only if the server gave less than asked.
+            while hasMore {
+                let rest = try await nextPage(query, limit: totalCount - nextIndex)
+                // Sort/filter changed mid-flight -- this page is from the old ordering.
+                guard generation == loadGeneration else { return }
+                append(rest)
+            }
         } catch {
             // Silent fail — alphabet jump is best-effort
         }
@@ -162,7 +229,23 @@ final class LibraryGridLoader: ObservableObject {
                 items[current] = refreshed
             }
         } catch {
-            // Silent fail - non-critical refresh
+            // Deleted while it was open. Anything else is a non-critical
+            // refresh that failed: the item stays as it was.
+            if Self.isNotFound(error) { remove(id) }
         }
+    }
+
+    /// Only the server saying the item is gone, never a lost connection.
+    private static func isNotFound(_ error: Error) -> Bool {
+        if case JellyfinError.httpError(statusCode: 404) = error { return true }
+        return error as? PlexError == .httpStatus(404)
+    }
+
+    /// The server's list is one shorter too, so the next page moves up by one.
+    private func remove(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items.remove(at: index)
+        nextIndex = max(0, nextIndex - 1)
+        totalCount = max(0, totalCount - 1)
     }
 }

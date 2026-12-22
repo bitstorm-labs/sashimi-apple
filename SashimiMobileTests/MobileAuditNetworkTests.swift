@@ -28,8 +28,8 @@ private final class AuditStubServer: URLProtocol {
     override func stopLoading() {}
 }
 
-/// #996: Connect checks the address, the Recently Added badges come in one
-/// request, and a library that fails to load says so.
+/// #996: Connect checks the address, and the Recently Added badges come in one
+/// request.
 @MainActor
 final class MobileAuditNetworkTests: XCTestCase {
     override func setUp() {
@@ -103,67 +103,5 @@ final class MobileAuditNetworkTests: XCTestCase {
         let counts = await SeriesUnplayedCounts.load(seriesIds: [], client: client)
         XCTAssertEqual(counts, [:])
         XCTAssertTrue(AuditStubServer.asked.isEmpty)
-    }
-
-    // MARK: Library browse
-
-    private struct PageFailed: Error {}
-
-    private func page(_ ids: Range<Int>, total: Int) throws -> ItemsResponse {
-        let items = ids.map { #"{"Id":"i\#($0)","Name":"i\#($0)","Type":"Movie"}"# }
-        let json = #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":\#(total)}"#
-        return try JSONDecoder().decode(ItemsResponse.self, from: Data(json.utf8))
-    }
-
-    /// The first page failing read as "This library is empty." with no retry.
-    func testAFailedFirstPageIsAFailureNotAnEmptyLibrary() async {
-        var pages: [[BaseItemDto]] = []
-        let outcome = await LibraryPageLoader.loadAll(
-            fetch: { _ in throw PageFailed() },
-            isCurrent: { true },
-            onPage: { loaded, _ in pages.append(loaded) }
-        )
-        XCTAssertEqual(outcome, .failed)
-        XCTAssertTrue(pages.isEmpty)
-    }
-
-    /// A later page failing left a short list under the full count, silently.
-    func testAFailedLaterPageKeepsWhatLoadedAndSaysSo() async {
-        var shown: [BaseItemDto] = []
-        let outcome = await LibraryPageLoader.loadAll(
-            fetch: { start in
-                guard start == 0 else { throw PageFailed() }
-                return try self.page(0..<100, total: 250)
-            },
-            isCurrent: { true },
-            onPage: { loaded, _ in shown = loaded }
-        )
-        XCTAssertEqual(outcome, .failed)
-        XCTAssertEqual(shown.count, 100)
-    }
-
-    func testEveryPageLoads() async {
-        var shown: [BaseItemDto] = []
-        var total = 0
-        let outcome = await LibraryPageLoader.loadAll(
-            fetch: { start in try self.page(start..<min(start + 100, 250), total: 250) },
-            isCurrent: { true },
-            onPage: { loaded, count in shown = loaded; total = count }
-        )
-        XCTAssertEqual(outcome, .finished)
-        XCTAssertEqual(shown.count, 250)
-        XCTAssertEqual(total, 250)
-    }
-
-    /// A newer sort or filter took over: neither a failure nor its pages show.
-    func testASupersededLoadShowsNothing() async {
-        var pages = 0
-        let outcome = await LibraryPageLoader.loadAll(
-            fetch: { _ in try self.page(0..<10, total: 10) },
-            isCurrent: { false },
-            onPage: { _, _ in pages += 1 }
-        )
-        XCTAssertEqual(outcome, .superseded)
-        XCTAssertEqual(pages, 0)
     }
 }

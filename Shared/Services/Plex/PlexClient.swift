@@ -137,11 +137,6 @@ actor PlexClient: MediaServerClient {
         return components.url
     }
 
-    /// `{base}{path}?{query}`.
-    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
-        url(path) { $0.queryItems = query.isEmpty ? nil : query }
-    }
-
     /// A request to `url` carrying Plex's headers, the token among them.
     func authorizedRequest(_ url: URL, method: String = "GET") -> URLRequest {
         var request = URLRequest(url: url)
@@ -274,13 +269,15 @@ actor PlexClient: MediaServerClient {
     /// or, when episodes are asked for under a show, every episode under it
     /// (`/allLeaves`; see `episodesSuffix`).
     /// `isPlayed: false` sends `unwatched=1`; `isPlayed: true` uses
-    /// `watchedFilter` on a section and `playedChildren` under an item.
+    /// `watchedFilter` on a section and `filteredChildren` under an item.
+    /// `searchTerm` is a section's `title` filter (`titleFilters`); an item's
+    /// children take no such filter, so those are matched here.
     /// Favorites, resumable and person filters have no Plex equivalent; their
     /// call sites are gated, so reaching one throws `.unsupported`.
     func getItems(
         parentId: String?, includeTypes: [ItemType]?, sortBy: String, sortOrder: String,
         limit: Int, startIndex: Int, isPlayed: Bool?, isFavorite: Bool?, isResumable: Bool?,
-        personId: String?
+        personId: String?, searchTerm: String?
     ) async throws -> ItemsResponse {
         guard personId == nil, isFavorite == nil, isResumable == nil, let parentId else {
             throw PlexError.unsupported
@@ -300,11 +297,12 @@ actor PlexClient: MediaServerClient {
             query.append(URLQueryItem(name: "sort", value: sort))
         }
         if isPlayed == false { query.append(URLQueryItem(name: "unwatched", value: "1")) }
-        if isPlayed == true {
-            guard section != nil else {
-                return try await playedChildren(path, query: query, startIndex: startIndex, limit: limit)
-            }
-            query.append(Self.watchedFilter(sectionType: type))
+        if section != nil {
+            let titles = Self.titleFilters(searchTerm)
+            if searchTerm != nil, titles.isEmpty { return ItemsResponse(items: [], totalRecordCount: 0) }
+            query += titles + (isPlayed == true ? [Self.watchedFilter(sectionType: type)] : [])
+        } else if isPlayed == true || searchTerm != nil {
+            return try await filteredChildren(path, query, playedOnly: isPlayed == true, term: searchTerm, startIndex, limit)
         }
 
         let container = try await fetch(path, query: query, start: startIndex, size: limit)
@@ -456,6 +454,29 @@ actor PlexClient: MediaServerClient {
 // MARK: - Watched filter and protocol forwarding
 
 extension PlexClient {
+    // MARK: Query
+
+    /// `{base}{path}?{query}`.
+    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
+        url(path) {
+            $0.queryItems = query.isEmpty ? nil : query
+            $0.encodePlusSigns()
+        }
+    }
+
+    // MARK: Title filter
+
+    /// "Title contains `term`". In Plex's query language a comma in a value
+    /// means OR and nothing escapes it, so "I, Robot" would match every title
+    /// with an "i" in it. Each part goes as a condition of its own, which Plex
+    /// ANDs. Empty with no term, or one of only commas.
+    static func titleFilters(_ term: String?) -> [URLQueryItem] {
+        (term ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .map { URLQueryItem(name: "title", value: $0) }
+    }
+
     // MARK: Watched filter
 
     /// Plex's watched-only filter for a section listing. `viewCount>>=0` is
@@ -469,15 +490,18 @@ extension PlexClient {
             : URLQueryItem(name: "viewCount>>", value: "0")
     }
 
-    /// Watched-only children of an item. Plex's `/allLeaves` ignores every
-    /// watched filter (only `unwatched=1` works there), so the whole list is
-    /// fetched, filtered here and paged locally. A show's leaves are bounded.
-    fileprivate func playedChildren(
-        _ path: String, query: [URLQueryItem], startIndex: Int, limit: Int
+    /// Children of an item that Plex can't filter itself. `/allLeaves` ignores
+    /// every watched filter (only `unwatched=1` works there), so the whole list
+    /// is fetched, filtered here and paged locally. A show's leaves are bounded.
+    fileprivate func filteredChildren(
+        _ path: String, _ query: [URLQueryItem], playedOnly: Bool, term: String?, _ startIndex: Int, _ limit: Int
     ) async throws -> ItemsResponse {
-        let played = items(try await fetch(path, query: query)).filter { $0.userData?.played == true }
-        let page = played.dropFirst(max(0, startIndex)).prefix(max(0, limit))
-        return ItemsResponse(items: Array(page), totalRecordCount: played.count)
+        let kept = items(try await fetch(path, query: query)).filter { item in
+            (!playedOnly || item.userData?.played == true)
+                && (term.map { item.name.localizedCaseInsensitiveContains($0) } ?? true)
+        }
+        let page = kept.dropFirst(max(0, startIndex)).prefix(max(0, limit))
+        return ItemsResponse(items: Array(page), totalRecordCount: kept.count)
     }
 
     // MARK: Episodes under an item
@@ -518,7 +542,7 @@ extension PlexClient {
     ) async throws -> ItemsResponse {
         try await getItems(
             parentId: parentId, includeTypes: includeTypes, sortBy: sortBy, sortOrder: "Ascending",
-            limit: limit, startIndex: startIndex, isPlayed: nil, isFavorite: nil, isResumable: nil, personId: nil
+            limit: limit, startIndex: startIndex, isPlayed: nil, isFavorite: nil, isResumable: nil, personId: nil, searchTerm: nil
         )
     }
 }
