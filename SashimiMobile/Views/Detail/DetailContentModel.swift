@@ -139,6 +139,9 @@ final class DetailContentModel: ObservableObject {
             await findNextEpisodeToPlay(preferredSeasonID: requestedSeason?.id)
             guard seasonPicks == picks else { return }
 
+            // Before a reload, a tapped season's episodes may still be on
+            // their way: dropped when they land, so they can't end this.
+            isLoadingEpisodes = false
             if let requestedSeason {
                 selectedSeason = requestedSeason
             } else if let seasonId = nextEpisodeToPlay?.seasonId {
@@ -164,6 +167,7 @@ final class DetailContentModel: ObservableObject {
         seasons = seasonNumbers.map { offlineSeason(number: $0) }
         guard let firstSeason = seasons.first else { return }
         selectedSeason = firstSeason
+        isLoadingEpisodes = false
         episodes = downloaded
             .filter { $0.seasonNumber == firstSeason.indexNumber }
             .map { $0.asBaseItemDto }
@@ -200,10 +204,11 @@ final class DetailContentModel: ObservableObject {
     /// above it and the show's ratings and status as fallbacks.
     private func loadEpisodeContent(since picks: Int) async {
         guard let seriesId = item.seriesId else { return }
-        series = try? await client.getItem(itemId: seriesId)
-        seasons = (try? await client.getSeasons(seriesId: seriesId)) ?? []
+        if let show = try? await client.getItem(itemId: seriesId) { series = show }
+        if let loaded = try? await client.getSeasons(seriesId: seriesId) { seasons = loaded }
         guard let seasonId = item.seasonId, seasonPicks == picks else { return }
         selectedSeason = seasons.first { $0.id == seasonId }
+        isLoadingEpisodes = false
         if let loaded = try? await client.getEpisodes(seriesId: seriesId, seasonId: seasonId), seasonPicks == picks {
             episodes = loaded
         }
