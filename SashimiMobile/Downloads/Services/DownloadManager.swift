@@ -423,20 +423,39 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     /// A new download (the user's, or keep-next's). Starts with a clean
-    /// automatic-retry count.
-    func enqueueDownload(item: BaseItemDto, quality: DownloadQuality, serverID: String? = nil) {
+    /// automatic-retry count. `originalCheck` is the answer the caller already
+    /// has from `checkOriginal(itemID:itemType:serverID:)`: without one, an
+    /// Original download asks the server before it starts.
+    func enqueueDownload(
+        item: BaseItemDto,
+        quality: DownloadQuality,
+        serverID: String? = nil,
+        originalCheck: OriginalDownloadCheck? = nil
+    ) {
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         guard canDownload(from: resolvedServerID),
-              enqueue(item: item, quality: quality, serverID: resolvedServerID) else { return }
+              enqueue(item: item, quality: quality, serverID: resolvedServerID, originalCheck: originalCheck) else { return }
         retryStore.clear(itemId: item.id, serverID: resolvedServerID)
         // Downloaded again by hand: Keep Next may manage it again.
         if let resolvedServerID { KeepNextEpisodesStore.shared.clearRemoved(itemId: item.id, serverID: resolvedServerID) }
         announceIfWaitingForNetwork(count: 1)
     }
 
-    private func enqueue(item: BaseItemDto, quality: DownloadQuality, serverID: String?) -> Bool {
+    private func enqueue(
+        item: BaseItemDto,
+        quality: DownloadQuality,
+        serverID: String?,
+        originalCheck: OriginalDownloadCheck?
+    ) -> Bool {
         guard insertQueuedRecord(item: item, quality: quality, serverID: serverID) else { return false }
-        addPending(DownloadJob(item: item, quality: quality, serverID: serverID))
+        var job = DownloadJob(item: item, quality: quality, serverID: serverID)
+        if quality == .original, let originalCheck, originalCheck.isAllowed, originalCheck.itemID == item.id {
+            job.originalVerified = true
+            if let source = originalCheck.source {
+                noteSource(source, for: downloadKey(itemId: item.id, serverID: serverID))
+            }
+        }
+        addPending(job)
         stateVersion += 1
         handOffPending()
         return true
@@ -661,6 +680,16 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
+    /// Asks the server whether `itemID` can be downloaded as Original here.
+    func checkOriginal(itemID: String, itemType: ItemType?, serverID: String?) async throws -> OriginalDownloadCheck {
+        // Downloads always use the AVPlayer profile: offline playback is
+        // AVPlayer, which can't open an MKV that an mpv profile would let
+        // the server hand over untouched.
+        let info = try await client(for: serverID)
+            .getPlaybackInfo(itemId: itemID, itemType: itemType, engine: .avFoundation)
+        return OriginalDownloadCheck(itemID: itemID, info: info)
+    }
+
     /// For Original: downgrades to High unless the source can direct-play
     /// here, persisting the downgrade so the row shows what is downloaded.
     /// If the server can't be reached the download stays queued and the
@@ -669,15 +698,9 @@ final class DownloadManager: NSObject, ObservableObject {
         guard var job = pendingJobs[key] else { return }
         let compatible: Result<Bool, Error>
         do {
-            // Downloads always use the AVPlayer profile: offline playback is
-            // AVPlayer, which can't open an MKV that an mpv profile would let
-            // the server hand over untouched.
-            let client = try await client(for: job.serverID)
-            let info = try await client.getPlaybackInfo(itemId: job.itemId, engine: .avFoundation)
-            if let source = info.mediaSources?.first {
-                noteSource(source, for: key)
-            }
-            compatible = .success(DeviceMediaCompatibility.canRemuxForDownload(info))
+            let check = try await checkOriginal(itemID: job.itemId, itemType: nil, serverID: job.serverID)
+            if let source = check.source { noteSource(source, for: key) }
+            compatible = .success(check.isAllowed)
         } catch {
             compatible = .failure(error)
         }

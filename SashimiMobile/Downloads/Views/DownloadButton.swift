@@ -18,9 +18,9 @@ struct DownloadButton: View {
     @State private var savedProgress: Double = 0
     @State private var showingQualitySheet = false
     @State private var showingDeleteConfirmation = false
-    // Cached after the first playback-info fetch so re-taps don't refetch.
-    // Fails closed to `.no` (hide Original) on any error.
-    @State private var originalAllowed: OriginalAvailability = .undetermined
+    /// The server's answer about Original, kept so re-taps and the queue don't
+    /// ask again.
+    @State private var originalCheck: OriginalDownloadCheck?
     @State private var determiningOptions = false
     @ObservedObject private var downloadManager = DownloadManager.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -34,11 +34,9 @@ struct DownloadButton: View {
         case failed
     }
 
-    /// Tri-state for whether the raw source can direct-play (offer "Original").
-    private enum OriginalAvailability {
-        case undetermined
-        case yes
-        case no
+    /// The kept answer, unless it is for the title this button showed before.
+    private var currentOriginalCheck: OriginalDownloadCheck? {
+        originalCheck?.itemID == item.id ? originalCheck : nil
     }
 
     /// The key DownloadManager tracks this download's progress under. A
@@ -77,7 +75,7 @@ struct DownloadButton: View {
         // so SwiftUI won't reset @State when a reused view gets a new item.
         // Clear cached Original availability so we don't show a stale result.
         .onChange(of: item.id) { _, _ in
-            originalAllowed = .undetermined
+            originalCheck = nil
             determiningOptions = false
             // And the download state, or the new item shows the old one's.
             refreshState()
@@ -85,7 +83,7 @@ struct DownloadButton: View {
         .confirmationDialog("Download Quality", isPresented: $showingQualitySheet) {
             qualityOptions
         } message: {
-            if originalAllowed == .no {
+            if currentOriginalCheck?.isAllowed == false {
                 Text("Original isn't available — this file's format can't play offline on this device.")
             }
         }
@@ -228,14 +226,16 @@ struct DownloadButton: View {
 
     // Drops .original unless the source is confirmed device-compatible.
     private var availableQualities: [DownloadQuality] {
-        DownloadQuality.allCases.filter { $0 != .original || originalAllowed == .yes }
+        DownloadQuality.allCases.filter { $0 != .original || currentOriginalCheck?.isAllowed == true }
     }
 
     @ViewBuilder
     private var qualityOptions: some View {
         ForEach(availableQualities) { option in
             Button("\(option.displayName) — \(option.subtitle)") {
-                downloadManager.enqueueDownload(item: item, quality: option, serverID: serverID)
+                downloadManager.enqueueDownload(
+                    item: item, quality: option, serverID: serverID, originalCheck: currentOriginalCheck
+                )
             }
         }
         Button("Cancel", role: .cancel) {}
@@ -268,7 +268,7 @@ struct DownloadButton: View {
     /// the quality sheet. While the playback-info fetch is in flight a loading
     /// affordance is shown in the button label.
     private func presentQualitySheet() {
-        if originalAllowed != .undetermined {
+        if currentOriginalCheck != nil {
             showingQualitySheet = true
             return
         }
@@ -289,36 +289,22 @@ struct DownloadButton: View {
         }
         Task {
             await determineOriginalAllowed()
-            let resolved: DownloadQuality = (originalAllowed == .yes) ? .original : .high
-            downloadManager.enqueueDownload(item: item, quality: resolved, serverID: serverID)
+            let resolved: DownloadQuality = currentOriginalCheck?.isAllowed == true ? .original : .high
+            downloadManager.enqueueDownload(
+                item: item, quality: resolved, serverID: serverID, originalCheck: currentOriginalCheck
+            )
         }
     }
 
-    /// Fetches playback info once and caches whether the raw source will
-    /// direct-play. Fails closed: any thrown error yields false.
+    /// Asks the server once per title and keeps the answer. Fails closed: with
+    /// no answer, Original isn't offered.
     @MainActor
     private func determineOriginalAllowed() async {
-        guard originalAllowed == .undetermined else { return }
+        guard currentOriginalCheck == nil else { return }
         determiningOptions = true
         defer { determiningOptions = false }
-        do {
-            let info: PlaybackInfoResponse
-            if let serverID {
-                guard let server = SessionManager.shared.servers.first(where: { $0.id == serverID }),
-                      let token = SessionManager.shared.token(for: server) else {
-                    originalAllowed = .no
-                    return
-                }
-                let client = ScopedJellyfinClients.client(
-                    serverID: server.id, url: server.url, token: token, userId: server.userId)
-                info = try await client.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
-            } else {
-                info = try await JellyfinClient.shared.getPlaybackInfo(itemId: item.id, itemType: item.type, engine: .avFoundation)
-            }
-            originalAllowed = DeviceMediaCompatibility.canRemuxForDownload(info) ? .yes : .no
-        } catch {
-            originalAllowed = .no
-        }
+        let answer = try? await downloadManager.checkOriginal(itemID: item.id, itemType: item.type, serverID: serverID)
+        originalCheck = answer ?? OriginalDownloadCheck(unansweredFor: item.id)
     }
 
     private func refreshState() {
