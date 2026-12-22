@@ -71,6 +71,17 @@ enum SidebarSelection: Hashable {
         }
     }
 
+    /// Whether the section's own page draws controls in the navigation bar,
+    /// so the rail must not hide it: a library's search, Shuffle, View, Sort
+    /// and Filter, and the Watchlist's Add and menu (#1018). The others have
+    /// nothing there but a title.
+    var hasNavigationBarControls: Bool {
+        switch self {
+        case .library, .watchlist: return true
+        case .home, .finTV, .search, .downloads, .settings, .lists, .requests, .dashboard: return false
+        }
+    }
+
     /// The section to show once the rail changes to `railItems`. A section
     /// that has left the rail goes Home: signed out of Seerr or no longer an
     /// administrator on Requests or Dashboard, and as much a library or
@@ -149,7 +160,7 @@ struct MainNavigationView: View {
 
                 NavigationStack {
                     detailView
-                        .navigationBarHidden(true)
+                        .navigationBarHidden(!showsNavigationBar)
                 }
                 .id("\(selection)-\(navigationResetId)")
             }
@@ -267,6 +278,11 @@ struct MainNavigationView: View {
             focusSearchFieldIfTyping()
         }
         collapseRail()
+    }
+
+    /// Not offline: `detailView` shows the offline Home then.
+    private var showsNavigationBar: Bool {
+        selection.hasNavigationBarControls && networkMonitor.isOnline
     }
 
     private var showsHeaderSearch: Bool {
@@ -429,6 +445,8 @@ struct MainNavigationView: View {
                     libraryName: name,
                     collectionType: collectionType
                 )
+                .navigationTitle(name)
+                .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
