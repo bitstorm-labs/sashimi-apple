@@ -27,8 +27,12 @@ enum DownloadURLBuilder {
     static func authorizedRequest(for url: URL, accessToken: String?) -> URLRequest? {
         guard let accessToken else { return nil }
         var request = URLRequest(url: url)
-        request.setValue("MediaBrowser Token=\"\(accessToken)\"", forHTTPHeaderField: "Authorization")
+        request.setValue(authorizationHeader(accessToken: accessToken), forHTTPHeaderField: "Authorization")
         return request
+    }
+
+    static func authorizationHeader(accessToken: String) -> String {
+        "MediaBrowser Token=\"\(accessToken)\""
     }
 
     // MARK: - Video Download URLs

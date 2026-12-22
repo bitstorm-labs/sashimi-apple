@@ -127,6 +127,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// launch, and never saved: a reverse proxy answers 404 by itself while
     /// the server restarts, which must not settle a whole library.
     private var goneThisLaunch: Set<String> = []
+    /// By server ID, a saved token the server has refused: until another one
+    /// is saved, that server counts as signed out (`isSignedOut`).
+    private var refusedTokens: [String: String] = [:]
     private var isBackfillingAssets = false
     private var backfillAssetsAgain = false
 
@@ -227,11 +230,17 @@ final class DownloadManager: NSObject, ObservableObject {
         // @Published emits before the property is stored, hence the hop.
         Publishers.CombineLatest(SessionManager.shared.$servers, SessionManager.shared.$isAuthenticated)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshSubtitlesWaiting() }
+            .sink { [weak self] _ in self?.sessionChanged() }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.appBecameActive() }
             .store(in: &cancellables)
+    }
+
+    private func sessionChanged() {
+        refreshSubtitlesWaiting()
+        // What waited for a sign-in goes on.
+        if !pendingJobs.isEmpty { handOffPending() }
     }
 
     private func appBecameActive() {
@@ -673,6 +682,8 @@ final class DownloadManager: NSObject, ObservableObject {
                 removePending(key) // Cancelled, finished, or already handed over.
                 continue
             }
+            // Stays queued until the sign-in (`sessionChanged`).
+            if isSignedOut(job.serverID) { continue }
             switch DownloadHandOff.step(quality: job.quality, originalVerified: job.originalVerified, freeBytes: freeBytes) {
             case .handOver:
                 // Only what fits beside what is already downloading goes now;
@@ -1481,6 +1492,77 @@ final class DownloadManager: NSObject, ObservableObject {
         return ServerDownloadContext(server: server, token: token)
     }
 
+    /// Whether a saved server has no token it accepts, so its downloads wait
+    /// for the user to sign in. Not for a server that is no longer saved:
+    /// nothing will sign in to that one.
+    private func isSignedOut(_ serverID: String?) -> Bool {
+        if let context = serverContext(for: serverID) {
+            return refusedTokens[context.server.id] == context.token
+        }
+        #if DEBUG
+        if signInForTesting != nil { return true }
+        #endif
+        guard let resolved = serverID ?? SessionManager.shared.activeServerId else { return true }
+        return SessionManager.shared.servers.contains { $0.id == resolved && $0.kind == .jellyfin }
+    }
+
+    private enum TokenCheck { case accepted, refused, unknown }
+
+    /// Whether the server still accepts its saved token at all.
+    private func checkToken(of context: ServerDownloadContext) async -> TokenCheck {
+        do {
+            let client = try await client(for: context.server.id)
+            _ = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
+                try await client.getUser(userId: context.server.userId)
+            }
+            return .accepted
+        } catch JellyfinError.sessionExpired {
+            return .refused
+        } catch {
+            return .unknown
+        }
+    }
+
+    /// A download's task got a 401. The task carries the token it was created
+    /// with, and Jellyfin revokes that one when the user signs in again
+    /// (#1112): the download goes on with the current token, or waits for the
+    /// user to sign in. Neither counts as a failed try. Only a token the
+    /// server still accepts makes the 401 the download's own failure.
+    private func downloadRefused(taskId: Int, itemId: String, serverID: String?, sent: String?) async {
+        let context = serverContext(for: serverID)
+        var failure: DownloadFailureKind?
+        if let context, sent == DownloadURLBuilder.authorizationHeader(accessToken: context.token), !isSignedOut(serverID) {
+            switch await withBackgroundTime("check-token", { await checkToken(of: context) }) {
+            case .accepted: failure = .permanent
+            case .unknown: failure = .transient
+            case .refused: refusedTokens[context.server.id] = context.token
+            }
+        } else if context == nil, !isSignedOut(serverID) {
+            failure = .permanent
+        }
+        // Cancelled or deleted meanwhile.
+        guard taskIdMap[taskKey(taskId)] == itemId else { return }
+        if let failure {
+            failTask(taskId, itemId: itemId, serverID: serverID, status: 401, kind: failure)
+            return
+        }
+        forgetTask(taskId)
+        requeueInterrupted(itemId: itemId, serverID: serverID)
+        recomputeSchedule()
+        // In the background too, where the queue is what keeps the app going.
+        handOffPending()
+    }
+
+    /// The server answered a download's task with an error.
+    private func failTask(_ taskId: Int, itemId: String, serverID: String?, status: Int, kind: DownloadFailureKind) {
+        markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Server returned HTTP \(status)"), kind: kind)
+        let key = downloadKey(itemId: itemId, serverID: serverID)
+        clearProgress(for: key)
+        appliedSlots.removeValue(forKey: key)
+        forgetTask(taskId)
+        recomputeSchedule()
+    }
+
     private func client(for serverID: String?) async throws -> JellyfinClient {
         guard let context = serverContext(for: serverID) else {
             throw JellyfinError.notConfigured
@@ -2029,18 +2111,14 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // Without this guard we'd move that page to video.mp4 and mark the
         // item COMPLETED — a broken file masquerading as a finished download.
         if let status = Self.failedHTTPStatus(of: downloadTask.response) {
+            let sent = downloadTask.originalRequest?.value(forHTTPHeaderField: "Authorization")
             Task { @MainActor in
-                self.markFailed(
-                    itemId: itemId,
-                    serverID: serverID,
-                    message: String(localized: "Server returned HTTP \(status)"),
-                    kind: DownloadRetryPolicy.classify(httpStatusCode: status)
-                )
-                let key = self.downloadKey(itemId: itemId, serverID: serverID)
-                self.clearProgress(for: key)
-                self.appliedSlots.removeValue(forKey: key)
-                self.forgetTask(taskId)
-                self.recomputeSchedule()
+                if status == 401 {
+                    await self.downloadRefused(taskId: taskId, itemId: itemId, serverID: serverID, sent: sent)
+                } else {
+                    self.failTask(taskId, itemId: itemId, serverID: serverID, status: status,
+                                  kind: DownloadRetryPolicy.classify(httpStatusCode: status))
+                }
             }
             return
         }
