@@ -19,7 +19,7 @@ protocol MediaLibraryClient: Sendable {
     func getItems(
         parentId: String?, includeTypes: [ItemType]?, sortBy: String, sortOrder: String,
         limit: Int, startIndex: Int, isPlayed: Bool?, isFavorite: Bool?, isResumable: Bool?,
-        personId: String?
+        personId: String?, searchTerm: String?
     ) async throws -> ItemsResponse
     func getItem(itemId: String) async throws -> BaseItemDto
     func getSeasons(seriesId: String) async throws -> [BaseItemDto]
@@ -118,12 +118,13 @@ extension MediaLibraryClient {
         limit: Int = 100,
         startIndex: Int = 0,
         isPlayed: Bool? = nil,
-        isFavorite: Bool? = nil
+        isFavorite: Bool? = nil,
+        searchTerm: String? = nil
     ) async throws -> ItemsResponse {
         try await getItems(
             parentId: parentId, includeTypes: includeTypes, sortBy: sortBy, sortOrder: sortOrder,
             limit: limit, startIndex: startIndex, isPlayed: isPlayed, isFavorite: isFavorite,
-            isResumable: nil, personId: nil
+            isResumable: nil, personId: nil, searchTerm: searchTerm
         )
     }
 

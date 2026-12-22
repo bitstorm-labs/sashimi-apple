@@ -83,6 +83,60 @@ final class LibraryGridLoaderTests: XCTestCase {
         XCTAssertFalse(grid.isLoading)
     }
 
+    /// An item added on the server between two pages pushes the last one onto
+    /// the next page as well: shown once, and paging still moves on.
+    func testAnItemOnTwoPagesIsShownOnce() async throws {
+        let client = FakeMediaServerClient()
+        let pages = [try items(["a", "b"], total: 5), try items(["b", "c"], total: 5), try items(["d"], total: 5)]
+        await client.configure { $0.itemsScript = pages.map { (.zero, $0) } }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+        await grid.loadMoreItems(byName)
+        await grid.loadMoreItems(byName)
+
+        XCTAssertEqual(grid.items.map(\.id), ["a", "b", "c", "d"])
+        XCTAssertFalse(grid.hasMore)
+    }
+
+    /// Two of the loaded unwatched titles were watched since: the server's
+    /// list is two shorter, so "from 2" is really the fifth title.
+    func testMarkingItemsWatchedSkipsNothingInTheUnwatchedFilter() async throws {
+        let client = FakeMediaServerClient()
+        let unwatched = LibraryGridLoader.Query(sortBy: "SortName", sortOrder: "Ascending", isPlayed: false, isFavorite: nil)
+        let first = try items(["a", "b"], total: 6)
+        let afterTheGap = try items(["d", "e", "f"], total: 4)
+        let fromTheStart = try items(["c", "d", "e"], total: 4)
+        await client.configure { $0.itemsScript = [(.zero, first), (.zero, afterTheGap), (.zero, fromTheStart)] }
+        let grid = loader(client)
+        await grid.loadItems(unwatched)
+        await grid.loadMoreItems(unwatched)
+
+        XCTAssertEqual(grid.items.map(\.id), ["a", "b", "c", "d", "e"], "c must not be skipped")
+        XCTAssertTrue(grid.hasMore)
+    }
+
+    /// A page from the old order, still in flight, must not hold up paging in
+    /// the new one.
+    func testTheNewOrderPagesWhileAnOldPageIsStillInFlight() async throws {
+        let client = FakeMediaServerClient()
+        let first = try items(["a", "b"], total: 4)
+        let stale = try items(["c", "d"], total: 4)
+        let resorted = try items(["d", "c"], total: 4)
+        let resortedNext = try items(["b", "a"], total: 4)
+        await client.configure {
+            $0.itemsScript = [(.zero, first), (.milliseconds(300), stale), (.zero, resorted), (.zero, resortedNext)]
+        }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+        let paging = Task { await grid.loadMoreItems(byName) }
+        try await Task.sleep(for: .milliseconds(50))
+        await grid.reload(byDate)
+        await grid.loadMoreItems(byDate)
+        await paging.value
+
+        XCTAssertEqual(grid.items.map(\.id), ["d", "c", "b", "a"])
+    }
+
     /// A failed first page is not an empty library: the view needs the flag to
     /// offer Retry, and a successful reload must clear it.
     func testAFailedFirstPageIsFlaggedAndRetryClearsIt() async throws {

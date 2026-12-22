@@ -118,7 +118,8 @@ struct LibraryDetailView: View {
         self.library = library
         _grid = StateObject(wrappedValue: LibraryGridLoader(
             parentId: library.id,
-            includeTypes: Self.includeTypes(for: library.collectionType)
+            includeTypes: Self.includeTypes(for: library.collectionType),
+            showError: { ToastManager.shared.show($0) }
         ))
     }
 

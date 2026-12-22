@@ -159,13 +159,13 @@ final class PlexClientBrowseTests: XCTestCase {
             {
                 try await client.getItems(
                     parentId: "plex-section-1", includeTypes: nil, sortBy: "SortName", sortOrder: "Ascending",
-                    limit: 10, startIndex: 0, isPlayed: nil, isFavorite: nil, isResumable: true, personId: nil
+                    limit: 10, startIndex: 0, isPlayed: nil, isFavorite: nil, isResumable: true, personId: nil, searchTerm: nil
                 )
             },
             {
                 try await client.getItems(
                     parentId: "plex-section-1", includeTypes: nil, sortBy: "SortName", sortOrder: "Ascending",
-                    limit: 10, startIndex: 0, isPlayed: nil, isFavorite: nil, isResumable: nil, personId: "p"
+                    limit: 10, startIndex: 0, isPlayed: nil, isFavorite: nil, isResumable: nil, personId: "p", searchTerm: nil
                 )
             }
         ] {
@@ -177,6 +177,19 @@ final class PlexClientBrowseTests: XCTestCase {
             }
         }
         XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty)
+    }
+
+    /// A library's own search field: matched by the server over the whole
+    /// section, in the grid's sort, a page at a time.
+    func testASectionSearchIsPlexsTitleFilter() async throws {
+        try route("GET /library/sections/1/all", fixture: "section-movies-all")
+        _ = try await makeClient().getItems(
+            parentId: "plex-section-1", includeTypes: [.movie], limit: 25, startIndex: 25, searchTerm: "blade"
+        )
+        let request = try only("/library/sections/1/all")
+        XCTAssertEqual(request.query["title"], "blade")
+        XCTAssertEqual(request.query["sort"], "titleSort")
+        XCTAssertEqual(request.headers["X-Plex-Container-Start"], "25")
     }
 
     // MARK: Items and children

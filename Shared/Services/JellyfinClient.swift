@@ -1694,7 +1694,8 @@ actor JellyfinClient {
         isFavorite: Bool? = nil,
         // swiftlint:disable:next discouraged_optional_boolean
         isResumable: Bool? = nil,
-        personId: String? = nil
+        personId: String? = nil,
+        searchTerm: String? = nil
     ) async throws -> ItemsResponse {
         guard let userId else { throw JellyfinError.notConfigured }
 
@@ -1717,6 +1718,10 @@ actor JellyfinClient {
 
         if let personId {
             queryItems.append(URLQueryItem(name: "PersonIds", value: personId))
+        }
+
+        if let searchTerm {
+            queryItems.append(URLQueryItem(name: "SearchTerm", value: searchTerm))
         }
 
         if let types = includeTypes {

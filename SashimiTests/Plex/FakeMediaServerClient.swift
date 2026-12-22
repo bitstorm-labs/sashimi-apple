@@ -129,14 +129,14 @@ actor FakeMediaServerClient: MediaServerClient {
     func getItems(
         parentId: String?, includeTypes: [ItemType]?, sortBy: String, sortOrder: String,
         limit: Int, startIndex: Int, isPlayed: Bool?, isFavorite: Bool?, isResumable: Bool?,
-        personId: String?
+        personId: String?, searchTerm: String?
     ) async throws -> ItemsResponse {
         let args = [
             "parentId:\(Self.text(parentId))", "includeTypes:\(Self.text(includeTypes))",
             "sortBy:\(sortBy)", "sortOrder:\(sortOrder)", "limit:\(limit)", "startIndex:\(startIndex)",
             "isPlayed:\(Self.text(isPlayed))", "isFavorite:\(Self.text(isFavorite))",
             "isResumable:\(Self.text(isResumable))", "personId:\(Self.text(personId))"
-        ]
+        ] + (searchTerm.map { ["searchTerm:\($0)"] } ?? [])
         try record("getItems(\(args.joined(separator: " ")))")
         if !itemsScript.isEmpty {
             let (delay, response) = itemsScript.removeFirst()

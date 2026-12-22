@@ -66,19 +66,18 @@ struct MobileLibraryBrowseView: View {
     let collectionType: String?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    @State private var items: [BaseItemDto] = []
-    @State private var isLoading = true
-    @State private var totalCount = 0
+    /// The grid's pages, shared with tvOS (see `LibraryGridLoader`).
+    @StateObject private var grid: LibraryGridLoader
     @State private var sort: LibrarySort = .name
     @State private var sortAscending = true
     @State private var filter: MobileLibraryFilter = .all
     /// This library's layout (#497), remembered per library on this device.
     @State private var viewMode: LibraryViewMode = .poster
     @State private var searchText = ""
-    /// Invalidates the in-flight load loop when sort/filter changes mid-fetch.
-    @State private var loadGeneration = 0
-    /// The last load stopped on an error: nothing, or only part of the library, arrived.
-    @State private var loadFailed = false
+    /// The search the grid shows: `searchText` once typing pauses.
+    @State private var appliedSearch = ""
+    /// The title opened last: its watched state and favorite may have changed.
+    @State private var openedItemId: String?
     /// Set by the Shuffle button to present the player on a random item.
     @State private var shuffleItem: BaseItemDto?
 
@@ -86,7 +85,33 @@ struct MobileLibraryBrowseView: View {
         libraryName.lowercased().contains("youtube")
     }
 
-    private var includeTypes: [ItemType]? {
+    init(libraryId: String, libraryName: String, collectionType: String?) {
+        self.libraryId = libraryId
+        self.libraryName = libraryName
+        self.collectionType = collectionType
+        // Failures show in the page (Retry), not as a toast.
+        _grid = StateObject(wrappedValue: LibraryGridLoader(
+            parentId: libraryId,
+            includeTypes: Self.includeTypes(for: collectionType),
+            pageSize: 100,
+            showError: { _ in }
+        ))
+    }
+
+    private var items: [BaseItemDto] { grid.items }
+
+    /// What every page is asked for; the grid starts over when it changes.
+    private var query: LibraryGridLoader.Query {
+        LibraryGridLoader.Query(
+            sortBy: sort.rawValue,
+            sortOrder: sortAscending ? "Ascending" : "Descending",
+            isPlayed: filter.isPlayed,
+            isFavorite: filter.isFavorite,
+            searchTerm: appliedSearch.isEmpty ? nil : appliedSearch
+        )
+    }
+
+    private static func includeTypes(for collectionType: String?) -> [ItemType]? {
         switch collectionType {
         case "movies": return [.movie]
         case "tvshows": return [.series]
@@ -109,12 +134,6 @@ struct MobileLibraryBrowseView: View {
         }
     }
 
-    /// Search filters client-side — the whole library is loaded eagerly.
-    private var displayedItems: [BaseItemDto] {
-        guard !searchText.isEmpty else { return items }
-        return items.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-    }
-
     // Covers fill their column: derive the column count from the available
     // width, then hand each card the exact column width. The old fixed-width
     // cards left big vertical gaps on smaller iPhones (2 columns ~163pt wide
@@ -134,10 +153,10 @@ struct MobileLibraryBrowseView: View {
     var body: some View {
         GeometryReader { geo in
         ScrollView {
-            if isLoading && items.isEmpty {
+            if grid.isLoading && items.isEmpty {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 300)
-            } else if loadFailed && items.isEmpty {
+            } else if grid.loadFailed {
                 ContentUnavailableView {
                     Label("Couldn't Load This Library", systemImage: "exclamationmark.triangle")
                 } description: {
@@ -146,7 +165,7 @@ struct MobileLibraryBrowseView: View {
                     Button("Retry") { reload() }
                 }
                 .frame(maxWidth: .infinity, minHeight: 300)
-            } else if displayedItems.isEmpty {
+            } else if items.isEmpty {
                 emptyState
             } else {
                 let metrics = gridMetrics(availableWidth: geo.size.width)
@@ -156,15 +175,11 @@ struct MobileLibraryBrowseView: View {
                         .foregroundStyle(MobileColors.textTertiary)
                         .padding(.horizontal, MobileSpacing.md)
 
-                    if loadFailed {
-                        partialLoadNotice
-                    }
-
                     if viewMode.isList {
                         LazyVStack(spacing: 0) {
-                            ForEach(displayedItems, id: \.id) { item in
+                            ForEach(items, id: \.id) { item in
                                 NavigationLink {
-                                    AdaptiveDetailView(item: item, libraryName: libraryName)
+                                    detail(for: item)
                                 } label: {
                                     LibraryItemRow(item: item, mode: viewMode,
                                                    titleColor: MobileColors.textPrimary,
@@ -173,15 +188,16 @@ struct MobileLibraryBrowseView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu { ItemContextMenu(item: item) }
+                                .onAppear { itemAppeared(item) }
                                 Divider().overlay(MobileColors.progressBackground)
                             }
                         }
                         .padding(.horizontal, MobileSpacing.md)
                     } else {
                         LazyVGrid(columns: metrics.columns, spacing: MobileSpacing.md) {
-                            ForEach(displayedItems, id: \.id) { item in
+                            ForEach(items, id: \.id) { item in
                                 NavigationLink {
-                                    AdaptiveDetailView(item: item, libraryName: libraryName)
+                                    detail(for: item)
                                 } label: {
                                     MobileRecentlyAddedCard(
                                         item: item,
@@ -196,9 +212,17 @@ struct MobileLibraryBrowseView: View {
                                 .contextMenu {
                                     ItemContextMenu(item: item)
                                 }
+                                .onAppear { itemAppeared(item) }
                             }
                         }
                         .padding(.horizontal, MobileSpacing.md)
+                    }
+
+                    if grid.loadMoreFailed {
+                        partialLoadNotice
+                    } else if grid.isLoadingMore {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
                     }
                 }
                 .padding(.vertical, MobileSpacing.md)
@@ -224,28 +248,45 @@ struct MobileLibraryBrowseView: View {
         .fullScreenPlayer(item: $shuffleItem)
         .task {
             viewMode = LibraryViewModeStore.mode(for: libraryId)
-            await loadItems()
+            // Runs again on the way back from a title: refresh that one.
+            if let id = openedItemId {
+                openedItemId = nil
+                await grid.refreshItem(id: id)
+            }
+            await grid.loadItems(query)
         }
-        .onChange(of: sort) { _, _ in reload() }
-        .onChange(of: sortAscending) { _, _ in reload() }
-        .onChange(of: filter) { _, _ in reload() }
+        .onChange(of: query) { _, _ in reload() }
+        .task(id: searchText) {
+            let term = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Not a request per keystroke; clearing the field needs no wait.
+            if !term.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+            guard !Task.isCancelled else { return }
+            appliedSearch = term
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { note in
+            guard let change = PlayedStateChange.from(note) else { return }
+            Task { await grid.refreshItem(id: change.itemId) }
+        }
         }
     }
 
+    private func detail(for item: BaseItemDto) -> some View {
+        AdaptiveDetailView(item: item, libraryName: libraryName)
+            .onAppear { openedItemId = item.id }
+    }
+
+    /// Everything the server has for this filter and search, loaded or not.
     private var countText: String {
-        if !searchText.isEmpty {
-            return String(localized: "\(displayedItems.count) of \(totalCount) items")
-        }
-        return totalCount == 1 ? String(localized: "1 item") : String(localized: "\(totalCount) items")
+        grid.totalCount == 1 ? String(localized: "1 item") : String(localized: "\(grid.totalCount) items")
     }
 
-    /// Only part of the library arrived: the count above is the full one.
+    /// The next page didn't arrive.
     private var partialLoadNotice: some View {
         HStack(spacing: MobileSpacing.sm) {
             Label("Couldn't load every item.", systemImage: "exclamationmark.triangle")
                 .font(MobileTypography.caption)
                 .foregroundStyle(MobileColors.warning)
-            Button("Retry") { reload() }
+            Button("Retry") { loadMore() }
                 .font(MobileTypography.caption.weight(.semibold))
         }
         .padding(.horizontal, MobileSpacing.md)
@@ -253,8 +294,8 @@ struct MobileLibraryBrowseView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if !searchText.isEmpty {
-            ContentUnavailableView.search(text: searchText)
+        if !appliedSearch.isEmpty {
+            ContentUnavailableView.search(text: appliedSearch)
                 .frame(maxWidth: .infinity, minHeight: 300)
         } else if filter != .all {
             ContentUnavailableView {
@@ -333,84 +374,18 @@ struct MobileLibraryBrowseView: View {
         .accessibilityValue(filter == .all ? "" : filter.label)
     }
 
+    /// The next page as the grid nears its end. After a failure the notice's
+    /// Retry asks again, not every card that scrolls past.
+    private func itemAppeared(_ item: BaseItemDto) {
+        guard grid.hasMore, !grid.isLoadingMore, !grid.loadMoreFailed, grid.isNearEnd(item.id) else { return }
+        loadMore()
+    }
+
+    private func loadMore() {
+        Task { await grid.loadMoreItems(query) }
+    }
+
     private func reload() {
-        loadGeneration += 1
-        items = []
-        totalCount = 0
-        loadFailed = false
-        isLoading = true
-        Task { await loadItems() }
-    }
-
-    private func loadItems() async {
-        let generation = loadGeneration
-        let client = SessionManager.shared.currentClient
-        let sortBy = sort.rawValue
-        let sortOrder = sortAscending ? "Ascending" : "Descending"
-        let filter = filter
-        let includeTypes = includeTypes
-        let outcome = await LibraryPageLoader.loadAll(
-            fetch: { startIndex in
-                try await client.getItems(
-                    parentId: libraryId,
-                    includeTypes: includeTypes,
-                    sortBy: sortBy,
-                    sortOrder: sortOrder,
-                    limit: LibraryPageLoader.pageSize,
-                    startIndex: startIndex,
-                    isPlayed: filter.isPlayed,
-                    isFavorite: filter.isFavorite
-                )
-            },
-            isCurrent: { generation == loadGeneration },
-            onPage: { loaded, total in
-                items = loaded
-                totalCount = total
-            }
-        )
-        if generation == loadGeneration {
-            loadFailed = outcome == .failed
-            isLoading = false
-        }
-    }
-}
-
-/// Fetches a whole library a page at a time for the browse view, handing
-/// over what has arrived after every page so the grid fills in as it loads.
-@MainActor
-enum LibraryPageLoader {
-    enum Outcome: Equatable {
-        case finished
-        case failed
-        /// A newer load (another sort or filter) took over.
-        case superseded
-    }
-
-    static let pageSize = 100
-
-    static func loadAll(
-        fetch: (_ startIndex: Int) async throws -> ItemsResponse,
-        isCurrent: () -> Bool,
-        onPage: (_ loaded: [BaseItemDto], _ totalCount: Int) -> Void
-    ) async -> Outcome {
-        do {
-            let first = try await fetch(0)
-            guard isCurrent() else { return .superseded }
-            var loaded = first.items
-            onPage(loaded, first.totalRecordCount)
-            while loaded.count < first.totalRecordCount {
-                let more = try await fetch(loaded.count)
-                guard isCurrent() else { return .superseded }
-                guard !more.items.isEmpty else { break }
-                loaded.append(contentsOf: more.items)
-                onPage(loaded, first.totalRecordCount)
-            }
-        } catch {
-            // Keep what arrived, but say the rest didn't: a swallowed error
-            // read as "This library is empty." or a short list under the
-            // full count.
-            return isCurrent() ? .failed : .superseded
-        }
-        return .finished
+        Task { await grid.reload(query) }
     }
 }
