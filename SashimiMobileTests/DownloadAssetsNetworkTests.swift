@@ -8,9 +8,12 @@ private final class AssetStub: URLProtocol {
     /// Paths of requests that may use cellular.
     nonisolated(unsafe) private static var overCellular: [String] = []
     nonisolated(unsafe) private static var statuses: [String: Int] = [:]
+    /// Seconds to hold the answer to playback info.
+    nonisolated(unsafe) static var playbackInfoDelay: TimeInterval = 0
     private static let lock = NSLock()
+    private var isStopped = false
 
-    static func reset() { lock.withLock { asked = []; overCellular = []; statuses = [:] } }
+    static func reset() { lock.withLock { asked = []; overCellular = []; statuses = [:]; playbackInfoDelay = 0 } }
     /// Paths ending in `suffix` answer `status` from now on.
     static func answer(_ suffix: String, with status: Int?) { lock.withLock { statuses[suffix] = status } }
     static var requests: [String] { lock.withLock { asked } }
@@ -18,7 +21,7 @@ private final class AssetStub: URLProtocol {
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "assets.stub" }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
+    override func stopLoading() { Self.lock.withLock { isStopped = true } }
 
     override func startLoading() {
         guard let url = request.url else { return }
@@ -31,11 +34,20 @@ private final class AssetStub: URLProtocol {
         {"MediaSources":[{"Id":"m1","MediaStreams":[
           {"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"eng","DisplayTitle":"English"}]}]}
         """# : "DATA"
-        if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let answer = { [self] in
+            guard !Self.lock.withLock({ isStopped }) else { return }
+            if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
         }
-        client?.urlProtocol(self, didLoad: Data(body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
+        let delay = url.path.hasSuffix("/PlaybackInfo") ? Self.lock.withLock { Self.playbackInfoDelay } : 0
+        if delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: answer)
+        } else {
+            answer()
+        }
     }
 }
 
@@ -197,6 +209,28 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         await pass.value
         XCTAssertEqual(subtitles?.map(\.index), [2])
         XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix(".vtt") }.count, 1, "fetched once")
+    }
+
+    /// Deleted while the player waited: it must not be fetched all over again
+    /// for a download that is gone.
+    func testDeletingTheDownloadWhileThePlayerWaitsFetchesNothingMore() async throws {
+        onWiFi()
+        try insert(.completed)
+        AssetStub.playbackInfoDelay = 1
+        let pass = Task { await manager.backfillAssets() }
+        await Task.yield()
+        let player = Task { await manager.backfillSubtitles(itemId: "ep", serverID: serverID) }
+        try await wait("the fetch is under way") { AssetStub.requests.contains { $0.hasSuffix("/PlaybackInfo") } }
+
+        await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
+        let subtitles = await player.value
+        await pass.value
+
+        XCTAssertNil(subtitles)
+        XCTAssertEqual(AssetStub.requests, ["/Items/ep/PlaybackInfo"])
+        XCTAssertEqual(onDisk, [])
+        XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
+        XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
     }
 
     /// Rows an earlier build stored twice show once in the player's menu.

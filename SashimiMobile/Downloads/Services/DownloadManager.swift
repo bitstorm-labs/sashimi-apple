@@ -1835,6 +1835,9 @@ final class DownloadManager: NSObject, ObservableObject {
         if assetClaims[key] != nil {
             for task in pendingAssetTasks[key] ?? [] { await task.value }
         }
+        // Deleted (or started over) meanwhile: fetching now would leave files
+        // behind and mark it settled.
+        guard !Task.isCancelled, downloadStatus(for: itemId, serverID: owner)?.isComplete == true else { return nil }
         if mayFetchAssets, assetClaims[key] == nil, let context = serverContext(for: owner) {
             await claimAssets(key) { [weak self] in
                 await self?.fetchMissingAssets(for: job, server: context.server, token: context.token)
