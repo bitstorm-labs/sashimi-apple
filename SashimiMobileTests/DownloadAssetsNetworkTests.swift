@@ -158,14 +158,45 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertTrue(isSettled)
     }
 
-    func testATitleGoneFromTheServerIsAskedForOnce() async throws {
+    /// A 404 for the title may be the server's or a reverse proxy's while the
+    /// server restarts: enough to stop asking this launch, not to save.
+    func testATitleAnswering404IsLeftAloneThisLaunchButNotSettled() async throws {
         onWiFi()
         try insert(.completed)
-        AssetStub.answer("/PlaybackInfo", with: 404)
+        for path in ["/PlaybackInfo", "/Primary", "/Backdrop"] { AssetStub.answer(path, with: 404) }
         await manager.backfillAssets()
         await manager.backfillAssets()
-        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix("/PlaybackInfo") }.count, 1)
+        XCTAssertEqual(AssetStub.requests, ["/Items/ep/PlaybackInfo"], "asked once, and nothing else for that title")
+        XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
+        XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
+    }
+
+    /// "No such image" counts only from a server that just answered for the
+    /// title itself.
+    func testAMissingImageIsBelievedOnlyWhenTheTitleAnswers() async throws {
+        onWiFi()
+        try insert(.completed)
+        AssetStub.answer("/Backdrop", with: 404)
+        AssetStub.answer("/PlaybackInfo", with: 502)
+        await manager.backfillAssets()
+        XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
+
+        AssetStub.answer("/PlaybackInfo", with: nil)
+        await manager.backfillAssets()
         XCTAssertTrue(isSettled)
+    }
+
+    /// The player opened while a pass was fetching the title: it gets the
+    /// tracks when that ends, instead of an empty menu.
+    func testThePlayerWaitsForAFetchUnderWay() async throws {
+        onWiFi()
+        try insert(.completed)
+        let pass = Task { await manager.backfillAssets() }
+        await Task.yield()
+        let subtitles = await manager.backfillSubtitles(itemId: "ep", serverID: serverID)
+        await pass.value
+        XCTAssertEqual(subtitles?.map(\.index), [2])
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix(".vtt") }.count, 1, "fetched once")
     }
 
     /// Rows an earlier build stored twice show once in the player's menu.
@@ -218,9 +249,10 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         return Set(files.filter { !$0.hasDirectoryPath }.map(\.lastPathComponent))
     }
 
+    private var key: String { DownloadRecordKey.make(itemId: "ep", serverID: serverID) }
+
     private var isSettled: Bool {
-        let key = DownloadRecordKey.make(itemId: "ep", serverID: serverID)
-        return DownloadArtworkCompletion.isComplete(recordID: key) && DownloadSubtitleCompletion.isComplete(recordID: key)
+        DownloadArtworkCompletion.isComplete(recordID: key) && DownloadSubtitleCompletion.isComplete(recordID: key)
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {

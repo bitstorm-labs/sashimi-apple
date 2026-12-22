@@ -195,7 +195,9 @@ struct MobilePlayerView: View {
             // and cut off when the app was suspended) gets them now if the
             // server is reachable, and the menu fills in.
             if localFileURL != nil,
-               let subtitles = await DownloadManager.shared.backfillSubtitles(itemId: item.id, serverID: serverID) {
+               let subtitles = await DownloadManager.shared.backfillSubtitles(itemId: item.id, serverID: serverID),
+               // It can take a while: another title may be playing by now.
+               !Task.isCancelled, viewModel.currentItem?.id == item.id {
                 viewModel.offlineSubtitles = subtitles
                 viewModel.loadSubtitleTracks()
             }
