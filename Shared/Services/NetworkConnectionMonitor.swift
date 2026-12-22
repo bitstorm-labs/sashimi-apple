@@ -44,8 +44,21 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
     var isMetered: Bool {
         lock.lock()
         defer { lock.unlock() }
+        #if DEBUG
+        if let meteredForTesting { return meteredForTesting }
+        #endif
         return metered
     }
+
+    #if DEBUG
+    // swiftlint:disable discouraged_optional_boolean
+    private var meteredForTesting: Bool? // nil = the real path
+    /// Tests only: stands in for cellular (true) or Wi-Fi (false).
+    func setMeteredForTesting(_ value: Bool?) {
+        lock.withLock { meteredForTesting = value }
+    }
+    // swiftlint:enable discouraged_optional_boolean
+    #endif
 
     var hasPath: Bool {
         lock.lock()
