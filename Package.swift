@@ -17,7 +17,7 @@ let package = Package(
         .tvOS(.v17)
     ],
     dependencies: [
-        .package(url: "https://github.com/kean/Nuke.git", exact: "13.2.0"),
+        .package(url: "https://github.com/kean/Nuke.git", exact: "13.2.3"),
     ],
     targets: []
 )

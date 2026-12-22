@@ -312,7 +312,7 @@ packages:
   # (scripts/check-package-pins.rb); bump both together.
   Nuke:
     url: https://github.com/kean/Nuke.git
-    exactVersion: 13.2.0
+    exactVersion: 13.2.3
   MPVKit:
     url: https://github.com/mpvkit/MPVKit.git
     exactVersion: 1.1.1
