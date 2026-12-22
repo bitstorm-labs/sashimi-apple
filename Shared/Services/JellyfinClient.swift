@@ -1106,6 +1106,7 @@ actor JellyfinClient {
             throw JellyfinError.invalidURL
         }
         components.queryItems = queryItems
+        components.encodePlusSigns()
         if let percentEncodedQueryItems {
             components.percentEncodedQueryItems = percentEncodedQueryItems
         }

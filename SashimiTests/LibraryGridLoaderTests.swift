@@ -115,6 +115,81 @@ final class LibraryGridLoaderTests: XCTestCase {
         XCTAssertTrue(grid.hasMore)
     }
 
+    /// The A-Z jump loads the rest in one go. With one title watched since,
+    /// the page steps back to join up and must still reach the end.
+    func testTheJumpReachesTheEndAfterATitleLeftTheFilter() async throws {
+        let client = FakeMediaServerClient()
+        let unwatched = LibraryGridLoader.Query(sortBy: "SortName", sortOrder: "Ascending", isPlayed: false, isFavorite: nil)
+        // a to h; "a" is watched after the first page.
+        let first = try items(["a", "b"], total: 8)
+        let noJoin = try items(["c", "d", "e", "f", "g", "h"], total: 7)
+        let whole = try items(["b", "c", "d", "e", "f", "g", "h"], total: 7)
+        await client.configure { $0.itemsScript = [(.zero, first), (.zero, noJoin), (.zero, whole)] }
+        let grid = loader(client)
+        await grid.loadItems(unwatched)
+        await grid.loadAllRemainingItems(unwatched)
+
+        let calls = await client.calls
+        let last = try XCTUnwrap(calls.last)
+        XCTAssertTrue(last.contains("limit:8 startIndex:0 "), "as far as the first try reached: \(last)")
+        XCTAssertEqual(grid.items.map(\.id), ["a", "b", "c", "d", "e", "f", "g", "h"])
+        XCTAssertFalse(grid.hasMore)
+    }
+
+    /// Deleted from its detail page: gone from the grid, and the next page
+    /// starts one earlier.
+    func testADeletedTitleLeavesTheGrid() async throws {
+        for gone in [JellyfinError.httpError(statusCode: 404), PlexError.httpStatus(404)] as [Error] {
+            let client = FakeMediaServerClient()
+            let first = try items(["a", "b"], total: 4)
+            let next = try items(["c", "d"], total: 3)
+            await client.configure { $0.itemsScript = [(.zero, first), (.zero, next)] }
+            let grid = loader(client)
+            await grid.loadItems(byName)
+
+            await client.configure { $0.error = gone }
+            await grid.refreshItem(id: "a")
+            XCTAssertEqual(grid.items.map(\.id), ["b"])
+            XCTAssertEqual(grid.totalCount, 3)
+
+            await client.configure { $0.error = nil }
+            await grid.loadMoreItems(byName)
+            let calls = await client.calls
+            XCTAssertTrue(calls.last?.contains("startIndex:1 ") == true)
+            XCTAssertEqual(grid.items.map(\.id), ["b", "c", "d"])
+        }
+    }
+
+    func testATitleStaysWhenItsRefreshFailsForAnotherReason() async throws {
+        let client = FakeMediaServerClient()
+        let first = try items(["a", "b"], total: 2)
+        await client.configure { $0.itemsResponse = first }
+        let grid = loader(client)
+        await grid.loadItems(byName)
+        for error in [JellyfinError.httpError(statusCode: 500), PlexError.network, FakeMediaServerClient.Failure()] as [Error] {
+            await client.configure { $0.error = error }
+            await grid.refreshItem(id: "a")
+            XCTAssertEqual(grid.items.map(\.id), ["a", "b"])
+        }
+    }
+
+    /// Two loads of the first page (the page appearing twice): the one that
+    /// fails last must not cover the grid with the error.
+    func testALateFailureDoesNotCoverALoadedGrid() async throws {
+        let client = FakeMediaServerClient()
+        let page = try items(["a", "b"], total: 2)
+        await client.configure { $0.itemsScript = [(.milliseconds(200), page)]; $0.itemsResponse = page }
+        let grid = loader(client)
+        let slow = Task { await grid.loadItems(byName) }
+        try await Task.sleep(for: .milliseconds(50))
+        await client.configure { $0.error = FakeMediaServerClient.Failure() }
+        await grid.loadItems(byName)
+        XCTAssertTrue(grid.loadFailed)
+        await slow.value
+        XCTAssertFalse(grid.loadFailed)
+        XCTAssertEqual(grid.items.map(\.id), ["a", "b"])
+    }
+
     /// A page from the old order, still in flight, must not hold up paging in
     /// the new one.
     func testTheNewOrderPagesWhileAnOldPageIsStillInFlight() async throws {

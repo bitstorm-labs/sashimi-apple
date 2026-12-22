@@ -95,9 +95,11 @@ final class LibraryGridLoader: ObservableObject {
             return (nextIndex, try await page(query, limit: limit, startIndex: nextIndex))
         }
         let loaded = Set(items.map(\.id))
+        // Stepping back widens the page, so it still reaches as far.
+        let end = nextIndex + limit
         var start = max(0, nextIndex - 1)
         while true {
-            let response = try await page(query, limit: limit + 1, startIndex: start)
+            let response = try await page(query, limit: end - start, startIndex: start)
             if start == 0 || response.items.contains(where: { loaded.contains($0.id) }) { return (start, response) }
             start = max(0, start - limit)
         }
@@ -126,6 +128,7 @@ final class LibraryGridLoader: ObservableObject {
         do {
             let response = try await page(query, limit: pageSize, startIndex: 0)
             guard generation == loadGeneration else { return }
+            loadFailed = false
             items = response.items
             nextIndex = response.items.count
             reachedEnd = response.items.isEmpty
@@ -133,7 +136,8 @@ final class LibraryGridLoader: ObservableObject {
         } catch is CancellationError {
             // Ignore
         } catch {
-            guard generation == loadGeneration else { return }
+            // Another load of the same page may have succeeded meanwhile.
+            guard generation == loadGeneration, items.isEmpty else { return }
             loadFailed = true
             showError(String(localized: "Failed to load library items"))
         }
@@ -189,10 +193,13 @@ final class LibraryGridLoader: ObservableObject {
         let generation = loadGeneration
         defer { if generation == loadGeneration { isLoadingMore = false } } // see loadMoreItems
         do {
-            let rest = try await nextPage(query, limit: totalCount - nextIndex)
-            // Sort/filter changed mid-flight -- this page is from the old ordering.
-            guard generation == loadGeneration else { return }
-            append(rest)
+            // Normally one page; more only if the server gave less than asked.
+            while hasMore {
+                let rest = try await nextPage(query, limit: totalCount - nextIndex)
+                // Sort/filter changed mid-flight -- this page is from the old ordering.
+                guard generation == loadGeneration else { return }
+                append(rest)
+            }
         } catch {
             // Silent fail — alphabet jump is best-effort
         }
@@ -222,7 +229,23 @@ final class LibraryGridLoader: ObservableObject {
                 items[current] = refreshed
             }
         } catch {
-            // Silent fail - non-critical refresh
+            // Deleted while it was open. Anything else is a non-critical
+            // refresh that failed: the item stays as it was.
+            if Self.isNotFound(error) { remove(id) }
         }
+    }
+
+    /// Only the server saying the item is gone, never a lost connection.
+    private static func isNotFound(_ error: Error) -> Bool {
+        if case JellyfinError.httpError(statusCode: 404) = error { return true }
+        return error as? PlexError == .httpStatus(404)
+    }
+
+    /// The server's list is one shorter too, so the next page moves up by one.
+    private func remove(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items.remove(at: index)
+        nextIndex = max(0, nextIndex - 1)
+        totalCount = max(0, totalCount - 1)
     }
 }

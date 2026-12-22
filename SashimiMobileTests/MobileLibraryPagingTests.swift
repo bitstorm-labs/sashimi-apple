@@ -6,11 +6,12 @@ import XCTest
 /// the way a server pages, sorts and searches it.
 private final class LibraryStubServer: URLProtocol {
     nonisolated(unsafe) static var asked: [[String: String]] = []
+    nonisolated(unsafe) static var urls: [String] = []
     nonisolated(unsafe) static var failsFrom = Int.max
     static let total = 250
     private static let lock = NSLock()
 
-    static func reset() { lock.withLock { asked = []; failsFrom = .max } }
+    static func reset() { lock.withLock { asked = []; urls = []; failsFrom = .max } }
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "library.stub" }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -18,6 +19,15 @@ private final class LibraryStubServer: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
+        // One title's own page: these have been deleted.
+        if !url.path.hasSuffix("/Items") {
+            if let gone = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil) {
+                client?.urlProtocol(self, didReceive: gone, cacheStoragePolicy: .notAllowed)
+            }
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        Self.lock.withLock { Self.urls.append(url.absoluteString) }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let query = Dictionary(items.map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { first, _ in first })
         let start = Int(query["StartIndex"] ?? "") ?? 0
@@ -102,6 +112,24 @@ final class MobileLibraryPagingTests: XCTestCase {
         XCTAssertEqual(LibraryStubServer.asked.last?["ParentId"], "movies")
         XCTAssertEqual(grid.items.map(\.id), ["Title 249"])
         XCTAssertEqual(grid.totalCount, 1)
+    }
+
+    /// "+" arrived as a space.
+    func testAPlusInASearchReachesJellyfinAsAPlus() async throws {
+        let grid = try loader()
+        query.searchTerm = "Romeo + Juliet"
+        await grid.loadItems(query)
+        XCTAssertTrue(LibraryStubServer.urls.last?.contains("SearchTerm=Romeo%20%2B%20Juliet") == true)
+    }
+
+    /// The real client's answer for a deleted title takes it off the page.
+    func testADeletedTitleIsGoneOnReturn() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        await grid.refreshItem(id: "Title 005")
+        XCTAssertFalse(grid.items.contains { $0.id == "Title 005" })
+        XCTAssertEqual(grid.items.count, 99)
+        XCTAssertEqual(grid.totalCount, 249)
     }
 
     func testANewSortStartsOverFromItsOwnFirstPage() async throws {

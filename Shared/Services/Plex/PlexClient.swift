@@ -137,11 +137,6 @@ actor PlexClient: MediaServerClient {
         return components.url
     }
 
-    /// `{base}{path}?{query}`.
-    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
-        url(path) { $0.queryItems = query.isEmpty ? nil : query }
-    }
-
     /// A request to `url` carrying Plex's headers, the token among them.
     func authorizedRequest(_ url: URL, method: String = "GET") -> URLRequest {
         var request = URLRequest(url: url)
@@ -274,8 +269,8 @@ actor PlexClient: MediaServerClient {
     /// or, when episodes are asked for under a show, every episode under it
     /// (`/allLeaves`; see `episodesSuffix`).
     /// `isPlayed: false` sends `unwatched=1`; `isPlayed: true` uses
-    /// `watchedFilter` on a section and `playedChildren` under an item.
-    /// `searchTerm` is a section's `title` filter ("contains"); an item's
+    /// `watchedFilter` on a section and `filteredChildren` under an item.
+    /// `searchTerm` is a section's `title` filter (`titleFilters`); an item's
     /// children take no such filter, so those are matched here.
     /// Favorites, resumable and person filters have no Plex equivalent; their
     /// call sites are gated, so reaching one throws `.unsupported`.
@@ -303,8 +298,9 @@ actor PlexClient: MediaServerClient {
         }
         if isPlayed == false { query.append(URLQueryItem(name: "unwatched", value: "1")) }
         if section != nil {
-            if isPlayed == true { query.append(Self.watchedFilter(sectionType: type)) }
-            if let searchTerm { query.append(URLQueryItem(name: "title", value: searchTerm)) }
+            let titles = Self.titleFilters(searchTerm)
+            if searchTerm != nil, titles.isEmpty { return ItemsResponse(items: [], totalRecordCount: 0) }
+            query += titles + (isPlayed == true ? [Self.watchedFilter(sectionType: type)] : [])
         } else if isPlayed == true || searchTerm != nil {
             return try await filteredChildren(path, query, playedOnly: isPlayed == true, term: searchTerm, startIndex, limit)
         }
@@ -458,6 +454,29 @@ actor PlexClient: MediaServerClient {
 // MARK: - Watched filter and protocol forwarding
 
 extension PlexClient {
+    // MARK: Query
+
+    /// `{base}{path}?{query}`.
+    nonisolated func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
+        url(path) {
+            $0.queryItems = query.isEmpty ? nil : query
+            $0.encodePlusSigns()
+        }
+    }
+
+    // MARK: Title filter
+
+    /// "Title contains `term`". In Plex's query language a comma in a value
+    /// means OR and nothing escapes it, so "I, Robot" would match every title
+    /// with an "i" in it. Each part goes as a condition of its own, which Plex
+    /// ANDs. Empty with no term, or one of only commas.
+    static func titleFilters(_ term: String?) -> [URLQueryItem] {
+        (term ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .map { URLQueryItem(name: "title", value: $0) }
+    }
+
     // MARK: Watched filter
 
     /// Plex's watched-only filter for a section listing. `viewCount>>=0` is

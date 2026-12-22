@@ -260,6 +260,23 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         for _ in 0..<100 where pagesAsked() == 0 { try await Task.sleep(for: .milliseconds(50)) }
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(pagesAsked(), 1, "nothing was scrolled: the rest waits until it is needed")
+
+        let grid = try XCTUnwrap(Self.verticalScrollView(in: window), "the library's grid")
+        let bottom = grid.contentSize.height - grid.bounds.height
+        grid.setContentOffset(CGPoint(x: 0, y: bottom), animated: false)
+        for _ in 0..<100 where pagesAsked() == 1 { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(pagesAsked(), 2, "the end of the grid asks for the next page")
+        let start = PlexHostStub.seen().last { $0.url?.path == "/library/sections/1/all" }?
+            .value(forHTTPHeaderField: "X-Plex-Container-Start")
+        XCTAssertEqual(start, "100")
+    }
+
+    private static func verticalScrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 1 { return scroll }
+        for child in view.subviews {
+            if let match = verticalScrollView(in: child) { return match }
+        }
+        return nil
     }
 
     func testSettingsShowsThePlexAccountRowForASignedInAccount() throws {

@@ -192,6 +192,31 @@ final class PlexClientBrowseTests: XCTestCase {
         XCTAssertEqual(request.headers["X-Plex-Container-Start"], "25")
     }
 
+    /// In Plex's query language a comma means OR: "I, Robot" sent as it is
+    /// asks for titles with "i" or "robot" in them.
+    func testACommaInASearchDoesNotMeanOr() async throws {
+        try route("GET /library/sections/1/all", fixture: "section-movies-all")
+        let client = try makeClient()
+        _ = try await client.getItems(parentId: "plex-section-1", searchTerm: "I, Robot")
+        let request = try only("/library/sections/1/all")
+        XCTAssertTrue(request.url.contains("title=I&title=Robot"), request.url)
+
+        // Nothing to look for must not list the whole section.
+        let none = try await client.getItems(parentId: "plex-section-1", searchTerm: ",")
+        XCTAssertEqual(none.totalRecordCount, 0)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/library/sections/1/all").count, 1)
+    }
+
+    func testAPlusInASearchReachesPlexAsAPlus() async throws {
+        try route("GET /library/sections/1/all", fixture: "section-movies-all")
+        try route("GET /hubs/search", fixture: "hubs-search")
+        let client = try makeClient()
+        _ = try await client.getItems(parentId: "plex-section-1", searchTerm: "Romeo + Juliet")
+        XCTAssertTrue(try only("/library/sections/1/all").url.contains("title=Romeo%20%2B%20Juliet"))
+        _ = try await client.search(query: "a+b", limit: 5)
+        XCTAssertTrue(try only("/hubs/search").url.contains("query=a%2Bb"))
+    }
+
     // MARK: Items and children
 
     func testGetItemAsksForMarkersAndGuids() async throws {
