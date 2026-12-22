@@ -84,10 +84,12 @@ struct MobileAuthView: View {
         } message: { url in
             Text(PlainHttpWarning.message(url))
         }
-        // Leaving the screen (signed in, sheet dismissed) stops any poll
-        // and drops the typed password.
+        // Leaving the screen (signed in, sheet dismissed) stops any poll or
+        // sign-in under way and drops the typed password: a server must not
+        // be added, and switched to, after the user has left.
         .onDisappear {
             quickConnect.cancel()
+            cancelSignIn()
             password = ""
         }
         // Ask the connected server whether it accepts Quick Connect.

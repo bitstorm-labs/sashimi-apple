@@ -84,7 +84,7 @@ final class SignInTokenReplacementTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for key in [passwordSignIn, quickConnectSignIn, probe] { HeldStub.release(key) }
+        for key in [passwordSignIn, quickConnectSignIn, probe, "GET /System/Info/Public"] { HeldStub.release(key) }
         await JellyfinClient.shared.clearCredentials()
         JellyfinClient.testURLProtocolClasses = []
         await JellyfinClient.shared.remakeSessionsForTesting()
@@ -132,22 +132,88 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "old")
     }
 
-    /// Backed out and tried again at once: the later sign-in's token counts.
+    /// Backed out and tried again at once: the later sign-in waits its turn,
+    /// so its token, which revoked the first one's, is saved last.
     func testTryingAgainWhileACancelledSignInIsStillRunning() async throws {
         let (manager, server) = try await signedIn(token: "old")
         HeldStub.answer(passwordSignIn, session("new"), session("newer"))
-        HeldStub.hold(passwordSignIn)
-        let sent = HeldStub.requests(passwordSignIn).count
-        let first = Task { try await manager.login(serverURL: self.home, username: "me", password: "pw") }
-        try await wait("the first is under way") { HeldStub.requests(self.passwordSignIn).count > sent }
-        first.cancel()
-        let second = Task { try await manager.login(serverURL: self.home, username: "me", password: "pw") }
-        await Task.yield()
-        HeldStub.release(passwordSignIn)
-        _ = await first.result
-        _ = await second.result
+        let (first, second) = try await backOutAndTryAgain(manager)
+        guard case .failure(is CancellationError) = await first.result else { return XCTFail("the first was cancelled") }
+        guard case .failure(SessionError.duplicateServer) = await second.result else { return XCTFail("already added") }
         try await assertLive(manager, server, token: "newer")
     }
+
+    /// The first got a token, which revoked the old one; the retry got none.
+    func testAFailedRetryLeavesTheCancelledSignInsTokenLive() async throws {
+        let (manager, server) = try await signedIn(token: "old")
+        HeldStub.answer(passwordSignIn, session("new"), (401, ""))
+        let (first, second) = try await backOutAndTryAgain(manager)
+        _ = await first.result
+        guard case .failure(JellyfinError.invalidCredentials) = await second.result else { return XCTFail("the retry was refused") }
+        try await assertLive(manager, server, token: "new")
+    }
+
+    // MARK: - The user moved on while a cancelled sign-in finished
+
+    func testALateTokenDoesNotUndoAServerSwitch() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        try await backOut({ try await manager.login(serverURL: self.home, username: "me", password: "pw") }, meanwhile: {
+            await manager.switchServer(to: away.id)
+        })
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(server.id)"), "new")
+        try await assertLive(manager, away, token: "away")
+    }
+
+    func testALateTokenDoesNotUndoASignOut() async throws {
+        let (manager, _) = try await signedIn(token: "old")
+        try await backOut({ try await manager.login(serverURL: self.home, username: "me", password: "pw") }, meanwhile: {
+            manager.logout()
+            await manager.pendingTeardown?.value
+        })
+        XCTAssertFalse(manager.isAuthenticated)
+        XCTAssertTrue(manager.servers.isEmpty)
+        let configured = await JellyfinClient.shared.isConfigured
+        XCTAssertFalse(configured)
+    }
+
+    /// A title page open on another saved server keeps its client, and hands
+    /// back the new token when it closes.
+    func testALateTokenLeavesAnOpenScopeAlone() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        let opened = await manager.beginServerScope(for: away.id)
+        let scope = try XCTUnwrap(opened)
+        try await backOut { try await manager.login(serverURL: self.home, username: "me", password: "pw") }
+        let url = await JellyfinClient.shared.currentServerURL
+        XCTAssertEqual(url, away.url)
+        await manager.endServerScope(scope)
+        try await assertLive(manager, server, token: "new")
+    }
+
+    // MARK: - Edit Server
+
+    /// Entering the password again, at the same address or another one of the
+    /// same server, revokes the old token as well. The new one is in use
+    /// before the server is asked anything else.
+    func testEditingTheServerKeepsTheNewToken() async throws {
+        let info = "GET /System/Info/Public"
+        let (manager, server) = try await signedIn(token: "old")
+        for (address, token) in [(home, "new"), (other, "newer")] {
+            HeldStub.answer(passwordSignIn, session(token))
+            HeldStub.hold(info)
+            let asked = HeldStub.requests(info).count
+            let edit = Task {
+                try await manager.updateServer(id: server.id, nameOverride: nil, serverURL: address, username: "me", password: "pw")
+            }
+            try await wait("the server's name is asked for") { HeldStub.requests(info).count > asked }
+            try await assertLive(manager, server, token: token)
+            HeldStub.release(info)
+            try await edit.value
+            XCTAssertEqual(manager.servers.map(\.url), [address])
+        }
+        try await assertLive(manager, try XCTUnwrap(manager.activeServer), token: "newer")
+    }
+
+    // MARK: - Publishing a new server
 
     /// The signed-in root reloads as `activeServerId` changes, so the client
     /// has to be on the new server by then; and a re-auth prompt left from
@@ -216,6 +282,30 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "new")
     }
 
+    /// The Keychain refuses the new token while the old one is already dead:
+    /// the form says so, and the next request asks the user to sign in.
+    func testATokenThatCannotBeSavedIsReportedAndThenAsksForASignIn() async throws {
+        let manager = SessionManager.shared
+        _ = try await signedIn(token: "old", manager: manager)
+        HeldStub.answer(passwordSignIn, session("new"))
+        let save = manager.saveCredential
+        manager.saveCredential = { _, _ in false }
+        defer { manager.saveCredential = save }
+        do {
+            try await manager.login(serverURL: home, username: "me", password: "pw")
+            XCTFail("the token was not saved")
+        } catch {
+            XCTAssertEqual(SignInFailure.message(for: error) ?? error.localizedDescription,
+                           "Could not save credentials securely. Please try signing in again.")
+        }
+
+        HeldStub.answer(probe, (401, ""))
+        _ = try? await JellyfinClient.shared.getUser(userId: "late")
+        XCTAssertFalse(manager.isAuthenticated)
+        XCTAssertEqual(manager.logoutReason, .sessionExpired)
+        await manager.pendingTeardown?.value
+    }
+
     func testA401ForTheCurrentTokenStillSignsOut() async throws {
         let manager = SessionManager.shared
         _ = try await signedIn(token: "old", manager: manager)
@@ -232,11 +322,13 @@ final class SignInTokenReplacementTests: XCTestCase {
         (200, #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"\#(token)","ServerId":"s"}"#)
     }
 
-    /// Signed in to `home` through the real sign-in, and removed again after the test.
-    private func signedIn(token: String, manager: SessionManager? = nil) async throws -> (SessionManager, ServerConfig) {
+    /// Signed in to `url` through the real sign-in, and removed again after the test.
+    private func signedIn(
+        token: String, at url: URL? = nil, manager: SessionManager? = nil
+    ) async throws -> (SessionManager, ServerConfig) {
         let manager = manager ?? SessionManager(restoreOnLaunch: false, suppressRestore: true)
         HeldStub.answer(passwordSignIn, session(token))
-        try await manager.login(serverURL: home, username: "me", password: "pw")
+        try await manager.login(serverURL: url ?? home, username: "me", password: "pw")
         let server = try XCTUnwrap(manager.activeServer)
         addTeardownBlock { @MainActor in
             await manager.removeServer(id: server.id)
@@ -245,15 +337,46 @@ final class SignInTokenReplacementTests: XCTestCase {
         return (manager, server)
     }
 
-    /// Starts `signIn`, cancels it once the server has it, then lets the server answer.
-    private func backOut(of signIn: @escaping @MainActor () async throws -> Void) async throws {
+    /// Two saved servers, `home` the active one, and "new" as home's next token.
+    private func signedInTwice() async throws -> (manager: SessionManager, away: ServerConfig, home: ServerConfig) {
+        let (manager, away) = try await signedIn(token: "away", at: other)
+        let (_, server) = try await signedIn(token: "old", manager: manager)
+        HeldStub.answer(passwordSignIn, session("new"))
+        return (manager, away, server)
+    }
+
+    /// Starts `signIn`, cancels it once the server has it, does `meanwhile`,
+    /// then lets the server answer.
+    private func backOut(
+        _ signIn: @escaping @MainActor () async throws -> Void, meanwhile: @MainActor () async -> Void = {}
+    ) async throws {
         HeldStub.hold(passwordSignIn)
         let sent = HeldStub.requests(passwordSignIn).count
         let attempt = Task { try await signIn() }
         try await wait("the sign-in is under way") { HeldStub.requests(self.passwordSignIn).count > sent }
         attempt.cancel()
+        await meanwhile()
         HeldStub.release(passwordSignIn)
         guard case .failure = await attempt.result else { return XCTFail("a cancelled sign-in must not succeed") }
+    }
+
+    /// Cancels a sign-in the server has, starts another, and lets the server answer.
+    private func backOutAndTryAgain(
+        _ manager: SessionManager
+    ) async throws -> (first: Task<Void, Error>, second: Task<Void, Error>) {
+        HeldStub.hold(passwordSignIn)
+        let sent = HeldStub.requests(passwordSignIn).count
+        let signIn = { @MainActor in try await manager.login(serverURL: self.home, username: "me", password: "pw") }
+        let first = Task { try await signIn() }
+        try await wait("the first is under way") { HeldStub.requests(self.passwordSignIn).count > sent }
+        first.cancel()
+        let second = Task { try await signIn() }
+        // Whole round trips started after it: time enough for its request to
+        // have gone out, if it didn't wait.
+        for _ in 0..<5 { _ = try? await JellyfinClient.shared.getUser(userId: "live") }
+        XCTAssertEqual(HeldStub.requests(passwordSignIn).count, sent + 1, "the second waits for the first")
+        HeldStub.release(passwordSignIn)
+        return (first, second)
     }
 
     private func assertDuplicate(_ signIn: () async throws -> Void) async {
