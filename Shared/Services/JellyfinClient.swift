@@ -1116,6 +1116,25 @@ actor JellyfinClient {
         return url
     }
 
+    /// False for requests made on behalf of something kept to Wi-Fi: a
+    /// download's playback info, with "Download over Cellular" off.
+    @TaskLocal static var allowsMeteredNetwork = true
+
+    private func apiRequest(url: URL, method: String, body: Data?) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = body
+        if !Self.allowsMeteredNetwork {
+            request.allowsCellularAccess = false
+            request.allowsExpensiveNetworkAccess = false
+            request.allowsConstrainedNetworkAccess = false
+        }
+        return request
+    }
+
     private func request(
         path: String,
         method: String = "GET",
@@ -1133,15 +1152,7 @@ actor JellyfinClient {
 
         let url = try Self.requestURL(
             base: serverURL, path: path, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems)
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        request.setValue(authorizationHeader, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-        if let body {
-            request.httpBody = body
-        }
+        let request = apiRequest(url: url, method: method, body: body)
 
         // Only idempotent requests are safe to retry: a timed-out-but-delivered
         // POST (e.g. reportPlaybackStopped) would otherwise be applied twice.

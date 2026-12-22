@@ -18,9 +18,17 @@ struct DownloadAssetFetcher: Sendable {
 
     let session: URLSession
 
+    #if DEBUG
+    /// Tests only: stands in for the app's session, which is made at launch.
+    nonisolated(unsafe) static var sessionForTesting: URLSession?
+    #endif
+
     /// The app's trust-aware session (the same one the API client uses).
     static func live() async -> DownloadAssetFetcher {
-        DownloadAssetFetcher(session: await JellyfinClient.shared.urlSession)
+        #if DEBUG
+        if let sessionForTesting { return DownloadAssetFetcher(session: sessionForTesting) }
+        #endif
+        return DownloadAssetFetcher(session: await JellyfinClient.shared.urlSession)
     }
 
     /// Downloads `request` and moves the body to `destination`. Throws on a

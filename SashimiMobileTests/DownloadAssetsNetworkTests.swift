@@ -1,0 +1,321 @@
+import SwiftData
+import XCTest
+@testable import SashimiMobile
+
+/// Answers for `assets.stub`: artwork, a text subtitle and playback info.
+private final class AssetStub: URLProtocol {
+    nonisolated(unsafe) private static var asked: [String] = []
+    /// Paths of requests that may use cellular.
+    nonisolated(unsafe) private static var overCellular: [String] = []
+    nonisolated(unsafe) private static var statuses: [String: Int] = [:]
+    /// Seconds to hold the answer to playback info.
+    nonisolated(unsafe) static var playbackInfoDelay: TimeInterval = 0
+    private static let lock = NSLock()
+    private var isStopped = false
+
+    static func reset() { lock.withLock { asked = []; overCellular = []; statuses = [:]; playbackInfoDelay = 0 } }
+    /// Paths ending in `suffix` answer `status` from now on.
+    static func answer(_ suffix: String, with status: Int?) { lock.withLock { statuses[suffix] = status } }
+    static var requests: [String] { lock.withLock { asked } }
+    static var cellularRequests: [String] { lock.withLock { overCellular } }
+
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "assets.stub" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() { Self.lock.withLock { isStopped = true } }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let status = Self.lock.withLock {
+            Self.asked.append(url.path)
+            if request.allowsCellularAccess || request.allowsExpensiveNetworkAccess { Self.overCellular.append(url.path) }
+            return Self.statuses.first { url.path.hasSuffix($0.key) }?.value ?? 200
+        }
+        let body = url.path.hasSuffix("/PlaybackInfo") ? #"""
+        {"MediaSources":[{"Id":"m1","MediaStreams":[
+          {"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"eng","DisplayTitle":"English"}]}]}
+        """# : "DATA"
+        let answer = { [self] in
+            guard !Self.lock.withLock({ isStopped }) else { return }
+            if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            client?.urlProtocol(self, didLoad: Data(body.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        let delay = url.path.hasSuffix("/PlaybackInfo") ? Self.lock.withLock { Self.playbackInfoDelay } : 0
+        if delay > 0 {
+            DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: answer)
+        } else {
+            answer()
+        }
+    }
+}
+
+/// With "Download over Cellular" off, a download's artwork and subtitles wait
+/// for Wi-Fi like its video (they used to be fetched at once, on any network).
+@MainActor
+final class DownloadAssetsNetworkTests: XCTestCase {
+    private let serverID = "assets-server"
+    private var sandbox = FileManager.default.temporaryDirectory
+    private var previousContainer: ModelContainer?
+    private var previousCellular: Any?
+    private var previousPath = (true, false, false)
+    private var container: ModelContainer?
+    private var manager: DownloadManager { .shared }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        AssetStub.reset()
+        JellyfinClient.testURLProtocolClasses = [AssetStub.self]
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AssetStub.self]
+        DownloadAssetFetcher.sessionForTesting = URLSession(configuration: configuration)
+        sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("assets-network-\(UUID().uuidString)", isDirectory: true)
+        DownloadFileManager.rootOverrideForTests = sandbox
+        previousContainer = manager.modelContainer
+        let container = try ModelContainer(
+            for: DownloadedItem.self, DownloadedSubtitle.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        self.container = container
+        manager.setModelContainer(container)
+        let url = try XCTUnwrap(URL(string: "http://assets.stub"))
+        let server = ServerConfig(id: serverID, name: "Stub", url: url, username: "me", userId: "u1")
+        manager.signInForTesting = { _ in (server, "token") }
+        let monitor = NetworkMonitor.shared
+        previousPath = (monitor.isConnected, monitor.isExpensive, monitor.isConstrained)
+        previousCellular = UserDefaults.standard.object(forKey: DownloadNetworkPolicy.allowCellularKey)
+        UserDefaults.standard.set(false, forKey: DownloadNetworkPolicy.allowCellularKey)
+    }
+
+    override func tearDown() async throws {
+        await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
+        NetworkMonitor.shared.pathDidChange(satisfied: previousPath.0, expensive: previousPath.1, constrained: previousPath.2)
+        UserDefaults.standard.set(previousCellular, forKey: DownloadNetworkPolicy.allowCellularKey)
+        manager.signInForTesting = nil
+        if let previousContainer { manager.setModelContainer(previousContainer) }
+        DownloadFileManager.rootOverrideForTests = nil
+        DownloadAssetFetcher.sessionForTesting = nil
+        JellyfinClient.testURLProtocolClasses = []
+        try? FileManager.default.removeItem(at: sandbox)
+        try await super.tearDown()
+    }
+
+    func testStartingADownloadOnCellularFetchesNoArtworkOrSubtitles() async throws {
+        try await onCellular()
+        try insert(.failed)
+
+        await manager.retryDownload(itemId: "ep", serverID: serverID)
+        try await Task.sleep(for: .seconds(1))
+
+        XCTAssertEqual(AssetStub.requests, [], "everything waits for Wi-Fi, not only the video")
+    }
+
+    /// The video finished while the rest was waiting: the download is done,
+    /// and Wi-Fi brings what is missing without being asked.
+    func testAFinishedDownloadStaysFinishedAndGetsItsAssetsOnWiFi() async throws {
+        try await onCellular()
+        let item = try insert(.completed)
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, [])
+        XCTAssertEqual(item.status, .completed)
+
+        onWiFi()
+        try await wait("artwork and subtitles arrive") { self.onDisk == Self.everything }
+        try await wait("the pass ends") { self.isSettled }
+        XCTAssertEqual(item.status, .completed)
+
+        let asked = AssetStub.requests.count
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests.count, asked, "nothing is asked for twice")
+    }
+
+    /// Only the artwork used to come before the video was done; one that then
+    /// finished with no network had no subtitles.
+    func testADownloadStillWaitingGetsItsSubtitlesOnWiFiToo() async throws {
+        try await onCellular()
+        let item = try insert(.queued)
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, [])
+
+        onWiFi()
+        try await wait("artwork and subtitles arrive") { self.onDisk == Self.everything && self.isSettled }
+        XCTAssertEqual(item.status, .queued, "the video is a matter of its own")
+        XCTAssertEqual(AssetStub.cellularRequests, [], "playback info included")
+    }
+
+    /// The first fetch settles it: a later pass must not fetch it again.
+    func testStartingADownloadOnWiFiSettlesItInOnePass() async throws {
+        onWiFi()
+        try insert(.failed)
+        await manager.retryDownload(itemId: "ep", serverID: serverID)
+        try await wait("everything arrives") { self.onDisk == Self.everything && self.isSettled }
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix("/PlaybackInfo") }.count, 1)
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix(".vtt") }.count, 1)
+    }
+
+    /// A refused sign-in or a gateway error passes; a 500 is the server's
+    /// answer for a track it can't convert.
+    func testOnlyAFinalAnswerSettlesASubtitle() async throws {
+        onWiFi()
+        try insert(.completed)
+        for status in [401, 403, 408, 429, 502, 503, 504] {
+            AssetStub.answer("/Stream.vtt", with: status)
+            await manager.backfillAssets()
+            XCTAssertFalse(isSettled, "HTTP \(status)")
+        }
+        AssetStub.answer("/Stream.vtt", with: 500)
+        await manager.backfillAssets()
+        XCTAssertTrue(isSettled)
+    }
+
+    /// A 404 for the title may be the server's or a reverse proxy's while the
+    /// server restarts: enough to stop asking this launch, not to save.
+    func testATitleAnswering404IsLeftAloneThisLaunchButNotSettled() async throws {
+        onWiFi()
+        try insert(.completed)
+        for path in ["/PlaybackInfo", "/Primary", "/Backdrop"] { AssetStub.answer(path, with: 404) }
+        await manager.backfillAssets()
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, ["/Items/ep/PlaybackInfo"], "asked once, and nothing else for that title")
+        XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
+        XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
+    }
+
+    /// "No such image" counts only from a server that just answered for the
+    /// title itself.
+    func testAMissingImageIsBelievedOnlyWhenTheTitleAnswers() async throws {
+        onWiFi()
+        try insert(.completed)
+        AssetStub.answer("/Backdrop", with: 404)
+        AssetStub.answer("/PlaybackInfo", with: 502)
+        await manager.backfillAssets()
+        XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
+
+        AssetStub.answer("/PlaybackInfo", with: nil)
+        await manager.backfillAssets()
+        XCTAssertTrue(isSettled)
+    }
+
+    /// The player opened while a pass was fetching the title: it gets the
+    /// tracks when that ends, instead of an empty menu.
+    func testThePlayerWaitsForAFetchUnderWay() async throws {
+        onWiFi()
+        try insert(.completed)
+        let pass = Task { await manager.backfillAssets() }
+        await Task.yield()
+        let subtitles = await manager.backfillSubtitles(itemId: "ep", serverID: serverID)
+        await pass.value
+        XCTAssertEqual(subtitles?.map(\.index), [2])
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix(".vtt") }.count, 1, "fetched once")
+    }
+
+    /// Deleted while the player waited: it must not be fetched all over again
+    /// for a download that is gone.
+    func testDeletingTheDownloadWhileThePlayerWaitsFetchesNothingMore() async throws {
+        onWiFi()
+        try insert(.completed)
+        AssetStub.playbackInfoDelay = 1
+        let pass = Task { await manager.backfillAssets() }
+        await Task.yield()
+        let player = Task { await manager.backfillSubtitles(itemId: "ep", serverID: serverID) }
+        try await wait("the fetch is under way") { AssetStub.requests.contains { $0.hasSuffix("/PlaybackInfo") } }
+
+        await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
+        let subtitles = await player.value
+        await pass.value
+
+        XCTAssertNil(subtitles)
+        XCTAssertEqual(AssetStub.requests, ["/Items/ep/PlaybackInfo"])
+        XCTAssertEqual(onDisk, [])
+        XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
+        XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
+    }
+
+    /// Rows an earlier build stored twice show once in the player's menu.
+    func testATrackStoredTwiceIsListedOnce() async throws {
+        onWiFi()
+        let item = try insert(.completed)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, Self.everything)
+        let context = try XCTUnwrap(container).mainContext
+        for _ in 0..<2 {
+            item.subtitles.append(DownloadedSubtitle(language: "eng", displayTitle: "English", subtitleIndex: 2, fileName: "2_eng.vtt"))
+        }
+        try context.save()
+        XCTAssertEqual(manager.offlineSubtitles(for: "ep", serverID: serverID).map(\.index), [2])
+    }
+
+    func testFailedAssetsLeaveTheDownloadFinishedAndAreTriedAgain() async throws {
+        onWiFi()
+        let item = try insert(.completed)
+        for path in ["/Primary", "/Backdrop", "/PlaybackInfo"] { AssetStub.answer(path, with: 500) }
+        await manager.backfillAssets()
+        XCTAssertEqual(item.status, .completed)
+        XCTAssertNil(item.errorMessage)
+        XCTAssertEqual(onDisk, [])
+
+        for path in ["/Primary", "/PlaybackInfo"] { AssetStub.answer(path, with: nil) }
+        // This title has no backdrop, which is an answer too.
+        AssetStub.answer("/Backdrop", with: 404)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, Self.everything.subtracting(["backdrop.jpg"]))
+        XCTAssertTrue(isSettled)
+    }
+
+    func testWithCellularAllowedNothingWaits() async throws {
+        UserDefaults.standard.set(true, forKey: DownloadNetworkPolicy.allowCellularKey)
+        try await onCellular()
+        try insert(.completed)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, Self.everything)
+    }
+
+    // MARK: - Helpers
+
+    private static let everything: Set<String> = ["poster.jpg", "backdrop.jpg", "series_poster.jpg", "2_eng.vtt"]
+
+    /// The download's files, by name.
+    private var onDisk: Set<String> {
+        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: serverID)
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        return Set(files.filter { !$0.hasDirectoryPath }.map(\.lastPathComponent))
+    }
+
+    private var key: String { DownloadRecordKey.make(itemId: "ep", serverID: serverID) }
+
+    private var isSettled: Bool {
+        DownloadArtworkCompletion.isComplete(recordID: key) && DownloadSubtitleCompletion.isComplete(recordID: key)
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<400 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("Timed out: \(what)")
+    }
+
+    private func onWiFi() {
+        NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: false, constrained: false)
+    }
+
+    /// Returns once the downloads have acted on it. Switching back before that
+    /// is no change at all to them.
+    private func onCellular() async throws {
+        NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: true, constrained: false)
+        let cellular = DownloadNetworkStatus(isConnected: true, isExpensive: true, isConstrained: false)
+        try await wait("the downloads see cellular") { self.manager.settledNetwork == cellular }
+    }
+
+    @discardableResult
+    private func insert(_ status: DownloadStatus) throws -> DownloadedItem {
+        let context = try XCTUnwrap(container).mainContext
+        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID, seriesId: "show")
+        item.status = status
+        context.insert(item)
+        try context.save()
+        return item
+    }
+}

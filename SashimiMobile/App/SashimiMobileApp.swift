@@ -171,7 +171,7 @@ struct ContentView: View {
                         await SessionManager.shared.probeActiveServer()
                     }
                     await DownloadManager.shared.syncPendingProgress()
-                    await DownloadManager.shared.backfillAllSubtitles()
+                    await DownloadManager.shared.backfillAssets()
                 }
                 // Re-auth a saved server whose session expired: tapping it in
                 // the switcher raises reauthServer; present its own sign-in.
@@ -251,8 +251,8 @@ struct ContentView: View {
             networkMonitor.requestProbe()
             Task { await PlaybackReportDelivery.shared.flush() }
             // Downloads queued before the screen locked can finish without
-            // their subtitles; fetch what they miss while we're in front.
-            Task { await DownloadManager.shared.backfillAllSubtitles() }
+            // their artwork or subtitles; fetch what they miss while we're in front.
+            Task { await DownloadManager.shared.backfillAssets() }
             // Siri or Shortcuts may have written a route while Sashimi was
             // inactive in another process. Refresh before handling the active
             // scene so card taps work without requiring a cold launch.
