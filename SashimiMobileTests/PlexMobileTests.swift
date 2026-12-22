@@ -359,40 +359,37 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         let server = try XCTUnwrap(session.servers.first)
         let window = try promptWindow()
         let root = try XCTUnwrap(window.rootViewController)
-        defer { dismissPrompts(in: [window]) }
 
         session.reauthServer = server
-        // Up and at rest.
-        try await wait("the sign-in sheet") {
-            root.presentedViewController.map { !$0.isBeingPresented && $0.transitionCoordinator == nil } ?? false
-        }
+        try await wait("the sign-in sheet") { Self.isAtRest(root) && root.presentedViewController != nil }
 
         session.reportPlexServerNoLongerShared(server)
         try await wait("the question") { root.presentedViewController is UIAlertController }
+        try await endPrompts(in: window)
     }
 
     /// Why the test above was flaky (#1075). The test host has two presenters
     /// of these prompts, the app's window and the test's, and one flag on the
-    /// session said "the sheet is up" for both. A presenter busy with
-    /// something else never gets its sheet up and reports it dismissed at
-    /// once: that released the question over the other sheet, still moving,
-    /// where UIKit refuses it and it never shows.
+    /// session said "the sheet is up" for both. The app's window, its last
+    /// question still leaving the screen, never got the sheet up and reported
+    /// it dismissed at once: that released the question over the other sheet,
+    /// still moving, where UIKit refuses it and it never shows.
     func testAnotherPresentersSheetDoesNotReleaseTheQuestion() async throws {
         let server = try XCTUnwrap(session.servers.first)
-        let busy = try promptWindow()
+        let app = try appRoot()
+        session.reportPlexServerNoLongerShared(server)
+        try await wait("a question in the app's window") { Self.isAtRest(app) && app.presentedViewController != nil }
+
+        session.dismissPlexServerUnavailable()
         let window = try promptWindow()
         let root = try XCTUnwrap(window.rootViewController)
-        defer { dismissPrompts(in: [busy, window]) }
-        let other = try XCTUnwrap(busy.rootViewController)
-        other.present(UIAlertController(title: "busy", message: nil, preferredStyle: .alert), animated: false)
-        try await wait("the other presenter to be busy") { other.presentedViewController != nil }
-
         session.reauthServer = server
-        // Not at rest: on its way up.
+        // On its way up, not at rest.
         try await wait("the sign-in sheet") { root.presentedViewController != nil }
 
         session.reportPlexServerNoLongerShared(server)
         try await wait("the question") { root.presentedViewController is UIAlertController }
+        try await endPrompts(in: window)
     }
 
     /// A session that expires while a sign-in sheet is up takes the sheet's
@@ -400,21 +397,17 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     /// be asked afterwards.
     func testTheQuestionIsAskedAfterTheSessionExpiredUnderTheSignInSheet() async throws {
         let server = try XCTUnwrap(session.servers.first)
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        let root = try XCTUnwrap(windows.first { $0.rootViewController != nil }?.rootViewController, "the app's window")
-        defer { dismissPrompts(in: []) }
-        // An earlier test's question may still be up here.
-        root.dismiss(animated: false)
-        try await wait("the app's window to be free") { root.presentedViewController == nil }
-
+        let app = try appRoot()
         session.reauthServer = server
-        try await wait("the sign-in sheet") { root.presentedViewController.map { !$0.isBeingPresented } ?? false }
+        try await wait("the sign-in sheet") { Self.isAtRest(app) && app.presentedViewController != nil }
+
         session.logout(reason: .sessionExpired)
         await session.pendingTeardown?.value
-        try await wait("the sheet to go with the signed-in app") { root.presentedViewController == nil }
+        try await wait("the sheet to go with the signed-in app") { app.presentedViewController == nil }
 
         session.reportPlexServerNoLongerShared(server)
-        try await wait("the question") { root.presentedViewController is UIAlertController }
+        try await wait("the question") { app.presentedViewController is UIAlertController }
+        try await endPrompts()
     }
 
     private func wait(
@@ -424,9 +417,23 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertTrue(condition(), "never came: \(what)", file: file, line: line)
     }
 
+    /// Nothing over `root` is arriving or leaving.
+    private static func isAtRest(_ root: UIViewController) -> Bool {
+        guard let shown = root.presentedViewController else { return true }
+        return !shown.isBeingPresented && !shown.isBeingDismissed && shown.transitionCoordinator == nil
+    }
+
+    private var scene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+
+    /// The app's own window, which follows the same session.
+    private func appRoot() throws -> UIViewController {
+        try XCTUnwrap(scene?.windows.first { $0.rootViewController != nil }?.rootViewController)
+    }
+
     private func promptWindow() throws -> UIWindow {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
+        let window = UIWindow(windowScene: try XCTUnwrap(scene))
         window.rootViewController = UIHostingController(
             rootView: Text("app").reauthPrompts { _ in Text("sign in") }.environmentObject(session)
         )
@@ -434,10 +441,16 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         return window
     }
 
-    private func dismissPrompts(in windows: [UIWindow]) {
-        windows.forEach { $0.isHidden = true }
+    /// Takes the prompts back and waits until they have left every window.
+    /// The app's window asks too, and a question taken back while it is still
+    /// arriving stays on screen, in the way of the next test.
+    private func endPrompts(in window: UIWindow? = nil) async throws {
+        let app = try appRoot()
+        try await wait("the app's own question") { Self.isAtRest(app) && app.presentedViewController != nil }
         session.dismissPlexServerUnavailable()
-        session.reauthServer = nil
+        let roots = [app, window?.rootViewController].compactMap { $0 }
+        try await wait("the prompts to go") { roots.allSatisfy { $0.presentedViewController == nil } }
+        window?.isHidden = true
     }
 
     /// The cause of #987: the alert was asked for while the sheet was still
