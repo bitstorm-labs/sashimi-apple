@@ -2,7 +2,8 @@ name: Nightly flaky tests
 
 # Runs the tvOS and iOS unit tests twice in a row (-test-iterations 2: every
 # test must pass both times) on main, to surface flaky tests before they
-# flake a PR. Not a required check; a red run here blocks nothing.
+# flake a PR. Also the only place ci.yml's "Forward compat" job (next Xcode)
+# runs. Not a required check; a red run here blocks nothing.
 
 on:
   schedule:
