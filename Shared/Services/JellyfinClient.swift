@@ -702,14 +702,14 @@ actor JellyfinClient {
     private static let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
 
     // Internal so SubtitleManager can use the same certificate trust config
-    let urlSession: URLSession
+    private(set) var urlSession: URLSession
     /// Shared with the image pipeline so both use one trust policy. When they
     /// disagreed, the API worked on a self-signed server while every image
     /// silently failed.
     let certificateDelegate: CertificateValidationDelegate
     /// Short-budget session for sign-in requests only (#476); see
     /// `SignInNetworking`.
-    private let signInSession: URLSession
+    private var signInSession: URLSession
     /// Session for reachability probes: never waits for connectivity (the
     /// API session does, which turns a dead server into a two-minute hang).
     /// Made on first use; `close()` invalidates it only if it exists.
@@ -808,6 +808,15 @@ actor JellyfinClient {
     /// bandwidth and reachability probes use them too, so activating a server
     /// in a test never reaches the network (#874).
     nonisolated(unsafe) static var testURLProtocolClasses: [AnyClass] = []
+
+    #if DEBUG
+    /// Tests only: `shared` is made at launch, before a test can set
+    /// `testURLProtocolClasses`; this makes it use them.
+    func remakeSessionsForTesting() {
+        urlSession = Self.makeURLSession(delegate: certificateDelegate)
+        signInSession = SignInNetworking.makeSession()
+    }
+    #endif
 
     private static func makeSocketSession(delegate: CertificateValidationDelegate) -> URLSession {
         let config = URLSessionConfiguration.default
