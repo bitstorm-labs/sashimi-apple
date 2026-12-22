@@ -356,22 +356,61 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     /// Signing in again to a server that is no longer shared closes that sheet
     /// and asks Remove / Not now, in the same turn.
     func testTheNoLongerSharedQuestionFollowsTheSignInSheet() async throws {
-        let server = try XCTUnwrap(session.servers.first)
+        let window = try promptWindow()
+        defer { dismissPrompts(in: [window]) }
+
+        try await assertTheQuestionFollowsTheSheet(in: window)
+    }
+
+    /// The test host has two presenters of these prompts, the app's own
+    /// window and the test's, and one flag on the session said "the sheet is
+    /// up" for both: the first sheet to go released the alert over the other,
+    /// still animating, and UIKit refused it (#1075). A second window whose
+    /// animations run fast always goes first.
+    func testAnotherPresentersSheetGoingFirstDoesNotReleaseTheQuestion() async throws {
+        let slow = try promptWindow()
+        let fast = try promptWindow()
+        fast.layer.speed = 20
+        defer { dismissPrompts(in: [slow, fast]) }
+
+        try await assertTheQuestionFollowsTheSheet(in: slow, alongside: fast)
+    }
+
+    private func promptWindow() throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: PromptHost().environmentObject(session))
+        window.rootViewController = UIHostingController(
+            rootView: Text("app").reauthPrompts { _ in Text("sign in") }.environmentObject(session)
+        )
         window.makeKeyAndVisible()
-        defer { window.isHidden = true; session.dismissPlexServerUnavailable(); session.reauthServer = nil }
+        return window
+    }
 
+    private func dismissPrompts(in windows: [UIWindow]) {
+        windows.forEach { $0.isHidden = true }
+        session.dismissPlexServerUnavailable()
+        session.reauthServer = nil
+    }
+
+    private func assertTheQuestionFollowsTheSheet(
+        in window: UIWindow, alongside other: UIWindow? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let roots = try ([window] + (other.map { [$0] } ?? [])).map { try XCTUnwrap($0.rootViewController) }
         session.reauthServer = server
-        let root = try XCTUnwrap(window.rootViewController)
-        for _ in 0..<100 where root.presentedViewController == nil { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertNotNil(root.presentedViewController, "the sign-in sheet")
-        try await Task.sleep(for: .milliseconds(700))
+        // Presented and at rest: the sheet's own arrival is not under test.
+        func isUp(_ root: UIViewController) -> Bool {
+            guard let sheet = root.presentedViewController else { return false }
+            return !sheet.isBeingPresented && sheet.transitionCoordinator == nil
+        }
+        for _ in 0..<200 where !roots.allSatisfy(isUp) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(roots.allSatisfy(isUp), "the sign-in sheet", file: file, line: line)
 
         session.reportPlexServerNoLongerShared(server)
-        for _ in 0..<80 where !(root.presentedViewController is UIAlertController) { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertTrue(root.presentedViewController is UIAlertController, "\(String(describing: root.presentedViewController))")
+        let root = roots[0]
+        for _ in 0..<200 where !(root.presentedViewController is UIAlertController) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(root.presentedViewController is UIAlertController,
+                      "\(String(describing: root.presentedViewController))", file: file, line: line)
     }
 
     /// The cause of #987: the alert was asked for while the sheet was still
@@ -382,20 +421,6 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertFalse(PlexServerUnavailableAlert.isShown(unavailable: server, reauthSheetIsUp: true))
         XCTAssertTrue(PlexServerUnavailableAlert.isShown(unavailable: server, reauthSheetIsUp: false))
         XCTAssertFalse(PlexServerUnavailableAlert.isShown(unavailable: nil, reauthSheetIsUp: false))
-    }
-
-    private struct PromptHost: View {
-        @EnvironmentObject var session: SessionManager
-        var body: some View {
-            // As the app presents it (SashimiMobileApp): the sheet reports
-            // when it is up and when its dismissal has finished.
-            Group {
-                Text("app").sheet(item: $session.reauthServer, onDismiss: session.reauthSheetDismissed) { _ in
-                    Text("sign in").onAppear { session.reauthSheetIsUp = true }
-                }
-            }
-                .plexServerUnavailableAlert()
-        }
     }
 }
 

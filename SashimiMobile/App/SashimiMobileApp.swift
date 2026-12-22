@@ -175,17 +175,16 @@ struct ContentView: View {
                 }
                 // Re-auth a saved server whose session expired: tapping it in
                 // the switcher raises reauthServer; present its own sign-in.
-                .sheet(item: $sessionManager.reauthServer, onDismiss: sessionManager.reauthSheetDismissed) { server in
+                // Also a Plex server plex.tv no longer lists: Remove or Not now.
+                .reauthPrompts { server in
                     MobileReauthSheet(server: server)
                         .dismissesOnOutsideTap()
-                        .onAppear { sessionManager.reauthSheetIsUp = true }
                 }
             } else {
                 MobileSignedOutRoot()
+                    .plexServerUnavailableAlert()
             }
         }
-        // A Plex server plex.tv no longer lists: Remove or Not now.
-        .plexServerUnavailableAlert()
         .task {
             // A saved Seerr session is checked once at launch; without one,
             // nothing about requests shows anywhere.

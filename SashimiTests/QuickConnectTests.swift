@@ -46,6 +46,24 @@ private actor StubQuickConnect: QuickConnectService {
     }
 }
 
+/// The wait between polls, ended by the test. Like a `Task.sleep` whose time
+/// was already up when the task was cancelled, it returns normally then too.
+@MainActor
+private final class HeldSleep {
+    private var sleeper: CheckedContinuation<Void, Never>?
+    var isSleeping: Bool { sleeper != nil }
+
+    func sleep() async {
+        await withCheckedContinuation { sleeper = $0 }
+    }
+
+    func finish() {
+        let waiting = sleeper
+        sleeper = nil
+        waiting?.resume()
+    }
+}
+
 @MainActor
 final class QuickConnectTests: XCTestCase {
     private let server = URL(string: "http://jellyfin.test:8096")
@@ -114,8 +132,8 @@ final class QuickConnectTests: XCTestCase {
         await waitUntil(viewModel.phase == .expired)
         let pollsAtExpiry = await stub.stateCalls
 
-        // Several poll intervals later nothing else has been asked.
-        try await Task.sleep(for: .milliseconds(100))
+        // The request is over, so nothing else can be asked.
+        await viewModel.pollTask?.value
         let pollsLater = await stub.stateCalls
         let signIns = await stub.signedInSecrets
         XCTAssertEqual(pollsAtExpiry, 2)
@@ -132,28 +150,32 @@ final class QuickConnectTests: XCTestCase {
 
     // MARK: - Cancelled
 
+    /// Cancelled just as the wait between polls ran out: the sleep has
+    /// finished, so it does not throw, and only the check after it keeps the
+    /// view model from asking the server once more (#1067). The test ends
+    /// each wait itself, so it meets that moment every time.
     func testCancelStopsPollingWithNoFurtherRequests() async throws {
         let stub = StubQuickConnect(answers: [.success(false)])
-        let viewModel = model(stub)
+        let held = HeldSleep()
+        let viewModel = QuickConnectViewModel(service: stub, pollInterval: interval, sleep: { _ in await held.sleep() })
 
         viewModel.start(serverURL: try XCTUnwrap(server))
-        await waitUntil(viewModel.phase == .waiting(code: "482917"))
-        // Let it poll a couple of times first (bounded, so a broken model
-        // fails here instead of hanging).
-        var polls = 0
-        let deadline = ContinuousClock.now + .seconds(3)
-        while polls < 2, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-            polls = await stub.stateCalls
+        for _ in 0..<2 {
+            await waitUntil(held.isSleeping)
+            held.finish()
         }
-        XCTAssertGreaterThanOrEqual(polls, 2, "polls while waiting")
-
-        viewModel.cancel()
+        await waitUntil(held.isSleeping)
         let callsAtCancel = await stub.totalCalls
-        try await Task.sleep(for: .milliseconds(150))  // ≈ 15 poll intervals
+        let polls = await stub.stateCalls
+        XCTAssertEqual(polls, 2, "polls while waiting")
+
+        let request = try XCTUnwrap(viewModel.pollTask)
+        viewModel.cancel()
+        held.finish()
+        await request.value
+
         let callsLater = await stub.totalCalls
         let signIns = await stub.signedInSecrets
-
         XCTAssertEqual(viewModel.phase, .idle)
         XCTAssertFalse(viewModel.isActive)
         XCTAssertEqual(callsLater, callsAtCancel, "a cancelled request makes no further requests")
@@ -165,8 +187,9 @@ final class QuickConnectTests: XCTestCase {
         let viewModel = model(stub)
 
         viewModel.start(serverURL: try XCTUnwrap(server))
+        let request = try XCTUnwrap(viewModel.pollTask)
         viewModel.cancel()
-        try await Task.sleep(for: .milliseconds(100))
+        await request.value
 
         let polls = await stub.stateCalls
         XCTAssertEqual(polls, 0)

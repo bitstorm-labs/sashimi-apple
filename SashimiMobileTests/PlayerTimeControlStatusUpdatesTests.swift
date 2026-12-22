@@ -9,27 +9,32 @@ import XCTest
 /// after, so the pointer never hid on a real Mac.
 @MainActor
 final class PlayerTimeControlStatusUpdatesTests: XCTestCase {
+    /// The stream starts observing when it is made, so both values are waiting
+    /// in it by the time the test reads them. It used to give a separate task
+    /// two seconds to be scheduled, which a freshly booted simulator missed.
     func testDeliversChangesAfterTheInitialStatus() async throws {
         let player = AVPlayer()
-        let sawPaused = expectation(description: "initial .paused")
-        let sawNotPaused = expectation(description: "a change away from .paused")
-
-        let watcher = Task { @MainActor in
-            var sawInitial = false
-            for await status in player.timeControlStatusUpdates() {
-                if !sawInitial {
-                    sawInitial = true
-                    if status == .paused { sawPaused.fulfill() }
-                } else if status != .paused {
-                    sawNotPaused.fulfill()
-                    return
-                }
+        let updates = player.timeControlStatusUpdates()
+        // Ends the stream if a change never comes, so that is a failure and
+        // not a hang; a passing run never waits for it.
+        let reader = Task { @MainActor in
+            var seen: [AVPlayer.TimeControlStatus] = []
+            for await status in updates {
+                seen.append(status)
+                if status != .paused { break }
             }
+            return seen
         }
-        defer { watcher.cancel() }
+        let guardrail = Task {
+            try await Task.sleep(for: .seconds(30))
+            reader.cancel()
+        }
+        defer { guardrail.cancel() }
 
-        await fulfillment(of: [sawPaused], timeout: 2)
         player.play()
-        await fulfillment(of: [sawNotPaused], timeout: 2)
+        let seen = await reader.value
+
+        XCTAssertEqual(seen.first, .paused, "the status at the start")
+        XCTAssertNotEqual(seen.last, .paused, "a change away from .paused")
     }
 }

@@ -239,7 +239,8 @@ final class MPVFallbackTests: XCTestCase {
         now += 31
         first.emit { $0.time = 2431 }
         first.emit { $0.failure = .playbackError("late") }
-        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last }
+        // The load follows the new engine: wait for it, not the engine.
+        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last && engines.made.last?.loads.isEmpty == false }
 
         XCTAssertEqual(engines.kinds, [.mpv, .mpv])
         XCTAssertNil(vm.player)
