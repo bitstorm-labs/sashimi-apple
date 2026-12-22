@@ -1,0 +1,40 @@
+name: Re-run never-started jobs
+
+# GitHub cancels a job after 15+ minutes when no hosted macOS runner picks it up
+# (26 times in the two days to 2026-12-22, all on xcode-27). This re-runs only
+# those jobs, at most twice, including deploys: a job that never started
+# uploaded nothing. The rules and their tests are in
+# scripts/rerun-never-started.rb.
+#
+# workflow_run always uses main's copy of this file and of the script, so
+# nothing from a pull request runs with this token.
+
+on:
+  workflow_run:
+    workflows: [CI, Release, Deploy, Deploy iOS, Deploy Mac]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run never-started jobs
+    if: contains(fromJSON('["cancelled","failure"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.event != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write   # re-run the job
+      checks: read     # read why it was cancelled
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Re-run jobs no runner picked up
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: ruby scripts/rerun-never-started.rb "$RUN_ID"

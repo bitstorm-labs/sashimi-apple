@@ -15,7 +15,8 @@ name: CI
 # change the compiler under a green build (the SashimiMobile sources require
 # Swift 6.4). Bump a pair on purpose, CI job and deploy workflow together.
 # scripts/check-toolchains.rb (the "Release tooling" job) fails if a pair
-# drifts. The Xcode beta only runs in the non-blocking "Forward compat" job.
+# drifts. The Xcode beta only runs in the nightly, non-blocking "Forward compat"
+# job.
 
 on:
   push:
@@ -33,7 +34,7 @@ on:
         type: number
         default: 1
       tests_only:
-        description: 'Skip lint / forward-compat / tooling jobs'
+        description: 'Skip lint / tooling jobs'
         type: boolean
         default: false
 
@@ -332,10 +333,11 @@ jobs:
   forward-compat:
     # NOT a required check and never blocks a merge: an early warning that the
     # next Xcode (the beta on the xcode-27 image) breaks the build, before it
-    # becomes the shipping toolchain. Build only, no tests; skipped in the
-    # merge queue to keep the queue fast.
+    # becomes the shipping toolchain. Build only, no tests. Nightly only: it
+    # shares the scarce xcode-27 runners with the iOS and Mac jobs, and on every
+    # push it was a quarter of our jobs there.
     name: Forward compat (Xcode beta, non-blocking)
-    if: ${{ !inputs.tests_only && github.event_name != 'merge_group' }}
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: xcode-27
     continue-on-error: true
     timeout-minutes: 60
@@ -412,6 +414,9 @@ jobs:
 
       - name: Release version planning tests
         run: scripts/test/next_version_test.sh
+
+      - name: Never-started job re-run tests
+        run: ruby scripts/test/rerun_never_started_test.rb
 
       - name: Version bump script tests
         run: scripts/test/bump_version_test.sh

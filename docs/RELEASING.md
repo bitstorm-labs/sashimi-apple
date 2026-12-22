@@ -142,7 +142,7 @@ tag uploaded a second iOS build made with the tvOS job's older Xcode.
 | tvOS | `macos-15` | `26.3` (pinned) | Build tvOS App (required) | `deploy.yml` |
 | iOS | `xcode-27` | `27.3` (pinned) | Build iOS App | `deploy-ios.yml` |
 | Mac | `xcode-27` | `27.3` (pinned) | Build Mac Catalyst App | `deploy-mac.yml` |
-| (next Xcode) | `xcode-27` | `latest` (beta) | Forward compat — non-blocking | — |
+| (next Xcode) | `xcode-27` | `latest` (beta) | Forward compat — nightly, non-blocking | — |
 
 Nothing that ships uses bare `latest`: it selects Xcode betas, and App Store
 Connect rejects their uploads ("Unsupported SDK or Xcode version"). Versions are
@@ -313,6 +313,13 @@ invalidate the existing ones for everyone.
 
 **CI went green but no TestFlight build.** You almost certainly pushed a plain `v*`
 tag by hand, which ships nothing. Use the Release workflow.
+
+**A job ended "cancelled" with no steps** ("not acquired by Runner of type
+hosted"). GitHub had no free macOS runner. `rerun-never-started.yml` re-runs such
+jobs, deploys included, up to twice. It leaves them alone, with a warning in its
+own run, when a newer run exists for the branch or two or more never started
+beside a real failure; then use "Re-run failed jobs", or ship the missing
+platform as below.
 
 **Only one platform got a build.** Hand-pushed tags ship one platform each. Push the
 others, or re-run Release with `version` = the current version, the next `beta`,
