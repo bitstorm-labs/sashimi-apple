@@ -58,6 +58,9 @@ struct PlaybackEngineState: Equatable {
     /// mpv `hwdec-current`.
     var decodePath: String?
     var droppedFrames = 0
+    /// The audio as decoded, and as sent to the device after any downmix.
+    var audioInput: EngineAudioLayout?
+    var audioOutput: EngineAudioLayout?
 
     var isPaused: Bool { !isPlaying }
 }
@@ -78,6 +81,12 @@ struct EngineTrack: Equatable, Identifiable {
     /// mpv `external-filename`: for an added track, the URL it was added
     /// with, so it maps to its stream even if an earlier add failed.
     var externalFilename: String?
+}
+
+struct EngineAudioLayout: Equatable {
+    let channels: Int
+    /// mpv's name for it: "stereo", "5.1(side)", "7.1".
+    let name: String
 }
 
 struct EngineVideoInfo: Equatable {

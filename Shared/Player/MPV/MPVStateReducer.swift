@@ -7,6 +7,7 @@ enum MPVEvent: Equatable {
     case trackList(String), chapterList(String), aid(Int?), sid(Int?)
     case videoParams(width: Int, height: Int, gamma: String?, primaries: String?), fps(Double?)
     case hwdecCurrent(String?), frameDropCount(Int)
+    case audioInput(EngineAudioLayout?), audioOutput(EngineAudioLayout?)
     case fileLoaded, playbackRestart, endFile(error: String?)
 }
 
@@ -78,6 +79,10 @@ enum MPVStateReducer {
             next.decodePath = (name == "no") ? nil : name
         case .frameDropCount(let count):
             next.droppedFrames = count
+        case .audioInput(let layout):
+            next.audioInput = layout
+        case .audioOutput(let layout):
+            next.audioOutput = layout
         default:
             break
         }

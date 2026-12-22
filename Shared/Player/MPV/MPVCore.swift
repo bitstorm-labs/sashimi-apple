@@ -40,6 +40,7 @@ final class MPVCore: @unchecked Sendable {
         ("track-list", MPV_FORMAT_STRING), ("chapter-list", MPV_FORMAT_STRING), ("aid", MPV_FORMAT_STRING),
         ("sid", MPV_FORMAT_STRING), ("video-params", MPV_FORMAT_STRING), ("container-fps", MPV_FORMAT_DOUBLE),
         ("hwdec-current", MPV_FORMAT_STRING), ("frame-drop-count", MPV_FORMAT_INT64),
+        ("audio-params", MPV_FORMAT_STRING), ("audio-out-params", MPV_FORMAT_STRING),
     ]
 
     init(layer: CAMetalLayer) {
@@ -48,6 +49,11 @@ final class MPVCore: @unchecked Sendable {
             isReady = false
             return
         }
+        // No audio options on purpose (#1022). The default `audio-channels`
+        // opens the route's own layout and downmixes for a stereo one. That
+        // downmix keeps dialogue at its level and may clip a very loud scene;
+        // `audio-normalize-downmix=yes` never clips but is about 8 dB quieter,
+        // which is what Plex's downmix had to be boosted for (PlexClient.audioBoost).
         var layerPointer = Unmanaged.passUnretained(layer).toOpaque()
         mpv_set_option(handle, "wid", MPV_FORMAT_INT64, &layerPointer)
         for (key, value) in [("vo", "gpu-next"), ("gpu-api", "vulkan"), ("gpu-context", "moltenvk"),
@@ -306,6 +312,8 @@ extension MPVCore {
         "container-fps": { .fps($0.double) },
         "hwdec-current": { .hwdecCurrent($0.string) },
         "frame-drop-count": { .frameDropCount($0.int64.map { Int($0) } ?? 0) },
+        "audio-params": { .audioInput(audioLayout(fromJSON: $0.string)) },
+        "audio-out-params": { .audioOutput(audioLayout(fromJSON: $0.string)) },
     ]
 
     /// EOF and STOP end a file normally and ERROR carries mpv's message. QUIT
@@ -318,6 +326,13 @@ extension MPVCore {
         case MPV_END_FILE_REASON_EOF, MPV_END_FILE_REASON_STOP: return .endFile(error: nil)
         default: return nil
         }
+    }
+
+    static func audioLayout(fromJSON json: String?) -> EngineAudioLayout? {
+        guard let json, let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let count = object["channel-count"] as? Int, let name = object["channels"] as? String else { return nil }
+        return EngineAudioLayout(channels: count, name: name)
     }
 
     static func videoParams(fromJSON json: String?) -> MPVEvent? {

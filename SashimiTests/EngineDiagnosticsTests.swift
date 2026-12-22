@@ -49,11 +49,11 @@ final class EngineDiagnosticsTests: XCTestCase {
 
     func testDiagnosticFieldsCarryDecodeDropsAndFallback() {
         XCTAssertEqual(vm.engineDiagnosticFields(),
-                       ["engine=mpv", "hwdec=videotoolbox", "droppedFrames=2", "fallbackReason=nil"])
+                       ["engine=mpv", "hwdec=videotoolbox", "droppedFrames=2", "audioIn=nil", "audioOut=nil", "fallbackReason=nil"])
         vm.engine = nil
         vm.lastEngineFallbackReason = "no-audio-or-video"
         XCTAssertEqual(vm.engineDiagnosticFields(),
-                       ["engine=avFoundation", "hwdec=nil", "droppedFrames=nil", "fallbackReason=no-audio-or-video"])
+                       ["engine=avFoundation", "hwdec=nil", "droppedFrames=nil", "audioIn=nil", "audioOut=nil", "fallbackReason=no-audio-or-video"])
     }
 
     func testSoftwareDecodeAndRangeFromEngineWhenServerSaysNothing() throws {

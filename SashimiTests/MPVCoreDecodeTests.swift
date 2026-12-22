@@ -51,6 +51,16 @@ final class MPVCoreDecodeTests: XCTestCase {
         XCTAssertEqual(decodeString("track-list", "[]"), .trackList("[]"))
     }
 
+    func testAudioLayoutsBeforeAndAfterTheDownmix() {
+        let source = #"{"samplerate":48000,"channel-count":6,"channels":"5.1(side)","hr-channels":"5.1(side)","format":"floatp"}"#
+        let output = #"{"samplerate":48000,"channel-count":2,"channels":"stereo","hr-channels":"stereo","format":"floatp"}"#
+        XCTAssertEqual(decodeString("audio-params", source), .audioInput(EngineAudioLayout(channels: 6, name: "5.1(side)")))
+        XCTAssertEqual(decodeString("audio-out-params", output), .audioOutput(EngineAudioLayout(channels: 2, name: "stereo")))
+        XCTAssertEqual(decodeNone("audio-out-params"), .audioOutput(nil))
+        let state = MPVStateReducer.reduce(PlaybackEngineState(), .audioInput(EngineAudioLayout(channels: 6, name: "5.1(side)")))
+        XCTAssertEqual(state.audioInput?.channels, 6)
+    }
+
     func testNonePayloadsMapToUnknown() {
         XCTAssertEqual(decodeNone("time-pos"), .timePos(nil))
         XCTAssertEqual(decodeNone("duration"), .duration(nil))
