@@ -6,8 +6,8 @@ name: CI
 # toolchain builds it:
 #
 #   platform     runner     Xcode      deploy workflow
-#   tvOS         macos-15   26.3       deploy.yml       (or the Mac VM, same OS + Xcode)
-#                (mac-vm)
+#   tvOS         xcode-27   27.3       deploy.yml       (or the Mac VM, same OS + Xcode)
+#                (mac-vm-27)
 #   iOS          xcode-27   27.3       deploy-ios.yml
 #   Mac          xcode-27   27.3       deploy-mac.yml
 #
@@ -50,12 +50,13 @@ concurrency:
 jobs:
   build:
     name: Build tvOS App
-    # TOOLCHAIN (tvOS) = deploy.yml: macos-15 + Xcode 26.3.
+    # TOOLCHAIN (tvOS) = deploy.yml: xcode-27 + Xcode 27.3.
     # With the repo variable USE_MAC_VM=true, trusted runs (not fork PRs) go to the
-    # owner's Mac: a throwaway macOS 15 + Xcode 26.3 VM per job (runner group
-    # mac-vm, sashimi-apple only; plans/mac-runner). GitHub's macos-15 pool kept
+    # owner's Mac: a throwaway macOS 27 + Xcode 27.3 VM per job (runner group
+    # mac-vm, sashimi-apple only; plans/mac-runner). The label names the image, so
+    # branches still on another Xcode keep their own VM. GitHub's hosted pools kept
     # cancelling this job unassigned (2026-12-14). Set USE_MAC_VM=false to go back.
-    runs-on: ${{ (vars.USE_MAC_VM == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && fromJSON('["self-hosted","mac-vm"]') || 'macos-15' }}
+    runs-on: ${{ (vars.USE_MAC_VM == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && fromJSON('["self-hosted","mac-vm-27"]') || 'xcode-27' }}
     timeout-minutes: 60
 
     steps:
@@ -65,7 +66,7 @@ jobs:
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '26.3'
+          xcode-version: '27.3'
 
       - name: Install tvOS Platform
         run: |

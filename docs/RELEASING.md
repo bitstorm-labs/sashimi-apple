@@ -139,7 +139,7 @@ tag uploaded a second iOS build made with the tvOS job's older Xcode.
 
 | Platform | Runner | Xcode | CI job (required?) | Deploy |
 |----------|--------|-------|--------------------|--------|
-| tvOS | `macos-15` | `26.3` (pinned) | Build tvOS App (required) | `deploy.yml` |
+| tvOS | `xcode-27` | `27.3` (pinned) | Build tvOS App (required) | `deploy.yml` |
 | iOS | `xcode-27` | `27.3` (pinned) | Build iOS App | `deploy-ios.yml` |
 | Mac | `xcode-27` | `27.3` (pinned) | Build Mac Catalyst App | `deploy-mac.yml` |
 | (next Xcode) | `xcode-27` | `latest` (beta) | Forward compat — nightly, non-blocking | — |
@@ -147,8 +147,9 @@ tag uploaded a second iOS build made with the tvOS job's older Xcode.
 Nothing that ships uses bare `latest`: it selects Xcode betas, and App Store
 Connect rejects their uploads ("Unsupported SDK or Xcode version"). Versions are
 pinned rather than `latest-stable` so a runner-image update can't change the
-compiler under a green build; bump a pair deliberately. tvOS stays on
-Xcode 26 because Apple rejected a tvOS upload built with Xcode 27.0 on 2026-09-17.
+compiler under a green build; bump a pair deliberately. tvOS stayed on Xcode 26.3
+after Apple rejected an upload built with Xcode 27.0 on 2026-09-17; one built with
+27.3 was accepted on 2026-12-21 (#1074).
 `scripts/check-toolchains.rb` (CI job *Release tooling*) fails if a CI job and its
 deploy drift apart — change both together.
 
