@@ -157,7 +157,7 @@ final class HomeReturnTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         window.rootViewController = UIHostingController(
-            rootView: Harness(rail: rail, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
+            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
                 .environmentObject(SessionManager(restoreOnLaunch: false))
         )
         window.makeKeyAndVisible()
