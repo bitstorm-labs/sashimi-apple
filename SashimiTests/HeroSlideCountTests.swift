@@ -46,8 +46,9 @@ final class HeroSlideCountTests: XCTestCase {
         self.window = window
     }
 
+    /// Ends with the move; the limit (30 s) only ends a hang.
     private func waitForMove(of model: Model, from index: Int) async throws {
-        for _ in 0..<500 where model.index == index { try await Task.sleep(for: .milliseconds(20)) }
+        for _ in 0..<1500 where model.index == index { try await Task.sleep(for: .milliseconds(20)) }
     }
 
     /// Home first showed one slide, which has no timer; a refresh added more.
@@ -69,7 +70,9 @@ final class HeroSlideCountTests: XCTestCase {
     /// The last of the slides left is on screen when the others go: the
     /// next one is the first, not a slide that no longer exists.
     func testAfterSlidesAreDroppedTheHeroWrapsAtTheNewCount() async throws {
-        HeroSection.slideDuration = 1
+        // Long enough that a slow first render cannot let the timer from
+        // before the drop fire first.
+        HeroSection.slideDuration = 5
         let model = Model()
         model.slides = try slides(3)
         model.index = 1

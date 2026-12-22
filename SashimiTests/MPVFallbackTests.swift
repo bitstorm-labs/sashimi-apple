@@ -297,8 +297,9 @@ final class MPVFallbackTests: XCTestCase {
         await assertAVPlayerPlaysAt(1.5, in: vm, otherThan: before)
     }
 
-    /// The fake's file does not exist, so AVPlayer's own recovery keeps
-    /// replacing the player: look for one at the speed, not at a single one.
+    /// Reads the speed of the first player that is not `old`, in the turn it
+    /// is seen: the fake's file does not exist, so AVPlayer's own recovery
+    /// can replace (and briefly nil) the player at any await after that.
     private func assertAVPlayerPlaysAt(
         _ speed: Float, in vm: PlayerViewModel, otherThan old: AVPlayer? = nil, file: StaticString = #filePath, line: UInt = #line
     ) async {

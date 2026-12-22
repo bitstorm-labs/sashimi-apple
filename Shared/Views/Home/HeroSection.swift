@@ -21,7 +21,7 @@ struct HeroSection: View {
     /// Seconds a slide stays up.
     #if DEBUG
     /// Tests shorten it.
-    nonisolated(unsafe) static var slideDuration: TimeInterval = 6
+    @MainActor static var slideDuration: TimeInterval = 6
     #else
     static let slideDuration: TimeInterval = 6
     #endif
