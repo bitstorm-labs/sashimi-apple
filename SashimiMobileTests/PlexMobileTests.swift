@@ -356,24 +356,72 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     /// Signing in again to a server that is no longer shared closes that sheet
     /// and asks Remove / Not now, in the same turn.
     func testTheNoLongerSharedQuestionFollowsTheSignInSheet() async throws {
+        let server = try XCTUnwrap(session.servers.first)
         let window = try promptWindow()
+        let root = try XCTUnwrap(window.rootViewController)
         defer { dismissPrompts(in: [window]) }
 
-        try await assertTheQuestionFollowsTheSheet(in: window)
+        session.reauthServer = server
+        // Up and at rest.
+        try await wait("the sign-in sheet") {
+            root.presentedViewController.map { !$0.isBeingPresented && $0.transitionCoordinator == nil } ?? false
+        }
+
+        session.reportPlexServerNoLongerShared(server)
+        try await wait("the question") { root.presentedViewController is UIAlertController }
     }
 
-    /// The test host has two presenters of these prompts, the app's own
-    /// window and the test's, and one flag on the session said "the sheet is
-    /// up" for both: the first sheet to go released the alert over the other,
-    /// still animating, and UIKit refused it (#1075). A second window whose
-    /// animations run fast always goes first.
-    func testAnotherPresentersSheetGoingFirstDoesNotReleaseTheQuestion() async throws {
-        let slow = try promptWindow()
-        let fast = try promptWindow()
-        fast.layer.speed = 20
-        defer { dismissPrompts(in: [slow, fast]) }
+    /// Why the test above was flaky (#1075). The test host has two presenters
+    /// of these prompts, the app's window and the test's, and one flag on the
+    /// session said "the sheet is up" for both. A presenter busy with
+    /// something else never gets its sheet up and reports it dismissed at
+    /// once: that released the question over the other sheet, still moving,
+    /// where UIKit refuses it and it never shows.
+    func testAnotherPresentersSheetDoesNotReleaseTheQuestion() async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let busy = try promptWindow()
+        let window = try promptWindow()
+        let root = try XCTUnwrap(window.rootViewController)
+        defer { dismissPrompts(in: [busy, window]) }
+        let other = try XCTUnwrap(busy.rootViewController)
+        other.present(UIAlertController(title: "busy", message: nil, preferredStyle: .alert), animated: false)
+        try await wait("the other presenter to be busy") { other.presentedViewController != nil }
 
-        try await assertTheQuestionFollowsTheSheet(in: slow, alongside: fast)
+        session.reauthServer = server
+        // Not at rest: on its way up.
+        try await wait("the sign-in sheet") { root.presentedViewController != nil }
+
+        session.reportPlexServerNoLongerShared(server)
+        try await wait("the question") { root.presentedViewController is UIAlertController }
+    }
+
+    /// A session that expires while a sign-in sheet is up takes the sheet's
+    /// presenter with it. In the app's own window: the question must still
+    /// be asked afterwards.
+    func testTheQuestionIsAskedAfterTheSessionExpiredUnderTheSignInSheet() async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        let root = try XCTUnwrap(windows.first { $0.rootViewController != nil }?.rootViewController, "the app's window")
+        defer { dismissPrompts(in: []) }
+        // An earlier test's question may still be up here.
+        root.dismiss(animated: false)
+        try await wait("the app's window to be free") { root.presentedViewController == nil }
+
+        session.reauthServer = server
+        try await wait("the sign-in sheet") { root.presentedViewController.map { !$0.isBeingPresented } ?? false }
+        session.logout(reason: .sessionExpired)
+        await session.pendingTeardown?.value
+        try await wait("the sheet to go with the signed-in app") { root.presentedViewController == nil }
+
+        session.reportPlexServerNoLongerShared(server)
+        try await wait("the question") { root.presentedViewController is UIAlertController }
+    }
+
+    private func wait(
+        _ what: String, file: StaticString = #filePath, line: UInt = #line, for condition: () -> Bool
+    ) async throws {
+        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), "never came: \(what)", file: file, line: line)
     }
 
     private func promptWindow() throws -> UIWindow {
@@ -390,27 +438,6 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         windows.forEach { $0.isHidden = true }
         session.dismissPlexServerUnavailable()
         session.reauthServer = nil
-    }
-
-    private func assertTheQuestionFollowsTheSheet(
-        in window: UIWindow, alongside other: UIWindow? = nil, file: StaticString = #filePath, line: UInt = #line
-    ) async throws {
-        let server = try XCTUnwrap(session.servers.first)
-        let roots = try ([window] + (other.map { [$0] } ?? [])).map { try XCTUnwrap($0.rootViewController) }
-        session.reauthServer = server
-        // Presented and at rest: the sheet's own arrival is not under test.
-        func isUp(_ root: UIViewController) -> Bool {
-            guard let sheet = root.presentedViewController else { return false }
-            return !sheet.isBeingPresented && sheet.transitionCoordinator == nil
-        }
-        for _ in 0..<200 where !roots.allSatisfy(isUp) { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertTrue(roots.allSatisfy(isUp), "the sign-in sheet", file: file, line: line)
-
-        session.reportPlexServerNoLongerShared(server)
-        let root = roots[0]
-        for _ in 0..<200 where !(root.presentedViewController is UIAlertController) { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertTrue(root.presentedViewController is UIAlertController,
-                      "\(String(describing: root.presentedViewController))", file: file, line: line)
     }
 
     /// The cause of #987: the alert was asked for while the sheet was still
