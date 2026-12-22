@@ -37,6 +37,30 @@ enum DownloadHandOffStep: Equatable {
     case fail(String)
 }
 
+/// What the server's playback info said about downloading a title as
+/// Original. The download button asks before it offers Original and passes
+/// the answer along with the download, so the queue doesn't ask again.
+struct OriginalDownloadCheck {
+    let itemID: String
+    let isAllowed: Bool
+    /// The source an Original download is built from; its bitrates also feed
+    /// the size estimate.
+    let source: MediaSourceInfo?
+
+    init(itemID: String, info: PlaybackInfoResponse) {
+        self.itemID = itemID
+        source = info.mediaSources?.first
+        isAllowed = DeviceMediaCompatibility.canRemuxForDownload(info)
+    }
+
+    /// The server gave no usable answer: Original isn't offered.
+    init(unansweredFor itemID: String) {
+        self.itemID = itemID
+        source = nil
+        isAllowed = false
+    }
+}
+
 /// The result of the Original compatibility check.
 enum DownloadOriginalCheckOutcome: Equatable {
     case quality(DownloadQuality)
