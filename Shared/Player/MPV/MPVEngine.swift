@@ -16,6 +16,7 @@ final class MPVEngine: PlaybackEngine {
     /// so batches drained before the latest load are dropped here.
     private var loadGeneration = 0
     private var isStopped = false
+    private var audioRoute: MPVAudioRouteMonitor?
 
     var state: PlaybackEngineState { subject.value }
     var statePublisher: AnyPublisher<PlaybackEngineState, Never> { subject.eraseToAnyPublisher() }
@@ -37,6 +38,10 @@ final class MPVEngine: PlaybackEngine {
             }
         }
         core.start()
+        audioRoute = MPVAudioRouteMonitor(
+            sourceChannels: { [weak self] in self?.state.audioInput?.channels },
+            reload: { [weak self] in self?.core.command(["ao-reload"]) }
+        )
     }
 
     deinit {
@@ -122,6 +127,7 @@ final class MPVEngine: PlaybackEngine {
     func stop() {
         guard !isStopped else { return }
         isStopped = true
+        audioRoute = nil
         host.removeFromSuperview()
         core.shutdown()
     }

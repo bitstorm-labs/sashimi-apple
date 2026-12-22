@@ -73,7 +73,8 @@ extension PlayerViewModel {
         )
     }
 
-    /// engine=, hwdec=, droppedFrames=, fallbackReason=: stamped on
+    /// engine=, hwdec=, droppedFrames=, audioIn=, audioOut= (the channel
+    /// layouts before and after mpv's downmix), fallbackReason=: stamped on
     /// load.ready, teardown and the five-minute progress line.
     func engineDiagnosticFields() -> [String] {
         let state = engine?.state
@@ -81,6 +82,8 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("engine", activeEngineKind.rawValue),
             PlayerDiagnostics.field("hwdec", state?.decodePath),
             PlayerDiagnostics.field("droppedFrames", state?.droppedFrames),
+            PlayerDiagnostics.field("audioIn", state?.audioInput?.name),
+            PlayerDiagnostics.field("audioOut", state?.audioOutput?.name),
             PlayerDiagnostics.field("fallbackReason", lastEngineFallbackReason)
         ]
     }
