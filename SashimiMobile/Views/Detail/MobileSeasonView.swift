@@ -26,10 +26,7 @@ struct MobileSeasonView: View {
         _model = StateObject(wrappedValue: SeasonDetailViewModel(season: season, serverID: serverID))
     }
 
-    private var isYouTube: Bool {
-        libraryName?.lowercased().contains("youtube") == true
-            || model.season.path?.lowercased().contains("youtube") == true
-    }
+    private var isYouTube: Bool { DetailContentModel.isYouTube(model.season, libraryName: libraryName) }
 
     var body: some View {
         ScrollView {
@@ -38,7 +35,7 @@ struct MobileSeasonView: View {
                 // on the series page.
                 if layout == .phone {
                     PhoneHeroBanner(serverID: serverID, trailerItem: model.season) { width in
-                        heroURL(maxWidth: ImageSizing.backdropPixelWidth(points: width >= 1 ? width : 440))
+                        heroURL(maxWidth: DetailContentModel.phoneHeroWidth(points: width, isBanner: isYouTube))
                             .map { SashimiImagePipeline.request(url: $0, serverID: serverID) }
                     }
                     .clipped()
@@ -104,7 +101,6 @@ struct MobileSeasonView: View {
         }
     }
 
-    /// The series' backdrop (a YouTube channel's banner): seasons have none.
     private func openEpisode(_ episode: BaseItemDto) {
         switch EpisodeOpenStyle.current {
         case .push: episodePage = episode
@@ -112,17 +108,14 @@ struct MobileSeasonView: View {
         }
     }
 
+    /// The series' backdrop (a YouTube channel's banner): seasons have none.
     private func heroURL(maxWidth: Int) -> URL? {
-        let hero = DetailHero.mobileImage(for: model.season, isYouTubeSeries: isYouTube)
-        let serverURL = serverID.flatMap { id in SessionManager.shared.servers.first { $0.id == id }?.url }
-            ?? (serverID == nil ? SessionManager.shared.serverURL : nil)
-        guard let serverURL else { return nil }
-        return SessionManager.shared.screenClient(forServerID: serverID).syncImageURL(
-            itemId: hero.itemId,
-            imageType: hero.type,
-            maxWidth: hero.type == "Banner" ? 1920 : maxWidth,
-            tag: model.season.imageTag(for: hero.type, itemId: hero.itemId),
-            serverURL: serverURL
+        DetailContentModel.heroURL(
+            for: model.season,
+            maxWidth: maxWidth,
+            isYouTubeSeries: isYouTube,
+            serverID: serverID,
+            client: SessionManager.shared.screenClient(forServerID: serverID)
         )
     }
 

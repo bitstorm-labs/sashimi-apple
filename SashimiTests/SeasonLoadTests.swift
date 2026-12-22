@@ -20,7 +20,7 @@ final class SeasonLoadTests: XCTestCase {
 
     private func waitUntilHolding(_ client: FakeMediaServerClient) async throws {
         for _ in 0..<500 {
-            if await client.isHolding("getEpisodes") { return }
+            if await client.isHolding("getEpisodes(s1)") { return }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTFail("the first season was never asked for")
@@ -31,14 +31,13 @@ final class SeasonLoadTests: XCTestCase {
         let first = try item("s1e1", "Episode"), second = try item("s2e1", "Episode")
         await client.configure {
             $0.episodesBySeason = ["s1": [first], "s2": [second]]
-            $0.holds = ["getEpisodes"]
+            $0.holds = ["getEpisodes(s1)"]
         }
         let slow = Task { try await press("s1", on: client) }
         try await waitUntilHolding(client)
-        await client.configure { $0.holds = [] }
 
         let shown = try await press("s2", on: client)
-        await client.release("getEpisodes")
+        await client.release("getEpisodes(s1)")
         let late = try await slow.value
 
         XCTAssertEqual(shown, .loaded([second]))
@@ -48,12 +47,12 @@ final class SeasonLoadTests: XCTestCase {
     /// The season left behind failing is no news to the viewer.
     func testAFailureForASeasonNoLongerSelectedSaysNothing() async throws {
         let client = FakeMediaServerClient()
-        await client.configure { $0.holds = ["getEpisodes"]; $0.error = FakeMediaServerClient.Failure() }
+        await client.configure { $0.holds = ["getEpisodes(s1)"]; $0.error = FakeMediaServerClient.Failure() }
         let slow = Task { try await press("s1", on: client) }
         try await waitUntilHolding(client)
 
         selected = "s2"
-        await client.release("getEpisodes")
+        await client.release("getEpisodes(s1)")
 
         let late = try await slow.value
         XCTAssertEqual(late, .superseded)

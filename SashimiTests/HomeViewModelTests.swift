@@ -178,17 +178,6 @@ final class HomeViewModelTests: XCTestCase {
         XCTAssertEqual(result.count, 2)
     }
 
-    // MARK: - Episode Subtitle Formatting Tests
-
-    func testEpisodeSubtitleFormatting() {
-        let season = 2
-        let episode = 5
-        let seriesName = "Test Series"
-
-        let subtitle = "\(seriesName) • S\(season):E\(episode)"
-        XCTAssertEqual(subtitle, "Test Series • S2:E5")
-    }
-
     // MARK: - TopShelf Data Tests
 
     func testTopShelfItemLimit() {

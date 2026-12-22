@@ -255,22 +255,10 @@ final class HomeViewModel: ObservableObject {
                 serverURL: URL(string: serverURL)
             ) else { return nil }
 
-            var subtitle = ""
-            if item.type == .episode {
-                let season = item.parentIndexNumber ?? 1
-                let episode = item.indexNumber ?? 1
-                subtitle = "S\(season):E\(episode)"
-                if let seriesName = item.seriesName {
-                    subtitle = "\(seriesName) • \(subtitle)"
-                }
-            }
-
             return TopShelfItem(
                 id: item.id,
                 name: item.type == .episode ? (item.seriesName ?? item.name) : item.name,
-                subtitle: subtitle,
                 imageURL: imageURL.absoluteString,
-                type: item.type?.rawValue ?? "unknown",
                 progress: item.progressPercent
             )
         }

@@ -279,6 +279,28 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         return nil
     }
 
+    /// Two servers saved: a title page asks the server its title is on, not
+    /// the active one.
+    func testATitlePageCallsTheServerItsTitleIsOn() async throws {
+        let uri = try XCTUnwrap(URL(string: "https://cabin.stub.test:32400"))
+        let cabin = PlexServerChoice(
+            id: "cabin", name: "Cabin", isOwned: true, sourceTitle: nil, accessToken: "cabin-token",
+            connections: [PlexConnectionInfo(uri: uri, isLocal: true, isRelay: false)]
+        )
+        _ = try await session.addPlexServers([cabin], account: PlexAccount(uuid: "account", username: "owner", thumb: nil))
+        let cabinID = try XCTUnwrap(session.activeServerId)
+        addTeardownBlock { @MainActor in await SessionManager.shared.removeServer(id: cabinID) }
+        XCTAssertNotEqual(cabinID, plexID, "the server just added is the active one")
+        let episode = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Pilot","Type":"Episode"}"#.utf8))
+
+        for (serverID, host) in [(plexID, "plex.stub.test"), (cabinID, "cabin.stub.test"), (nil, "cabin.stub.test")] as [(String?, String)] {
+            PlexHostStub.requests = []
+            _ = await DetailContentModel(item: episode, serverID: serverID).loadedSeries(id: "7")
+            let asked = PlexHostStub.seen().filter { $0.url?.path == "/library/metadata/7" }
+            XCTAssertEqual(Set(asked.compactMap { $0.url?.host }), [host])
+        }
+    }
+
     func testSettingsShowsThePlexAccountRowForASignedInAccount() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "plex-row-\(UUID().uuidString)"))
         let account = PlexAccount(uuid: "account", username: "owner", thumb: nil)
@@ -458,27 +480,14 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Lists/MobileWatchlistView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
-        "Views/Detail/MobileDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Views/Detail/MobileDetailView.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Phone/PhoneDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Views/Phone/PhoneDetailView.swift:deleteItem": "capabilities.deleteItem",
+        "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
         "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
         "Downloads/Views/BulkDownloadMenu.swift:getEpisodes": "capabilities.downloads",
         "Downloads/Views/BulkDownloadMenu.swift:getPlaybackInfo": "capabilities.downloads",
-        "Downloads/Views/DownloadButton.swift:getPlaybackInfo": "capabilities.downloads",
         "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
         "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
     ]
-
-    /// A season mark with no client goes to the active server, which is the
-    /// wrong one for a Jellyfin page opened from Siri while Plex is active.
-    func testTitlePagesMarkSeasonsOnTheirOwnServer() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        for path in ["Views/Phone/PhoneDetailView.swift", "Views/Detail/MobileDetailView.swift"] {
-            let source = try String(contentsOf: root.appendingPathComponent("SashimiMobile/\(path)"), encoding: .utf8)
-            XCTAssertTrue(source.contains(".apply(seasonId: request.season.id, using: client)"), path)
-        }
-    }
 
     func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

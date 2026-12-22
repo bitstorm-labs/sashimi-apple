@@ -1,5 +1,11 @@
 import Foundation
+// Compiled into both test targets (project.yml lists it under
+// SashimiMobileTests' sources too).
+#if os(tvOS)
 @testable import Sashimi
+#else
+@testable import SashimiMobile
+#endif
 
 // swiftlint:disable discouraged_optional_boolean function_parameter_count
 // The fake implements the protocol requirements, whose parameter lists mirror
@@ -73,7 +79,7 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Libraries whose `getLatestMedia` doesn't answer until removed from
     /// this set (or 5 s pass): a slow library.
     var holdLatestFor: Set<String> = []
-    /// Calls named here ("getItem", "getEpisodes", "getPlaybackInfo") wait at their start
+    /// Calls named here ("getItem", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
     /// until `release(_:)`, so a test can act while one is in flight.
     var holds: Set<String> = []
     private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -161,7 +167,7 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getEpisodes(seriesId: String, seasonId: String?) async throws -> [BaseItemDto] {
-        await holdIfAsked("getEpisodes")
+        await holdIfAsked("getEpisodes(\(Self.text(seasonId)))")
         try record("getEpisodes(seriesId:\(seriesId) seasonId:\(Self.text(seasonId)))")
         return seasonId.flatMap { episodesBySeason[$0] } ?? episodes
     }

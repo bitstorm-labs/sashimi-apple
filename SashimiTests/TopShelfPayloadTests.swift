@@ -19,12 +19,12 @@ final class TopShelfPayloadTests: XCTestCase {
     }
 
     private let sample = TopShelfItem(
-        id: "ep1", name: "Show", subtitle: "Show • S1:E2",
-        imageURL: "https://host.example/Items/ep1/Images/Backdrop", type: "Episode", progress: 0.4
+        id: "ep1", name: "Show",
+        imageURL: "https://host.example/Items/ep1/Images/Backdrop", progress: 0.4
     )
 
     func testStoredItemsLoadBackIdentically() {
-        let other = TopShelfItem(id: "m1", name: "Movie", subtitle: "", imageURL: "https://host.example/m1", type: "Movie", progress: 0)
+        let other = TopShelfItem(id: "m1", name: "Movie", imageURL: "https://host.example/m1", progress: 0)
         TopShelfItem.store([sample, other], in: defaults)
 
         XCTAssertEqual(TopShelfItem.load(from: defaults), [sample, other])
@@ -48,6 +48,14 @@ final class TopShelfPayloadTests: XCTestCase {
 
     func testRowsMissingARequiredFieldAreDropped() {
         defaults.set([["id": "stale-row"], sample.propertyList], forKey: TopShelfItem.defaultsKey)
+
+        XCTAssertEqual(TopShelfItem.load(from: defaults), [sample])
+    }
+
+    /// Rows an earlier version left in the app group still show after an update.
+    func testARowWithTheOldSubtitleAndTypeStillLoads() {
+        let old = sample.propertyList.merging(["subtitle": "Show • S1:E2", "type": "Episode"]) { current, _ in current }
+        defaults.set([old], forKey: TopShelfItem.defaultsKey)
 
         XCTAssertEqual(TopShelfItem.load(from: defaults), [sample])
     }
