@@ -81,7 +81,23 @@ final class BandwidthMeasurementStore: @unchecked Sendable {
     /// Internal so tests can use an isolated store.
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        #if os(iOS)
+        Self.dropMixedWirelessSamples(in: defaults)
+        #endif
     }
+
+    #if os(iOS)
+    static let mixedSamplesDroppedKey = "playback.sustainedThroughput.mixedDropped"
+
+    /// Once per install: earlier builds saved cellular rates among the Wi-Fi
+    /// ones, and nothing tells them apart. Wi-Fi's are learned again.
+    private static func dropMixedWirelessSamples(in defaults: UserDefaults) {
+        guard !defaults.bool(forKey: mixedSamplesDroppedKey) else { return }
+        defaults.set(true, forKey: mixedSamplesDroppedKey)
+        guard let all = defaults.dictionary(forKey: sustainedDefaultsKey) else { return }
+        defaults.set(all.filter { !$0.key.hasSuffix("|wireless") }, forKey: sustainedDefaultsKey)
+    }
+    #endif
 
     /// One key per server: scheme, host and port, plus any base path
     /// (a server under a path prefix is still one server). The host is

@@ -24,6 +24,8 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
     private let lock = NSLock()
     private var wired = false
     private var metered = false
+    /// When the path last stopped being metered.
+    private var leftMeteredAt: Date?
     private var started = false
     /// Distinguishes the initial path update from a real interface change.
     private var hasReceivedPath = false
@@ -36,7 +38,7 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
         return wired
     }
 
-    /// Whether the current path costs the viewer data: cellular or a personal
+    /// Whether the current path costs the viewer data: cellular, a personal
     /// hotspot (`isExpensive`), or Low Data Mode (`isConstrained`). The
     /// bandwidth probe never runs on such a path. False before the first
     /// path update — callers that must not guess wait for it
@@ -44,10 +46,28 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
     var isMetered: Bool {
         lock.lock()
         defer { lock.unlock() }
+        return effectiveMetered
+    }
+
+    /// Whether the path has been metered at any time since `date`. What a
+    /// stream downloaded across a move to cellular and back is neither link's.
+    func wasMetered(since date: Date) -> Bool {
+        lock.withLock { effectiveMetered || (leftMeteredAt.map { $0 >= date } ?? false) }
+    }
+
+    /// Under `lock`: `metered`, unless a test stands in for it.
+    private var effectiveMetered: Bool {
         #if DEBUG
         if let meteredForTesting { return meteredForTesting }
         #endif
         return metered
+    }
+
+    /// Any cellular path is metered, whatever it says it costs: with "Allow
+    /// More Data on 5G" the system reports 5G as not expensive, and Auto
+    /// would treat it as Wi-Fi.
+    static func isMetered(isExpensive: Bool, isConstrained: Bool, usesCellular: Bool) -> Bool {
+        isExpensive || isConstrained || usesCellular
     }
 
     #if DEBUG
@@ -55,7 +75,11 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
     private var meteredForTesting: Bool? // nil = the real path
     /// Tests only: stands in for cellular (true) or Wi-Fi (false).
     func setMeteredForTesting(_ value: Bool?) {
-        lock.withLock { meteredForTesting = value }
+        lock.withLock {
+            let was = effectiveMetered
+            meteredForTesting = value
+            if was, !effectiveMetered { leftMeteredAt = Date() }
+        }
     }
     // swiftlint:enable discouraged_optional_boolean
     #endif
@@ -111,7 +135,10 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
 
         monitor.pathUpdateHandler = { [weak self] path in
             let isWired = path.status == .satisfied && path.usesInterfaceType(.wiredEthernet)
-            let isMetered = path.isExpensive || path.isConstrained
+            let isMetered = Self.isMetered(
+                isExpensive: path.isExpensive, isConstrained: path.isConstrained,
+                usesCellular: path.usesInterfaceType(.cellular)
+            )
             guard let self else { return }
             self.lock.lock()
             let changed = Self.invalidatesMeasurement(
@@ -121,11 +148,12 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
             )
             self.hasReceivedPath = true
             self.wired = isWired
+            if self.metered, !isMetered { self.leftMeteredAt = Date() }
             self.metered = isMetered
             self.lock.unlock()
             // A wired<->wireless or Wi-Fi<->cellular transition invalidates
             // the bandwidth measurement (it was taken on the other link), so
-            // re-probe — or, onto a metered link, drop it for the default.
+            // re-probe. (On a metered link it is not used at all.)
             if changed {
                 Task { @MainActor in
                     let session = SessionManager.shared

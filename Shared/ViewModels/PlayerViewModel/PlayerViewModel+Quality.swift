@@ -352,13 +352,15 @@ extension PlayerViewModel {
 
     /// One access-log reading. It always counts for this item; it is
     /// remembered as the link's rate only when the stream copies the file's
-    /// video (#717) and comes from the server, not a download. Readings over
+    /// video (#717), comes from the server, not a download, and has not been on
+    /// a metered network (the log adds up what both links carried). Readings over
     /// too little video are dropped either way.
     func noteSustainedReading(bitsPerSecond: Double, bytesTransferred: Int64) async {
         itemSustainedReadings = BandwidthMeasurementStore.addingSustainedSample(
             to: itemSustainedReadings, bitsPerSecond: bitsPerSecond, bytesTransferred: bytesTransferred
         )
-        guard readingsMeasureLink, !isOfflinePlayback else { return }
+        guard readingsMeasureLink, !isOfflinePlayback,
+              !NetworkConnectionMonitor.shared.wasMetered(since: streamStartedAt) else { return }
         await client.recordSustainedThroughput(bitsPerSecond: bitsPerSecond, bytesTransferred: bytesTransferred)
     }
 

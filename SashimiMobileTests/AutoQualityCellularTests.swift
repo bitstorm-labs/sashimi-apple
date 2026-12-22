@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import SashimiMobile
 
@@ -118,6 +119,120 @@ final class AutoQualityCellularTests: XCTestCase {
         XCTAssertEqual(bitrate, 100_000_000)
         let query = try await plexAutoDecision()
         XCTAssertEqual(query["maxVideoBitrate"], "100000")
+    }
+
+    // MARK: Moving between networks
+
+    private final class Attempts: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var value: Int { lock.withLock { count } }
+        func add() { lock.withLock { count += 1 } }
+    }
+
+    private func bandwidth() throws -> ServerBandwidth {
+        ServerBandwidth(store: store, serverURL: try server(), isLocalServer: false)
+    }
+
+    /// Runs one probe round to its end; `reading` is each attempt's answer.
+    private func probe(_ reading: @escaping @Sendable (NetworkConnectionMonitor) -> Int?) async throws -> Int {
+        let attempts = Attempts()
+        let bandwidth = try bandwidth()
+        bandwidth.startMeasuring(logger: Logger(subsystem: "tests", category: "probe")) { _ in
+            attempts.add()
+            return SustainedBandwidthProbe.Outcome(bitsPerSecond: reading(.shared), bytesReceived: 1_000)
+        }
+        await store.probe(for: try server())?.value
+        return attempts.value
+    }
+
+    func testAProbeThatCrossesOntoCellularIsNotStored() async throws {
+        monitor.setMeteredForTesting(false)
+        store.clearMeasurement(for: try server())
+        let attempts = try await probe { monitor in
+            monitor.setMeteredForTesting(true)
+            return 200_000_000
+        }
+        XCTAssertEqual(attempts, 1)
+        XCTAssertNil(store.measurement(for: try server()))
+        // Back on Wi-Fi before the sample ended is no better.
+        monitor.setMeteredForTesting(false)
+        _ = try await probe { monitor in
+            monitor.setMeteredForTesting(true)
+            monitor.setMeteredForTesting(false)
+            return 200_000_000
+        }
+        XCTAssertNil(store.measurement(for: try server()))
+        XCTAssertTrue(try bandwidth().hasNeverProbed, "nothing was measured: Wi-Fi gets a round of its own")
+    }
+
+    /// A failed attempt is retried after a wait; on cellular by then, it isn't.
+    func testNoRetryIsDownloadedOverCellular() async throws {
+        monitor.setMeteredForTesting(false)
+        let attempts = try await probe { _ in
+            Task.detached {
+                try? await Task.sleep(for: .milliseconds(300))
+                NetworkConnectionMonitor.shared.setMeteredForTesting(true)
+            }
+            return nil
+        }
+        XCTAssertEqual(attempts, 1)
+    }
+
+    /// A round skipped on cellular threw the Wi-Fi measurement away.
+    func testTheWiFiMeasurementSurvivesCellular() async throws {
+        monitor.setMeteredForTesting(true)
+        let attempts = try await probe { _ in 1 }
+        XCTAssertEqual(attempts, 0)
+        XCTAssertNil(try bandwidth().measuredBitrate)
+        monitor.setMeteredForTesting(false)
+        XCTAssertEqual(try bandwidth().measuredBitrate, 300_000_000)
+    }
+
+    func testAStreamThatWasOnCellularIsNotRememberedAsTheWiFiLink() async throws {
+        let client = JellyfinClient(serverURL: try server(), accessToken: "t", userId: "u1", bandwidthStore: store)
+        let player = PlayerViewModel(client: client)
+        monitor.setMeteredForTesting(false)
+        player.streamStartedAt = Date()
+        monitor.setMeteredForTesting(true)
+        monitor.setMeteredForTesting(false)
+        await player.noteSustainedReading(bitsPerSecond: 5_000_000, bytesTransferred: 50_000_000)
+        let mixed = await client.bandwidthStatus.sustainedBitrate
+        XCTAssertNil(mixed)
+
+        try await Task.sleep(for: .milliseconds(10))
+        player.streamStartedAt = Date()
+        await player.noteSustainedReading(bitsPerSecond: 90_000_000, bytesTransferred: 50_000_000)
+        let onWiFi = await client.bandwidthStatus.sustainedBitrate
+        XCTAssertEqual(onWiFi, 90_000_000)
+        monitor.setMeteredForTesting(true)
+        let onCellular = await client.bandwidthStatus.sustainedBitrate
+        XCTAssertNil(onCellular)
+    }
+
+    /// 5G with "Allow More Data" reports itself as not expensive.
+    func testAnyCellularPathIsMetered() {
+        XCTAssertTrue(NetworkConnectionMonitor.isMetered(isExpensive: false, isConstrained: false, usesCellular: true))
+        XCTAssertTrue(NetworkConnectionMonitor.isMetered(isExpensive: true, isConstrained: false, usesCellular: false))
+        XCTAssertTrue(NetworkConnectionMonitor.isMetered(isExpensive: false, isConstrained: true, usesCellular: false))
+        XCTAssertFalse(NetworkConnectionMonitor.isMetered(isExpensive: false, isConstrained: false, usesCellular: false))
+    }
+
+    /// Rates saved before this build may be cellular's: dropped once.
+    func testWirelessRatesFromEarlierBuildsAreDroppedOnce() throws {
+        let name = "auto-cellular-old-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let key = BandwidthMeasurementStore.key(for: try server())
+        defaults.set([key + "|wireless": [5_000_000], key + "|wired": [400_000_000]], forKey: BandwidthMeasurementStore.sustainedDefaultsKey)
+
+        let upgraded = BandwidthMeasurementStore(defaults: defaults)
+        XCTAssertNil(upgraded.sustainedBitrate(for: try server(), isWired: false))
+        XCTAssertEqual(upgraded.sustainedBitrate(for: try server(), isWired: true), 400_000_000)
+
+        upgraded.recordSustained(bitsPerSecond: 90_000_000, bytesTransferred: 50_000_000, for: try server(), isWired: false)
+        let relaunched = BandwidthMeasurementStore(defaults: defaults)
+        XCTAssertEqual(relaunched.sustainedBitrate(for: try server(), isWired: false), 90_000_000)
     }
 
     /// Rates are remembered per server as wired or wireless: a slow stretch on

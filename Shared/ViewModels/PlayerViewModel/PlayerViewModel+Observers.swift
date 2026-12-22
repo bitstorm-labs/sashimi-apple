@@ -12,6 +12,7 @@ extension PlayerViewModel {
     func makePlayerAndObservers(for playerItem: AVPlayerItem) { // swiftlint:disable:this function_body_length
         let generation = currentItem.map { PlaybackGeneration(itemID: $0.id, attempt: playbackAttempt) }
         isPlayerReady = false
+        streamStartedAt = Date()
         tracksVersion &+= 1
         errorObserver = playerItem.observe(\.status) { [weak self] observed, _ in
             Task { @MainActor in
