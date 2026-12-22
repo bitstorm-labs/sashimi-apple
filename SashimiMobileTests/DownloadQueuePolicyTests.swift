@@ -203,7 +203,8 @@ final class DownloadQueuePolicyTests: XCTestCase {
             record("forbidden", .failed, message: "Server returned HTTP 403")
         ]
         let first = Reconciler.plan(records: records, tasks: [], alreadyRecovered: [])
-        XCTAssertEqual(first.recover, ["fetch", "interrupted", "transient"])
+        // The retry store brings "transient" back; nothing can help "forbidden".
+        XCTAssertEqual(first.recover, ["fetch", "interrupted"])
 
         let second = Reconciler.plan(records: records, tasks: [], alreadyRecovered: Set(first.recover))
         XCTAssertEqual(second.recover, [])

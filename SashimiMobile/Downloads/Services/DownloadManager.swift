@@ -67,6 +67,12 @@ final class DownloadManager: NSObject, ObservableObject {
     private let persistence = DownloadPersistence()
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "DownloadManager")
 
+    #if DEBUG
+    /// Tests only: stands in for the saved servers and their tokens; a nil
+    /// answer is a server that is signed out.
+    var signInForTesting: ((_ serverID: String?) -> (server: ServerConfig, token: String)?)?
+    #endif
+
     private struct ServerDownloadContext {
         let server: ServerConfig
         let token: String
@@ -202,9 +208,17 @@ final class DownloadManager: NSObject, ObservableObject {
     private func appBecameActive() {
         fillRebuiltMetadata()
         guard hasReconciled else { return }
-        recoverInterruptedFailures()
-        evaluateRetries()
+        resumeFailedDownloads(inForeground: true)
         handOffPending()
+    }
+
+    /// Failed downloads start again by themselves, where trying again can
+    /// help and the network rules allow it. Only the foreground gives those
+    /// out of retries another try; a background launch must not spend it.
+    private func resumeFailedDownloads(inForeground: Bool) {
+        recoverInterruptedFailures()
+        if inForeground { retryStore.rearmExhausted(canRetry: { serverContext(for: $0.serverID) != nil }) }
+        evaluateRetries()
     }
 
     func setModelContainer(_ container: ModelContainer) {
@@ -1059,7 +1073,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Wi-Fi", or nil when no automatic retry is coming.
     func retryLabel(for item: DownloadedItem, now: Date, waitReason: DownloadWaitReason?) -> String? {
         guard item.status == .failed,
-              let next = retryStore.entry(itemId: item.itemId, serverID: item.serverID)?.nextRetryAt else { return nil }
+              let next = retryStore.entry(itemId: item.itemId, serverID: item.serverID)?.nextRetryAt,
+              // Due, but its server is signed out: nothing is retrying it.
+              next > now || serverContext(for: item.serverID) != nil else { return nil }
         return DownloadRetryPolicy.label(nextRetryAt: next, now: now, waitReason: waitReason)
     }
 
@@ -1089,10 +1105,13 @@ final class DownloadManager: NSObject, ObservableObject {
         )
         if canDownload {
             // A retry in flight keeps its entry (its record is queued or
-            // downloading, not failed) until it completes or fails again.
+            // downloading, not failed) until it completes or fails again. With
+            // its server signed out it waits: tried then, it would fail for
+            // good (`handOver`) and lose its entry.
             let due = retryStore.due(at: now).filter {
                 !retriesInFlight.contains(downloadKey(itemId: $0.itemId, serverID: $0.serverID))
                     && mainRecord(itemId: $0.itemId, serverID: $0.serverID)?.status == .failed
+                    && serverContext(for: $0.serverID) != nil
             }
             due.forEach { retriesInFlight.insert(downloadKey(itemId: $0.itemId, serverID: $0.serverID)) }
             if !due.isEmpty {
@@ -1346,6 +1365,11 @@ final class DownloadManager: NSObject, ObservableObject {
     // MARK: - Private Helpers
 
     private func serverContext(for serverID: String?) -> ServerDownloadContext? {
+        #if DEBUG
+        if let signInForTesting {
+            return signInForTesting(serverID).map { ServerDownloadContext(server: $0.server, token: $0.token) }
+        }
+        #endif
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         guard let resolvedServerID,
               let server = SessionManager.shared.servers.first(where: { $0.id == resolvedServerID }),
@@ -1449,8 +1473,8 @@ final class DownloadManager: NSObject, ObservableObject {
         hasReconciled = true
         recomputeSchedule()
         publishProgress()
-        recoverInterruptedFailures()
-        evaluateRetries()
+        // Already active: appBecameActive came too early and left it to this.
+        resumeFailedDownloads(inForeground: UIApplication.shared.applicationState == .active)
         handOffPending()
     }
 
@@ -1465,25 +1489,22 @@ final class DownloadManager: NSObject, ObservableObject {
         let recovered = Set(defaults.stringArray(forKey: Self.recoveredKey) ?? [])
         let plan = DownloadRelaunchReconciler.plan(
             records: records.map {
-                let entry = retryStore.entry(itemId: $0.itemId, serverID: $0.serverID)
-                return DownloadRelaunchReconciler.Record(
+                DownloadRelaunchReconciler.Record(
                     recordID: $0.recordID,
                     status: $0.status,
                     errorMessage: $0.errorMessage,
-                    hasRetryEntry: entry != nil,
-                    retryScheduled: entry?.nextRetryAt != nil
+                    hasRetryEntry: retryStore.entry(itemId: $0.itemId, serverID: $0.serverID) != nil
                 )
             },
             tasks: [],
             alreadyRecovered: recovered
         )
-        // Remember only records that still exist, so the list can't grow forever.
-        let existing = Set(records.map(\.recordID))
-        defaults.set(Array(recovered.intersection(existing).union(plan.recover)), forKey: Self.recoveredKey)
         let byID = Dictionary(records.map { ($0.recordID, $0) }, uniquingKeysWith: { first, _ in first })
-        for recordID in plan.recover {
-            guard let record = byID[recordID] else { continue }
-            retryStore.clear(itemId: record.itemId, serverID: record.serverID)
+        // Signed out of its server: its one recovery waits for the sign-in.
+        let recover = plan.recover.compactMap { byID[$0] }.filter { serverContext(for: $0.serverID) != nil }
+        // Remember only records that still exist, so the list can't grow forever.
+        defaults.set(Array(recovered.intersection(byID.keys).union(recover.map(\.recordID))), forKey: Self.recoveredKey)
+        for record in recover {
             requeueFromScratch(record)
         }
     }

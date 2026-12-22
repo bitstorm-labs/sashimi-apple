@@ -220,11 +220,10 @@ enum DownloadRelaunchReconciler {
         let recordID: String
         let status: DownloadStatus
         let errorMessage: String?
-        /// A transient failure has an automatic-retry entry.
+        /// A transient failure has an automatic-retry entry: the retry store
+        /// decides when it is tried again (back-off, then once per return to
+        /// the foreground), so the recovery sweep leaves it alone.
         let hasRetryEntry: Bool
-        /// That entry still has a retry coming: the back-off owns it, so the
-        /// recovery sweep must not requeue it early (and reset the wait).
-        var retryScheduled = false
     }
 
     struct SessionTask: Equatable {
@@ -284,9 +283,9 @@ enum DownloadRelaunchReconciler {
             if isUnfinished(record.status) {
                 if plan.adopt[record.recordID] == nil { plan.requeue.append(record.recordID) }
             } else if record.status == .failed,
-                      !record.retryScheduled,
+                      !record.hasRetryEntry,
                       !alreadyRecovered.contains(record.recordID),
-                      record.hasRetryEntry || interruptionMessages.contains(record.errorMessage ?? "") {
+                      interruptionMessages.contains(record.errorMessage ?? "") {
                 plan.recover.append(record.recordID)
             }
         }

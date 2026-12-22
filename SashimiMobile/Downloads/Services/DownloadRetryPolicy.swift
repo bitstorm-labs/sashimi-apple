@@ -9,11 +9,17 @@ enum DownloadFailureKind: Equatable {
     case permanent
 }
 
-/// Failed downloads retry by themselves after 1, 5 and 30 minutes, then stay
-/// failed for a manual retry. Only transient failures retry, and only while
-/// downloads may use the current network.
+/// Failed downloads retry by themselves after 1, 5 and 30 minutes. After that
+/// they stay failed, with one more try each time the app returns to the
+/// foreground (`DownloadRetryStore.rearmExhausted`). Only transient failures
+/// retry, and only while downloads may use the current network.
 enum DownloadRetryPolicy {
     static let delays: [TimeInterval] = [60, 5 * 60, 30 * 60]
+
+    /// The least time between two foreground tries of a download that is out
+    /// of retries: the back-off's longest wait. Switching apps back and forth
+    /// (or a click on the Mac window) must not hammer the server.
+    static let foregroundRetryInterval: TimeInterval = 30 * 60
 
     /// The wait before the next automatic retry once a download has failed
     /// `failures` times in a row, or nil when the retries are used up.
@@ -90,6 +96,8 @@ struct DownloadRetryEntry: Codable, Equatable {
     var failures: Int
     /// When the next automatic retry is due; nil once they are used up.
     var nextRetryAt: Date?
+    /// The latest failure; nil in entries saved before this was recorded.
+    var lastFailedAt: Date?
 }
 
 /// Retry entries keyed by download record ID ("server:item"), stored as one
@@ -138,7 +146,8 @@ final class DownloadRetryStore {
             itemId: itemId,
             serverID: serverID,
             failures: failures,
-            nextRetryAt: DownloadRetryPolicy.delay(afterFailure: failures).map { now.addingTimeInterval($0) }
+            nextRetryAt: DownloadRetryPolicy.delay(afterFailure: failures).map { now.addingTimeInterval($0) },
+            lastFailedAt: now
         )
         entries[key] = entry
         persist()
@@ -150,6 +159,27 @@ final class DownloadRetryStore {
         entries.values
             .filter { ($0.nextRetryAt ?? .distantFuture) <= now }
             .sorted { ($0.nextRetryAt ?? .distantFuture) < ($1.nextRetryAt ?? .distantFuture) }
+    }
+
+    /// The app is in the foreground again: each download that has used up its
+    /// retries is due for one more. The failure count is kept, so a try that
+    /// fails goes straight back to "used up" instead of starting the back-off
+    /// over. Retries still scheduled are not touched, and a permanent failure
+    /// (deleted, not permitted, no space) has no entry to re-arm.
+    /// `canRetry`: false for a server that is signed out. Its entries stay as
+    /// they are for the first return after signing in.
+    func rearmExhausted(now: Date = Date(), canRetry: (DownloadRetryEntry) -> Bool = { _ in true }) {
+        var changed = false
+        let tooSoon = 0..<DownloadRetryPolicy.foregroundRetryInterval
+        for (key, entry) in entries where entry.nextRetryAt == nil {
+            // A failure dated in the future (the clock was set back) is not
+            // recent: waiting for the clock to catch up could take years.
+            if let last = entry.lastFailedAt, tooSoon.contains(now.timeIntervalSince(last)) { continue }
+            guard canRetry(entry) else { continue }
+            entries[key]?.nextRetryAt = now
+            changed = true
+        }
+        if changed { persist() }
     }
 
     /// The earliest retry still in the future.
@@ -179,7 +209,8 @@ final class DownloadRetryStore {
                 itemId: itemId,
                 serverID: serverID,
                 failures: entry.failures,
-                nextRetryAt: entry.nextRetryAt
+                nextRetryAt: entry.nextRetryAt,
+                lastFailedAt: entry.lastFailedAt
             )
         }
         persist()
