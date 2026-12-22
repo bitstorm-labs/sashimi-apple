@@ -174,7 +174,8 @@ final class HomeReturnTests: XCTestCase {
         }
         let row = try XCTUnwrap(homeReturn.focusedCard?.row)
         let rows = try XCTUnwrap(verticalScrollView(in: window), "Home's rows")
-        let offset = rows.contentOffset
+        // Focusing the card scrolls Home to fit it: measure once that is over.
+        let offset = try await settledOffset(of: rows)
 
         // As if the viewer had moved along the row before leaving.
         homeReturn.focusMoved(to: HomeReturn.Card(row: row, id: "e3"))
@@ -190,7 +191,8 @@ final class HomeReturnTests: XCTestCase {
             return homeReturn.focusedCard == HomeReturn.Card(row: row, id: "e3")
         }
         XCTAssertTrue(verticalScrollView(in: window) === rows, "Home was rebuilt")
-        XCTAssertEqual(rows.contentOffset.y, offset.y, accuracy: 1)
+        let returned = try await settledOffset(of: rows)
+        XCTAssertEqual(returned, offset, accuracy: 1)
     }
 
     /// Rows Home owns used to reload because Home was rebuilt on every return;
@@ -249,6 +251,19 @@ final class HomeReturnTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail("Timed out: \(what)")
+    }
+
+    /// The vertical offset once it has stayed put for half a second.
+    private func settledOffset(of scroll: UIScrollView) async throws -> CGFloat {
+        var last = scroll.contentOffset.y
+        var unchanged = 0
+        for _ in 0..<100 where unchanged < 10 {
+            try await Task.sleep(for: .milliseconds(50))
+            unchanged = abs(scroll.contentOffset.y - last) < 0.1 ? unchanged + 1 : 0
+            last = scroll.contentOffset.y
+        }
+        XCTAssertEqual(unchanged, 10, "Home kept scrolling")
+        return last
     }
 
     private func verticalScrollView(in view: UIView) -> UIScrollView? {
