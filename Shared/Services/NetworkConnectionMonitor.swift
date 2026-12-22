@@ -63,7 +63,6 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
         return metered
     }
 
-
     #if DEBUG
     // swiftlint:disable discouraged_optional_boolean
     private var meteredForTesting: Bool? // nil = the real path
