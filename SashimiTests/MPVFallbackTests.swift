@@ -264,6 +264,41 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertTrue(calls.last?.contains("engine:avFoundation") == true, "\(calls)")
     }
 
+    /// The retry makes its engine, then waits for the server's segments, and
+    /// only then loads. A slow Mac stopped the test above in that gap, where
+    /// nothing is loaded yet (#1075); held there, the viewer's position is
+    /// already kept and is where the load starts.
+    func testTheRetryKeepsThePositionWhileTheServerIsSlow() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        vm.engineNow = { now }
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let first = try XCTUnwrap(engines.made.first)
+        await fake.configure { $0.holds = ["getMediaSegments"] }
+
+        first.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        now += 31
+        first.emit { $0.time = 2431 }
+        first.emit { $0.failure = .playbackError("late") }
+        for _ in 0..<1500 {
+            if await fake.isHolding("getMediaSegments") { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let second = try XCTUnwrap(engines.made.last)
+        XCTAssertFalse(second === first)
+        XCTAssertTrue(vm.engine === second)
+        XCTAssertTrue(second.loads.isEmpty, "the engine is there before its load")
+        XCTAssertEqual(vm.pendingResumeTicks, 24_310_000_000)
+
+        await fake.release("getMediaSegments")
+        await waitUntil { !second.loads.isEmpty }
+        XCTAssertEqual(second.loads.map(\.start), [2431])
+    }
+
     /// Review focus 5: a fallback whose title the viewer has already left
     /// does nothing, and the next title tries mpv again.
     func testStaleFallbackIsIgnoredAndNextPlayTriesMPV() async throws {

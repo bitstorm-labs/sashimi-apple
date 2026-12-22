@@ -299,6 +299,7 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getMediaSegments(itemId: String) async throws -> [MediaSegmentDto] {
+        await holdIfAsked("getMediaSegments")
         try record("getMediaSegments(\(itemId))")
         return mediaSegments
     }
