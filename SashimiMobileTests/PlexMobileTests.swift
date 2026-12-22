@@ -279,8 +279,8 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         return nil
     }
 
-    /// Two servers saved: a title page's marks go to the server its title is
-    /// on, not to the active one.
+    /// Two servers saved: a title page asks the server its title is on, not
+    /// the active one.
     func testATitlePageCallsTheServerItsTitleIsOn() async throws {
         let uri = try XCTUnwrap(URL(string: "https://cabin.stub.test:32400"))
         let cabin = PlexServerChoice(
@@ -291,14 +291,13 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         let cabinID = try XCTUnwrap(session.activeServerId)
         addTeardownBlock { @MainActor in await SessionManager.shared.removeServer(id: cabinID) }
         XCTAssertNotEqual(cabinID, plexID, "the server just added is the active one")
-        let movie = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Movie","Type":"Movie"}"#.utf8))
-        PlexHostStub.routes["/:/scrobble"] = "{}"
+        let episode = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Pilot","Type":"Episode"}"#.utf8))
 
         for (serverID, host) in [(plexID, "plex.stub.test"), (cabinID, "cabin.stub.test"), (nil, "cabin.stub.test")] as [(String?, String)] {
             PlexHostStub.requests = []
-            await DetailContentModel(item: movie, serverID: serverID).toggleWatched()
-            let marks = PlexHostStub.seen().filter { $0.url?.path == "/:/scrobble" }
-            XCTAssertEqual(Set(marks.compactMap { $0.url?.host }), [host])
+            _ = await DetailContentModel(item: episode, serverID: serverID).loadedSeries(id: "7")
+            let asked = PlexHostStub.seen().filter { $0.url?.path == "/library/metadata/7" }
+            XCTAssertEqual(Set(asked.compactMap { $0.url?.host }), [host])
         }
     }
 
