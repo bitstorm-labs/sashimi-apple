@@ -96,7 +96,77 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertEqual(AssetStub.requests, [], "everything waits for Wi-Fi, not only the video")
     }
 
+    /// The video finished while the rest was waiting: the download is done,
+    /// and Wi-Fi brings what is missing without being asked.
+    func testAFinishedDownloadStaysFinishedAndGetsItsAssetsOnWiFi() async throws {
+        onCellular()
+        let item = try insert(.completed)
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, [])
+        XCTAssertEqual(item.status, .completed)
+
+        NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: false, constrained: false)
+        try await wait("artwork and subtitles arrive") { self.onDisk == Self.everything }
+        try await wait("the pass ends") { self.isSettled }
+        XCTAssertEqual(item.status, .completed)
+
+        let asked = AssetStub.requests.count
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests.count, asked, "nothing is asked for twice")
+    }
+
+    func testFailedAssetsLeaveTheDownloadFinishedAndAreTriedAgain() async throws {
+        onWiFi()
+        let item = try insert(.completed)
+        for path in ["/Primary", "/Backdrop", "/PlaybackInfo"] { AssetStub.answer(path, with: 500) }
+        await manager.backfillAssets()
+        XCTAssertEqual(item.status, .completed)
+        XCTAssertNil(item.errorMessage)
+        XCTAssertEqual(onDisk, [])
+
+        for path in ["/Primary", "/PlaybackInfo"] { AssetStub.answer(path, with: nil) }
+        // This title has no backdrop, which is an answer too.
+        AssetStub.answer("/Backdrop", with: 404)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, Self.everything.subtracting(["backdrop.jpg"]))
+        XCTAssertTrue(isSettled)
+    }
+
+    func testWithCellularAllowedNothingWaits() async throws {
+        UserDefaults.standard.set(true, forKey: DownloadNetworkPolicy.allowCellularKey)
+        onCellular()
+        try insert(.completed)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, Self.everything)
+    }
+
     // MARK: - Helpers
+
+    private static let everything: Set<String> = ["poster.jpg", "backdrop.jpg", "series_poster.jpg", "2_eng.vtt"]
+
+    /// The download's files, by name.
+    private var onDisk: Set<String> {
+        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: serverID)
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
+        return Set(files.filter { !$0.hasDirectoryPath }.map(\.lastPathComponent))
+    }
+
+    private var isSettled: Bool {
+        let key = DownloadRecordKey.make(itemId: "ep", serverID: serverID)
+        return DownloadArtworkCompletion.isComplete(recordID: key) && DownloadSubtitleCompletion.isComplete(recordID: key)
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("Timed out: \(what)")
+    }
+
+    private func onWiFi() {
+        NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: false, constrained: false)
+    }
 
     private func onCellular() {
         NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: true, constrained: false)

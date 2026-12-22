@@ -52,10 +52,9 @@ final class NetworkMonitor: ObservableObject {
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             let satisfied = path.status == .satisfied
-            let expensive = path.isExpensive
-            let constrained = path.isConstrained
+            let cost = PathCost(path)
             Task { @MainActor [weak self] in
-                self?.pathDidChange(satisfied: satisfied, expensive: expensive, constrained: constrained)
+                self?.pathDidChange(satisfied: satisfied, expensive: cost.isExpensive, constrained: cost.isConstrained)
             }
         }
         monitor.start(queue: monitorQueue)

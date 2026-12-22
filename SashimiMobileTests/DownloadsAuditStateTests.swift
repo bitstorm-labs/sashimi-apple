@@ -230,18 +230,9 @@ final class DownloadsAuditStateTests: XCTestCase {
 
     // MARK: 12. Subtitle backfill
 
-    func testTheSubtitleBackfillSkipsCompletedDownloadsAndAsksNothingOffline() {
+    func testAForgottenDownloadIsCheckedForSubtitlesAgain() {
         DownloadSubtitleCompletion.markComplete(recordID: "srv:done", defaults: defaults)
-        let completed = DownloadSubtitleCompletion.completed(defaults: defaults)
-
-        XCTAssertEqual(
-            DownloadSubtitleCompletion.toCheck(recordIDs: ["srv:done", "srv:new"], completed: completed, isOnline: true),
-            ["srv:new"]
-        )
-        XCTAssertEqual(
-            DownloadSubtitleCompletion.toCheck(recordIDs: ["srv:done", "srv:new"], completed: completed, isOnline: false),
-            []
-        )
+        XCTAssertTrue(DownloadSubtitleCompletion.isComplete(recordID: "srv:done", defaults: defaults))
         DownloadSubtitleCompletion.forget(recordID: "srv:done", defaults: defaults)
         XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: "srv:done", defaults: defaults))
     }

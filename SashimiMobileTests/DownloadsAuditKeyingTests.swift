@@ -109,6 +109,7 @@ final class DownloadsAuditKeyingTests: XCTestCase {
     func testRebindingALegacyDownloadMovesEveryKeyedStore() {
         defaults.set(["legacy:item", "srv:keep"], forKey: DownloadEncodingAudit.fixedRecordsKey)
         defaults.set(["legacy:item"], forKey: DownloadSubtitleCompletion.defaultsKey)
+        defaults.set(["legacy:item"], forKey: DownloadArtworkCompletion.defaultsKey)
         defaults.set(["legacy:item", "legacy:other"], forKey: DownloadManager.recoveredKey)
         let input = DownloadEstimateInput(quality: "high", runTimeTicks: 42, sourceBitrate: 7, sourceVideoBitrate: 6)
         DownloadEstimateStore.set(input, recordID: "legacy:item", defaults: defaults)
@@ -117,6 +118,7 @@ final class DownloadsAuditKeyingTests: XCTestCase {
 
         XCTAssertEqual(Set(defaults.stringArray(forKey: DownloadEncodingAudit.fixedRecordsKey) ?? []), ["srv:item", "srv:keep"])
         XCTAssertEqual(defaults.stringArray(forKey: DownloadSubtitleCompletion.defaultsKey), ["srv:item"])
+        XCTAssertEqual(defaults.stringArray(forKey: DownloadArtworkCompletion.defaultsKey), ["srv:item"])
         XCTAssertEqual(Set(defaults.stringArray(forKey: DownloadManager.recoveredKey) ?? []), ["srv:item", "legacy:other"])
         XCTAssertEqual(DownloadEstimateStore.input(recordID: "srv:item", defaults: defaults), input)
         XCTAssertNil(DownloadEstimateStore.input(recordID: "legacy:item", defaults: defaults))

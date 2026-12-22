@@ -1,7 +1,7 @@
 import Foundation
 
 /// Downloads whose subtitle files are known to be complete, by record ID,
-/// persisted so the launch / foreground backfill (`backfillAllSubtitles`)
+/// persisted so the launch / foreground backfill (`backfillAssets`)
 /// stops asking the server for PlaybackInfo once per download per launch.
 /// Forgotten when a download is deleted or downloaded again.
 enum DownloadSubtitleCompletion {
@@ -30,11 +30,34 @@ enum DownloadSubtitleCompletion {
     static func clearAll(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: defaultsKey)
     }
+}
 
-    /// The completed downloads still worth checking: not yet known complete,
-    /// and only while there is a network to ask.
-    static func toCheck(recordIDs: [String], completed: Set<String>, isOnline: Bool) -> [String] {
-        guard isOnline else { return [] }
-        return recordIDs.filter { !completed.contains($0) }
+/// Downloads whose artwork is settled, by record ID: each image is on disk or
+/// the server has none. The rest are asked for again (`backfillAssets`).
+enum DownloadArtworkCompletion {
+    static let defaultsKey = "downloadArtworkCompleteRecordIDs"
+
+    static func isComplete(recordID: String, defaults: UserDefaults = .standard) -> Bool {
+        (defaults.stringArray(forKey: defaultsKey) ?? []).contains(recordID)
+    }
+
+    static func markComplete(recordID: String, defaults: UserDefaults = .standard) {
+        let ids = defaults.stringArray(forKey: defaultsKey) ?? []
+        if !ids.contains(recordID) { defaults.set(ids + [recordID], forKey: defaultsKey) }
+    }
+
+    static func forget(recordID: String, defaults: UserDefaults = .standard) {
+        let ids = defaults.stringArray(forKey: defaultsKey) ?? []
+        if ids.contains(recordID) { defaults.set(ids.filter { $0 != recordID }, forKey: defaultsKey) }
+    }
+
+    static func clearAll(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: defaultsKey)
+    }
+
+    /// Whether this answer means the server has no such image, so asking again
+    /// is pointless. A refused sign-in or a server error may pass.
+    static func isMissing(httpStatus: Int) -> Bool {
+        [400, 404, 410].contains(httpStatus)
     }
 }

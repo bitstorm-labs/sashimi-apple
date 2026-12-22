@@ -116,6 +116,12 @@ final class DownloadManager: NSObject, ObservableObject {
         let host: String
     }
 
+    /// Downloads whose artwork and subtitles are being fetched, so two passes
+    /// can't fetch (and record) the same files twice.
+    private var assetClaims: [String: UUID] = [:]
+    private var isBackfillingAssets = false
+    private var backfillAssetsAgain = false
+
     private struct ImageDownload {
         let url: URL?
         let token: String
@@ -532,6 +538,9 @@ final class DownloadManager: NSObject, ObservableObject {
                 in: context
             )
         }
+        // Its artwork or subtitles may have waited for Wi-Fi, or failed. In
+        // the background the next return to the foreground does this.
+        if UIApplication.shared.applicationState == .active { Task { await backfillAssets() } }
         NotificationCenter.default.post(name: .downloadDidComplete, object: nil)
     }
 
@@ -897,6 +906,8 @@ final class DownloadManager: NSObject, ObservableObject {
         deleteRecordFromMainContext(itemId: itemId, serverID: serverID)
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
+        DownloadArtworkCompletion.forget(recordID: key)
+        assetClaims.removeValue(forKey: key)
         subtitlesVerified.remove(key)
         recomputeSchedule()
     }
@@ -1015,6 +1026,8 @@ final class DownloadManager: NSObject, ObservableObject {
         forgetEstimate(for: key)
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
+        DownloadArtworkCompletion.forget(recordID: key)
+        assetClaims.removeValue(forKey: key)
         try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
 
         for subtitle in record.subtitles {
@@ -1150,6 +1163,7 @@ final class DownloadManager: NSObject, ObservableObject {
         // Original checks that waited for the network, and downloads
         // requeued by an outage.
         handOffPending()
+        Task { await backfillAssets() }
         Task { await reconcileTaskNetworkAccess() }
     }
 
@@ -1329,6 +1343,8 @@ final class DownloadManager: NSObject, ObservableObject {
         // nothing stale reaches a later download of the same item.
         DownloadEncodingAudit.clearAll()
         DownloadSubtitleCompletion.clearAll()
+        DownloadArtworkCompletion.clearAll()
+        assetClaims.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.recoveredKey)
         subtitlesVerified.removeAll()
         retriesInFlight.removeAll()
@@ -1520,67 +1536,93 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
+    /// Whether artwork and subtitles may be fetched now: the same rule as the
+    /// video's, so Wi-Fi only means all of a download.
+    private var mayFetchAssets: Bool {
+        DownloadNetworkPolicy.canDownloadNow(allowCellular: DownloadNetworkPolicy.allowsCellular, network: .current)
+    }
+
+    /// An artwork or subtitle request under the video's rule, in case the
+    /// network changes after `mayFetchAssets` was read.
+    private func assetRequest(_ url: URL, token: String) -> URLRequest? {
+        guard var request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: token) else { return nil }
+        DownloadNetworkPolicy.apply(to: &request, allowCellular: DownloadNetworkPolicy.allowsCellular)
+        return request
+    }
+
     /// Artwork and subtitles for a download just handed over. Queued one
     /// download after another (a season queued at once would otherwise
     /// fire every request together), on the foreground API session --
-    /// backfillSubtitles repairs whatever the app's suspension cuts off.
+    /// backfillAssets fetches later what the network rules held back or the
+    /// app's suspension cut off. The video never waits for any of it.
     private func fetchAssets(for job: DownloadJob, server: ServerConfig, token: String) {
-        let itemId = job.itemId
+        let key = downloadKey(itemId: job.itemId, serverID: server.id)
+        let claim = UUID()
+        assetClaims[key] = claim
         let previous = assetChain
         let task = Task { [weak self] in
             await previous?.value
-            guard !Task.isCancelled, let self else { return }
-            async let poster: Void = self.downloadImage(ImageDownload(
-                url: DownloadURLBuilder.posterURL(itemId: itemId, serverURL: server.url),
-                token: token,
-                destination: DownloadFileManager.posterPath(for: itemId, serverID: server.id),
-                itemID: itemId,
-                serverID: server.id,
-                keyPath: "posterFileName",
-                fileName: "poster.jpg"
-            ))
-            async let backdrop: Void = self.downloadImage(ImageDownload(
-                url: DownloadURLBuilder.backdropURL(itemId: itemId, serverURL: server.url),
-                token: token,
-                destination: DownloadFileManager.backdropPath(for: itemId, serverID: server.id),
-                itemID: itemId,
-                serverID: server.id,
-                keyPath: "backdropFileName",
-                fileName: "backdrop.jpg"
-            ))
-            async let seriesPoster: Void = self.downloadSeriesPoster(for: job, server: server, token: token)
-            async let subtitles: Void = self.downloadSubtitles(
-                itemId: itemId,
-                itemType: job.itemType,
-                server: server,
-                token: token
-            )
-            _ = await (poster, backdrop, seriesPoster, subtitles)
+            guard let self else { return }
+            if !Task.isCancelled, self.mayFetchAssets {
+                async let artwork: Void = self.fetchArtwork(for: job, server: server, token: token)
+                async let subtitles: Void = self.downloadSubtitles(
+                    itemId: job.itemId,
+                    itemType: job.itemType,
+                    server: server,
+                    token: token
+                )
+                _ = await (artwork, subtitles)
+            }
+            self.releaseAssets(key, claim: claim)
+            // The video finished first: its own backfill found this under way.
+            if !Task.isCancelled, self.mainRecord(itemId: job.itemId, serverID: server.id)?.isComplete == true {
+                await self.backfillAssets()
+            }
         }
         assetChain = task
-        pendingAssetTasks[downloadKey(itemId: itemId, serverID: server.id)] = [task]
+        pendingAssetTasks[key] = [task]
     }
 
-    /// For episodes, the series poster too, for offline browsing.
-    private func downloadSeriesPoster(for job: DownloadJob, server: ServerConfig, token: String) async {
-        guard job.itemType == .episode, let seriesId = job.seriesId else { return }
-        let destination = DownloadFileManager.itemDirectory(for: job.itemId, serverID: server.id)
-            .appendingPathComponent("series_poster.jpg")
-        guard !FileManager.default.fileExists(atPath: destination.path) else { return }
-        await downloadImage(ImageDownload(
-            url: DownloadURLBuilder.posterURL(itemId: seriesId, serverURL: server.url),
-            token: token,
-            destination: destination,
-            itemID: job.itemId,
-            serverID: server.id,
-            keyPath: "",
-            fileName: ""
-        ))
+    private func releaseAssets(_ key: String, claim: UUID) {
+        if assetClaims[key] == claim { assetClaims.removeValue(forKey: key) }
     }
 
-    private func downloadImage(_ asset: ImageDownload) async {
+    /// The poster, the backdrop and, for episodes, the series poster (for
+    /// offline browsing): those not on disk yet.
+    private func fetchArtwork(for job: DownloadJob, server: ServerConfig, token: String) async {
+        let itemId = job.itemId
+        let key = downloadKey(itemId: itemId, serverID: server.id)
+        guard !DownloadArtworkCompletion.isComplete(recordID: key) else { return }
+        func image(_ url: URL?, to destination: URL, keyPath: String = "", fileName: String = "") -> ImageDownload {
+            ImageDownload(url: url, token: token, destination: destination, itemID: itemId, serverID: server.id,
+                          keyPath: keyPath, fileName: fileName)
+        }
+        var images = [
+            image(DownloadURLBuilder.posterURL(itemId: itemId, serverURL: server.url),
+                  to: DownloadFileManager.posterPath(for: itemId, serverID: server.id),
+                  keyPath: "posterFileName", fileName: "poster.jpg"),
+            image(DownloadURLBuilder.backdropURL(itemId: itemId, serverURL: server.url),
+                  to: DownloadFileManager.backdropPath(for: itemId, serverID: server.id),
+                  keyPath: "backdropFileName", fileName: "backdrop.jpg")
+        ]
+        if job.itemType == .episode, let seriesId = job.seriesId {
+            images.append(image(
+                DownloadURLBuilder.posterURL(itemId: seriesId, serverURL: server.url),
+                to: DownloadFileManager.itemDirectory(for: itemId, serverID: server.id).appendingPathComponent("series_poster.jpg")
+            ))
+        }
+        let missing = images.filter { !DownloadFileManager.fileExists(at: $0.destination) }
+        let settled = await withTaskGroup(of: Bool.self) { group in
+            for asset in missing { group.addTask { await self.downloadImage(asset) } }
+            return await group.allSatisfy { $0 }
+        }
+        if settled, !Task.isCancelled { DownloadArtworkCompletion.markComplete(recordID: key) }
+    }
+
+    /// True when the image is settled: saved, or the server has none.
+    private func downloadImage(_ asset: ImageDownload) async -> Bool {
         guard let url = asset.url,
-              let request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: asset.token) else { return }
+              let request = assetRequest(url, token: asset.token) else { return false }
         do {
             try await DownloadAssetFetcher.live().fetch(request, to: asset.destination)
             // With its server: an unscoped write could land on another
@@ -1590,6 +1632,7 @@ final class DownloadManager: NSObject, ObservableObject {
             } else if asset.keyPath == "backdropFileName" {
                 persistence.updateBackdropFileName(itemId: asset.itemID, serverID: asset.serverID, fileName: asset.fileName)
             }
+            return true
         } catch {
             // Best-effort (images are not critical), but never silent: a trust
             // or proxy failure here used to leave every download posterless
@@ -1597,6 +1640,10 @@ final class DownloadManager: NSObject, ObservableObject {
             logger.error(
                 "Download artwork \(asset.keyPath, privacy: .public) failed for item \(asset.itemID, privacy: .public): \(DownloadAssetFetcher.logDescription(of: error), privacy: .public)"
             )
+            if case DownloadAssetFetcher.FetchError.badStatus(let status) = error {
+                return DownloadArtworkCompletion.isMissing(httpStatus: status)
+            }
+            return false
         }
     }
 
@@ -1605,7 +1652,7 @@ final class DownloadManager: NSObject, ObservableObject {
         // moment iOS suspends the app. A download queued before the screen
         // locks used to finish its video with no subtitles at all -- the
         // player then showed a subtitle button with nothing in it. Ask for
-        // time to finish; backfillSubtitles repairs anything that still misses.
+        // time to finish; backfillAssets repairs anything that still misses.
         let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "download-subtitles")
         defer {
             if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
@@ -1675,8 +1722,13 @@ final class DownloadManager: NSObject, ObservableObject {
                       subtitleIndex: index,
                       serverURL: server.url
                   ),
-                  let request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: token) else {
+                  let request = assetRequest(url, token: token) else {
                 continue
+            }
+            // Wi-Fi may have gone since the last track.
+            guard mayFetchAssets else {
+                complete = false
+                break
             }
 
             let fileName = DownloadFileManager.subtitleFileName(index: index, language: language)
@@ -1728,7 +1780,8 @@ final class DownloadManager: NSObject, ObservableObject {
     func backfillSubtitles(itemId: String, serverID: String?) async -> [OfflineSubtitle]? {
         guard let record = downloadStatus(for: itemId, serverID: serverID), record.isComplete else { return nil }
         let key = downloadKey(itemId: itemId, serverID: record.serverID)
-        guard !subtitlesVerified.contains(key),
+        guard mayFetchAssets,
+              !subtitlesVerified.contains(key),
               !DownloadSubtitleCompletion.isComplete(recordID: key),
               let context = serverContext(for: record.serverID) else { return nil }
 
@@ -1748,25 +1801,59 @@ final class DownloadManager: NSObject, ObservableObject {
         return (existing + added).sorted { $0.index < $1.index }
     }
 
-    /// Runs backfillSubtitles over every finished download not yet known to
-    /// be complete, one at a time; nothing at all while offline (each check
-    /// is a PlaybackInfo request).
-    func backfillAllSubtitles() async {
-        let completedStatus = DownloadStatus.completed.rawValue
-        guard let context = mainContext,
-              let items = try? context.fetch(FetchDescriptor<DownloadedItem>(
-                  predicate: #Predicate { $0.statusRaw == completedStatus }
-              )) else { return }
-        let toCheck = Set(DownloadSubtitleCompletion.toCheck(
-            recordIDs: items.map(\.recordID),
-            completed: DownloadSubtitleCompletion.completed().union(subtitlesVerified),
-            isOnline: NetworkMonitor.shared.isConnected
-        ))
-        let targets = items.filter { toCheck.contains($0.recordID) }.map { (itemId: $0.itemId, serverID: $0.serverID) }
-        for target in targets {
-            guard NetworkMonitor.shared.isConnected else { return }
-            _ = await backfillSubtitles(itemId: target.itemId, serverID: target.serverID)
+    /// Fetches what downloads still miss, one at a time: artwork for all but
+    /// the failed ones, and subtitles for the finished ones. Nothing at all
+    /// while the network rules hold downloads back. Runs at launch, on return
+    /// to the foreground, when the network or the cellular setting changes
+    /// and when a download finishes.
+    func backfillAssets() async {
+        guard !isBackfillingAssets else {
+            backfillAssetsAgain = true
+            return
         }
+        isBackfillingAssets = true
+        defer { isBackfillingAssets = false }
+        repeat {
+            backfillAssetsAgain = false
+            guard mayFetchAssets, let context = mainContext,
+                  let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
+            let targets = records.filter { $0.status != .failed && missesAssets($0) }
+                .map { (itemId: $0.itemId, serverID: $0.serverID) }
+            for target in targets {
+                guard mayFetchAssets else { return }
+                await backfillAssets(itemId: target.itemId, serverID: target.serverID)
+            }
+        } while backfillAssetsAgain
+    }
+
+    private func missesAssets(_ record: DownloadedItem) -> Bool {
+        let key = record.recordID
+        guard DownloadArtworkCompletion.isComplete(recordID: key) else { return true }
+        return record.isComplete && !subtitlesVerified.contains(key) && !DownloadSubtitleCompletion.isComplete(recordID: key)
+    }
+
+    /// Skips a download whose own fetch is under way (`fetchAssets`), and is
+    /// cancelled with the download like that one.
+    private func backfillAssets(itemId: String, serverID: String?) async {
+        // Binds a record from before servers were stored to the active one:
+        // its files belong in that server's folder.
+        guard let record = downloadStatus(for: itemId, serverID: serverID), record.serverID != nil,
+              assetClaims[record.recordID] == nil,
+              let context = serverContext(for: record.serverID) else { return }
+        let key = record.recordID
+        let job = DownloadJob(record: record)
+        let isComplete = record.isComplete
+        let claim = UUID()
+        assetClaims[key] = claim
+        let task = Task {
+            await fetchArtwork(for: job, server: context.server, token: context.token)
+            if isComplete, !Task.isCancelled {
+                _ = await backfillSubtitles(itemId: job.itemId, serverID: job.serverID)
+            }
+        }
+        pendingAssetTasks[key, default: []].append(task)
+        await task.value
+        releaseAssets(key, claim: claim)
     }
 }
 
