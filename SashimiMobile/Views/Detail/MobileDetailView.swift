@@ -320,19 +320,11 @@ struct MobileDetailView: View {
                         .foregroundStyle(MobileColors.textPrimary)
                 }
             } else if let logoURL = model.logoURL(for: item.id) {
-                    LazyImage(request: SashimiImagePipeline.request(url: logoURL, serverID: serverID)) { state in
-                    if let image = state.image {
-                        image
-                            .resizable().scaledToFit()
-                    } else if state.error != nil {
-                        // No logo on the server: fall back to the title
-                        Text(item.name)
-                            .font(MobileTypography.scaled(28, weight: .bold))
-                            .foregroundStyle(MobileColors.textPrimary)
-                    }
+                DetailLogo(url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100)) {
+                    Text(item.name)
+                        .font(MobileTypography.scaled(28, weight: .bold))
+                        .foregroundStyle(MobileColors.textPrimary)
                 }
-                .frame(maxHeight: 100)
-                .frame(maxWidth: 300, alignment: .leading)
             } else {
                 // Fallback to title if no logo
                 Text(item.name)
@@ -389,14 +381,11 @@ struct MobileDetailView: View {
                         .foregroundStyle(MobileColors.textSecondary)
                 }
             } else if let seriesId = item.seriesId, let logoURL = model.logoURL(for: seriesId) {
-                        LazyImage(request: SashimiImagePipeline.request(url: logoURL, serverID: serverID)) { state in
-                    if let image = state.image {
-                        image
-                            .resizable().scaledToFit()
-                    }
+                DetailLogo(url: logoURL, serverID: serverID, maxSize: CGSize(width: 250, height: 70)) {
+                    Text(item.seriesName ?? "")
+                        .font(MobileTypography.scaled(20, weight: .semibold))
+                        .foregroundStyle(MobileColors.textSecondary)
                 }
-                .frame(maxHeight: 70)
-                .frame(maxWidth: 250, alignment: .leading)
             } else if let seriesName = item.seriesName {
                 Text(seriesName)
                     .font(MobileTypography.scaled(20, weight: .semibold))
@@ -463,14 +452,11 @@ struct MobileDetailView: View {
         VStack(alignment: .leading, spacing: MobileSpacing.sm) {
             // Movie logo or title
             if let logoURL = model.logoURL(for: item.id) {
-                LazyImage(request: SashimiImagePipeline.request(url: logoURL, serverID: serverID)) { state in
-                    if let image = state.image {
-                        image
-                            .resizable().scaledToFit()
-                    }
+                DetailLogo(url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100)) {
+                    Text(item.name)
+                        .font(MobileTypography.scaled(28, weight: .bold))
+                        .foregroundStyle(MobileColors.textPrimary)
                 }
-                .frame(maxHeight: 100)
-                .frame(maxWidth: 300, alignment: .leading)
             } else {
                 Text(item.name)
                     .font(MobileTypography.scaled(28, weight: .bold))
