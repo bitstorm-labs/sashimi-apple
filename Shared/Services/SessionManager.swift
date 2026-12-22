@@ -1316,6 +1316,10 @@ final class SessionManager: ObservableObject {
     }
 
     private func teardownSession(reason: LogoutReason) async {
+        // A legacy slot left by a launch whose Keychain was locked reaches its
+        // owner server first, while that server is still in the list; the
+        // slot itself is deleted below.
+        migrateLegacyTokenSlot()
         if let active = activeServerId {
             if reason == .sessionExpired {
                 // Keep the entry so the user can re-authenticate; just drop
@@ -1845,6 +1849,9 @@ extension SessionManager {
         UserDefaults.standard.set(server.username, forKey: "userName")
         // Nothing writes the legacy slot any more, but one an old build left
         // behind must not survive into a Plex session (see teardownSession).
+        // It reaches its Jellyfin owner first, if a locked Keychain kept the
+        // launch migration from moving it.
+        migrateLegacyTokenSlot()
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
         SashimiImagePipeline.credentialsChanged()
     }
