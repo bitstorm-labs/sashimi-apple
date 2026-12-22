@@ -148,11 +148,6 @@ struct MobileAddServerSheet: View {
         .onChange(of: sessionManager.servers.count) { _, newCount in
             if newCount > initialCount { dismiss() }
         }
-        .onDisappear {
-            // The probe repointed the shared client at the candidate server;
-            // re-point it at whatever server is active now so the session works.
-            Task { await sessionManager.restoreActiveClient() }
-        }
     }
 
     private func row(_ title: LocalizedStringKey, detail: LocalizedStringKey, route: MobileSignInRoute) -> some View {
@@ -185,9 +180,6 @@ struct MobileReauthSheet: View {
                     prefillUsername: server.username
                 )
                 .navigationBarTitleDisplayMode(.inline)
-                .onDisappear {
-                    Task { await sessionManager.restoreActiveClient() }
-                }
             }
         }
     }

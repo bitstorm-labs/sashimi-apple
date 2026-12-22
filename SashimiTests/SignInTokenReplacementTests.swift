@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import Sashimi
 
@@ -148,6 +149,26 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "newer")
     }
 
+    /// The signed-in root reloads as `activeServerId` changes, so the client
+    /// has to be on the new server by then; and a re-auth prompt left from
+    /// launch must not come up over it.
+    func testANewServerIsPublishedOnceTheClientPointsAtIt() async throws {
+        let (manager, server) = try await signedIn(token: "old")
+        manager.reauthServer = server
+        var urlWhenPublished: URL?
+        let observation = manager.$activeServerId.dropFirst().sink { _ in urlWhenPublished = manager.serverURL }
+        defer { observation.cancel() }
+        HeldStub.answer(passwordSignIn, session("other-token"))
+        try await manager.login(serverURL: other, username: "me", password: "pw")
+
+        XCTAssertEqual(urlWhenPublished, other)
+        XCTAssertNil(manager.reauthServer)
+        let added = try XCTUnwrap(manager.activeServer)
+        XCTAssertEqual(manager.servers.map(\.id), [server.id, added.id])
+        try await assertLive(manager, added, token: "other-token")
+        await manager.removeServer(id: added.id)
+    }
+
     // MARK: - A 401 for the replaced token
     // `JellyfinClient` reports these to the app's own session manager.
 
@@ -179,6 +200,10 @@ final class SignInTokenReplacementTests: XCTestCase {
         let attempt = Task { try await manager.login(serverURL: self.home, username: "me", password: "pw") }
         try await wait("the sign-in is under way") { HeldStub.requests(self.passwordSignIn).count > sent }
 
+        // Not even for a moment: the app would drop to the sign-in screen.
+        var signedOut = false
+        let observation = manager.$isAuthenticated.sink { if !$0 { signedOut = true } }
+        defer { observation.cancel() }
         HeldStub.answer(probe, (401, ""))
         let refused = Task { try await JellyfinClient.shared.getUser(userId: "late") }
         try await wait("the old token is refused") { !HeldStub.requests(self.probe).isEmpty }
@@ -187,6 +212,7 @@ final class SignInTokenReplacementTests: XCTestCase {
         _ = await refused.result
 
         await manager.pendingTeardown?.value
+        XCTAssertFalse(signedOut)
         try await assertLive(manager, server, token: "new")
     }
 

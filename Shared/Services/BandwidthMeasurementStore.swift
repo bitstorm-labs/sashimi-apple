@@ -9,8 +9,8 @@ import Foundation
 /// per-server client (`SessionManager.makeClient`), so the player never saw a
 /// measurement. Every Auto stream used the unmeasured default, and on a
 /// public hostname that meant 480p. Keying by server also means repointing
-/// the shared client and back (server-scoped routes, `restoreActiveClient`)
-/// no longer throws the active server's measurement away.
+/// the shared client and back (server-scoped routes) no longer throws
+/// the active server's measurement away.
 final class BandwidthMeasurementStore: @unchecked Sendable {
     static let shared = BandwidthMeasurementStore()
 

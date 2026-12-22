@@ -303,6 +303,8 @@ final class SessionManager: ObservableObject {
     private let legacyUserDefaultsTokenKey = "accessToken"
 
     private let clientConfigurationMutex = AsyncMutex()
+    /// The sign-in each server is answering (see `signIn`).
+    private var signInsInFlight: [URL: Task<AuthenticationResult, Error>] = [:]
     /// Coalesces app-start restoration with App Intent readiness. An intent
     /// can arrive before the root view's task has finished restoring the
     /// persisted server and credentials, so both entry points must await the
@@ -939,34 +941,97 @@ final class SessionManager: ObservableObject {
 
     /// Signs into a server and ADDS it to the saved list (making it active).
     func login(serverURL: URL, username: String, password: String) async throws {
-        await noteUserChoseServer()
-        await JellyfinClient.shared.configure(serverURL: serverURL)
-        let result = try await JellyfinClient.shared.authenticate(username: username, password: password)
-        try await saveSignIn(result, serverURL: serverURL)
+        try await signIn(to: serverURL) { try await $0.authenticate(username: username, password: password) }
     }
 
     /// Signs in with an approved Quick Connect request. After the token
     /// exchange this is the password path exactly: same Keychain token, saved
     /// server and active user, so nothing afterwards can tell them apart.
     func loginWithQuickConnect(serverURL: URL, secret: String) async throws {
+        try await signIn(to: serverURL) { try await $0.authenticateWithQuickConnect(secret: secret) }
+    }
+
+    /// Runs on a client of its own: the shared one keeps serving the live
+    /// session until the new one is ready (#1105).
+    private func signIn(
+        to serverURL: URL,
+        authenticate: @escaping (JellyfinClient) async throws -> AuthenticationResult
+    ) async throws {
         await noteUserChoseServer()
-        await JellyfinClient.shared.configure(serverURL: serverURL)
-        let result = try await JellyfinClient.shared.authenticateWithQuickConnect(secret: secret)
-        try await saveSignIn(result, serverURL: serverURL)
+        let candidate = JellyfinClient()
+        defer { Task { await candidate.close() } }
+        await candidate.configure(serverURL: serverURL)
+        // One at a time per server: each sign-in revokes the token of the one
+        // before, so the last one started has to be the last one saved. A
+        // cancelled attempt may still be running (at most `SignInNetworking.budget`).
+        while let running = signInsInFlight[serverURL] { _ = await running.result }
+        try Task.checkCancellation()
+
+        // A task of its own, so that backing out doesn't cancel it: since 10.9
+        // Jellyfin revokes this device's old token as it issues a new one, and
+        // a new one lost on the way would leave a saved server signed out.
+        let attempt = Task { @MainActor in
+            defer { signInsInFlight[serverURL] = nil }
+            let result = try await authenticate(candidate)
+            try replaceSavedToken(with: result, serverURL: serverURL)
+            return result
+        }
+        signInsInFlight[serverURL] = attempt
+        try await saveSignIn(try await attempt.value, serverURL: serverURL, candidate: candidate)
+    }
+
+    private func savedServer(for result: AuthenticationResult, at serverURL: URL) -> ServerConfig? {
+        servers.first { $0.url == serverURL && $0.userId == result.user.id }
+    }
+
+    /// The new token takes the place of the one it revoked. Only that: an
+    /// entry without a token (signed out, expired) is `saveSignIn`'s, which a
+    /// cancelled sign-in doesn't reach.
+    private func replaceSavedToken(with result: AuthenticationResult, serverURL: URL) throws {
+        guard let existing = savedServer(for: result, at: serverURL), token(for: existing) != nil else { return }
+        guard KeychainHelper.save(result.accessToken, forKey: tokenKey(existing.id)) else {
+            throw SessionError.credentialStorageFailed
+        }
+        SashimiImagePipeline.credentialsChanged()
+    }
+
+    /// A request sent with `token` got a 401. That ends the session only if it
+    /// is the active one's current token: not another saved server's, and not
+    /// one a new sign-in has replaced (#1105).
+    func serverRefused(token: String?, serverURL: URL) async {
+        func isCurrent() -> Bool {
+            guard self.serverURL == serverURL else { return false }
+            guard let current = activeServer.flatMap({ self.token(for: $0) }) else { return true }
+            return current == token
+        }
+        guard isCurrent() else { return }
+        // A sign-in under way may be what revoked it: wait for its token.
+        if let running = signInsInFlight[serverURL] {
+            _ = await running.result
+            guard isCurrent() else { return }
+        }
+        logout(reason: .sessionExpired)
     }
 
     /// Persists a fresh sign-in and activates it — shared by every way of
     /// signing in.
-    private func saveSignIn(_ result: AuthenticationResult, serverURL: URL) async throws {
-        try await abandonIfCancelled()
+    private func saveSignIn(_ result: AuthenticationResult, serverURL: URL, candidate: JellyfinClient) async throws {
+        if Task.isCancelled {
+            // Backed out. The live session, if this was its account, goes on
+            // with the token that replaced its own; nothing else changes.
+            if let existing = savedServer(for: result, at: serverURL), isAuthenticated, activeServerId == existing.id {
+                await activate(existing, token: token(for: existing) ?? result.accessToken)
+            }
+            throw CancellationError()
+        }
 
         if ensureDefaultServer() {
             saveServers()
         }
 
-        if let existing = servers.first(where: { $0.url == serverURL && $0.userId == result.user.id }) {
+        if let existing = savedServer(for: result, at: serverURL) {
             // Server is already saved. If there's a live session for it, this is
-            // a genuine duplicate add — restore the active client and report it.
+            // a genuine duplicate add — go on with the new token and report it.
             // Otherwise the entry survived a session-expiry/sign-out (token was
             // dropped but the entry kept), so the user is re-authenticating:
             // recover by re-saving the fresh token and reactivating, instead of
@@ -975,26 +1040,22 @@ final class SessionManager: ObservableObject {
                 && activeServerId == existing.id
                 && KeychainHelper.get(forKey: tokenKey(existing.id)) != nil
             if hasLiveSession {
-                if let current = activeServer, let token = KeychainHelper.get(forKey: tokenKey(current.id)) {
-                    await activate(current, token: token)
-                }
+                await activate(existing, token: result.accessToken)
                 throw SessionError.duplicateServer
             }
             guard KeychainHelper.save(result.accessToken, forKey: tokenKey(existing.id)) else {
-                await JellyfinClient.shared.clearCredentials()
                 throw SessionError.credentialStorageFailed
             }
-            activeServerId = existing.id
-            saveServers()
             await activate(existing, token: result.accessToken)
+            publishSignIn(to: existing)
             return
         }
 
         var serverName = serverURL.host ?? "Jellyfin"
-        if let info = try? await JellyfinClient.shared.getPublicSystemInfo(), let name = info.serverName {
+        if let info = try? await candidate.getPublicSystemInfo(), let name = info.serverName {
             serverName = name
         }
-        try await abandonIfCancelled()
+        try Task.checkCancellation()
 
         let config = ServerConfig(
             id: UUID().uuidString,
@@ -1008,7 +1069,6 @@ final class SessionManager: ObservableObject {
         // visibly rather than leaving a session that vanishes on next launch.
         guard KeychainHelper.save(result.accessToken, forKey: tokenKey(config.id)) else {
             logger.error("Keychain save for access token failed during login")
-            await JellyfinClient.shared.clearCredentials()
             throw SessionError.credentialStorageFailed
         }
 
@@ -1016,37 +1076,20 @@ final class SessionManager: ObservableObject {
         if defaultServerId == nil {
             defaultServerId = config.id
         }
-        activeServerId = config.id
         saveServers()
 
         self.logoutReason = nil
         await activate(config, token: result.accessToken)
+        publishSignIn(to: config)
     }
 
-    /// The user cancelled sign-in after the server accepted the credentials:
-    /// drop the fresh token rather than save a server they backed out of.
-    private func abandonIfCancelled() async throws {
-        guard Task.isCancelled else { return }
-        await JellyfinClient.shared.clearCredentials()
-        throw CancellationError()
-    }
-
-    /// Switch the active server (no-op if already active or unknown).
-    /// Re-point the shared client at the active server + token. Call after an
-    /// Add Server probe (which repoints the shared client at the candidate
-    /// server) so the live session keeps working when the sheet closes.
-    func restoreActiveClient() async {
-        await clientConfigurationMutex.lock()
-        guard clientScopeStack.isEmpty,
-              let server = activeServer,
-              server.kind == .jellyfin,
-              let token = token(for: server) else {
-            await clientConfigurationMutex.unlock()
-            return
-        }
+    /// Only once the client is on the new server: the authenticated root is
+    /// keyed on `activeServerId` and reloads as it changes (apple#422). The
+    /// app would also raise a leftover re-auth prompt over it.
+    private func publishSignIn(to server: ServerConfig) {
         reauthServer = nil
-        await configureClient(for: server, token: token, mirrorDefaults: true)
-        await clientConfigurationMutex.unlock()
+        activeServerId = server.id
+        saveServers()
     }
 
     /// Begins a temporary server-client scope without changing the selected

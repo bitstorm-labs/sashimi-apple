@@ -264,9 +264,6 @@ final class SessionManagerPlexTests: XCTestCase {
         manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in true }
         _ = await manager.reresolvePlexConnection(serverID: plex.id)
         assertNoPlexInMirrors("after re-resolve")
-
-        await manager.restoreActiveClient()
-        assertNoPlexInMirrors("after restoreActiveClient")
     }
 
     func testMakeClientIsNilForPlexServer() async throws {
@@ -528,9 +525,8 @@ extension SessionManagerPlexTests {
         let plex = try await addPlex(manager)
         let scope = await manager.beginServerScope(for: plex.id)
         XCTAssertNil(scope)
-        await manager.restoreActiveClient()
         let sharedURL = await JellyfinClient.shared.currentServerURL
-        XCTAssertNil(sharedURL, "restoreActiveClient never points the Jellyfin client at a Plex server")
+        XCTAssertNil(sharedURL, "a refused scope never points the Jellyfin client at a Plex server")
     }
 
     // MARK: - Real /identity probe (Task 7 carry)
