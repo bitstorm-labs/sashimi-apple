@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Sashimi
 
@@ -261,6 +262,53 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertNotNil(vm.player)
         let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
         XCTAssertTrue(calls.last?.contains("engine:avFoundation") == true, "\(calls)")
+    }
+
+    // MARK: - Speed
+
+    /// The Speed pick lasts the session (#1070): AVPlayer taking over from
+    /// mpv plays at it, not at 1x.
+    func testASpeedPickSurvivesTheFallbackToAVPlayer() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+
+        vm.setPlaybackSpeed(1.5)
+        XCTAssertEqual(engines.made.first?.rate, 1.5)
+        engines.made.first?.emit { $0.failure = .loadFailed("bad file") }
+
+        await assertAVPlayerPlaysAt(1.5, in: vm)
+    }
+
+    /// A quality change rebuilds the player (#1070).
+    func testASpeedPickSurvivesAQualityChange() async throws {
+        setPlayerEngine(.apple)
+        let fake = try await makeClient()
+        let vm = makeViewModel(client: fake, engines: EngineMaker())
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        await waitUntil { vm.player != nil }
+        let before = vm.player
+
+        vm.setPlaybackSpeed(1.5)
+        await vm.changeQuality(.quality720p)
+
+        await assertAVPlayerPlaysAt(1.5, in: vm, otherThan: before)
+    }
+
+    /// The fake's file does not exist, so AVPlayer's own recovery keeps
+    /// replacing the player: look for one at the speed, not at a single one.
+    private func assertAVPlayerPlaysAt(
+        _ speed: Float, in vm: PlayerViewModel, otherThan old: AVPlayer? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        var seen: Float?
+        await waitUntil {
+            guard let player = vm.player, player !== old else { return false }
+            seen = PlaybackSpeed.current(of: player)
+            return true
+        }
+        XCTAssertEqual(seen, speed, file: file, line: line)
     }
 
     /// Review focus 5: a fallback whose title the viewer has already left

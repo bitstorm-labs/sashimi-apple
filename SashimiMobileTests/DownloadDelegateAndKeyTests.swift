@@ -3,8 +3,7 @@ import XCTest
 
 /// The pure decisions behind the background-session delegate callbacks, the
 /// button's progress key and the offline artwork lookup. The delegate wiring
-/// itself (task map, SwiftData) needs a live background session and is
-/// covered by the helpers it calls.
+/// itself (task map, SwiftData) is in `DownloadManagerWiringTests`.
 @MainActor
 final class DownloadDelegateAndKeyTests: XCTestCase {
     private func response(status: Int, url: String = "https://example.test/Videos/1/stream.mkv",

@@ -305,6 +305,48 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         }
     }
 
+    // MARK: Keep Next (#1070)
+
+    /// The app's own wiring: the service watches the saved servers.
+    private func keepNextOnTwoServers() -> KeepNextEpisodesStore {
+        let store = KeepNextEpisodesStore.shared
+        store.set(count: 3, serverID: plexID, seriesId: "show")
+        store.set(count: 1, serverID: "another-server", seriesId: "show")
+        let ids = [plexID, "another-server"]
+        addTeardownBlock { @MainActor in ids.forEach { store.removeAll(serverID: $0) } }
+        return store
+    }
+
+    func testRemovingAServerTakesItsKeepNextSettingsWithIt() async {
+        let store = keepNextOnTwoServers()
+
+        await session.removeServer(id: plexID)
+
+        XCTAssertEqual(store.count(serverID: plexID, seriesId: "show"), 0)
+        XCTAssertEqual(store.count(serverID: "another-server", seriesId: "show"), 1)
+    }
+
+    func testSigningOutTakesTheServersKeepNextSettingsWithIt() async {
+        let store = keepNextOnTwoServers()
+
+        session.logout()
+        await session.pendingTeardown?.value
+
+        XCTAssertEqual(store.count(serverID: plexID, seriesId: "show"), 0)
+        XCTAssertEqual(store.count(serverID: "another-server", seriesId: "show"), 1)
+    }
+
+    /// An expired session keeps the server for signing in again, and what
+    /// was set up on it.
+    func testAnExpiredSessionKeepsTheKeepNextSettings() async {
+        let store = keepNextOnTwoServers()
+
+        session.logout(reason: .sessionExpired)
+        await session.pendingTeardown?.value
+
+        XCTAssertEqual(store.count(serverID: plexID, seriesId: "show"), 3)
+    }
+
     /// Downloads' "Go to show" for a Jellyfin show while Plex is active opens
     /// in that server's scope; the active server's own titles need none.
     func testADownloadedShowOpensOnItsOwnServer() {

@@ -36,6 +36,8 @@ actor FakeMediaServerClient: MediaServerClient {
     var items: [String: BaseItemDto] = [:]
     var seasons: [BaseItemDto] = []
     var episodes: [BaseItemDto] = []
+    /// Per-season answers for `getEpisodes`; `episodes` otherwise.
+    var episodesBySeason: [String: [BaseItemDto]] = [:]
     var nextUp: [BaseItemDto] = []
     var resumeItems: [BaseItemDto] = []
     var continueWatching: [BaseItemDto]?
@@ -71,7 +73,7 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Libraries whose `getLatestMedia` doesn't answer until removed from
     /// this set (or 5 s pass): a slow library.
     var holdLatestFor: Set<String> = []
-    /// Calls named here ("getItem", "getPlaybackInfo") wait at their start
+    /// Calls named here ("getItem", "getEpisodes", "getPlaybackInfo") wait at their start
     /// until `release(_:)`, so a test can act while one is in flight.
     var holds: Set<String> = []
     private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -159,8 +161,9 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getEpisodes(seriesId: String, seasonId: String?) async throws -> [BaseItemDto] {
+        await holdIfAsked("getEpisodes")
         try record("getEpisodes(seriesId:\(seriesId) seasonId:\(Self.text(seasonId)))")
-        return episodes
+        return seasonId.flatMap { episodesBySeason[$0] } ?? episodes
     }
 
     func getNextUp(seriesId: String?, limit: Int) async throws -> [BaseItemDto] {

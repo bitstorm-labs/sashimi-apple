@@ -18,8 +18,16 @@ struct HeroSection: View {
     /// instead of requesting server artwork; nil everywhere else.
     var localBackdrop: ((BaseItemDto) -> Image?)?
 
+    /// Seconds a slide stays up.
+    #if DEBUG
+    /// Tests shorten it.
+    nonisolated(unsafe) static var slideDuration: TimeInterval = 6
+    #else
+    static let slideDuration: TimeInterval = 6
+    #endif
+
     @State private var autoAdvanceTimer: Timer?
-    @State private var autoAdvance = HeroAutoAdvance(slideDuration: 6)
+    @State private var autoAdvance = HeroAutoAdvance(slideDuration: HeroSection.slideDuration)
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverOn
