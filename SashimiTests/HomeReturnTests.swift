@@ -108,22 +108,47 @@ final class HomeReturnTests: XCTestCase {
 
     private final class Rail: ObservableObject {
         @Published var showsHome = true
+        /// Bumped to do what a Right press in the rail does.
+        @Published var rightPresses = 0
+        @Published var railFocusRequests = 0
+        var railHasFocus = false
+        var sectionHasFocus = false
     }
 
+    /// MainTabView's layout: the sections and a rail in one focus scope.
     private struct Harness: View {
         @ObservedObject var rail: Rail
         let homeReturn: HomeReturn
         let viewModel: HomeViewModel
         var requests: SeerrRequestsModel?
         @Namespace private var scope
+        @Environment(\.resetFocus) private var resetFocus
+        @FocusState private var railFocused: Bool
+        @FocusState private var sectionFocused: Bool
 
         var body: some View {
-            RailSections(showsHome: rail.showsHome, railHasFocus: false, homeReturn: homeReturn) {
-                HomeView(focusNamespace: scope, isShown: rail.showsHome, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
-            } section: {
-                Button("Section") {}
+            ZStack(alignment: .topLeading) {
+                RailSections(showsHome: rail.showsHome, railHasFocus: false, homeReturn: homeReturn,
+                             focusScope: scope, height: 1080, railWidth: 120) {
+                    HomeView(focusNamespace: scope, isShown: rail.showsHome, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
+                } section: {
+                    // A library: a scrolling page with no default focus of its own.
+                    ScrollView {
+                        LazyVStack {
+                            ForEach(0..<20, id: \.self) { Button("Title \($0)") {}.focused($sectionFocused) }
+                        }
+                    }
+                }
+                Button("Rail") {}
+                    .frame(width: 120)
+                    .focused($railFocused)
+                    .focusSection()
             }
             .focusScope(scope)
+            .onChange(of: rail.railFocusRequests) { railFocused = true }
+            .onChange(of: rail.rightPresses) { resetFocus(in: scope) }
+            .onChange(of: railFocused) { _, focused in rail.railHasFocus = focused }
+            .onChange(of: sectionFocused) { _, focused in rail.sectionHasFocus = focused }
         }
     }
 
@@ -193,6 +218,50 @@ final class HomeReturnTests: XCTestCase {
         XCTAssertTrue(verticalScrollView(in: window) === rows, "Home was rebuilt")
         let returned = try await settledOffset(of: rows)
         XCTAssertEqual(returned, offset, accuracy: 1)
+    }
+
+    /// On an Apple TV a section shown over Home was missing from the focus
+    /// tree: Right in the rail couldn't enter it and fell back to the rail.
+    func testRightInTheRailEntersTheSectionShownOverHome() async throws {
+        let settings = HomeScreenSettings.shared
+        let savedRows = UserDefaults.standard.data(forKey: "homeScreenRowOrder")
+        let savedConfigs = settings.rowConfigs
+        let viewModel = try await makeHome()
+        let rail = Rail()
+        let homeReturn = HomeReturn()
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        window.rootViewController = UIHostingController(
+            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
+                .environmentObject(SessionManager(restoreOnLaunch: false))
+        )
+        window.makeKeyAndVisible()
+        defer {
+            window.rootViewController = nil
+            window.isHidden = true
+            settings.rowConfigs = savedConfigs
+            UserDefaults.standard.set(savedRows, forKey: "homeScreenRowOrder")
+        }
+        try await wait("Home has focus") {
+            window.updateFocusIfNeeded()
+            return homeReturn.focusedCard != nil
+        }
+        rail.railFocusRequests += 1
+        try await wait("the rail has focus") {
+            window.updateFocusIfNeeded()
+            return rail.railHasFocus
+        }
+
+        rail.showsHome = false
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(rail.railHasFocus, "showing a section leaves focus in the rail")
+        rail.rightPresses += 1
+        try await wait("focus enters the section") {
+            window.updateFocusIfNeeded()
+            return rail.sectionHasFocus
+        }
+        XCTAssertFalse(rail.railHasFocus)
     }
 
     /// Rows Home owns used to reload because Home was rebuilt on every return;

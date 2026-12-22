@@ -277,13 +277,10 @@ struct MainTabView: View {
         ZStack(alignment: .topLeading) {
             // Content sits to the right of the slim rail and never moves —
             // the expanded panel overlays it. Kept bright/unblurred so the
-            // previewed section reads clearly as you roam the rail.
-            content
-                .railSectionFrame(height: screenHeight)
-                .padding(.leading, railWidth)
-                // Content wins initial focus so the app opens with the rail
-                // resting (collapsed), not auto-expanded onto Home.
-                .prefersDefaultFocus(true, in: mainScope)
+            // previewed section reads clearly as you roam the rail. It wins
+            // initial focus (see RailSections) so the app opens with the rail
+            // resting (collapsed), not auto-expanded onto Home.
+            content(height: screenHeight)
 
             // Invisible focus buffer at the rail/content seam. From content,
             // one left press lands here (nothing visible happens); a second
@@ -389,12 +386,15 @@ struct MainTabView: View {
         }
     }
 
-    private var content: some View {
+    private func content(height: CGFloat) -> some View {
         RailSections(
             showsHome: showsHome,
             // The avatar's dialog and sheet are still the rail.
             railHasFocus: focusedNav != nil || showServerSwitcher || showAddServer,
-            homeReturn: homeReturn
+            homeReturn: homeReturn,
+            focusScope: mainScope,
+            height: height,
+            railWidth: railWidth
         ) {
             HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
                      deepLinkCovering: deepLinkCovering, isShown: showsHome, homeReturn: homeReturn, viewModel: homeViewModel)
@@ -500,8 +500,10 @@ struct MainTabView: View {
         // rail row — so the Right press falls through here; resetFocus then
         // lands on the content's prefersDefaultFocus target (search field /
         // Servers row) instead of leaving focus stranded in the rail.
+        // Home is left alone once the press has moved focus onto one of its
+        // cards: a reset would take it from the card `homeReturn` gives it to.
         .onMoveCommand { direction in
-            if direction == .right {
+            if direction == .right, !(showsHome && focusedNav == nil) {
                 resetFocus(in: mainScope)
             }
         }

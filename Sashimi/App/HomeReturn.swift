@@ -108,32 +108,46 @@ final class HomeReturn: ObservableObject {
 /// Home is hidden rather than removed, so its rows and scroll position are as
 /// they were. Hidden, it is disabled, which takes its cards out of the focus
 /// engine's reach (HomeView also stops its hero and refreshes, see `isShown`).
+///
+/// The two are separate children of MainTabView's own ZStack, and each has its
+/// own default-focus preference. Don't put them in a stack of their own under
+/// one `prefersDefaultFocus`: on Apple TV a section added to such a stack
+/// later never joins the focus tree. Right from the rail then found nothing
+/// to enter, and the rail's `resetFocus` landed on its Home row instead.
 struct RailSections<Home: View, Section: View>: View {
     let showsHome: Bool
     let railHasFocus: Bool
     let homeReturn: HomeReturn
+    /// MainTabView's scope, in which the shown content wins default focus.
+    let focusScope: Namespace.ID
+    let height: CGFloat
+    let railWidth: CGFloat
     @ViewBuilder let home: Home
     @ViewBuilder let section: Section
 
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            home
-                .opacity(showsHome ? 1 : 0)
-                .disabled(!showsHome)
-                .accessibilityHidden(!showsHome)
-            if !showsHome {
-                section
+    @ViewBuilder var body: some View {
+        home
+            .opacity(showsHome ? 1 : 0)
+            .disabled(!showsHome)
+            .accessibilityHidden(!showsHome)
+            .railSectionFrame(height: height)
+            .padding(.leading, railWidth)
+            .prefersDefaultFocus(showsHome, in: focusScope)
+            .onChange(of: showsHome) { _, shows in
+                if shows {
+                    homeReturn.returnedHome(railHasFocus: railHasFocus)
+                } else {
+                    homeReturn.leftHome()
+                }
             }
-        }
-        .onChange(of: showsHome) { _, shows in
-            if shows {
-                homeReturn.returnedHome(railHasFocus: railHasFocus)
-            } else {
-                homeReturn.leftHome()
+            .onChange(of: railHasFocus) { _, hasFocus in
+                homeReturn.railFocusChanged(hasFocus)
             }
-        }
-        .onChange(of: railHasFocus) { _, hasFocus in
-            homeReturn.railFocusChanged(hasFocus)
+        if !showsHome {
+            section
+                .railSectionFrame(height: height)
+                .padding(.leading, railWidth)
+                .prefersDefaultFocus(true, in: focusScope)
         }
     }
 }
