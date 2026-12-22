@@ -39,7 +39,7 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
     }
 
     /// Whether the current path costs the viewer data: cellular, a personal
-    /// hotspot (`isExpensive`), or Low Data Mode (`isConstrained`). The
+    /// hotspot or Low Data Mode (`PathCost`). The
     /// bandwidth probe never runs on such a path. False before the first
     /// path update — callers that must not guess wait for it
     /// (`waitForFirstPath`).
@@ -63,12 +63,6 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
         return metered
     }
 
-    /// Any cellular path is metered, whatever it says it costs: with "Allow
-    /// More Data on 5G" the system reports 5G as not expensive, and Auto
-    /// would treat it as Wi-Fi.
-    static func isMetered(isExpensive: Bool, isConstrained: Bool, usesCellular: Bool) -> Bool {
-        isExpensive || isConstrained || usesCellular
-    }
 
     #if DEBUG
     // swiftlint:disable discouraged_optional_boolean
@@ -135,10 +129,7 @@ final class NetworkConnectionMonitor: @unchecked Sendable {
 
         monitor.pathUpdateHandler = { [weak self] path in
             let isWired = path.status == .satisfied && path.usesInterfaceType(.wiredEthernet)
-            let isMetered = Self.isMetered(
-                isExpensive: path.isExpensive, isConstrained: path.isConstrained,
-                usesCellular: path.usesInterfaceType(.cellular)
-            )
+            let isMetered = PathCost(path).isMetered
             guard let self else { return }
             self.lock.lock()
             let changed = Self.invalidatesMeasurement(

@@ -210,14 +210,6 @@ final class AutoQualityCellularTests: XCTestCase {
         XCTAssertNil(onCellular)
     }
 
-    /// 5G with "Allow More Data" reports itself as not expensive.
-    func testAnyCellularPathIsMetered() {
-        XCTAssertTrue(NetworkConnectionMonitor.isMetered(isExpensive: false, isConstrained: false, usesCellular: true))
-        XCTAssertTrue(NetworkConnectionMonitor.isMetered(isExpensive: true, isConstrained: false, usesCellular: false))
-        XCTAssertTrue(NetworkConnectionMonitor.isMetered(isExpensive: false, isConstrained: true, usesCellular: false))
-        XCTAssertFalse(NetworkConnectionMonitor.isMetered(isExpensive: false, isConstrained: false, usesCellular: false))
-    }
-
     /// Rates saved before this build may be cellular's: dropped once.
     func testWirelessRatesFromEarlierBuildsAreDroppedOnce() throws {
         let name = "auto-cellular-old-\(UUID().uuidString)"
