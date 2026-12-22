@@ -290,7 +290,7 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {
-        for _ in 0..<100 {
+        for _ in 0..<400 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -301,11 +301,12 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: false, constrained: false)
     }
 
-    /// Long enough for the downloads to see it: they act on a change once it
-    /// has lasted 0.3 s, and one that ends where it began is none.
+    /// Returns once the downloads have acted on it. Switching back before that
+    /// is no change at all to them.
     private func onCellular() async throws {
         NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: true, constrained: false)
-        try await Task.sleep(for: .milliseconds(800))
+        let cellular = DownloadNetworkStatus(isConnected: true, isExpensive: true, isConstrained: false)
+        try await wait("the downloads see cellular") { self.manager.settledNetwork == cellular }
     }
 
     @discardableResult

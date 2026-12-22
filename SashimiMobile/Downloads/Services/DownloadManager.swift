@@ -185,6 +185,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Set once the relaunch reconciliation has run; queue work waits for it
     /// so a task iOS still holds is never handed over a second time.
     private var hasReconciled = false
+    /// The network the downloads last acted on: a change counts once it has
+    /// settled (`downloadStatusPublisher`). Nil until the first change.
+    private(set) var settledNetwork: DownloadNetworkStatus?
 
     override private init() {
         super.init()
@@ -206,7 +209,10 @@ final class DownloadManager: NSObject, ObservableObject {
 
         NetworkMonitor.shared.downloadStatusPublisher
             .dropFirst()
-            .sink { [weak self] _ in self?.downloadConditionsChanged() }
+            .sink { [weak self] status in
+                self?.settledNetwork = status
+                self?.downloadConditionsChanged()
+            }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.appBecameActive() }
