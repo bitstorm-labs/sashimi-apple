@@ -5,13 +5,16 @@ import XCTest
 /// Answers for `assets.stub`: artwork, a text subtitle and playback info.
 private final class AssetStub: URLProtocol {
     nonisolated(unsafe) private static var asked: [String] = []
+    /// Paths of requests that may use cellular.
+    nonisolated(unsafe) private static var overCellular: [String] = []
     nonisolated(unsafe) private static var statuses: [String: Int] = [:]
     private static let lock = NSLock()
 
-    static func reset() { lock.withLock { asked = []; statuses = [:] } }
+    static func reset() { lock.withLock { asked = []; overCellular = []; statuses = [:] } }
     /// Paths ending in `suffix` answer `status` from now on.
     static func answer(_ suffix: String, with status: Int?) { lock.withLock { statuses[suffix] = status } }
     static var requests: [String] { lock.withLock { asked } }
+    static var cellularRequests: [String] { lock.withLock { overCellular } }
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "assets.stub" }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -21,6 +24,7 @@ private final class AssetStub: URLProtocol {
         guard let url = request.url else { return }
         let status = Self.lock.withLock {
             Self.asked.append(url.path)
+            if request.allowsCellularAccess || request.allowsExpensiveNetworkAccess { Self.overCellular.append(url.path) }
             return Self.statuses.first { url.path.hasSuffix($0.key) }?.value ?? 200
         }
         let body = url.path.hasSuffix("/PlaybackInfo") ? #"""
@@ -113,6 +117,69 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         let asked = AssetStub.requests.count
         await manager.backfillAssets()
         XCTAssertEqual(AssetStub.requests.count, asked, "nothing is asked for twice")
+    }
+
+    /// Only the artwork used to come before the video was done; one that then
+    /// finished with no network had no subtitles.
+    func testADownloadStillWaitingGetsItsSubtitlesOnWiFiToo() async throws {
+        onCellular()
+        let item = try insert(.queued)
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, [])
+
+        onWiFi()
+        try await wait("artwork and subtitles arrive") { self.onDisk == Self.everything && self.isSettled }
+        XCTAssertEqual(item.status, .queued, "the video is a matter of its own")
+        XCTAssertEqual(AssetStub.cellularRequests, [], "playback info included")
+    }
+
+    /// The first fetch settles it: a later pass must not fetch it again.
+    func testStartingADownloadOnWiFiSettlesItInOnePass() async throws {
+        onWiFi()
+        try insert(.failed)
+        await manager.retryDownload(itemId: "ep", serverID: serverID)
+        try await wait("everything arrives") { self.onDisk == Self.everything && self.isSettled }
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix("/PlaybackInfo") }.count, 1)
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix(".vtt") }.count, 1)
+    }
+
+    /// A refused sign-in or a gateway error passes; a 500 is the server's
+    /// answer for a track it can't convert.
+    func testOnlyAFinalAnswerSettlesASubtitle() async throws {
+        onWiFi()
+        try insert(.completed)
+        for status in [401, 403, 408, 429, 502, 503, 504] {
+            AssetStub.answer("/Stream.vtt", with: status)
+            await manager.backfillAssets()
+            XCTAssertFalse(isSettled, "HTTP \(status)")
+        }
+        AssetStub.answer("/Stream.vtt", with: 500)
+        await manager.backfillAssets()
+        XCTAssertTrue(isSettled)
+    }
+
+    func testATitleGoneFromTheServerIsAskedForOnce() async throws {
+        onWiFi()
+        try insert(.completed)
+        AssetStub.answer("/PlaybackInfo", with: 404)
+        await manager.backfillAssets()
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests.filter { $0.hasSuffix("/PlaybackInfo") }.count, 1)
+        XCTAssertTrue(isSettled)
+    }
+
+    /// Rows an earlier build stored twice show once in the player's menu.
+    func testATrackStoredTwiceIsListedOnce() async throws {
+        onWiFi()
+        let item = try insert(.completed)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, Self.everything)
+        let context = try XCTUnwrap(container).mainContext
+        for _ in 0..<2 {
+            item.subtitles.append(DownloadedSubtitle(language: "eng", displayTitle: "English", subtitleIndex: 2, fileName: "2_eng.vtt"))
+        }
+        try context.save()
+        XCTAssertEqual(manager.offlineSubtitles(for: "ep", serverID: serverID).map(\.index), [2])
     }
 
     func testFailedAssetsLeaveTheDownloadFinishedAndAreTriedAgain() async throws {

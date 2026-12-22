@@ -32,6 +32,30 @@ final class DownloadPersistenceTests: XCTestCase {
         try context.save()
     }
 
+    // MARK: - Subtitles
+
+    /// Fetched twice, a track was stored twice. Rows an earlier build
+    /// duplicated go when the track is written again.
+    func testATrackHasOneRowHoweverOftenItIsWritten() throws {
+        try insert("movie", serverID: "srv", status: .completed)
+        let setup = ModelContext(container)
+        let stored = try XCTUnwrap(setup.fetch(FetchDescriptor<DownloadedItem>()).first)
+        for _ in 0..<2 {
+            stored.subtitles.append(DownloadedSubtitle(language: "eng", displayTitle: "Old", subtitleIndex: 2, fileName: "2_eng.vtt"))
+        }
+        try setup.save()
+
+        for index in [2, 3, 3] {
+            persistence.addSubtitle(itemId: "movie", serverID: "srv", language: "eng", displayTitle: "English",
+                                    subtitleIndex: index, fileName: "\(index)_eng.vtt")
+        }
+        persistence.flush()
+
+        let rows = try ModelContext(container).fetch(FetchDescriptor<DownloadedSubtitle>())
+        XCTAssertEqual(rows.map(\.subtitleIndex).sorted(), [2, 3])
+        XCTAssertEqual(Set(rows.map(\.displayTitle)), ["English"])
+    }
+
     // MARK: - Offline position sync
 
     func testASavedPositionIsPendingUntilItsFlagIsCleared() throws {

@@ -81,6 +81,8 @@ final class DownloadPersistence {
         }
     }
 
+    /// One row per track: a track fetched again updates its row, and drops
+    /// any further ones earlier builds stored for it.
     func addSubtitle(
         itemId: String,
         serverID: String? = nil,
@@ -92,13 +94,23 @@ final class DownloadPersistence {
         queue.async { [weak self] in
             guard let self, let context = self.modelContext,
                   let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
-            let subtitle = DownloadedSubtitle(
-                language: language,
-                displayTitle: displayTitle,
-                subtitleIndex: subtitleIndex,
-                fileName: fileName
-            )
-            record.subtitles.append(subtitle)
+            let stored = record.subtitles.filter { $0.subtitleIndex == subtitleIndex }
+            if let row = stored.first {
+                row.language = language
+                row.displayTitle = displayTitle
+                row.fileName = fileName
+                for extra in stored.dropFirst() {
+                    record.subtitles.removeAll { $0 === extra }
+                    context.delete(extra)
+                }
+            } else {
+                record.subtitles.append(DownloadedSubtitle(
+                    language: language,
+                    displayTitle: displayTitle,
+                    subtitleIndex: subtitleIndex,
+                    fileName: fileName
+                ))
+            }
             try? context.save()
         }
     }

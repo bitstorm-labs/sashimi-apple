@@ -15,6 +15,13 @@ enum DownloadSubtitleCompletion {
         completed(defaults: defaults).contains(recordID)
     }
 
+    /// Whether a track refused with this status may be served later: a
+    /// sign-in, rate limit or gateway problem. A 500 is Jellyfin's answer for
+    /// a track it can't turn into VTT, so that one is final (#824).
+    static func mayPass(httpStatus: Int) -> Bool {
+        [401, 403, 408, 429, 502, 503, 504].contains(httpStatus)
+    }
+
     static func markComplete(recordID: String, defaults: UserDefaults = .standard) {
         var ids = completed(defaults: defaults)
         guard ids.insert(recordID).inserted else { return }
@@ -37,8 +44,12 @@ enum DownloadSubtitleCompletion {
 enum DownloadArtworkCompletion {
     static let defaultsKey = "downloadArtworkCompleteRecordIDs"
 
+    static func completed(defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: defaultsKey) ?? [])
+    }
+
     static func isComplete(recordID: String, defaults: UserDefaults = .standard) -> Bool {
-        (defaults.stringArray(forKey: defaultsKey) ?? []).contains(recordID)
+        completed(defaults: defaults).contains(recordID)
     }
 
     static func markComplete(recordID: String, defaults: UserDefaults = .standard) {

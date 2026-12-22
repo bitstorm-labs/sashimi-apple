@@ -61,8 +61,6 @@ final class DownloadManager: NSObject, ObservableObject {
 
     // Pending image/subtitle downloads (non-background, fire-and-forget)
     private var pendingAssetTasks: [String: [Task<Void, Never>]] = [:]
-    /// Downloads whose subtitle files were confirmed complete this launch.
-    private var subtitlesVerified: Set<String> = []
 
     private let persistence = DownloadPersistence()
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "DownloadManager")
@@ -522,7 +520,6 @@ final class DownloadManager: NSObject, ObservableObject {
         if let input = estimateInputs.removeValue(forKey: old), estimateInputs[new] == nil {
             estimateInputs[new] = input
         }
-        if subtitlesVerified.remove(old) != nil { subtitlesVerified.insert(new) }
     }
 
     /// A finished download's video is in place: the record says so (on the
@@ -538,9 +535,9 @@ final class DownloadManager: NSObject, ObservableObject {
                 in: context
             )
         }
-        // Its artwork or subtitles may have waited for Wi-Fi, or failed. In
-        // the background the next return to the foreground does this.
-        if UIApplication.shared.applicationState == .active { Task { await backfillAssets() } }
+        // Its artwork or subtitles may have waited for Wi-Fi, or failed. Also
+        // in the background, where the app may next be opened offline.
+        Task { await backfillAssets() }
         NotificationCenter.default.post(name: .downloadDidComplete, object: nil)
     }
 
@@ -908,7 +905,6 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
         assetClaims.removeValue(forKey: key)
-        subtitlesVerified.remove(key)
         recomputeSchedule()
     }
 
@@ -1041,7 +1037,6 @@ final class DownloadManager: NSObject, ObservableObject {
         record.downloadedBytes = 0
         record.totalBytes = 0
         record.dateCompleted = nil
-        subtitlesVerified.remove(key)
         setStatus(record, .queued)
 
         addPending(DownloadJob(record: record))
@@ -1229,10 +1224,14 @@ final class DownloadManager: NSObject, ObservableObject {
     /// never read by anything.
     func offlineSubtitles(for itemId: String, serverID: String? = nil) -> [OfflineSubtitle] {
         guard let record = downloadStatus(for: itemId, serverID: serverID) else { return [] }
+        // Earlier builds could store a track twice; the menus show it once.
+        var seen = Set<Int>()
         return record.subtitles.compactMap { subtitle in
-            guard let url = DownloadFileManager.storedSubtitleURL(
+            guard !seen.contains(subtitle.subtitleIndex),
+                  let url = DownloadFileManager.storedSubtitleURL(
                 fileName: subtitle.fileName, itemId: itemId, serverID: record.serverID),
                   FileManager.default.fileExists(atPath: url.path) else { return nil }
+            seen.insert(subtitle.subtitleIndex)
             return OfflineSubtitle(
                 index: subtitle.subtitleIndex,
                 language: subtitle.language,
@@ -1346,7 +1345,6 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.clearAll()
         assetClaims.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.recoveredKey)
-        subtitlesVerified.removeAll()
         retriesInFlight.removeAll()
         // "Delete All" means all: Keep Next would otherwise queue the next
         // episodes of every opted-in show again at its next sync.
@@ -1565,12 +1563,7 @@ final class DownloadManager: NSObject, ObservableObject {
             guard let self else { return }
             if !Task.isCancelled, self.mayFetchAssets {
                 async let artwork: Void = self.fetchArtwork(for: job, server: server, token: token)
-                async let subtitles: Void = self.downloadSubtitles(
-                    itemId: job.itemId,
-                    itemType: job.itemType,
-                    server: server,
-                    token: token
-                )
+                async let subtitles = self.fetchMissingSubtitles(for: job, server: server, token: token)
                 _ = await (artwork, subtitles)
             }
             self.releaseAssets(key, claim: claim)
@@ -1581,6 +1574,31 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         assetChain = task
         pendingAssetTasks[key] = [task]
+    }
+
+    /// Runs `work` with extra time if the app leaves the foreground. It uses
+    /// the API session, not the background one, so it stops when iOS suspends
+    /// the app; backfillAssets repairs what was cut off.
+    private func withBackgroundTime<Result>(_ name: String, _ work: () async -> Result) async -> Result {
+        let time = BackgroundTime(name)
+        defer { time.end() }
+        return await work()
+    }
+
+    @MainActor
+    private final class BackgroundTime {
+        private var identifier = UIBackgroundTaskIdentifier.invalid
+
+        init(_ name: String) {
+            // Not ending it when the time is up gets the app killed.
+            identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in self?.end() }
+        }
+
+        func end() {
+            guard identifier != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(identifier)
+            identifier = .invalid
+        }
     }
 
     private func releaseAssets(_ key: String, claim: UUID) {
@@ -1647,37 +1665,32 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
-    private func downloadSubtitles(itemId: String, itemType: ItemType?, server: ServerConfig, token: String) async {
-        // Runs on the foreground API session, not the background one: it dies the
-        // moment iOS suspends the app. A download queued before the screen
-        // locks used to finish its video with no subtitles at all -- the
-        // player then showed a subtitle button with nothing in it. Ask for
-        // time to finish; backfillAssets repairs anything that still misses.
-        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "download-subtitles")
-        defer {
-            if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
-        }
-        _ = await fetchSubtitles(itemId: itemId, itemType: itemType, server: server, token: token, skipping: [])
+    private enum SourceLookup {
+        case found(MediaSourceInfo)
+        /// The server has no such item any more: asking again won't help.
+        case gone
+        case failed
     }
 
     /// The item's media source from playback info. For a download in flight
     /// its bitrates also feed the size estimate (see noteSource).
-    private func mediaSource(itemId: String, itemType: ItemType?, server: ServerConfig) async -> MediaSourceInfo? {
-        guard let client = try? await client(for: server.id),
-              let playbackInfo = try? await client.getPlaybackInfo(
-                  itemId: itemId,
-                  itemType: itemType,
-                  engine: .avFoundation,
-                  maxBitrate: nil
-              ),
-              let mediaSource = playbackInfo.mediaSources?.first else {
-            return nil
+    private func mediaSource(itemId: String, itemType: ItemType?, server: ServerConfig) async -> SourceLookup {
+        do {
+            let client = try await client(for: server.id)
+            let info = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
+                try await client.getPlaybackInfo(itemId: itemId, itemType: itemType, engine: .avFoundation, maxBitrate: nil)
+            }
+            guard let mediaSource = info.mediaSources?.first else { return .failed }
+            let key = downloadKey(itemId: itemId, serverID: server.id)
+            if pendingProgress[key] != nil {
+                noteSource(mediaSource, for: key)
+            }
+            return .found(mediaSource)
+        } catch JellyfinError.httpError(statusCode: 404) {
+            return .gone
+        } catch {
+            return .failed
         }
-        let key = downloadKey(itemId: itemId, serverID: server.id)
-        if pendingProgress[key] != nil {
-            noteSource(mediaSource, for: key)
-        }
-        return mediaSource
     }
 
     /// The subtitle tracks to fetch as VTT: text tracks with an index and a
@@ -1698,12 +1711,13 @@ final class DownloadManager: NSObject, ObservableObject {
     /// not be fetched or any track failed -- so a caller can try again later.
     private func fetchSubtitles(
         itemId: String,
-        itemType: ItemType?,
+        source: SourceLookup,
         server: ServerConfig,
         token: String,
         skipping: Set<Int>
     ) async -> [OfflineSubtitle]? {
-        guard let mediaSource = await mediaSource(itemId: itemId, itemType: itemType, server: server) else {
+        guard case .found(let mediaSource) = source else {
+            if case .gone = source { return [] }
             return nil
         }
         try? DownloadFileManager.createSubtitlesDirectory(for: itemId, serverID: server.id)
@@ -1713,11 +1727,8 @@ final class DownloadManager: NSObject, ObservableObject {
         let fetcher = await DownloadAssetFetcher.live()
         for stream in Self.subtitleStreamsToFetch(mediaSource.subtitleStreams, skipping: skipping) {
             guard let index = stream.index,
-                  let language = stream.language ?? stream.displayTitle else {
-                continue
-            }
-
-            guard let url = DownloadURLBuilder.subtitleURL(
+                  let language = stream.language ?? stream.displayTitle,
+                  let url = DownloadURLBuilder.subtitleURL(
                       itemId: itemId,
                       subtitleIndex: index,
                       serverURL: server.url
@@ -1757,9 +1768,10 @@ final class DownloadManager: NSObject, ObservableObject {
                     fileURL: destination
                 ))
             } catch DownloadAssetFetcher.FetchError.badStatus(let status) {
-                // The server could not produce VTT for this track (image-based
-                // tracks are filtered out above). Retrying will not change
-                // that, so it does not mark the set incomplete.
+                // Normally the server could not produce VTT for this track
+                // (image-based tracks are filtered out above). Retrying will
+                // not change that, so it does not mark the set incomplete.
+                if DownloadSubtitleCompletion.mayPass(httpStatus: status) { complete = false }
                 logger.info(
                     "Subtitle \(index, privacy: .public) for item \(itemId, privacy: .public) unavailable as VTT (HTTP \(status, privacy: .public))"
                 )
@@ -1773,39 +1785,50 @@ final class DownloadManager: NSObject, ObservableObject {
         return complete ? written : nil
     }
 
-    /// Fetches the subtitle files a finished download is missing -- those
-    /// lost when the app was suspended mid-fetch (see downloadSubtitles).
-    /// Checks each download once per launch once it has everything; returns
-    /// the item's full subtitle list when anything new arrived, else nil.
+    /// The player's own check as a finished download opens: fetches the
+    /// subtitle files it is missing and returns the full list when anything
+    /// new arrived, else nil. Nil too while a fetch for it is under way.
     func backfillSubtitles(itemId: String, serverID: String?) async -> [OfflineSubtitle]? {
-        guard let record = downloadStatus(for: itemId, serverID: serverID), record.isComplete else { return nil }
-        let key = downloadKey(itemId: itemId, serverID: record.serverID)
         guard mayFetchAssets,
-              !subtitlesVerified.contains(key),
-              !DownloadSubtitleCompletion.isComplete(recordID: key),
+              let record = downloadStatus(for: itemId, serverID: serverID), record.isComplete, record.serverID != nil,
+              assetClaims[record.recordID] == nil,
               let context = serverContext(for: record.serverID) else { return nil }
+        let key = record.recordID
+        let claim = UUID()
+        assetClaims[key] = claim
+        defer { releaseAssets(key, claim: claim) }
+        return await fetchMissingSubtitles(for: DownloadJob(record: record), server: context.server, token: context.token)
+    }
 
-        let existing = offlineSubtitles(for: itemId, serverID: record.serverID)
-        guard let added = await fetchSubtitles(
-            itemId: itemId,
-            itemType: ItemType(rawValue: record.itemTypeRaw),
-            server: context.server,
-            token: context.token,
-            skipping: Set(existing.map(\.index))
-        ) else { return nil }
-
-        subtitlesVerified.insert(key)
-        // Persisted: later launches skip it instead of asking again.
+    /// Fetches the subtitle files a download is missing. Checked until it has
+    /// everything the server can give, then never again. Returns the item's
+    /// full subtitle list when anything new arrived, else nil. The caller
+    /// holds the download's claim (`assetClaims`).
+    private func fetchMissingSubtitles(for job: DownloadJob, server: ServerConfig, token: String) async -> [OfflineSubtitle]? {
+        let itemId = job.itemId
+        let key = downloadKey(itemId: itemId, serverID: server.id)
+        guard !DownloadSubtitleCompletion.isComplete(recordID: key) else { return nil }
+        let existing = offlineSubtitles(for: itemId, serverID: server.id)
+        let added = await withBackgroundTime("download-subtitles") {
+            await fetchSubtitles(
+                itemId: itemId,
+                source: await mediaSource(itemId: itemId, itemType: job.itemType, server: server),
+                server: server,
+                token: token,
+                skipping: Set(existing.map(\.index))
+            )
+        }
+        guard let added, !Task.isCancelled else { return nil }
         DownloadSubtitleCompletion.markComplete(recordID: key)
         guard !added.isEmpty else { return nil }
         return (existing + added).sorted { $0.index < $1.index }
     }
 
-    /// Fetches what downloads still miss, one at a time: artwork for all but
-    /// the failed ones, and subtitles for the finished ones. Nothing at all
-    /// while the network rules hold downloads back. Runs at launch, on return
-    /// to the foreground, when the network or the cellular setting changes
-    /// and when a download finishes.
+    /// Fetches the artwork and subtitles downloads still miss, one download at
+    /// a time, for all but the failed ones: one still downloading may finish
+    /// where there is no network. Nothing at all while the network rules hold
+    /// downloads back. Runs at launch, on return to the foreground, when the
+    /// network or the cellular setting changes and when a download finishes.
     func backfillAssets() async {
         guard !isBackfillingAssets else {
             backfillAssetsAgain = true
@@ -1813,23 +1836,20 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         isBackfillingAssets = true
         defer { isBackfillingAssets = false }
-        repeat {
-            backfillAssetsAgain = false
-            guard mayFetchAssets, let context = mainContext,
-                  let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
-            let targets = records.filter { $0.status != .failed && missesAssets($0) }
-                .map { (itemId: $0.itemId, serverID: $0.serverID) }
-            for target in targets {
-                guard mayFetchAssets else { return }
-                await backfillAssets(itemId: target.itemId, serverID: target.serverID)
-            }
-        } while backfillAssetsAgain
-    }
-
-    private func missesAssets(_ record: DownloadedItem) -> Bool {
-        let key = record.recordID
-        guard DownloadArtworkCompletion.isComplete(recordID: key) else { return true }
-        return record.isComplete && !subtitlesVerified.contains(key) && !DownloadSubtitleCompletion.isComplete(recordID: key)
+        await withBackgroundTime("download-assets") {
+            repeat {
+                backfillAssetsAgain = false
+                guard mayFetchAssets, let context = mainContext,
+                      let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
+                let settled = DownloadSubtitleCompletion.completed().intersection(DownloadArtworkCompletion.completed())
+                let targets = records.filter { $0.status != .failed && !settled.contains($0.recordID) }
+                    .map { (itemId: $0.itemId, serverID: $0.serverID) }
+                for target in targets {
+                    guard mayFetchAssets else { return }
+                    await backfillAssets(itemId: target.itemId, serverID: target.serverID)
+                }
+            } while backfillAssetsAgain
+        }
     }
 
     /// Skips a download whose own fetch is under way (`fetchAssets`), and is
@@ -1842,14 +1862,12 @@ final class DownloadManager: NSObject, ObservableObject {
               let context = serverContext(for: record.serverID) else { return }
         let key = record.recordID
         let job = DownloadJob(record: record)
-        let isComplete = record.isComplete
         let claim = UUID()
         assetClaims[key] = claim
         let task = Task {
             await fetchArtwork(for: job, server: context.server, token: context.token)
-            if isComplete, !Task.isCancelled {
-                _ = await backfillSubtitles(itemId: job.itemId, serverID: job.serverID)
-            }
+            guard !Task.isCancelled else { return }
+            _ = await fetchMissingSubtitles(for: job, server: context.server, token: context.token)
         }
         pendingAssetTasks[key, default: []].append(task)
         await task.value
