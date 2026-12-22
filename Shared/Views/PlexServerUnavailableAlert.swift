@@ -3,7 +3,44 @@ import SwiftUI
 extension View {
     /// "<name> is no longer shared with you." with Remove / Not now.
     func plexServerUnavailableAlert() -> some View {
-        modifier(PlexServerUnavailableAlert())
+        modifier(PlexServerUnavailableAlert(reauthSheetIsUp: false))
+    }
+
+    /// The signed-in app's server prompts: `signIn` over the app for a saved
+    /// server whose session expired (picking it in the switcher raises
+    /// `reauthServer`), and "no longer shared" once that has gone away.
+    func reauthPrompts<SignIn: View>(@ViewBuilder signIn: @escaping (ServerConfig) -> SignIn) -> some View {
+        modifier(ReauthPrompts(signIn: signIn))
+    }
+}
+
+private struct ReauthPrompts<SignIn: View>: ViewModifier {
+    let signIn: (ServerConfig) -> SignIn
+
+    @EnvironmentObject private var sessionManager: SessionManager
+    /// The sign-in is on screen, from its content appearing until its
+    /// dismissal has finished. The alert waits for it: asked for while the
+    /// sheet was still animating away, UIKit refused the alert and it never
+    /// showed (#987). Held here, by the presenter, and not by the session:
+    /// one flag for every presenter was cleared by whichever sheet went
+    /// first, and stayed set when a sign-out took the presenter away.
+    @State private var sheetIsUp = false
+
+    func body(content: Content) -> some View {
+        presenting(content)
+            .modifier(PlexServerUnavailableAlert(reauthSheetIsUp: sheetIsUp))
+    }
+
+    private func presenting(_ content: Content) -> some View {
+        #if os(tvOS)
+        content.fullScreenCover(item: $sessionManager.reauthServer, onDismiss: { sheetIsUp = false }, content: signInSheet)
+        #else
+        content.sheet(item: $sessionManager.reauthServer, onDismiss: { sheetIsUp = false }, content: signInSheet)
+        #endif
+    }
+
+    private func signInSheet(for server: ServerConfig) -> some View {
+        signIn(server).onAppear { sheetIsUp = true }
     }
 }
 
@@ -13,6 +50,7 @@ struct PlexServerUnavailableAlert: ViewModifier {
         unavailable != nil && !reauthSheetIsUp
     }
 
+    let reauthSheetIsUp: Bool
     @EnvironmentObject private var sessionManager: SessionManager
 
     func body(content: Content) -> some View {
@@ -22,7 +60,7 @@ struct PlexServerUnavailableAlert: ViewModifier {
                 isPresented: Binding(
                     get: {
                         PlexServerUnavailableAlert.isShown(
-                            unavailable: sessionManager.plexServerUnavailable, reauthSheetIsUp: sessionManager.reauthSheetIsUp)
+                            unavailable: sessionManager.plexServerUnavailable, reauthSheetIsUp: reauthSheetIsUp)
                     },
                     set: { if !$0 { sessionManager.dismissPlexServerUnavailable() } }
                 )

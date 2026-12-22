@@ -351,16 +351,6 @@ final class SessionManager: ObservableObject {
     /// A Plex server plex.tv no longer lists for this account ("no longer
     /// shared with you"). The UI shows it and calls `dismissPlexServerUnavailable()`.
     @Published private(set) var plexServerUnavailable: ServerConfig?
-    /// A re-auth sheet / full-screen cover is on screen, from its content
-    /// appearing until its dismissal has finished (set by the presenters).
-    /// The "no longer shared" alert waits for it: asked for while the sheet
-    /// was still animating away, UIKit refused the alert and it never showed.
-    @Published var reauthSheetIsUp = false
-
-    /// A re-auth presentation's `onDismiss`: runs once it has fully gone.
-    func reauthSheetDismissed() {
-        reauthSheetIsUp = false
-    }
     /// Seam for tests; the default builds a `PlexClient` for the saved server.
     var plexClientFactory: (ServerConfig, String) -> PlexClient = SessionManager.makePlexClient
     /// Seam for tests. Nil (the app) builds a picker per server whose probe is
