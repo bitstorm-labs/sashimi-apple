@@ -416,10 +416,8 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Lists/MobileWatchlistView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
-        "Views/Detail/MobileDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Views/Detail/MobileDetailView.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Phone/PhoneDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Views/Phone/PhoneDetailView.swift:deleteItem": "capabilities.deleteItem",
+        "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
         "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
         "Downloads/Views/BulkDownloadMenu.swift:getEpisodes": "capabilities.downloads",
         "Downloads/Views/BulkDownloadMenu.swift:getPlaybackInfo": "capabilities.downloads",
@@ -427,16 +425,6 @@ final class MobileSeamAuditTests: XCTestCase {
         "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
         "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
     ]
-
-    /// A season mark with no client goes to the active server, which is the
-    /// wrong one for a Jellyfin page opened from Siri while Plex is active.
-    func testTitlePagesMarkSeasonsOnTheirOwnServer() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        for path in ["Views/Phone/PhoneDetailView.swift", "Views/Detail/MobileDetailView.swift"] {
-            let source = try String(contentsOf: root.appendingPathComponent("SashimiMobile/\(path)"), encoding: .utf8)
-            XCTAssertTrue(source.contains(".apply(seasonId: request.season.id, using: client)"), path)
-        }
-    }
 
     func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

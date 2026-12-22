@@ -223,6 +223,8 @@ targets:
       - path: SashimiMobileTests
         excludes:
           - "**/.DS_Store"
+      # The scriptable server client, shared with SashimiTests.
+      - path: SashimiTests/Plex/FakeMediaServerClient.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests
