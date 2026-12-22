@@ -135,52 +135,6 @@ final class HomeReturnTests: XCTestCase {
 
     // MARK: - The real Home
 
-    private final class Rail: ObservableObject {
-        @Published var showsHome = true
-        /// Bumped to do what a Right press in the rail does.
-        @Published var rightPresses = 0
-        @Published var railFocusRequests = 0
-        var railHasFocus = false
-        var sectionHasFocus = false
-    }
-
-    /// MainTabView's layout: the sections and a rail in one focus scope.
-    private struct Harness: View {
-        @ObservedObject var rail: Rail
-        let homeReturn: HomeReturn
-        let viewModel: HomeViewModel
-        var requests: SeerrRequestsModel?
-        @Namespace private var scope
-        @Environment(\.resetFocus) private var resetFocus
-        @FocusState private var railFocused: Bool
-        @FocusState private var sectionFocused: Bool
-
-        var body: some View {
-            ZStack(alignment: .topLeading) {
-                RailSections(showsHome: rail.showsHome, railHasFocus: false, homeReturn: homeReturn,
-                             focusScope: scope, height: 1080, railWidth: 120) {
-                    HomeView(focusNamespace: scope, isShown: rail.showsHome, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
-                } section: {
-                    // A library: a scrolling page with no default focus of its own.
-                    ScrollView {
-                        LazyVStack {
-                            ForEach(0..<20, id: \.self) { Button("Title \($0)") {}.focused($sectionFocused) }
-                        }
-                    }
-                }
-                Button("Rail") {}
-                    .frame(width: 120)
-                    .focused($railFocused)
-                    .focusSection()
-            }
-            .focusScope(scope)
-            .onChange(of: rail.railFocusRequests) { railFocused = true }
-            .onChange(of: rail.rightPresses) { resetFocus(in: scope) }
-            .onChange(of: railFocused) { _, focused in rail.railHasFocus = focused }
-            .onChange(of: sectionFocused) { _, focused in rail.sectionHasFocus = focused }
-        }
-    }
-
     /// Continue Watching with six episodes; library rows give Home its height.
     private func makeHome() async throws -> HomeViewModel {
         let fake = FakeMediaServerClient(kind: .jellyfin, serverURL: URL(string: "https://home.example"), userId: "user-home")
@@ -198,12 +152,12 @@ final class HomeReturnTests: XCTestCase {
         return HomeViewModel(client: fake)
     }
 
-    private func showHome(rail: Rail, homeReturn: HomeReturn, viewModel: HomeViewModel) throws -> UIWindow {
+    private func showHome(rail: HomeHarnessRail, homeReturn: HomeReturn, viewModel: HomeViewModel) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         window.rootViewController = UIHostingController(
-            rootView: Harness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
+            rootView: HomeHarness(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
                 .environmentObject(SessionManager(restoreOnLaunch: false))
         )
         window.makeKeyAndVisible()
@@ -217,7 +171,7 @@ final class HomeReturnTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "homeScreenRowOrder")
         settings.rowConfigs = []
         let viewModel = try await makeHome()
-        let rail = Rail()
+        let rail = HomeHarnessRail()
         let homeReturn = HomeReturn()
         let window = try showHome(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
         defer {
@@ -261,7 +215,7 @@ final class HomeReturnTests: XCTestCase {
         let savedRows = UserDefaults.standard.data(forKey: "homeScreenRowOrder")
         let savedConfigs = settings.rowConfigs
         let viewModel = try await makeHome()
-        let rail = Rail()
+        let rail = HomeHarnessRail()
         let homeReturn = HomeReturn()
         let window = try showHome(rail: rail, homeReturn: homeReturn, viewModel: viewModel)
         defer {
@@ -274,6 +228,8 @@ final class HomeReturnTests: XCTestCase {
             window.updateFocusIfNeeded()
             return homeReturn.focusedCard != nil
         }
+        rail.showsRail = true
+        try await Task.sleep(for: .milliseconds(200))
         rail.railFocusRequests += 1
         try await wait("the rail has focus") {
             window.updateFocusIfNeeded()
@@ -310,10 +266,10 @@ final class HomeReturnTests: XCTestCase {
         let settings = HomeScreenSettings.shared
         let savedConfigs = settings.rowConfigs
         let viewModel = try await makeHome()
-        let rail = Rail()
+        let rail = HomeHarnessRail()
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080))
         window.rootViewController = UIHostingController(
-            rootView: Harness(rail: rail, homeReturn: HomeReturn(), viewModel: viewModel, requests: SeerrRequestsModel(session: session))
+            rootView: HomeHarness(rail: rail, homeReturn: HomeReturn(), viewModel: viewModel, requests: SeerrRequestsModel(session: session))
                 .environmentObject(SessionManager(restoreOnLaunch: false))
         )
         window.makeKeyAndVisible()
@@ -368,5 +324,58 @@ final class HomeReturnTests: XCTestCase {
             if let match = verticalScrollView(in: child) { return match }
         }
         return nil
+    }
+}
+
+// MARK: - The real Home beside a rail
+
+private final class HomeHarnessRail: ObservableObject {
+    @Published var showsHome = true
+    /// Off until Home has focus: the rail would take it while Home loads
+    /// (MainTabView hands it back once the hero is ready).
+    @Published var showsRail = false
+    /// Bumped to do what a Right press in the rail does.
+    @Published var rightPresses = 0
+    @Published var railFocusRequests = 0
+    var railHasFocus = false
+    var sectionHasFocus = false
+}
+
+/// MainTabView's layout: the sections and a rail in one focus scope.
+private struct HomeHarness: View {
+    @ObservedObject var rail: HomeHarnessRail
+    let homeReturn: HomeReturn
+    let viewModel: HomeViewModel
+    var requests: SeerrRequestsModel?
+    @Namespace private var scope
+    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var railFocused: Bool
+    @FocusState private var sectionFocused: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RailSections(showsHome: rail.showsHome, railHasFocus: false, homeReturn: homeReturn,
+                         focusScope: scope, height: 1080, railWidth: 120) {
+                HomeView(focusNamespace: scope, isShown: rail.showsHome, homeReturn: homeReturn, seerrRequests: requests, viewModel: viewModel)
+            } section: {
+                // A library: a scrolling page with no default focus of its own.
+                ScrollView {
+                    LazyVStack {
+                        ForEach(0..<20, id: \.self) { Button("Title \($0)") {}.focused($sectionFocused) }
+                    }
+                }
+            }
+            if rail.showsRail {
+                Button("Rail") {}
+                    .frame(width: 120)
+                    .focused($railFocused)
+                    .focusSection()
+            }
+        }
+        .focusScope(scope)
+        .onChange(of: rail.railFocusRequests) { railFocused = true }
+        .onChange(of: rail.rightPresses) { resetFocus(in: scope) }
+        .onChange(of: railFocused) { _, focused in rail.railHasFocus = focused }
+        .onChange(of: sectionFocused) { _, focused in rail.sectionHasFocus = focused }
     }
 }
