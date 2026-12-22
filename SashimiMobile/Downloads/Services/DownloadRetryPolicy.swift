@@ -166,11 +166,16 @@ final class DownloadRetryStore {
     /// fails goes straight back to "used up" instead of starting the back-off
     /// over. Retries still scheduled are not touched, and a permanent failure
     /// (deleted, not permitted, no space) has no entry to re-arm.
-    func rearmExhausted(now: Date = Date()) {
+    /// `canRetry`: false for a server that is signed out. Its entries stay as
+    /// they are for the first return after signing in.
+    func rearmExhausted(now: Date = Date(), canRetry: (DownloadRetryEntry) -> Bool = { _ in true }) {
         var changed = false
+        let tooSoon = 0..<DownloadRetryPolicy.foregroundRetryInterval
         for (key, entry) in entries where entry.nextRetryAt == nil {
-            if let last = entry.lastFailedAt,
-               now.timeIntervalSince(last) < DownloadRetryPolicy.foregroundRetryInterval { continue }
+            // A failure dated in the future (the clock was set back) is not
+            // recent: waiting for the clock to catch up could take years.
+            if let last = entry.lastFailedAt, tooSoon.contains(now.timeIntervalSince(last)) { continue }
+            guard canRetry(entry) else { continue }
             entries[key]?.nextRetryAt = now
             changed = true
         }

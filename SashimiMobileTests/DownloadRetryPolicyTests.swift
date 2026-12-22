@@ -121,6 +121,23 @@ final class DownloadRetryPolicyTests: XCTestCase {
         XCTAssertNil(store.entry(itemId: "ep1", serverID: "s1")?.nextRetryAt)
     }
 
+    /// The clock was a year ahead when it failed, and has been set right.
+    func testAFailureDatedInTheFutureDoesNotBlockTheRetry() {
+        let store = DownloadRetryStore(defaults: defaults)
+        exhausted(store)
+        let earlier = now.addingTimeInterval(-365 * 86_400)
+        store.rearmExhausted(now: earlier)
+        XCTAssertEqual(store.due(at: earlier).map(\.itemId), ["ep1"])
+    }
+
+    func testASignedOutServersEntryIsLeftForLater() {
+        let store = DownloadRetryStore(defaults: defaults)
+        exhausted(store)
+        let before = store.entries
+        store.rearmExhausted(now: now.addingTimeInterval(86_400), canRetry: { _ in false })
+        XCTAssertEqual(store.entries, before)
+    }
+
     func testTheForegroundDoesNotCutABackOffShort() {
         let store = DownloadRetryStore(defaults: defaults)
         let entry = store.recordFailure(itemId: "ep1", serverID: "s1", kind: .transient, now: now)
