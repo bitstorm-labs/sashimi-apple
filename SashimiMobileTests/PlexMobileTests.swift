@@ -399,7 +399,9 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         let server = try XCTUnwrap(session.servers.first)
         let app = try appRoot()
         session.reauthServer = server
-        try await wait("the sign-in sheet") { Self.isAtRest(app) && app.presentedViewController != nil }
+        try await wait("the sign-in sheet") {
+            Self.isAtRest(app) && app.presentedViewController != nil && !(app.presentedViewController is UIAlertController)
+        }
 
         session.logout(reason: .sessionExpired)
         await session.pendingTeardown?.value
@@ -413,8 +415,13 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     private func wait(
         _ what: String, file: StaticString = #filePath, line: UInt = #line, for condition: () -> Bool
     ) async throws {
-        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertTrue(condition(), "never came: \(what)", file: file, line: line)
+        let came = try await comes(condition)
+        XCTAssertTrue(came, "never came: \(what)", file: file, line: line)
+    }
+
+    private func comes(within seconds: Int = 10, _ condition: () -> Bool) async throws -> Bool {
+        for _ in 0..<(seconds * 50) where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        return condition()
     }
 
     /// Nothing over `root` is arriving or leaving.
@@ -441,15 +448,21 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         return window
     }
 
-    /// Takes the prompts back and waits until they have left every window.
-    /// The app's window asks too, and a question taken back while it is still
-    /// arriving stays on screen, in the way of the next test.
-    private func endPrompts(in window: UIWindow? = nil) async throws {
-        let app = try appRoot()
-        try await wait("the app's own question") { Self.isAtRest(app) && app.presentedViewController != nil }
-        session.dismissPlexServerUnavailable()
-        let roots = [app, window?.rootViewController].compactMap { $0 }
-        try await wait("the prompts to go") { roots.allSatisfy { $0.presentedViewController == nil } }
+    /// Takes the prompts back and returns once they have left every window
+    /// (the app's own asks too), so none is in the way of the next test.
+    /// SwiftUI leaves a question on screen when it is taken back while still
+    /// arriving: then it is asked again, and taken back at rest.
+    private func endPrompts(in window: UIWindow? = nil, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let roots = [try appRoot(), window?.rootViewController].compactMap { $0 }
+        var gone = false
+        for _ in 0..<5 where !gone {
+            session.reportPlexServerNoLongerShared(server)
+            _ = try await comes(within: 3) { roots.allSatisfy { Self.isAtRest($0) && $0.presentedViewController != nil } }
+            session.dismissPlexServerUnavailable()
+            gone = try await comes(within: 3) { roots.allSatisfy { $0.presentedViewController == nil } }
+        }
+        XCTAssertTrue(gone, "a prompt is still on screen", file: file, line: line)
         window?.isHidden = true
     }
 
