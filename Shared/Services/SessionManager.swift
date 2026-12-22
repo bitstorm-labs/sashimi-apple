@@ -895,7 +895,8 @@ final class SessionManager: ObservableObject {
         // the outermost scope re-mirrors the restored server, and a Plex server
         // never mirrors (the keys only describe a Jellyfin server).
         await clientConfigurationMutex.lock()
-        await configureClient(for: server, token: token, mirrorDefaults: true)
+        // Read again: a sign-in may have replaced it while this waited.
+        await configureClient(for: server, token: self.token(for: server) ?? token, mirrorDefaults: true)
         await clientConfigurationMutex.unlock()
         // Measure the connection in the background so the first play uses a
         // bandwidth-appropriate Auto bitrate (no stall on remote links). Runs
@@ -1009,13 +1010,13 @@ final class SessionManager: ObservableObject {
         return try await attempt.value
     }
 
-    /// Puts the live session on its server's newly saved token, and changes
-    /// nothing else. Not `activate`: the user may have signed out or be
-    /// switching servers by now, and an open scope may have the client on
-    /// another server (when it ends, it reads the saved token).
+    /// Puts the shared client on a server's newly saved token if it is on that
+    /// server, active or only scoped to, and changes nothing else. Not
+    /// `activate`: the user may have signed out or switched servers by now.
+    /// Whoever points the client at it next reads the saved token.
     private func refreshLiveToken(of server: ServerConfig) async {
         await clientConfigurationMutex.lock()
-        if isAuthenticated, activeServerId == server.id, configuredServerID == server.id, let token = token(for: server) {
+        if isAuthenticated, configuredServerID == server.id, let token = token(for: server) {
             await configureClient(for: server, token: token, mirrorDefaults: false)
         }
         await clientConfigurationMutex.unlock()
@@ -1124,7 +1125,8 @@ final class SessionManager: ObservableObject {
         let scope = clientScopeStack.begin(
             previousServerID: configuredServerID ?? activeServerId
         )
-        await configureClient(for: server, token: token, mirrorDefaults: false)
+        // Read again: a sign-in may have replaced it while this waited.
+        await configureClient(for: server, token: self.token(for: server) ?? token, mirrorDefaults: false)
         await clientConfigurationMutex.unlock()
         return scope
     }

@@ -189,6 +189,48 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "new")
     }
 
+    /// A title page open on the server that isn't active: its client gets the
+    /// new token too.
+    func testANewTokenReachesAPageScopedToThatServer() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        await manager.switchServer(to: away.id)
+        let opened = await manager.beginServerScope(for: server.id)
+        let scope = try XCTUnwrap(opened)
+        try await backOut { try await manager.login(serverURL: self.home, username: "me", password: "pw") }
+        try await assertClient(on: server, token: "new")
+        await manager.endServerScope(scope)
+        try await assertLive(manager, away, token: "away")
+    }
+
+    /// The token is replaced after a switch has read it, before the client is
+    /// configured: `activate` empties the Watchlist in between.
+    func testASwitchUsesATokenReplacedMeanwhile() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        await manager.switchServer(to: away.id)
+        WatchlistStore.shared.notice = "a notice"
+        var replaced = false
+        let observation = WatchlistStore.shared.$notice.dropFirst().sink { _ in
+            if !replaced { replaced = KeychainHelper.save("new", forKey: "accessToken.\(server.id)") }
+        }
+        defer { observation.cancel() }
+        await manager.switchServer(to: server.id)
+        XCTAssertTrue(replaced)
+        try await assertLive(manager, server, token: "new")
+    }
+
+    /// The same for a page opening on another server.
+    func testAScopeUsesATokenReplacedMeanwhile() async throws {
+        let (manager, away, _) = try await signedInTwice()
+        let opening = Task { await manager.beginServerScope(for: away.id) }
+        // It has read the token and waits for its turn at the client.
+        await Task.yield()
+        XCTAssertTrue(KeychainHelper.save("newer", forKey: "accessToken.\(away.id)"))
+        let opened = await opening.value
+        let scope = try XCTUnwrap(opened)
+        try await assertClient(on: away, token: "newer")
+        await manager.endServerScope(scope)
+    }
+
     // MARK: - Edit Server
 
     /// Entering the password again, at the same address or another one of the
@@ -397,6 +439,11 @@ final class SignInTokenReplacementTests: XCTestCase {
         XCTAssertTrue(manager.isAuthenticated, line: line)
         XCTAssertEqual(manager.activeServerId, server.id, line: line)
         XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(server.id)"), token, "the saved token", line: line)
+        try await assertClient(on: server, token: token, line: line)
+    }
+
+    /// The shared client asks `server`, with `token`.
+    private func assertClient(on server: ServerConfig, token: String, line: UInt = #line) async throws {
         let url = await JellyfinClient.shared.currentServerURL
         XCTAssertEqual(url, server.url, line: line)
         _ = try? await JellyfinClient.shared.getUser(userId: "live")
