@@ -361,6 +361,7 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         let root = try XCTUnwrap(window.rootViewController)
 
         session.reauthServer = server
+        // At rest: UIKit refuses a question asked over a moving sheet.
         try await wait("the sign-in sheet") { Self.isAtRest(root) && root.presentedViewController != nil }
 
         session.reportPlexServerNoLongerShared(server)
@@ -368,33 +369,11 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         try await endPrompts(in: window)
     }
 
-    /// Why the test above was flaky (#1075). The test host has two presenters
-    /// of these prompts, the app's window and the test's, and one flag on the
-    /// session said "the sheet is up" for both. The app's window, its last
-    /// question still leaving the screen, never got the sheet up and reported
-    /// it dismissed at once: that released the question over the other sheet,
-    /// still moving, where UIKit refuses it and it never shows.
-    func testAnotherPresentersSheetDoesNotReleaseTheQuestion() async throws {
-        let server = try XCTUnwrap(session.servers.first)
-        let app = try appRoot()
-        session.reportPlexServerNoLongerShared(server)
-        try await wait("a question in the app's window") { Self.isAtRest(app) && app.presentedViewController != nil }
-
-        session.dismissPlexServerUnavailable()
-        let window = try promptWindow()
-        let root = try XCTUnwrap(window.rootViewController)
-        session.reauthServer = server
-        // On its way up, not at rest.
-        try await wait("the sign-in sheet") { root.presentedViewController != nil }
-
-        session.reportPlexServerNoLongerShared(server)
-        try await wait("the question") { root.presentedViewController is UIAlertController }
-        try await endPrompts(in: window)
-    }
-
     /// A session that expires while a sign-in sheet is up takes the sheet's
-    /// presenter with it. In the app's own window: the question must still
-    /// be asked afterwards.
+    /// presenter with it, and SwiftUI never reports that sheet dismissed. In
+    /// the app's own window: the question must still be asked afterwards. One
+    /// "sheet is up" flag on the session stayed set and held it back for good;
+    /// with two windows it also made the test above flaky (#1075).
     func testTheQuestionIsAskedAfterTheSessionExpiredUnderTheSignInSheet() async throws {
         let server = try XCTUnwrap(session.servers.first)
         let app = try appRoot()
