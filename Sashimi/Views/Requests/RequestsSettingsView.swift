@@ -108,6 +108,7 @@ struct RequestsSettingsView: View {
                     Label(failure, systemImage: "exclamationmark.triangle.fill")
                         .font(Typography.caption)
                         .foregroundStyle(SashimiTheme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 24)
                 }
                 SettingsOptionRow(icon: "rectangle.portrait.and.arrow.right", title: String(localized: "Sign Out"), subtitle: String(localized: "Stop requesting from this Apple TV")) {
@@ -145,6 +146,7 @@ struct RequestsSettingsView: View {
                 Label(message, systemImage: "exclamationmark.circle")
                     .font(Typography.caption)
                     .foregroundStyle(SashimiTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

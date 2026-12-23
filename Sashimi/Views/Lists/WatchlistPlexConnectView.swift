@@ -79,6 +79,7 @@ struct WatchlistPlexConnectView: View {
                     Label(message, systemImage: "exclamationmark.triangle.fill")
                         .font(Typography.body)
                         .foregroundStyle(SashimiTheme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 30) {
                     ActionButton(title: WatchlistText.switchButton, icon: "arrow.left.arrow.right", isPrimary: true) {
@@ -93,6 +94,7 @@ struct WatchlistPlexConnectView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(Typography.body)
                     .foregroundStyle(SashimiTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 30) {
                     ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", isPrimary: true) {
                         model.startCodeFlow()

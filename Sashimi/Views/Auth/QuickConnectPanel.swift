@@ -62,6 +62,7 @@ struct QuickConnectPanel: View {
                 .font(.headline)
                 .foregroundStyle(color)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             Button(action) {
                 viewModel.requestNewCode()
             }
