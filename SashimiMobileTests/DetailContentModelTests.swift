@@ -368,6 +368,23 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertNil(model.heroURL(maxWidth: 1000, isYouTube: false))
     }
 
+    /// Only the full item tells: lists leave the logo out of what they ask for.
+    func testAnItemKnownToHaveNoLogoIsNotAskedForOne() async throws {
+        let plain = #"{"Id":"m","Name":"Movie","Type":"Movie","ImageTags":{"Primary":"p"}}"#
+        let withLogo = try item(#"{"Id":"m","Name":"Movie","Type":"Movie","ImageTags":{"Logo":"l"}}"#)
+        let model = try model(plain)
+        XCTAssertNotNil(model.logoURL(for: "m"), "a list's item doesn't say")
+
+        await fake.configure { $0.items = ["m": withLogo] }
+        await model.load()
+        XCTAssertNotNil(model.logoURL(for: "m"))
+
+        let served = try item(plain)
+        await fake.configure { $0.items = ["m": served] }
+        await model.load()
+        XCTAssertNil(model.logoURL(for: "m"))
+    }
+
     func testTheIPhoneAsksForAChannelBannerWiderThanItsFrame() {
         XCTAssertEqual(DetailContentModel.phoneHeroWidth(points: 0, isBanner: true), 1920)
         XCTAssertEqual(DetailContentModel.phoneHeroWidth(points: 400, isBanner: false), ImageSizing.backdropPixelWidth(points: 400))

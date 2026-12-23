@@ -38,7 +38,7 @@ extension MediaDetailView {
                     itemId: seriesId, imageType: "Logo", maxWidth: 1400, serverID: serverID, tagSource: item
                 ) {
                     DetailLogo(
-                        url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
+                        id: seriesId, url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
                         title: item.seriesName ?? "", font: .system(size: 36, weight: .bold), color: SashimiTheme.textSecondary
                     )
                 } else if let seriesName = item.seriesName {

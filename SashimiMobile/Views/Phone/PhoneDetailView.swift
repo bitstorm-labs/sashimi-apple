@@ -361,7 +361,7 @@ struct PhoneDetailView: View {
         if model.isEpisode {
             if !isYouTubeChannelEpisode, let seriesId = item.seriesId, let logoURL = model.logoURL(for: seriesId) {
                 DetailLogo(
-                    url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 56),
+                    id: seriesId, url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 56),
                     title: item.seriesName ?? "", font: MobileTypography.caption, color: MobileColors.textSecondary
                 )
             } else if isYouTubeChannelEpisode, let seriesId = item.seriesId, let seriesName = item.seriesName {
@@ -393,7 +393,7 @@ struct PhoneDetailView: View {
             episodeTitleText
         } else if model.isSeries, !isYouTubeSeriesStyle, let logoURL = model.logoURL(for: item.id) {
             DetailLogo(
-                url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 70),
+                id: item.id, url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 70),
                 title: item.name, font: MobileTypography.scaled(22, weight: .bold), color: MobileColors.textPrimary
             )
         } else {

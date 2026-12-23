@@ -7,6 +7,8 @@ import SwiftUI
 /// The logo's space is held from the start, and a logo that comes after the
 /// name takes its place there, so nothing below it moves.
 struct DetailLogo: View {
+    /// The title the logo is of.
+    let id: String
     let url: URL
     let serverID: String?
     /// The space to hold; an infinite width takes what the page offers.

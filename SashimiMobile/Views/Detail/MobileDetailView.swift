@@ -321,7 +321,7 @@ struct MobileDetailView: View {
                 }
             } else if let logoURL = model.logoURL(for: item.id) {
                 DetailLogo(
-                    url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100),
+                    id: item.id, url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100),
                     title: item.name, font: MobileTypography.scaled(28, weight: .bold), color: MobileColors.textPrimary
                 )
             } else {
@@ -381,7 +381,7 @@ struct MobileDetailView: View {
                 }
             } else if let seriesId = item.seriesId, let logoURL = model.logoURL(for: seriesId) {
                 DetailLogo(
-                    url: logoURL, serverID: serverID, maxSize: CGSize(width: 250, height: 70),
+                    id: seriesId, url: logoURL, serverID: serverID, maxSize: CGSize(width: 250, height: 70),
                     title: item.seriesName ?? "", font: MobileTypography.scaled(20, weight: .semibold), color: MobileColors.textSecondary
                 )
             } else if let seriesName = item.seriesName {
@@ -451,7 +451,7 @@ struct MobileDetailView: View {
             // Movie logo or title
             if let logoURL = model.logoURL(for: item.id) {
                 DetailLogo(
-                    url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100),
+                    id: item.id, url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100),
                     title: item.name, font: MobileTypography.scaled(28, weight: .bold), color: MobileColors.textPrimary
                 )
             } else {

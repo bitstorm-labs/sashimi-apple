@@ -7,17 +7,312 @@ import XCTest
 @testable import SashimiMobile
 #endif
 
-/// A logo that is slow, or never comes: the image session waits up to two
-/// minutes for a server it can't reach. Runs in both apps.
+/// A logo that is slow, missing, or never comes: the image session waits up to
+/// two minutes for a server it can't reach. Runs in both apps.
 @MainActor
 final class DetailLogoWaitTests: XCTestCase {
-    private var savedPipeline: ImagePipeline?
-    private var window: UIWindow?
-    private var height: CGFloat = 0
-    private let loader = HeldLoader()
+    private var stage: LogoStage!
+    private var loader: HeldLoader { stage.loader }
+
+    override func setUp() async throws { stage = LogoStage() }
+    override func tearDown() async throws { stage.close() }
+
+    // MARK: - Slow
+
+    func testTheTitleShowsWhileTheLogoKeepsThePageWaiting() async throws {
+        try show()
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+    }
+
+    func testALateLogoReplacesTheTitleWithoutMovingThePage() async throws {
+        try show()
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+
+        loader.finish(with: try XCTUnwrap(LogoStage.logoData))
+        try await waitUntil("the logo shows") { self.stage.showsLogo }
+
+        XCTAssertFalse(stage.showsTitle)
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
+    /// The common case: no title flashes up before a logo that is on time, and
+    /// the wait ends with it (a long title behind it would stretch the page).
+    func testALogoOnTimeEndsTheWait() async throws {
+        try show(title: String(repeating: "A Very Long Title ", count: 8))
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        XCTAssertFalse(stage.showsTitle)
+
+        loader.finish(with: try XCTUnwrap(LogoStage.logoData))
+        try await waitUntil("the logo shows") { self.stage.showsLogo }
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertFalse(stage.showsTitle)
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
+    /// The full item brings the logo's tag, and with it another address for
+    /// the same logo: neither the wait nor the title starts over.
+    func testANewAddressForTheSameLogoKeepsTheWaitGoing() async throws {
+        try show()
+        // Always less than the wait apart.
+        for tag in 0..<10 where !stage.showsTitle {
+            logo.url = try address(tag: "t\(tag)")
+            try await Task.sleep(for: .seconds(1))
+        }
+        XCTAssertTrue(stage.showsTitle, "10 seconds, and every new address started the wait over")
+    }
+
+    func testANewAddressForTheSameLogoKeepsTheTitle() async throws {
+        try show()
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+
+        logo.url = try address(tag: "new")
+        try await waitUntil("the new address is asked") { self.loader.asked.contains { $0.hasSuffix("tag=new") } }
+        for _ in 0..<5 {
+            XCTAssertTrue(stage.showsTitle)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+
+        loader.finish(with: try XCTUnwrap(LogoStage.logoData))
+        try await waitUntil("the logo shows") { self.stage.showsLogo }
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
+    /// A page covered before the wait is over waits again when it is back.
+    func testAWaitCutShortStartsAgainWithThePage() async throws {
+        try show()
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        let page = try XCTUnwrap(stage.window?.rootViewController)
+        stage.window?.rootViewController = UIViewController()
+        try await Task.sleep(for: .seconds(4))
+
+        stage.window?.rootViewController = page
+        XCTAssertFalse(stage.showsTitle)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+    }
+
+    // MARK: - Missing
+
+    func testALogoTheServerDoesNotHaveMovesNothing() async throws {
+        try show()
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        loader.fail(status: 404)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
+    /// Back from a season's page.
+    func testComingBackToAMissingLogoShowsTheTitleAtOnce() async throws {
+        try show()
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        loader.fail(status: 404)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+
+        let page = try XCTUnwrap(stage.window?.rootViewController)
+        stage.window?.rootViewController = UIViewController()
+        try await Task.sleep(for: .milliseconds(500))
+        stage.window?.rootViewController = page
+        try await Task.sleep(for: .milliseconds(500))
+
+        XCTAssertTrue(stage.showsTitle)
+        XCTAssertEqual(loader.asked.count, 1, "asked once a session")
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
+    /// The same title opened again: no request, and no space held for nothing.
+    func testAMissingLogoIsRememberedForTheNextPage() async throws {
+        try show()
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        loader.fail(status: 404)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+
+        heights.values = []
+        try show()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(stage.showsTitle)
+        XCTAssertEqual(loader.asked.count, 1)
+        XCTAssertLessThan(try XCTUnwrap(heights.values.last), 100)
+    }
+
+    /// A server that was away may have the logo after all.
+    func testAFailedConnectionIsNotRemembered() async throws {
+        try show()
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        loader.fail(status: 503)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+
+        try show()
+        try await waitUntil("the logo is asked for again") { self.loader.asked.count == 2 }
+    }
+
+    // MARK: - Helpers
+
+    private final class Logo: ObservableObject {
+        @Published var url: URL
+        init(url: URL) { self.url = url }
+    }
+
+    /// Every height the logo has had.
+    private final class Heights {
+        var values: [CGFloat] = []
+    }
+
+    private struct Page: View {
+        @ObservedObject var logo: Logo
+        let title: String
+        let heights: Heights
+
+        var body: some View {
+            ScrollView {
+                DetailLogo(
+                    id: "movie", url: logo.url, serverID: nil, maxSize: CGSize(width: 300, height: 100),
+                    title: title, font: .system(size: 40, weight: .bold), color: Color(red: 1, green: 0, blue: 0)
+                )
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [heights] in heights.values.append($0) }
+            }
+            .background(Color.black)
+        }
+    }
+
+    private let heights = Heights()
+    private let logo = Logo(url: URL(fileURLWithPath: "/"))
+    private let path = UUID().uuidString
+
+    private func address(tag: String? = nil) throws -> URL {
+        try XCTUnwrap(URL(string: "https://example.invalid/\(path)" + (tag.map { "?tag=\($0)" } ?? "")))
+    }
+
+    private func show(title: String = "Movie") throws {
+        logo.url = try address()
+        try stage.show(Page(logo: logo, title: title, heights: heights), size: CGSize(width: 600, height: 700))
+    }
+}
+
+/// The logo on the real pages: iPhone's, iPad's and tvOS's.
+@MainActor
+final class DetailLogoPageTests: XCTestCase {
+    private var stage: LogoStage!
+    private let path = UUID().uuidString
+    private var savedServer: String?
 
     override func setUp() async throws {
-        savedPipeline = ImagePipeline.shared
+        stage = LogoStage()
+        savedServer = UserDefaults.standard.string(forKey: "serverURL")
+        UserDefaults.standard.set("http://logo.stub", forKey: "serverURL")
+        PageStubServer.reset()
+        JellyfinClient.testURLProtocolClasses = [PageStubServer.self]
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        await JellyfinClient.shared.configure(
+            serverURL: try XCTUnwrap(URL(string: "http://logo.stub")), accessToken: "t", userId: "u1"
+        )
+    }
+
+    override func tearDown() async throws {
+        stage.close()
+        PageStubServer.release()
+        JellyfinClient.testURLProtocolClasses = []
+        await JellyfinClient.shared.clearCredentials()
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        UserDefaults.standard.set(savedServer, forKey: "serverURL")
+    }
+
+    #if os(tvOS)
+    func testTheFullItemsLogoTagKeepsTheTitleOnTVOS() async throws {
+        try await assertTheFullItemKeepsTheTitle(asksWithTag: true)
+    }
+
+    func testAnItemWithoutALogoStopsTheWaitOnTVOS() async throws {
+        try await assertAnItemWithoutALogoStopsTheWait()
+    }
+
+    private func page(_ item: BaseItemDto) -> some View { MediaDetailView(item: item) }
+    private let size = CGSize(width: 1920, height: 1080)
+    #else
+    func testTheFullItemKeepsTheTitleOnIPhone() async throws {
+        idiom = .phone
+        try await assertTheFullItemKeepsTheTitle(asksWithTag: false)
+    }
+
+    func testAnItemWithoutALogoStopsTheWaitOnIPhone() async throws {
+        idiom = .phone
+        try await assertAnItemWithoutALogoStopsTheWait()
+    }
+
+    func testAnItemWithoutALogoStopsTheWaitOnIPad() async throws {
+        idiom = .pad
+        try await assertAnItemWithoutALogoStopsTheWait()
+    }
+
+    private var idiom = UIUserInterfaceIdiom.phone
+    private func page(_ item: BaseItemDto) -> some View {
+        NavigationStack { AdaptiveDetailView(item: item, deviceIdiom: idiom) }
+    }
+    private var size: CGSize { idiom == .phone ? CGSize(width: 400, height: 850) : CGSize(width: 1000, height: 1200) }
+    #endif
+
+    /// An episode as a Home row has it, without word of its show's logo: rows
+    /// don't ask for it. The show's name is red squares, to be found on screen
+    /// whatever colour the page gives its text.
+    private func json(_ more: String) -> String {
+        #"{"Id":"\#(path)","Name":"Two","Type":"Episode","SeriesId":"show-\#(path)","SeriesName":"🟥🟥🟥🟥","#
+            + #""ParentBackdropItemId":"show-\#(path)","ParentBackdropImageTags":["b"]\#(more)}"#
+    }
+
+    private func open() throws {
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(json("").utf8))
+        try stage.show(page(item), size: size)
+    }
+
+    private func assertTheFullItemKeepsTheTitle(asksWithTag: Bool, line: UInt = #line) async throws {
+        PageStubServer.hold(json(#","ImageTags":{},"ParentLogoItemId":"show-\#(path)","ParentLogoImageTag":"logotag""#), for: path)
+        try open()
+        try await waitUntil("the logo is asked for") { self.stage.loader.isAsked }
+        XCTAssertFalse(stage.showsTitle, line: line)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+
+        PageStubServer.release()
+        if asksWithTag {
+            try await waitUntil("the tagged logo is asked for") {
+                self.stage.loader.asked.contains { $0.contains("tag=logotag") }
+            }
+        }
+        for _ in 0..<10 {
+            XCTAssertTrue(stage.showsTitle, line: line)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    private func assertAnItemWithoutALogoStopsTheWait(line: UInt = #line) async throws {
+        PageStubServer.hold(json(#","ImageTags":{}"#), for: path)
+        try open()
+        try await waitUntil("the logo is asked for") { self.stage.loader.isAsked }
+
+        PageStubServer.release()
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+        try await waitUntil("the request is dropped") { self.stage.loader.isCancelled }
+    }
+}
+
+// MARK: - Support
+
+@MainActor
+private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+    for _ in 0..<100 {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(100))
+    }
+    XCTFail("10 seconds passed before \(what)")
+}
+
+/// A window whose logos come from `loader`, read back by colour: the title is
+/// red, the logo blue.
+@MainActor
+private final class LogoStage {
+    let loader = HeldLoader()
+    private(set) var window: UIWindow?
+    private let savedPipeline = ImagePipeline.shared
+
+    init() {
         let loader = loader
         ImagePipeline.shared = ImagePipeline {
             $0.dataLoader = loader
@@ -25,44 +320,14 @@ final class DetailLogoWaitTests: XCTestCase {
         }
     }
 
-    override func tearDown() async throws {
+    func close() {
         window?.isHidden = true
+        window?.rootViewController = nil
         window = nil
-        if let savedPipeline { ImagePipeline.shared = savedPipeline }
+        ImagePipeline.shared = savedPipeline
     }
 
-    func testTheTitleShowsWhileTheLogoKeepsThePageWaiting() async throws {
-        try show()
-        try await waitUntil("the title shows") { self.colors().title }
-    }
-
-    func testALateLogoReplacesTheTitleWithoutMovingThePage() async throws {
-        try show()
-        try await waitUntil("the title shows") { self.colors().title }
-        let before = height
-
-        loader.finish(with: try XCTUnwrap(Self.logoData))
-        try await waitUntil("the logo shows") { self.colors().logo }
-
-        XCTAssertFalse(colors().title)
-        XCTAssertEqual(height, before, accuracy: 0.5)
-    }
-
-    /// The common case: no title flashes up before a logo that is on time.
-    func testALogoOnTimeShowsNoTitle() async throws {
-        try show()
-        try await waitUntil("the logo is asked for") { self.loader.isAsked }
-        XCTAssertFalse(colors().title)
-
-        loader.finish(with: try XCTUnwrap(Self.logoData))
-        try await waitUntil("the logo shows") { self.colors().logo }
-        XCTAssertFalse(colors().title)
-    }
-
-    // MARK: - Helpers
-
-    /// A solid blue logo; the title is red, the page black.
-    private static let logoData: Data? = {
+    static let logoData: Data? = {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: 200, height: 100), format: format).pngData { context in
@@ -71,33 +336,19 @@ final class DetailLogoWaitTests: XCTestCase {
         }
     }()
 
-    private func show() throws {
-        let url = try XCTUnwrap(URL(string: "https://example.invalid/logo-\(UUID().uuidString).png"))
-        let logo = DetailLogo(
-            url: url, serverID: nil, maxSize: CGSize(width: 300, height: 100),
-            title: "Movie", font: .system(size: 40, weight: .bold), color: Color(red: 1, green: 0, blue: 0)
-        )
-        let page = ScrollView {
-            logo.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { self.height = $0 }
-        }
-        .background(Color.black)
+    func show(_ page: some View, size: CGSize) throws {
+        window?.isHidden = true
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 600, height: 400)
+        window.frame = CGRect(origin: .zero, size: size)
         window.rootViewController = UIHostingController(rootView: page)
         window.isHidden = false
         self.window = window
     }
 
-    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
-        for _ in 0..<100 {
-            if condition() { return }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        XCTFail("10 seconds passed before \(what)")
-    }
+    var showsTitle: Bool { colors().title }
+    var showsLogo: Bool { colors().logo }
 
-    /// What is on screen, by colour.
     private func colors() -> (title: Bool, logo: Bool) {
         guard let window else { return (false, false) }
         let width = Int(window.bounds.width), height = Int(window.bounds.height)
@@ -112,10 +363,16 @@ final class DetailLogoWaitTests: XCTestCase {
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return (false, false) }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        // Every other pixel of a TV's screen: enough, and quick in a debug build.
+        let step = width > 1000 ? 2 : 1
         var red = 0, blue = 0
-        for start in stride(from: 0, to: pixels.count, by: 4) {
-            if pixels[start] > 180, pixels[start + 2] < 90 { red += 1 }
-            if pixels[start + 2] > 180, pixels[start] < 90 { blue += 1 }
+        for y in stride(from: 0, to: height, by: step) {
+            for x in stride(from: 0, to: width, by: step) {
+                let start = (y * width + x) * 4
+                let (r, g, b) = (pixels[start], pixels[start + 1], pixels[start + 2])
+                if r > 180, g < 110, b < 110 { red += 1 }
+                if b > 180, r < 90, g < 90 { blue += 1 }
+            }
         }
         return (red > 50, blue > 50)
     }
@@ -129,37 +386,115 @@ private final class HeldLoader: DataLoading, @unchecked Sendable {
         let completion: (Error?) -> Void
     }
 
-    private struct Nothing: Cancellable {
-        func cancel() {}
+    private final class Handle: Cancellable, @unchecked Sendable {
+        let onCancel: () -> Void
+        init(onCancel: @escaping () -> Void) { self.onCancel = onCancel }
+        func cancel() { onCancel() }
     }
 
     private let lock = NSLock()
     private var held: [Request] = []
+    private var addresses: [String] = []
+    private var cancelled = false
 
-    var isAsked: Bool { lock.withLock { !held.isEmpty } }
+    /// The logos asked for; the page's other pictures don't count.
+    var asked: [String] { lock.withLock { addresses } }
+    var isAsked: Bool { !asked.isEmpty }
+    var isCancelled: Bool { lock.withLock { cancelled } }
 
     func loadData(
         with request: URLRequest,
         didReceiveData: @escaping (Data, URLResponse) -> Void,
         completion: @escaping (Error?) -> Void
     ) -> any Cancellable {
+        let address = request.url?.absoluteString ?? ""
+        guard address.contains("example.invalid") || address.contains("/Images/Logo") else {
+            return Handle {}
+        }
         lock.withLock {
+            addresses.append(address)
             held.append(Request(url: request.url, didReceiveData: didReceiveData, completion: completion))
         }
-        return Nothing()
+        return Handle { [weak self] in
+            guard let self else { return }
+            self.lock.withLock { self.cancelled = true }
+        }
     }
 
     func finish(with data: Data) {
-        let requests = lock.withLock {
-            defer { held = [] }
-            return held
-        }
-        for request in requests {
+        for request in take() {
             guard let url = request.url else { continue }
             request.didReceiveData(data, URLResponse(
                 url: url, mimeType: "image/png", expectedContentLength: data.count, textEncodingName: nil
             ))
             request.completion(nil)
         }
+    }
+
+    func fail(status: Int) {
+        for request in take() { request.completion(DataLoader.Error.statusCodeUnacceptable(status)) }
+    }
+
+    private func take() -> [Request] {
+        lock.withLock {
+            defer { held = [] }
+            return held
+        }
+    }
+}
+
+/// Holds the answer for one item until released; 404 to everything else.
+private final class PageStubServer: URLProtocol {
+    nonisolated(unsafe) private static var itemPath = ""
+    nonisolated(unsafe) private static var body = ""
+    nonisolated(unsafe) private static var isReleased = false
+    nonisolated(unsafe) private static var waiting: [PageStubServer] = []
+    private static let lock = NSLock()
+
+    static func reset() {
+        lock.withLock {
+            itemPath = ""
+            isReleased = false
+            waiting = []
+        }
+    }
+
+    static func hold(_ json: String, for itemID: String) {
+        lock.withLock {
+            itemPath = "/Users/u1/Items/\(itemID)"
+            body = json
+        }
+    }
+
+    static func release() {
+        let held = lock.withLock {
+            defer { waiting = [] }
+            isReleased = true
+            return waiting
+        }
+        for request in held { request.answer(200, lock.withLock { body }) }
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "logo.stub" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let isItem = Self.lock.withLock { request.url?.path == Self.itemPath }
+        guard isItem else { return answer(404, "") }
+        let isHeld = Self.lock.withLock {
+            if !Self.isReleased { Self.waiting.append(self) }
+            return !Self.isReleased
+        }
+        if !isHeld { answer(200, Self.lock.withLock { Self.body }) }
+    }
+
+    override func stopLoading() {}
+
+    private func answer(_ status: Int, _ text: String) {
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
 }
