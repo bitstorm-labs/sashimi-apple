@@ -130,6 +130,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// By server ID, a saved token the server has refused: until another one
     /// is saved, that server counts as signed out (`isSignedOut`).
     private var refusedTokens: [String: String] = [:]
+    /// By download key, the token a refused download was last put back in the
+    /// queue for: each token does that once (`downloadRefused`).
+    private var requeuedForToken: [String: String] = [:]
     private var isBackfillingAssets = false
     private var backfillAssetsAgain = false
 
@@ -1528,16 +1531,27 @@ final class DownloadManager: NSObject, ObservableObject {
     /// (#1112): the download goes on with the current token, or waits for the
     /// user to sign in. Neither counts as a failed try. Only a token the
     /// server still accepts makes the 401 the download's own failure.
+    ///
+    /// A task without its header counts as sent with the current token, and
+    /// so does a second refusal with the same token saved: the server is
+    /// asked, so that no download goes round and round.
     private func downloadRefused(taskId: Int, itemId: String, serverID: String?, sent: String?) async {
         let context = serverContext(for: serverID)
+        let key = downloadKey(itemId: itemId, serverID: serverID)
         var failure: DownloadFailureKind?
-        if let context, sent == DownloadURLBuilder.authorizationHeader(accessToken: context.token), !isSignedOut(serverID) {
+        let wasReplaced = context.map { context in
+            sent != nil && sent != DownloadURLBuilder.authorizationHeader(accessToken: context.token)
+                && requeuedForToken[key] != context.token
+        } ?? false
+        if wasReplaced {
+            requeuedForToken[key] = context?.token
+        } else if let context, !isSignedOut(serverID) {
             switch await withBackgroundTime("check-token", { await checkToken(of: context) }) {
             case .accepted: failure = .permanent
             case .unknown: failure = .transient
             case .refused: refusedTokens[context.server.id] = context.token
             }
-        } else if context == nil, !isSignedOut(serverID) {
+        } else if !isSignedOut(serverID) {
             failure = .permanent
         }
         // Cancelled or deleted meanwhile.
