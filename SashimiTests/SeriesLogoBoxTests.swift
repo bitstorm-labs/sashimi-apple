@@ -139,7 +139,8 @@ final class SeriesLogoBoxTests: XCTestCase {
     /// The logo's place, compared with the bare margin beside it. The page's
     /// picture starts further right.
     private func isDrawnOn(_ screen: (width: Int, height: Int, pixels: [UInt8]), above top: Int) -> Bool {
-        let rows = stride(from: 0, to: max(0, top - 10), by: 4).filter { y in
+        // Every row: the old box was a bar only some ten points high.
+        let rows = (0..<max(0, top - 10)).filter { y in
             [80, 200, 350].contains { x in
                 (0..<3).contains { channel in
                     let margin = Int(screen.pixels[(y * screen.width + 20) * 4 + channel])
@@ -148,6 +149,6 @@ final class SeriesLogoBoxTests: XCTestCase {
                 }
             }
         }
-        return rows.count > 5
+        return rows.count > 3
     }
 }
