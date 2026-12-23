@@ -83,15 +83,22 @@ struct ServerConnectionView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if quickConnect.isActive {
-                QuickConnectPanel(
-                    viewModel: quickConnect,
-                    focusedField: $focusedField,
-                    onCancel: cancelQuickConnect
-                )
-            } else {
-                signInForm
+            Group {
+                if quickConnect.isActive {
+                    QuickConnectPanel(
+                        viewModel: quickConnect,
+                        focusedField: $focusedField,
+                        onCancel: cancelQuickConnect
+                    )
+                } else {
+                    signInForm
+                }
             }
+            // The top-left Cancel is out of line with everything here: without
+            // a section as wide as the screen, no arrow press leads from it
+            // back into the form or the code screen.
+            .frame(maxWidth: .infinity)
+            .focusSection()
         }
         .padding(80)
         // Opaque and full-screen: as a tvOS fullScreenCover (Add Server, re-auth)
@@ -110,8 +117,15 @@ struct ServerConnectionView: View {
                     .font(.callout)
                 }
                 .padding(40)
+                // Across the top, so Up from the form reaches it.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
             }
         }
+        // Opened from the rail's server switcher, the closing dialog still
+        // owns focus in onAppear and the focus set there is lost, which left
+        // it on Cancel.
+        .defaultFocus($focusedField, prefillServerURL == nil ? .serverAddress : .password)
         .onAppear {
             if let prefillServerURL {
                 serverAddress = prefillServerURL.absoluteString
@@ -509,6 +523,7 @@ struct ServerConnectionView: View {
         focusedField = .cancelSignInButton
 
         signInTask = Task {
+            var fieldToFix: ServerConnectionField?
             do {
                 try await sessionManager.login(serverURL: url, username: name, password: password)
                 guard !Task.isCancelled else { return }
@@ -517,10 +532,17 @@ struct ServerConnectionView: View {
             } catch {
                 // A cancelled attempt has already reset the form.
                 guard !Task.isCancelled else { return }
-                errorMessage = SignInFailure.message(for: error) ?? error.localizedDescription
+                let failure = SignInFailure.classify(error)
+                errorMessage = failure?.message ?? error.localizedDescription
+                // Cancel goes away with the attempt. If it has focus, send
+                // that to what needs fixing; a viewer already in a field stays.
+                if focusedField == .cancelSignInButton {
+                    fieldToFix = failure?.isAboutTheAddress == true ? .serverAddress : .password
+                }
             }
             isLoading = false
             signInTask = nil
+            if let fieldToFix { focusedField = fieldToFix }
         }
     }
 
