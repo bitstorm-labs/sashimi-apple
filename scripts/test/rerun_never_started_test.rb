@@ -13,8 +13,8 @@ class RerunNeverStartedTest < Minitest::Test
       "runner_id" => never ? 0 : 7, "steps" => never ? [] : [{ "name" => "Checkout" }] }
   end
 
-  def plan(jobs, event: "pull_request", attempt: 1, newer: false)
-    RerunNeverStarted.plan(run: { "event" => event, "run_attempt" => attempt }, jobs: jobs, newer_run: newer) { |j| [j["message"]] }
+  def plan(jobs, name: "CI", event: "pull_request", attempt: 1, newer: false)
+    RerunNeverStarted.plan(run: { "name" => name, "event" => event, "run_attempt" => attempt }, jobs: jobs, newer_run: -> { newer }) { |j| [j["message"]] }
   end
 
   def test_one_never_started_job_is_rerun_on_its_own
@@ -52,8 +52,76 @@ class RerunNeverStartedTest < Minitest::Test
     assert_equal :manual, plan(never, attempt: 3).first
   end
 
+  # 1.6.132 needed more than two restarts. CI keeps its limit: its queue would fill up.
+  def test_a_release_is_restarted_more_often_and_then_says_so
+    never = [job(1, "cancelled", never: true), job(2, "cancelled", never: true)]
+    assert_equal :failed, plan(never, name: "Release", attempt: 5).first
+    assert_equal [:manual, "job1, job2: gave up after 6 attempts"], plan(never, name: "Release", attempt: 6)
+    ["CI", "Deploy", "Deploy iOS", "Deploy Mac"].each { |name| assert_equal :manual, plan(never, name: name, attempt: 3).first, name }
+  end
+
+  # The name the script looks for; were it changed, releases would fall back to 3.
+  def test_the_release_workflow_is_named_release
+    assert_equal RerunNeverStarted::RELEASE, workflow("release")["name"]
+  end
+
+  def test_the_job_has_time_for_both_waits
+    waits = (RerunNeverStarted::MAX_PAUSES + RerunNeverStarted::NEWER_PAUSES) * RerunNeverStarted::PAUSE / 60
+    assert_operator workflow("rerun-never-started")["jobs"]["rerun"]["timeout-minutes"], :>=, waits + 5
+  end
+
   def test_a_newer_run_is_never_disturbed
     assert_equal :manual, plan([job(1, "cancelled", never: true)], newer: true).first
+  end
+
+  def test_a_run_without_dropped_jobs_never_waits_for_a_newer_one
+    asked = false
+    RerunNeverStarted.plan(run: { "event" => "push", "run_attempt" => 1 }, jobs: [job(1, "success")], newer_run: -> { asked = true }) { [] }
+    refute asked
+  end
+
+  # 1.6.132: the next automatic release was waiting, and ended with nothing to do.
+  def test_a_newer_release_that_released_nothing_is_not_in_the_way
+    assert_equal false, in_the_way?([over("skipped"), over("failure"), over(nil)])
+  end
+
+  def test_a_newer_release_that_released_something_is
+    assert_equal true, in_the_way?([over("skipped"), over("success")])
+  end
+
+  def test_a_newer_release_that_still_might_is
+    %w[queued pending in_progress waiting].each { |status| assert_equal true, in_the_way?([{ "status" => status, "id" => 9 }], looks: 3) }
+  end
+
+  def test_a_waiting_release_is_given_time_to_find_nothing_to_do
+    looks = [[{ "status" => "pending", "id" => 9 }], [{ "status" => "in_progress", "id" => 9 }], [over("skipped")]]
+    pauses = 0
+    result = RerunNeverStarted.release_in_the_way?(pause: ->(_) { pauses += 1 }, tagged: TAGGED) { looks.shift }
+    assert_equal [false, 2], [result, pauses]
+  end
+
+  # No use waiting for a second one once the version is out of date.
+  def test_a_release_that_is_out_is_not_waited_behind
+    pauses = 0
+    newer = [{ "status" => "in_progress", "id" => 9 }, over("success")]
+    assert RerunNeverStarted.release_in_the_way?(pause: ->(_) { pauses += 1 }, tagged: TAGGED) { newer }
+    assert_equal 0, pauses
+  end
+
+  TAGGED = ->(run) { RerunNeverStarted.tagged?(run["jobs"]) }
+
+  def over(tag) = { "status" => "completed", "id" => 8, "jobs" => tag ? [{ "name" => "Tag", "conclusion" => tag }] : [] }
+
+  def in_the_way?(newer, looks: 1)
+    seen = 0
+    result = RerunNeverStarted.release_in_the_way?(pause: ->(_) {}, tagged: TAGGED) { (seen += 1) && newer }
+    assert_operator seen, :>=, looks
+    result
+  end
+
+  # The name the script looks for, and the names it must not mistake for it.
+  def test_the_release_has_one_job_named_tag
+    assert_equal 1, workflow("release")["jobs"].values.count { |j| j["name"] == RerunNeverStarted::TAG_JOB }
   end
 
   def test_merge_queue_runs_are_left_to_the_queue
@@ -74,13 +142,40 @@ class RerunNeverStartedTest < Minitest::Test
   # GitHub sends no workflow_run event for a release that Auto release started,
   # so Release has to ask, after every job that could be left without a runner.
   def test_automatic_releases_ask_for_the_restart_themselves
-    folder = File.expand_path("../../.github/workflows", __dir__)
-    jobs = YAML.safe_load(File.read("#{folder}/release.yml"), aliases: true)["jobs"]
+    jobs = workflow("release")["jobs"]
     restart = jobs["restart"]
     refute_nil restart, "nothing restarts a deploy of an automatic release"
     assert_equal jobs.keys - %w[restart cleanup], restart["needs"]
-    asked = YAML.safe_load(File.read("#{folder}/rerun-never-started.yml"), aliases: true)
-    triggers = asked["on"] || asked[true] # YAML reads a bare "on" as true.
+    triggers = workflow("rerun-never-started")
+    triggers = triggers["on"] || triggers[true] # YAML reads a bare "on" as true.
     assert triggers["workflow_dispatch"]["inputs"].key?("run_id")
   end
+
+  # 1.6.132: to the jobs after it, a job no runner picked up is "abandoned",
+  # which GitHub's documentation doesn't list. The script judges, not the condition.
+  def test_the_restart_is_asked_for_whatever_the_results
+    condition = workflow("release")["jobs"]["restart"]["if"]
+    assert_match(/always\(\)/, condition)
+    refute_match(/\.result/, condition)
+  end
+
+  # So a condition may only name the results it goes on with. "Not a failure"
+  # let a deploy go ahead when the check against a second upload never ran.
+  def test_conditions_only_name_the_results_they_go_on_with
+    read = 0
+    Dir["#{WORKFLOWS}/*.yml"].each do |file|
+      workflow(File.basename(file, ".yml"))["jobs"].each do |name, job|
+        condition = job["if"].to_s
+        results = condition.scan(/needs\.[\w*-]+\.result/).size
+        read += results
+        good = condition.scan(/needs\.[\w-]+\.result == '(?:success|skipped)'/).size
+        assert_equal results, good, "#{File.basename(file)}, #{name}: #{condition}"
+      end
+    end
+    assert_operator read, :>, 0
+  end
+
+  WORKFLOWS = File.expand_path("../../.github/workflows", __dir__)
+
+  def workflow(name) = YAML.safe_load(File.read("#{WORKFLOWS}/#{name}.yml"), aliases: true)
 end

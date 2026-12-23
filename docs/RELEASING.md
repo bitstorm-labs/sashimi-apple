@@ -326,11 +326,11 @@ invalidate the existing ones for everyone.
 tag by hand, which ships nothing. Use the Release workflow.
 
 **A job ended "cancelled" with no steps** ("not acquired by Runner of type
-hosted"). GitHub had no free macOS runner. `rerun-never-started.yml` re-runs such
-jobs, deploys included, up to twice. It leaves them alone, with a warning in its
-own run, when a newer run exists for the branch or two or more never started
-beside a real failure; then use "Re-run failed jobs", or ship the missing
-platform as below.
+hosted"). GitHub had no free macOS runner. `rerun-never-started.yml` re-runs such jobs,
+deploys included, up to twice (a release up to five times). It leaves them alone, with a
+warning in its own run, when a newer run exists for the branch (for a release: one that
+tagged a version or is still going) or two or more never started beside a real failure;
+then use "Re-run failed jobs", or ship the missing platform as below.
 
 **Only one platform got a build.** Hand-pushed tags ship one platform each. Push the
 others, or re-run Release with `version` = the current version, the next `beta`,
