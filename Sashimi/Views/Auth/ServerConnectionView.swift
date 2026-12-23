@@ -73,7 +73,7 @@ struct ServerConnectionView: View {
     @FocusState private var focusedField: ServerConnectionField?
 
     var body: some View {
-        VStack(spacing: 60) {
+        VStack(spacing: 36) {
             VStack(spacing: 16) {
                 Text("Sashimi")
                     .font(.system(size: 76, weight: .bold))
@@ -100,7 +100,9 @@ struct ServerConnectionView: View {
             .frame(maxWidth: .infinity)
             .focusSection()
         }
-        .padding(80)
+        // No vertical padding, and tight gaps: with an error showing, the form
+        // needs the whole screen.
+        .padding(.horizontal, 80)
         // Opaque and full-screen: as a tvOS fullScreenCover (Add Server, re-auth)
         // the view is otherwise drawn straight over Settings (#791).
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -197,12 +199,14 @@ struct ServerConnectionView: View {
 
     private func cancelQuickConnect() {
         quickConnect.cancel()
-        focusedField = quickConnect.isAvailable ? .quickConnectButton : .connectButton
+        let field: ServerConnectionField = quickConnect.isAvailable ? .quickConnectButton : .connectButton
+        // Next pass: this one brings the form, and its buttons, back.
+        DispatchQueue.main.async { focusedField = field }
     }
 
     /// Server, username and password, plus the Quick Connect entry point.
     private var signInForm: some View {
-    VStack(spacing: 40) {
+    VStack(spacing: 28) {
         if sessionManager.logoutReason == .sessionExpired {
             HStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -372,9 +376,8 @@ struct ServerConnectionView: View {
             .focused($focusedField, equals: .password)
 
         if let errorMessage {
-            Text(errorMessage)
+            SignInMessage(text: errorMessage)
                 .foregroundStyle(.red)
-                .font(.callout)
         }
 
         Button {
@@ -410,10 +413,8 @@ struct ServerConnectionView: View {
         } else if let reason = quickConnect.unavailableReason {
             // The server couldn't be asked (#999): say why rather than
             // leave the button silently missing.
-            Text(reason)
-                .font(.caption)
+            SignInMessage(text: reason, font: .caption)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
         }
     }
     .frame(maxWidth: 600)
