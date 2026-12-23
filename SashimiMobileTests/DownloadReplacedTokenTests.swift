@@ -38,7 +38,7 @@ private final class RefusingServer: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return }
         switch url.path {
-        case "/video":
+        case "/video", "/Videos/ep/stream.mp4":
             answer(url, Self.videoStatus)
         case "/Users/AuthenticateByName":
             let (user, token) = Self.nextSignIn
@@ -244,6 +244,43 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try refuse(sentToken: "old", item: item)
         try await wait("the refusal is handled") { self.refusalIsHandled }
         XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+    }
+
+    // MARK: - Queued by an earlier version
+
+    /// The link and header an earlier version made, written out: refused after
+    /// a new sign-in, the download goes on with the same link and the new token.
+    func testADownloadOfAnEarlierVersionGoesOnWithTheSameLink() async throws {
+        try signIn(token: "new")
+        let earlier = try earlierRequest(token: "old")
+        try refuse(sentToken: "old", request: earlier)
+        try await wait("it is handed over again") { self.refusalIsHandled && !self.tasks.isEmpty }
+
+        let requests = try await requestsUnderWay()
+        XCTAssertEqual(requests.map(\.url), [earlier.url])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="new""#])
+    }
+
+    /// Its header still says which token was refused: the current one here,
+    /// so there is no better one to go on with.
+    func testARefusedDownloadOfAnEarlierVersionIsNotMistakenForAReplacedToken() async throws {
+        try signIn(token: "current")
+        let item = try refuse(sentToken: "current", request: try earlierRequest(token: "current"))
+        try await wait("it fails") { item.status == .failed }
+        XCTAssertFalse(handedOverAgain)
+    }
+
+    /// Waiting without a task when the app was updated.
+    func testAWaitingDownloadOfAnEarlierVersionGetsTheSameLink() async throws {
+        serverID = try await reallySignIn(user: "u1", token: "mine").id
+        try insertUnowned()
+        try launch(updated: true)
+        manager.reconnectTasks()
+        try await wait("it is handed over") { !self.tasks.isEmpty }
+
+        let requests = try await requestsUnderWay()
+        XCTAssertEqual(requests.map(\.url), [try earlierRequest(token: "mine").url])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="mine""#])
     }
 
     // MARK: - Whose download it is
@@ -551,7 +588,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// A download under way whose task, sent with `sentToken`, gets a 401.
     @discardableResult
     private func refuse(
-        sentToken: String?, item existing: DownloadedItem? = nil, owner: String? = "u1"
+        sentToken: String?, item existing: DownloadedItem? = nil, owner: String? = "u1", request sent: URLRequest? = nil
     ) throws -> DownloadedItem {
         if existing == nil { setOwner(owner) }
         let context = try XCTUnwrap(container).mainContext
@@ -562,7 +599,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try context.save()
 
         let url = try XCTUnwrap(URL(string: "http://refused.stub/video"))
-        let request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: sentToken) ?? URLRequest(url: url)
+        let request = sent ?? DownloadURLBuilder.authorizedRequest(for: url, accessToken: sentToken) ?? URLRequest(url: url)
         let session = try XCTUnwrap(session)
         // Well past the background session's own task numbers.
         let task = try XCTUnwrap((0..<500).map { _ in session.downloadTask(with: request) }.last)
@@ -577,6 +614,23 @@ final class DownloadReplacedTokenTests: XCTestCase {
         watch(item)
         task.resume()
         return item
+    }
+
+    /// As the versions before #1109 asked for "ep" in High quality.
+    private func earlierRequest(token: String) throws -> URLRequest {
+        let installID = try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId"))
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://refused.stub/Videos/ep/stream.mp4"
+            + "?MediaSourceId=ep&VideoCodec=h264&AudioCodec=aac&Container=mp4&VideoBitRate=19616000&AudioBitRate=384000"
+            + "&DeviceId=\(installID)&MaxWidth=1920&MaxHeight=1080&AudioChannels=6&MaxAudioChannels=6")))
+        request.setValue("MediaBrowser Token=\"\(token)\"", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    /// What the app's own background session was given for "ep".
+    private func requestsUnderWay() async throws -> [URLRequest] {
+        let session = try XCTUnwrap(Mirror(reflecting: manager).descendant("backgroundSession") as? URLSession)
+        let ids = tasks
+        return await session.allTasks.filter { ids.contains(String($0.taskIdentifier)) }.compactMap(\.originalRequest)
     }
 
     /// Every change of the download's state: the new task finds no server
