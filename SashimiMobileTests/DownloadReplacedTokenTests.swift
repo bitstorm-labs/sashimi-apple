@@ -39,7 +39,7 @@ private final class RefusingServer: URLProtocol {
         guard let url = request.url else { return }
         switch url.path {
         case "/video", "/Videos/ep/stream.mp4":
-            answer(url, Self.videoStatus)
+            answer(url, Self.videoStatus, "video")
         case "/Users/AuthenticateByName":
             let (user, token) = Self.nextSignIn
             answer(url, 200, #"{"User":{"Id":"\#(user)","Name":"\#(user)"},"AccessToken":"\#(token)","ServerId":"s"}"#)
@@ -469,6 +469,11 @@ final class DownloadReplacedTokenTests: XCTestCase {
     func testAnOriginalOfARemovedServerFails() async throws {
         manager.enqueueDownload(item: try episode("ep"), quality: .original, serverID: "removed-server")
         let item = try XCTUnwrap(manager.downloadStatus(for: "ep", serverID: "removed-server"))
+        // Without a saved list the server is not known to be gone.
+        let saved = UserDefaults.standard.object(forKey: "servers")
+        addTeardownBlock { UserDefaults.standard.set(saved, forKey: "servers") }
+        UserDefaults.standard.set(Data("[]".utf8), forKey: "servers")
+        await sessionChanges()
         try await wait("it fails") { item.status == .failed }
     }
 

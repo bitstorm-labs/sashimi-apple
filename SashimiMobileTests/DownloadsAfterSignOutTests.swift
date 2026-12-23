@@ -242,7 +242,9 @@ final class DownloadsAfterSignOutTests: XCTestCase {
     }
 
     private func file(of itemId: String, _ server: ServerConfig) -> URL {
-        DownloadFileManager.videoPath(for: itemId, container: "mp4", serverID: server.id)
+        // Only a finished download has a video in its folder.
+        DownloadFileManager.itemDirectory(for: itemId, serverID: server.id)
+            .appendingPathComponent(itemId == DownloadStatus.completed.rawValue ? "video.mp4" : "poster.jpg")
     }
 
     /// A download named after its status, with a file on disk.
@@ -256,7 +258,7 @@ final class DownloadsAfterSignOutTests: XCTestCase {
         try context.save()
         let url = file(of: status.rawValue, server)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data("video".utf8).write(to: url)
+        try Data("file".utf8).write(to: url)
     }
 
     /// The saved session and its settings are put back after the test.

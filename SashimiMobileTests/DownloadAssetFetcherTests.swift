@@ -44,6 +44,23 @@ final class DownloadAssetFetcherTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), Data("JPEGDATA".utf8))
     }
 
+    /// #1141: a picture that came in while its download was being cancelled
+    /// used to bring the deleted folder back.
+    @MainActor
+    func testAPictureOfACancelledDownloadIsThrownAway() async throws {
+        let picture = directory.appendingPathComponent("incoming")
+        try Data("JPEGDATA".utf8).write(to: picture)
+        let folder = directory.appendingPathComponent("deleted")
+
+        let place = Task { try DownloadAssetFetcher.place(picture, at: folder.appendingPathComponent("poster.jpg")) }
+        place.cancel()
+        let result = await place.result
+
+        XCTAssertThrowsError(try result.get())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: picture.path))
+    }
+
     func testErrorPageIsNotSavedAsTheImage() async {
         // A proxy's HTML 404 for a missing backdrop used to land on disk as
         // backdrop.jpg.

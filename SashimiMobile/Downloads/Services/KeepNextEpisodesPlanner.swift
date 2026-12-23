@@ -41,6 +41,8 @@ enum KeepNextEpisodesPlanner {
         let dateAdded: Date
         /// Played to the end offline, so the server may not know yet.
         let isWatchedLocally: Bool
+        /// The position is still to be reported to the server.
+        var hasUnsentProgress = false
     }
 
     struct Plan: Equatable {
@@ -87,6 +89,10 @@ enum KeepNextEpisodesPlanner {
     /// user downloaded deliberately after watching it (to rewatch it) stays,
     /// as does a played episode with no date to compare.
     static func watchedSinceDownloaded(_ episode: Episode, _ download: Download) -> Bool {
+        // Deleting it now would lose the report: the server would never learn
+        // it was watched, and the episode would be downloaded again. It goes
+        // at the first sync after the report.
+        if download.hasUnsentProgress { return false }
         if download.isWatchedLocally { return true }
         guard episode.isPlayed, let lastPlayed = episode.lastPlayedDate else { return false }
         return lastPlayed > download.dateAdded

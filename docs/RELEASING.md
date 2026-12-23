@@ -39,7 +39,10 @@ What it does, in order:
    (`scripts/wait-for-merge.rb`) lasts up to 345 minutes: the PR's own CI plus the
    240 the merge queue may take, within GitHub's 6-hour job limit. It stops at once
    if the PR is closed, and after 15 minutes if its CI failed or it left the queue.
-   Re-run the workflow to resume: it queues the same PR again, or releases the bump
+   Failed CI first gets one fresh run per release run: after 5 minutes the same bump
+   is pushed again on current `main` (`scripts/refresh-bump.sh`), also when an earlier
+   release run left the PR open like that. A branch with somebody else's commits is
+   left alone. Re-run the workflow to resume: it queues the same PR again, or releases the bump
    if that has merged.
 2. **Tag** the merge commit for the selected platforms: `vX.Y.Z-betaN` (tvOS),
    `ios-vX.Y.Z-betaN`, `mac-vX.Y.Z-betaN`. Refuses tags that already exist.
@@ -339,11 +342,16 @@ and only the missing platforms.
 **"Version/tag mismatch".** The tag's version isn't `project.yml`'s
 `MARKETING_VERSION`. The tag is on the wrong commit or the bump didn't merge.
 
-**Release stuck on "Bump, PR, wait for merge".** The bump PR's CI failed or the
-merge queue rejected it. Fix it; once it merges, re-run Release (a plain re-run
+**Release stuck on "Bump, PR, wait for merge".** The bump PR's CI failed twice,
+the second time on current `main`, or the merge queue rejected it. Fix it; once it merges, re-run Release (a plain re-run
 of the failed jobs is fine). With no `version` input it ships the untagged
 version already on `main` instead of bumping again (`scripts/next-version.sh`,
 #851); before that fix a re-run skipped a version (1.6.83 was never released).
+
+**The run says it gave the PR a fresh CI run, but no CI starts, or the PR isn't
+lined up to merge any more.** Close and reopen the bump PR as yourself: that starts
+its CI. Then `gh pr merge <number> --auto --squash`, and re-run Release if it has
+stopped meanwhile.
 
 **"bundle version must be higher than N".** Something reset the build number —
 historically caused by a stray `xcodegen generate` running *after*
