@@ -298,6 +298,32 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, try XCTUnwrap(manager.activeServer), token: "newer")
     }
 
+    /// An account the server doesn't let in is told so, and the saved server
+    /// stays as it was (#1134).
+    func testEditingWithARefusedAccountSaysSo() async throws {
+        let (manager, server) = try await signedIn(token: "old")
+        HeldStub.answer(passwordSignIn, (403, ""))
+        do {
+            try await manager.updateServer(id: server.id, nameOverride: nil, serverURL: home, username: "me", password: "pw")
+            XCTFail("the server refused")
+        } catch {
+            XCTAssertEqual(ServerEditView.message(for: error), """
+                The server didn't allow this sign-in. The account may be restricted or disabled. \
+                Ask the server's administrator.
+                """)
+        }
+        try await assertLive(manager, server, token: "old")
+    }
+
+    /// Any other 403 can come from a proxy or firewall, and says nothing
+    /// about the account; nor does a wrong password's 401.
+    func testOtherFailuresWhileEditingKeepTheirText() {
+        for error in [JellyfinError.httpError(statusCode: 403), .invalidCredentials] {
+            XCTAssertEqual(ServerEditView.message(for: error),
+                           "Couldn’t connect to the server. Check the server details and try again.")
+        }
+    }
+
     // MARK: - Publishing a new server
 
     /// The signed-in root reloads as `activeServerId` changes, so the client

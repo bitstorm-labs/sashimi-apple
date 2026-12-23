@@ -213,12 +213,12 @@ struct ServerEditView: View {
                 dismiss()
             } catch {
                 isSaving = false
-                errorMessage = userFacingErrorMessage(for: error)
+                errorMessage = Self.message(for: error)
             }
         }
     }
 
-    private func userFacingErrorMessage(for error: Error) -> String {
+    static func message(for error: Error) -> String {
         if let sessionError = error as? SessionError {
             return sessionError.localizedDescription
         }
