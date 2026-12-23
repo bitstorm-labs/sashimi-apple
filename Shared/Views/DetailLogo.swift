@@ -13,6 +13,10 @@ struct DetailLogo: View {
     let id: String
     /// Nil when the title is known to have no logo: the name shows at once.
     let url: URL?
+    /// Whether the item carries a tag for this logo. A 404 for it is then a
+    /// passing fault (a proxy answering for a server that restarts), and isn't
+    /// remembered.
+    var isReported = false
     let serverID: String?
     /// The space to hold; an infinite width takes what the page offers.
     let maxSize: CGSize
@@ -24,25 +28,23 @@ struct DetailLogo: View {
     /// up to two minutes for a server it can't reach.
     private static let patience: Duration = .seconds(3)
 
-    /// Logos the server said it doesn't have, not asked for again this session.
-    private static var missing: Set<URL> = []
+    /// Asks for every logo again, on open pages too: a metadata refresh may
+    /// have brought one.
+    static func forgetMissing() { MissingLogos.shared.forget() }
 
-    /// Asks for every logo again: a metadata refresh may have brought one.
-    static func forgetMissing() { missing = [] }
+    @ObservedObject private var missing = MissingLogos.shared
 
     /// The title whose logo is late or failed. Kept while it is asked for
     /// again, as every return to the page does.
     @State private var lateID: String?
     /// The title whose logo's space is held.
     @State private var heldID: String?
-    /// Redraws the page without the logo once it is known to be missing.
-    @State private var missingURL: URL?
 
     var body: some View {
         let isLate = lateID == id
         let isHeld = heldID == id
         Group {
-            if let url, url != missingURL, !Self.missing.contains(url) {
+            if let url, isReported || !missing.urls.contains(url) {
                 LazyImage(request: SashimiImagePipeline.request(url: url, serverID: serverID)) { state in
                     ZStack(alignment: .bottomLeading) {
                         if isLate || state.error != nil {
@@ -70,6 +72,7 @@ struct DetailLogo: View {
                         }
                     }
                 }
+                .id(missing.round)
             } else {
                 ZStack(alignment: .bottomLeading) {
                     name
@@ -105,7 +108,23 @@ struct DetailLogo: View {
         // Only the server's own "not found": one that was away may have it.
         guard case ImagePipeline.Error.dataLoadingFailed(let cause) = error,
               case DataLoader.Error.statusCodeUnacceptable(404) = cause else { return }
-        Self.missing.insert(url)
-        missingURL = url
+        if !isReported { missing.insert(url) }
+    }
+}
+
+/// Logos the server said it doesn't have, not asked for again this session.
+@MainActor
+private final class MissingLogos: ObservableObject {
+    static let shared = MissingLogos()
+
+    @Published private(set) var urls: Set<URL> = []
+    /// Goes up with every `forget`, so a logo that failed loads afresh.
+    @Published private(set) var round = 0
+
+    func insert(_ url: URL) { urls.insert(url) }
+
+    func forget() {
+        urls = []
+        round += 1
     }
 }
