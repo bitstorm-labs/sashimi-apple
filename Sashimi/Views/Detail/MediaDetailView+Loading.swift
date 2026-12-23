@@ -7,6 +7,7 @@ extension MediaDetailView {
         do {
             let refreshedItem = try await client.getItem(itemId: item.id)
             item = refreshedItem
+            hasFullItem = true
 
             isWatched = refreshedItem.userData?.played ?? false
             hasProgress = refreshedItem.progressPercent > 0 && !(refreshedItem.userData?.played ?? false)

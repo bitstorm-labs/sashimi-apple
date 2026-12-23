@@ -30,6 +30,9 @@ final class DetailContentModel: ObservableObject {
     /// that the viewer has picked a season since it began.
     private var seasonPicks = 0
 
+    /// Whether `item` is the server's full one, not a list's.
+    private var isFullItem = false
+
     let serverID: String?
     /// The season a Siri deep-link asked for, instead of Next Up's.
     private let initialSeasonID: String?
@@ -89,6 +92,7 @@ final class DetailContentModel: ObservableObject {
     func load() async {
         let picks = seasonPicks
         if isOnline, let fresh = try? await client.getItem(itemId: item.id) {
+            isFullItem = true
             show(fresh)
         } else {
             show(item)
@@ -371,6 +375,7 @@ extension DetailContentModel {
             try await JellyfinClient.shared.refreshMetadata(itemId: item.id)
             // Give the server a beat, then pull the refreshed item.
             try? await Task.sleep(for: .seconds(2))
+            DetailLogo.forgetMissing()
             if let fresh = try? await client.getItem(itemId: item.id) { item = fresh }
         } catch {
             errorMessage = String(localized: "Failed to refresh metadata: \(error.localizedDescription)")
@@ -414,10 +419,12 @@ extension DetailContentModel {
         Self.imageURL(DetailHero.Image(itemId: itemId, type: imageType), of: item, maxWidth: maxWidth, serverID: serverID, client: client)
     }
 
+    /// The logo of this title, or of its show; nil when it is known to have none.
     func logoURL(for itemId: String) -> URL? {
+        if isFullItem, client.kind == .jellyfin, item.saysNoLogo { return nil }
         // Deliberately untagged: OfflineShowView looks this exact URL up
         // cache-only (`returnCacheDataDontLoad`) with no tag to hand.
-        client.syncImageURL(
+        return client.syncImageURL(
             itemId: itemId,
             imageType: "Logo",
             maxWidth: ImageSizing.mobileLogoWidth,

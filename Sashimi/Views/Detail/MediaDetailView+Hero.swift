@@ -34,11 +34,9 @@ extension MediaDetailView {
             } else {
                 // Regular TV: series logo. The show's name is nowhere else on
                 // the page, so it stands in for a logo that doesn't come.
-                if let seriesId = item.seriesId, let logoURL = AsyncItemImage.url(
-                    itemId: seriesId, imageType: "Logo", maxWidth: 1400, serverID: serverID, tagSource: item
-                ) {
+                if let seriesId = item.seriesId {
                     DetailLogo(
-                        id: seriesId, url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
+                        id: seriesId, url: showLogoURL(seriesId), serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
                         title: item.seriesName ?? "", font: .system(size: 36, weight: .bold), color: SashimiTheme.textSecondary
                     )
                 } else if let seriesName = item.seriesName {
@@ -51,6 +49,12 @@ extension MediaDetailView {
 
             infoSection
         }
+    }
+
+    /// Nil when the show is known to have no logo.
+    private func showLogoURL(_ seriesId: String) -> URL? {
+        if hasFullItem, client.kind == .jellyfin, item.saysNoLogo { return nil }
+        return AsyncItemImage.url(itemId: seriesId, imageType: "Logo", maxWidth: 1400, serverID: serverID, tagSource: item)
     }
 
     // MARK: - Series Header (with logo above info)

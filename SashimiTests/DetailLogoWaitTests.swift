@@ -264,7 +264,9 @@ final class DetailLogoPageTests: XCTestCase {
     }
 
     private func assertTheFullItemKeepsTheTitle(asksWithTag: Bool, line: UInt = #line) async throws {
-        PageStubServer.hold(json(#","ImageTags":{},"ParentLogoItemId":"show-\#(path)","ParentLogoImageTag":"logotag""#), for: path)
+        // With a new position, or the item equals the row's (`==` is the id and
+        // the watch state) and the tvOS page isn't drawn again for it.
+        PageStubServer.hold(json(#","UserData":{"PlaybackPositionTicks":5},"ImageTags":{},"ParentLogoItemId":"show-\#(path)","ParentLogoImageTag":"logotag""#), for: path)
         try open()
         try await waitUntil("the logo is asked for") { self.stage.loader.isAsked }
         XCTAssertFalse(stage.showsTitle, line: line)

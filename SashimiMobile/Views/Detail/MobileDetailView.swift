@@ -319,16 +319,11 @@ struct MobileDetailView: View {
                         .font(MobileTypography.scaled(28, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
                 }
-            } else if let logoURL = model.logoURL(for: item.id) {
+            } else {
                 DetailLogo(
-                    id: item.id, url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100),
+                    id: item.id, url: model.logoURL(for: item.id), serverID: serverID, maxSize: CGSize(width: 300, height: 100),
                     title: item.name, font: MobileTypography.scaled(28, weight: .bold), color: MobileColors.textPrimary
                 )
-            } else {
-                // Fallback to title if no logo
-                Text(item.name)
-                    .font(MobileTypography.scaled(28, weight: .bold))
-                    .foregroundStyle(MobileColors.textPrimary)
             }
 
             // Metadata + ratings row. Wraps rather than clipping in a narrow
@@ -379,9 +374,9 @@ struct MobileDetailView: View {
                         .font(MobileTypography.scaled(20, weight: .semibold))
                         .foregroundStyle(MobileColors.textSecondary)
                 }
-            } else if let seriesId = item.seriesId, let logoURL = model.logoURL(for: seriesId) {
+            } else if let seriesId = item.seriesId {
                 DetailLogo(
-                    id: seriesId, url: logoURL, serverID: serverID, maxSize: CGSize(width: 250, height: 70),
+                    id: seriesId, url: model.logoURL(for: seriesId), serverID: serverID, maxSize: CGSize(width: 250, height: 70),
                     title: item.seriesName ?? "", font: MobileTypography.scaled(20, weight: .semibold), color: MobileColors.textSecondary
                 )
             } else if let seriesName = item.seriesName {
@@ -449,16 +444,10 @@ struct MobileDetailView: View {
     private var movieHeaderSection: some View {
         VStack(alignment: .leading, spacing: MobileSpacing.sm) {
             // Movie logo or title
-            if let logoURL = model.logoURL(for: item.id) {
-                DetailLogo(
-                    id: item.id, url: logoURL, serverID: serverID, maxSize: CGSize(width: 300, height: 100),
-                    title: item.name, font: MobileTypography.scaled(28, weight: .bold), color: MobileColors.textPrimary
-                )
-            } else {
-                Text(item.name)
-                    .font(MobileTypography.scaled(28, weight: .bold))
-                    .foregroundStyle(MobileColors.textPrimary)
-            }
+            DetailLogo(
+                id: item.id, url: model.logoURL(for: item.id), serverID: serverID, maxSize: CGSize(width: 300, height: 100),
+                title: item.name, font: MobileTypography.scaled(28, weight: .bold), color: MobileColors.textPrimary
+            )
 
             HStack(spacing: MobileSpacing.sm) {
                 if let dateText = premiereDateLongText {

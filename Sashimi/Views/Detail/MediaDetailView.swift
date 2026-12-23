@@ -6,6 +6,8 @@ struct MediaDetailView: View {
     let serverID: String?
     @Environment(\.dismiss) var dismiss
     @State var item: BaseItemDto
+    /// Whether `item` is the server's full one, not a row's.
+    @State var hasFullItem = false
     @State var showingPlayer = false
     @State var startFromBeginning = false
 
