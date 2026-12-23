@@ -305,6 +305,10 @@ final class SessionManager: ObservableObject {
     private let clientConfigurationMutex = AsyncMutex()
     /// The sign-in each server is answering (see `signIn`).
     private var signInsInFlight: [URL: Task<AuthenticationResult, Error>] = [:]
+    /// The last Quick Connect code asked for, until a 401 made us look at it
+    /// (`collectApprovedCode`).
+    private var quickConnectCode: (serverURL: URL, secret: String)?
+    private var quickConnectCheck: Task<Void, Never>?
     /// Coalesces app-start restoration with App Intent readiness. An intent
     /// can arrive before the root view's task has finished restoring the
     /// persisted server and credentials, so both entry points must await the
@@ -1049,7 +1053,39 @@ final class SessionManager: ObservableObject {
             _ = await running.result
             guard isCurrent() else { return }
         }
+        await collectApprovedCode(at: serverURL)
+        guard isCurrent() else { return }
         logout(reason: .sessionExpired)
+    }
+
+    /// A Quick Connect code for `serverURL` is on screen.
+    func quickConnectCodeIssued(serverURL: URL, secret: String) {
+        quickConnectCode = (serverURL, secret)
+    }
+
+    /// The server revokes the old token as a code is approved, seconds before
+    /// the code screen asks and collects the new one (#1138). So a 401 looks at
+    /// the code first: approved, its token takes the old one's place here. The
+    /// code screen gets the same token when it asks, and may be gone by now.
+    ///
+    /// Each code is looked at once, for all the requests refused meanwhile.
+    private func collectApprovedCode(at serverURL: URL) async {
+        if let quickConnectCheck { return await quickConnectCheck.value }
+        guard let code = quickConnectCode, code.serverURL == serverURL else { return }
+        quickConnectCode = nil
+        let check = Task { @MainActor in
+            let client = JellyfinClient()
+            await client.configure(serverURL: serverURL)
+            if (try? await client.quickConnectState(secret: code.secret))?.authenticated == true {
+                _ = try? await authenticateInTurn(at: serverURL, with: client) {
+                    try await $0.authenticateWithQuickConnect(secret: code.secret)
+                }
+            }
+            await client.close()
+            quickConnectCheck = nil
+        }
+        quickConnectCheck = check
+        await check.value
     }
 
     /// Persists a fresh sign-in and activates it — shared by every way of

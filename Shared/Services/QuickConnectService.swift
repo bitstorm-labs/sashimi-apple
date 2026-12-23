@@ -73,7 +73,9 @@ actor LiveQuickConnectService: QuickConnectService {
 
     func initiate(serverURL: URL) async throws -> QuickConnectResult {
         do {
-            return try await client(for: serverURL).initiateQuickConnect()
+            let request = try await client(for: serverURL).initiateQuickConnect()
+            await SessionManager.shared.quickConnectCodeIssued(serverURL: serverURL, secret: request.secret)
+            return request
         } catch {
             throw Self.translate(error)
         }
