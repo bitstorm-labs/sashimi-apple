@@ -8,16 +8,24 @@ require_relative "../wait-for-merge"
 
 class WaitForMergeTest < Minitest::Test
   MERGED = { state: "MERGED", sha: "abc" }.freeze
-  WAITING = { state: "OPEN", auto: true, queued: false, ci: nil }.freeze
-  QUEUED = { state: "OPEN", auto: false, queued: true, ci: "success" }.freeze
+  WAITING = { state: "OPEN", head: "head", auto: true, queued: false, ci: nil }.freeze
+  QUEUED = { state: "OPEN", head: "head", auto: false, queued: true, ci: "success" }.freeze
   FAILED = WAITING.merge(ci: "failure").freeze
   DROPPED = QUEUED.merge(queued: false).freeze
 
   # Each step is [minutes, what the PR looks like for that long]; the last one
   # stays. Returns the result and the minutes it took.
-  def wait(*steps)
+  # `refresh` is whether a fresh commit could be pushed; @refreshed_at lists the
+  # minutes it was asked for.
+  def wait(*steps, refresh: false)
     now = 0
-    result = WaitForMerge.new("PR", clock: -> { now }, pause: ->(s) { now += s }, log: StringIO.new) do
+    @refreshed_at = []
+    asked = lambda do |commit|
+      assert_equal "head", commit
+      @refreshed_at << now / 60
+      refresh
+    end
+    result = WaitForMerge.new("PR", refresh: asked, clock: -> { now }, pause: ->(s) { now += s }, log: StringIO.new) do
       left = now
       step = steps.find { |minutes, _| (left -= minutes * 60).negative? } || steps.last
       step[1]
@@ -43,6 +51,40 @@ class WaitForMergeTest < Minitest::Test
 
   def test_a_rerun_job_within_the_grace_goes_on
     assert_equal [:merged, "abc", 60], wait([20, WAITING], [10, FAILED], [30, WAITING], [1, MERGED])
+  end
+
+  # 1.6.132: the next release run found the PR like this and gave up as well.
+  def test_a_pr_that_already_failed_gets_a_fresh_run_and_merges
+    result = wait([6, FAILED], [40, WAITING], [30, QUEUED], [1, MERGED], refresh: true)
+    assert_equal [:merged, "abc", 76], result
+    assert_equal [5], @refreshed_at
+  end
+
+  def test_failing_again_on_current_main_stops_with_the_message
+    result, message, minutes = wait([6, FAILED], [40, WAITING], [1, FAILED], refresh: true)
+    assert_equal [:failed, 61], [result, minutes]
+    assert_match(/failed its CI again, on current main\. Fix or re-run its CI/, message)
+    assert_equal [5], @refreshed_at, "only once per release run"
+  end
+
+  def test_a_refresh_that_fails_is_not_tried_again
+    result, message, minutes = wait([1, FAILED])
+    assert_equal [:failed, 15], [result, minutes]
+    assert_match(/failed its CI\. Fix/, message)
+    assert_equal [5], @refreshed_at
+  end
+
+  # rerun-never-started.yml takes a few minutes to restart them.
+  def test_jobs_restarted_soon_after_need_no_fresh_run
+    wait([20, WAITING], [3, FAILED], [30, WAITING], [1, MERGED], refresh: true)
+    assert_empty @refreshed_at
+  end
+
+  def test_only_failed_ci_gets_a_fresh_run
+    wait([30, WAITING], [60, QUEUED], [1, DROPPED], refresh: true)
+    assert_empty @refreshed_at
+    wait([90, QUEUED.merge(ci: "failure")], [1, MERGED], refresh: true)
+    assert_empty @refreshed_at
   end
 
   def test_jobs_that_never_got_a_runner_are_waited_for

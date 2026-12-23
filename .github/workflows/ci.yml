@@ -434,6 +434,9 @@ jobs:
       - name: Release merge wait tests
         run: ruby scripts/test/wait_for_merge_test.rb
 
+      - name: Failed version bump refresh tests
+        run: ruby scripts/test/refresh_bump_test.rb
+
       - name: Package download retry tests
         run: scripts/test/resolve_packages_test.sh
 
