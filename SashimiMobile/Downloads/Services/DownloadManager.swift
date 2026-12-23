@@ -1713,6 +1713,9 @@ final class DownloadManager: NSObject, ObservableObject {
             guard !Task.isCancelled else { return }
             if case .gone = source {
                 goneThisLaunch.insert(key)
+                // Saved, unlike that: no note about them after a relaunch
+                // until the server lists them again.
+                DownloadSubtitlesOnServer.set(false, recordID: key)
                 return
             }
             if case .found(let mediaSource) = source { noteSubtitles(in: mediaSource.subtitleStreams, for: key) }

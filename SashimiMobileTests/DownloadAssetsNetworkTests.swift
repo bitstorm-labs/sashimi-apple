@@ -179,10 +179,12 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     func testATitleAnswering404IsLeftAloneThisLaunchButNotSettled() async throws {
         onWiFi()
         try insert(.completed)
+        DownloadSubtitlesOnServer.set(true, recordID: key)
         for path in ["/PlaybackInfo", "/Primary", "/Backdrop"] { AssetStub.answer(path, with: 404) }
         await manager.backfillAssets()
         await manager.backfillAssets()
         XCTAssertEqual(AssetStub.requests, ["/Items/ep/PlaybackInfo"], "asked once, and nothing else for that title")
+        XCTAssertFalse(DownloadSubtitlesOnServer.recordIDs().contains(key), "nothing is waiting, after a relaunch either")
         XCTAssertFalse(DownloadArtworkCompletion.isComplete(recordID: key))
         XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
     }
