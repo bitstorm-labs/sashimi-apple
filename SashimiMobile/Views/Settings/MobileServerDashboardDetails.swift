@@ -142,7 +142,7 @@ struct MobileStreamDetailsView: View {
             }
             if !session.supportsRemoteControl {
                 Section {
-                    Text("\(session.client ?? "This app") doesn't take remote commands, so it can't be stopped or messaged from here.")
+                    Text(NamedSentence.takesNoCommands(app: session.client))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

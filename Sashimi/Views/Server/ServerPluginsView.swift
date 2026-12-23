@@ -175,7 +175,7 @@ struct ServerPluginsRefreshButton: View {
 /// The network-failure row: the server couldn't be asked, which says nothing
 /// about its plugins, so no row claims "not installed".
 struct ServerPluginsErrorRow: View {
-    let serverName: String
+    let serverName: String?
     let retry: () -> Void
     @FocusState private var isFocused: Bool
 
@@ -186,7 +186,7 @@ struct ServerPluginsErrorRow: View {
                     .font(Typography.title)
                     .foregroundStyle(SashimiTheme.warning)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Couldn't reach \(serverName)")
+                    Text(NamedSentence.couldntReach(server: serverName))
                         .font(Typography.titleSmall)
                         .foregroundStyle(SashimiTheme.textPrimary)
                     Text("Plugin status is unknown until it answers. Select to try again.")

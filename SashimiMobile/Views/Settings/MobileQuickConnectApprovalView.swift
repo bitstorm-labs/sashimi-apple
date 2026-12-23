@@ -5,8 +5,8 @@ import SwiftUI
 /// Settings owns the model (it already asked whether to show the row).
 struct MobileQuickConnectApprovalView: View {
     @ObservedObject var model: QuickConnectApprovalViewModel
-    let userName: String
-    let serverName: String
+    let userName: String?
+    let serverName: String?
 
     @FocusState private var codeFieldFocused: Bool
 
@@ -18,7 +18,7 @@ struct MobileQuickConnectApprovalView: View {
             } header: {
                 Text("Enter the code shown on the TV.")
             } footer: {
-                Text("Signs the TV in as \(userName) on \(serverName).")
+                Text(NamedSentence.signsTVIn(user: userName, server: serverName))
             }
 
             Section {

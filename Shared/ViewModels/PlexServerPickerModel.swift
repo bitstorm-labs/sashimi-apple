@@ -284,6 +284,4 @@ enum PlexPickerText {
         }
         return String(localized: "Couldn't reach those Plex servers. Check that they're on and try again.")
     }
-
-    static func noLongerShared(_ name: String) -> String { String(localized: "\(name) is no longer shared with you.") }
 }

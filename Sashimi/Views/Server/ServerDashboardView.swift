@@ -154,8 +154,7 @@ struct ServerStreamSheet: View {
     @State private var messageText = ""
     @State private var notice: String?
 
-    private var title: String { session.nowPlayingItem?.displayTitle ?? String(localized: "this stream") }
-    private var device: String { session.deviceName ?? String(localized: "their screen") }
+    private var title: String? { session.nowPlayingItem?.displayTitle }
 
     var body: some View {
         HStack(alignment: .top, spacing: 60) {
@@ -164,7 +163,7 @@ struct ServerStreamSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
 
             VStack(alignment: .leading, spacing: 24) {
-                Text(title)
+                Text(title ?? String(localized: "This stream"))
                     .font(Typography.headline)
                     .foregroundStyle(SashimiTheme.textPrimary)
                     .lineLimit(2)
@@ -193,9 +192,9 @@ struct ServerStreamSheet: View {
         }
         .padding(80)
         .destructiveConfirmation(
-            String(localized: "Stop \(session.userName ?? String(localized: "this"))'s stream?"),
+            NamedSentence.stopStream(user: session.userName),
             isPresented: $confirmingStop,
-            message: String(localized: "\(title) stops playing on \(device)."),
+            message: NamedSentence.stopsPlaying(title: title, device: session.deviceName),
             confirmTitle: String(localized: "Stop")
         ) {
             Task {
@@ -209,13 +208,13 @@ struct ServerStreamSheet: View {
                 Task {
                     if await model.message(session, text: messageText) {
                         messageText = ""
-                        notice = String(localized: "Message sent to \(device).")
+                        notice = NamedSentence.messageSent(device: session.deviceName)
                     }
                 }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Shown on \(device) for ten seconds.")
+            Text(NamedSentence.shownForTenSeconds(device: session.deviceName))
         }
     }
 
@@ -230,7 +229,7 @@ struct ServerStreamSheet: View {
         }
         .padding(.top, 12)
         if !session.supportsRemoteControl {
-            Text("\(session.client ?? "This app") doesn't take remote commands, so it can't be stopped or messaged from here.")
+            Text(NamedSentence.takesNoCommands(app: session.client))
                 .font(Typography.caption)
                 .foregroundStyle(SashimiTheme.textTertiary)
         }

@@ -269,7 +269,7 @@ struct SearchView: View {
         } else if searchFailed && results.isEmpty && !seerr.isVisible {
             centeredMessage {
                 ErrorStateView(
-                    title: String(localized: "Couldn't search \(SessionManager.shared.activeServer?.displayName ?? String(localized: "the server"))"),
+                    title: NamedSentence.couldntSearch(server: SessionManager.shared.activeServer?.displayName),
                     message: String(localized: "The server didn't answer. Check that it's on, then try again.")
                 ) {
                     searchTask?.cancel()
