@@ -488,6 +488,18 @@ extension SessionManagerPlexTests {
         XCTAssertNil(manager.plexServerUnavailable)
     }
 
+    /// A Plex account without a name (#1151): labels use their own word.
+    func testAnAccountWithoutANameHasNoNameToShow() async throws {
+        for (username, shown) in [("", nil), ("viewer@mail.example", "viewer")] as [(String, String?)] {
+            let manager = makeManager()
+            let account = PlexAccount(uuid: "nameless-uuid", username: username, thumb: nil)
+            _ = try await manager.addPlexServers([choice(token: "t")], account: account)
+            keychainToClean.insert("accessToken.\(try XCTUnwrap(manager.servers.first).id)")
+            XCTAssertNotNil(manager.currentUser)
+            XCTAssertEqual(manager.currentUserName, shown)
+        }
+    }
+
     func testUnauthorizedWithServerGoneMarksUnavailable() async throws {
         let manager = makeManager()
         let plex = try await addPlex(manager)

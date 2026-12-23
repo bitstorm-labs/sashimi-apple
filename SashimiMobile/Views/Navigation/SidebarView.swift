@@ -341,7 +341,7 @@ struct MainNavigationView: View {
                 userAvatarView
                 if showsName {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sessionManager.currentUser?.name ?? String(localized: "Account"))
+                        Text(sessionManager.currentUserName ?? String(localized: "Account"))
                             .font(MobileTypography.scaled(16, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")
@@ -362,7 +362,7 @@ struct MainNavigationView: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Account and servers")
-        .help(SidebarSelection.accountHelpLabel(userName: sessionManager.currentUser?.name))
+        .help(SidebarSelection.accountHelpLabel(userName: sessionManager.currentUserName))
         // The open menu isn't reliably rebuilt when plex.tv answers: warm
         // its Plex rows while the rail is on screen.
         .task { await ServerSwitcherModel.shared.warm() }

@@ -33,6 +33,14 @@ extension SessionManager {
     }
 }
 
+extension SessionManager {
+    /// The signed-in account's name; nil also when it has none, so a label
+    /// falls back to its own word.
+    var currentUserName: String? {
+        currentUser.map { AccountName.shown($0.name) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
 extension ServerConfig {
     /// One server, whoever is signed in to it.
     func isSameServer(as other: ServerConfig) -> Bool {

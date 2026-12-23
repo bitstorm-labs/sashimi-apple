@@ -574,7 +574,7 @@ struct MainTabView: View {
                 .frame(width: 44)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sessionManager.currentUser?.name ?? String(localized: "Account"))
+                        Text(sessionManager.currentUserName ?? String(localized: "Account"))
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")
