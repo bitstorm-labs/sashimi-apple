@@ -1777,7 +1777,7 @@ extension SessionManager {
             await client.repoint(baseURL: picked.uri)
             // A new connection is a new link (a phone that left home Wi-Fi
             // now goes over the internet): measure it for Auto.
-            await client.startBandwidthMeasurementIfNeverRun()
+            await client.startBandwidthMeasurementIfDue()
         }
         return true
     }

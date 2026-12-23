@@ -68,7 +68,7 @@ protocol PlayerServerClient: Sendable {
     /// Starts (or restarts) a probe round for this client's server, as a
     /// network path change needs.
     func startBandwidthMeasurement() async
-    func startBandwidthMeasurementIfNeverRun() async
+    func startBandwidthMeasurementIfDue() async
     func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async
     /// The authenticated request for a sideloaded text subtitle; nil when this
     /// source has none or the client has no credential.

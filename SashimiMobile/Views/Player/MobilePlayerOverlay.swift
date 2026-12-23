@@ -168,7 +168,8 @@ struct MobilePlayerOverlay: View {
 
     private var transport: some View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-            let snapshot = fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player)
+            // The view model's answer, which holds while the stream is replaced.
+            let isPlaying = fixedSnapshot?.isPlaying ?? (viewModel.playbackIsPaused() == false)
             HStack(spacing: layout.transportSpacing) {
                 if showsEpisodeNavigation {
                     transportButton(String(localized: "Previous Episode"), "backward.end.fill", enabled: viewModel.transitionState.canPlayPrevious) {
@@ -177,8 +178,8 @@ struct MobilePlayerOverlay: View {
                 }
                 transportButton(String(localized: "Skip Backward 10 Seconds"), "gobackward.10") { seek(by: -10) }
                 transportButton(
-                    snapshot.isPlaying ? String(localized: "Pause") : String(localized: "Play"),
-                    snapshot.isPlaying ? "pause.fill" : "play.fill",
+                    isPlaying ? String(localized: "Pause") : String(localized: "Play"),
+                    isPlaying ? "pause.fill" : "play.fill",
                     isPrimary: true,
                     action: togglePlayPause
                 )

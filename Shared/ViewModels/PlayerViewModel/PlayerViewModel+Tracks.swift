@@ -144,11 +144,46 @@ extension PlayerViewModel {
 
         let option = audioGroup.options[track.index]
         playerItem.select(option, in: audioGroup)
+        knownAudioOption = track.index
         selectedAudioTrackId = track.id
-        sessionAudioPreference = AudioPreference(
-            language: track.languageCode,
-            displayName: track.displayName
-        )
+        sessionAudioPreference = audioPreference(forOption: track.index, in: audioGroup.options)
+    }
+
+    /// What AVPlayer has selected, told on every change and once the item is
+    /// ready. The first answer is what the item starts on; after that, one
+    /// this app didn't select was picked in Apple's own Audio tab, and is the
+    /// session's pick like any other: the next stream keeps it.
+    func notePlayerAudioSelection(on item: AVPlayerItem, generation: PlaybackGeneration) async {
+        guard !usesServerSideAudioSelection,
+              let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
+              isCurrentPlaybackGeneration(generation), player?.currentItem === item,
+              let option = item.currentMediaSelection.selectedMediaOption(in: group),
+              let index = group.options.firstIndex(of: option), index != knownAudioOption else { return }
+        let isPick = knownAudioOption != nil
+        knownAudioOption = index
+        guard isPick else { return }
+        selectedAudioTrackId = "\(index)"
+        sessionAudioPreference = audioPreference(forOption: index, in: group.options)
+    }
+
+    /// An AVPlayer option as a pick to remember. Named as the server names
+    /// the stream when the two lists are the same tracks: AVFoundation calls
+    /// a main mix and its commentary both "English", and the server would be
+    /// asked for the wrong one.
+    private func audioPreference(forOption index: Int, in options: [AVMediaSelectionOption]) -> AudioPreference {
+        let language = options[index].locale?.language.languageCode?.identifier
+        guard let stream = sourceAudioStreams(matching: options)?[index] else {
+            return AudioPreference(language: language, displayName: options[index].displayName)
+        }
+        return AudioPreference(language: stream.language ?? language, displayName: PlaybackSelection.audioDisplayName(for: stream))
+    }
+
+    /// The source's audio streams, when they are evidently `options` in the
+    /// same order.
+    private func sourceAudioStreams(matching options: [AVMediaSelectionOption]) -> [MediaStream]? {
+        let streams = currentMediaSource?.audioStreams ?? []
+        let languages = options.map { $0.locale?.language.languageCode?.identifier }
+        return AudioTrackLabels.streamsMatch(streams, languages: languages) ? streams : nil
     }
 
     /// Re-applies the session's audio pick to a rebuilt player or a new episode.
@@ -168,10 +203,13 @@ extension PlayerViewModel {
         else { return false }
         guard expectedGeneration.map(isCurrentPlaybackGeneration) ?? true else { return false }
 
-        // Prefer an exact display-name match, then fall back to language: the
+        // Prefer an exact name match (the server's name for the track, then
+        // AVFoundation's), then fall back to language: the
         // same tiering the subtitle path uses, so "Japanese [5.1]" still
         // resolves to "Japanese" on a source that labels it differently.
-        let byName = audioGroup.options.firstIndex { $0.displayName == preference.displayName }
+        let byName = sourceAudioStreams(matching: audioGroup.options)?
+            .firstIndex { PlaybackSelection.audioDisplayName(for: $0) == preference.displayName }
+            ?? audioGroup.options.firstIndex { $0.displayName == preference.displayName }
         let byLanguage = preference.language.flatMap { language in
             // languagesMatch, not ==: a pick made on a transcode records the
             // stream's three-letter code, AVFoundation reports two-letter.
@@ -182,6 +220,7 @@ extension PlayerViewModel {
         guard let index = byName ?? byLanguage else { return false }
 
         playerItem.select(audioGroup.options[index], in: audioGroup)
+        knownAudioOption = index
         selectedAudioTrackId = "\(index)"
         return true
     }
@@ -269,6 +308,7 @@ extension PlayerViewModel {
         let codes = audioGroup.options.map { $0.locale?.language.languageCode?.identifier }
         if let index = PlaybackSelection.preferredAudioOptionIndex(languageCodes: codes, preferredLanguage: preferred) {
             playerItem.select(audioGroup.options[index], in: audioGroup)
+            knownAudioOption = index
             selectedAudioTrackId = "\(index)"
         }
     }

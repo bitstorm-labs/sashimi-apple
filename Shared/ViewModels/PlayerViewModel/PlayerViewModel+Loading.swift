@@ -33,6 +33,7 @@ extension PlayerViewModel {
         engineFallback = EngineFallbackPolicy()
         lastEngineFallbackReason = nil
         autoSteppedDown = false
+        automaticSwitch = AutomaticSwitch()
         lastAdaptiveChangeAt = nil
         lastAdaptiveUpgradeAt = nil
         failedAdaptiveUpgrades = 0
@@ -377,7 +378,8 @@ extension PlayerViewModel {
     /// Starts playback and records the position it starts from, so a stream
     /// that begins at 0:00 when it should have resumed is visible in the log
     /// rather than only in the server's `-ss` argument.
-    func logAndPlay(positionTicks: Int64) {
+    /// `startsPaused`: the viewer paused while the stream was being replaced.
+    func logAndPlay(positionTicks: Int64, startsPaused: Bool = false) {
         diag(.play, [
             PlayerDiagnostics.field("resumeTargetSeconds", Double(positionTicks) / 10_000_000),
             PlayerDiagnostics.field("currentSeconds", player?.currentTime().seconds),
@@ -387,13 +389,13 @@ extension PlayerViewModel {
         ])
         // An engine starts at the resume point itself (`loadfile … start=`)
         // and has its own start deadline, not the AVPlayer watchdog.
-        if loadEngineIfActive() {
+        if loadEngineIfActive(startsPaused: startsPaused) {
             if let item = currentItem {
                 armEngineStartDeadline(generation: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt))
             }
             return
         }
-        player?.play()
+        if !startsPaused { player?.play() }
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that
         // were playing and ran dry), so the stall-armed watchdog can't see

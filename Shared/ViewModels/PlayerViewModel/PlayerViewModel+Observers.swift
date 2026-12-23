@@ -12,6 +12,7 @@ extension PlayerViewModel {
     func makePlayerAndObservers(for playerItem: AVPlayerItem) { // swiftlint:disable:this function_body_length
         let generation = currentItem.map { PlaybackGeneration(itemID: $0.id, attempt: playbackAttempt) }
         isPlayerReady = false
+        knownAudioOption = nil
         streamStartedAt = Date()
         tracksVersion &+= 1
         errorObserver = playerItem.observe(\.status) { [weak self] observed, _ in
@@ -31,6 +32,7 @@ extension PlayerViewModel {
                     self.diagFailure(.itemStatus, [
                         PlayerDiagnostics.field("status", "failed")
                     ] + PlayerDiagnostics.fields(for: observed.error))
+                    if await self.returnToEarlierStream(generation: generation) { return }
                     // Recovery first (official-client pattern): rebuild at the
                     // current position forcing a transcode. The error only
                     // surfaces once recovery is exhausted.
@@ -50,6 +52,7 @@ extension PlayerViewModel {
                     self.logTrackAvailability(for: observed)
                     self.applyPendingResumeSeekIfNeeded(generation: generation)
                     self.applyPendingInStreamSubtitle(on: observed)
+                    await self.notePlayerAudioSelection(on: observed, generation: generation)
                 }
             }
         }
@@ -84,6 +87,7 @@ extension PlayerViewModel {
                     self.diagFailure(.playerStatus, [
                         PlayerDiagnostics.field("status", "failed")
                     ] + PlayerDiagnostics.fields(for: observed.error))
+                    if await self.returnToEarlierStream(generation: generation) { return }
                     self.errorMessage = observed.error?.localizedDescription ?? String(localized: "Player failed")
                     self.error = observed.error
                 }
@@ -105,6 +109,10 @@ extension PlayerViewModel {
                     isPaused: observed.timeControlStatus == .paused,
                     generation: generation
                 )
+                if !self.automaticSwitch.isRunning, observed.currentItem?.status != .failed {
+                    self.notePause(observed.timeControlStatus == .paused)
+                }
+                if observed.timeControlStatus == .playing { self.noteStreamPlays() }
                 self.refreshNowPlayingProgress()
                 await self.reportProgress()
             }
@@ -195,6 +203,17 @@ extension PlayerViewModel {
             }
         })
 
+        // Apple's own Audio tab (direct play on Apple TV) selects on the item
+        // and tells nobody.
+        stallObservers.append(center.addObserver(
+            forName: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: playerItem,
+            queue: .main
+        ) { [weak self] note in
+            guard let item = note.object as? AVPlayerItem, let generation else { return }
+            Task { @MainActor in await self?.notePlayerAudioSelection(on: item, generation: generation) }
+        })
+
         stallObservers.append(center.addObserver(
             forName: .AVPlayerItemPlaybackStalled,
             object: playerItem,
@@ -221,6 +240,7 @@ extension PlayerViewModel {
                 self.diagFailure(.itemStatus, [
                     PlayerDiagnostics.field("event", "failed-to-play-to-end")
                 ] + PlayerDiagnostics.fields(for: error))
+                if await self.returnToEarlierStream(generation: generation) { return }
                 if self.canAttemptRecovery {
                     await self.attemptPlaybackRecovery(
                         reason: "failed-to-play-to-end",
@@ -303,5 +323,7 @@ extension PlayerViewModel {
         // A replacement built on a default starts its own (setupPlayer).
         bandwidthUpgradeTask?.cancel()
         bandwidthUpgradeTask = nil
+        networkFollowTask?.cancel()
+        networkFollowTask = nil
     }
 }

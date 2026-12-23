@@ -146,6 +146,7 @@ extension PlayerViewModel {
         }
         playSessionId = nil
 
+        automaticSwitch.earlier = nil
         pausePlayback()
         invalidatePlayerObservers()
         retirePlayer()

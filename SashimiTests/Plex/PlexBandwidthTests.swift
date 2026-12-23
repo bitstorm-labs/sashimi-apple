@@ -116,10 +116,10 @@ final class PlexBandwidthTests: XCTestCase {
     func testNeverProbedStartsOneProbeOnly() async throws {
         let store = BandwidthMeasurementStore(defaults: defaults)
         let client = try makeClient(store: store)
-        await client.startBandwidthMeasurementIfNeverRun()
+        await client.startBandwidthMeasurementIfDue()
         let first = store.probe(for: URL(string: base))
         XCTAssertNotNil(first)
-        await client.startBandwidthMeasurementIfNeverRun()
+        await client.startBandwidthMeasurementIfDue()
         XCTAssertTrue(store.probe(for: URL(string: base)) == first, "a round that already ran is not repeated")
         store.cancelAllProbes()
     }

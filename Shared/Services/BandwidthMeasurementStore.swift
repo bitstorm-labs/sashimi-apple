@@ -77,6 +77,7 @@ final class BandwidthMeasurementStore: @unchecked Sendable {
     private var measurements: [String: Measurement] = [:]
     private var probes: [String: Task<Void, Never>] = [:]
     private var skippedOnMeteredNetwork: Set<String> = []
+    private var failedRounds: [String: Date] = [:]
 
     /// Internal so tests can use an isolated store.
     init(defaults: UserDefaults = .standard) {
@@ -139,9 +140,21 @@ final class BandwidthMeasurementStore: @unchecked Sendable {
             let key = Self.key(for: url)
             let old = probes[key]
             probes[key] = task
+            failedRounds[key] = nil
             return old
         }
         previous?.cancel()
+    }
+
+    /// When the last probe round for this server ended with every attempt
+    /// failed. Nil: none did, or a newer round has started since.
+    func roundFailedAt(for url: URL?) -> Date? {
+        guard let url else { return nil }
+        return locked { failedRounds[Self.key(for: url)] }
+    }
+
+    func noteRoundFailed(for url: URL, at date: Date = Date()) {
+        locked { failedRounds[Self.key(for: url)] = date }
     }
 
     #if DEBUG

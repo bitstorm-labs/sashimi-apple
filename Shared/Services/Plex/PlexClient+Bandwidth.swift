@@ -150,8 +150,8 @@ extension PlexClient {
         }
     }
 
-    func startBandwidthMeasurementIfNeverRun() {
-        guard bandwidth.hasNeverProbed else { return }
+    func startBandwidthMeasurementIfDue() {
+        guard bandwidth.isRoundDue else { return }
         startBandwidthMeasurement()
     }
 
