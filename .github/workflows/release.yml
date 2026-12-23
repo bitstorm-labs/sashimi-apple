@@ -365,3 +365,23 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           BRANCH: ${{ needs.prepare.outputs.dry_run_branch }}
         run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
+
+  # GitHub cancels a deploy that no macOS runner picks up. rerun-never-started.yml
+  # restarts those when a run ends, but GitHub doesn't tell it about runs started
+  # with GITHUB_TOKEN, as Auto release does (1.6.131's tvOS deploy was left that
+  # way), nor when such a run is restarted by hand. So this asks for it. A deploy
+  # without a runner can count as failed here; the script leaves real failures alone.
+  restart:
+    name: Restart jobs that never started
+    needs: [prepare, tag, deploy-tvos, deploy-ios, deploy-mac]
+    if: ${{ always() && github.actor == 'github-actions[bot]' && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # start the workflow
+    steps:
+      - name: Start Re-run never-started jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run rerun-never-started.yml --ref main -f run_id="$GITHUB_RUN_ID"
