@@ -1,4 +1,5 @@
 import SwiftData
+import SwiftUI
 import XCTest
 @testable import SashimiMobile
 
@@ -117,7 +118,80 @@ final class DownloadsAfterSignOutTests: XCTestCase {
         XCTAssertTrue(unfinished.allSatisfy { FileManager.default.fileExists(atPath: file(of: $0.rawValue, server).path) })
     }
 
+    /// Finished in the moment between the list being read and its task being
+    /// stopped: it stays.
+    func testADownloadThatFinishesMeanwhileStays() async throws {
+        let server = try await signIn("u1")
+        try add(.completed, to: server)
+        await manager.cancelDownload(itemId: "completed", serverID: server.id, unlessComplete: true)
+        try await assertLeft(["completed": server])
+    }
+
+    /// The question is only asked when there is something to lose.
+    func testAsksOnlyWhenUnfinishedDownloadsWouldGo() async throws {
+        let other = try await signIn("u2")
+        let active = try await signIn("u1")
+        try add(.completed, to: active)
+        try add(.failed, to: other)
+        XCTAssertNil(ServerRemoval.signOut.question)
+        XCTAssertNil(ServerRemoval.remove([active.id]).question)
+        XCTAssertEqual(ServerRemoval.remove([other.id]).question?.unfinishedDownloads, 1)
+
+        var shown: ServerRemovalQuestion?
+        try add(.queued, to: active)
+        try add(.failed, to: active)
+        ServerRemoval.signOut.request(asking: Binding(get: { shown }, set: { shown = $0 }))
+        XCTAssertEqual(shown, ServerRemovalQuestion(removal: .signOut, unfinishedDownloads: 2))
+        XCTAssertTrue(sessions.isAuthenticated, "nothing happens before the answer")
+    }
+
+    func testTheQuestionSaysWhatIsLostAndWhatStays() async throws {
+        try await assertAsks(
+            ServerRemovalQuestion(removal: .signOut, unfinishedDownloads: 3), title: "Sign Out?", confirm: "Sign Out",
+            message: "3 unfinished downloads will be removed. Finished downloads stay on your device.")
+        try await assertAsks(
+            ServerRemovalQuestion(removal: .remove(["s"]), unfinishedDownloads: 1), title: "Remove Server?", confirm: "Remove Server",
+            message: "1 unfinished download will be removed. Finished downloads stay on your device.")
+    }
+
     // MARK: - Helpers
+
+    /// Settings shows this alert. Its picture is attached, and written to
+    /// `$SNAPSHOT_DIR` when set.
+    private func assertAsks(
+        _ question: ServerRemovalQuestion, title: String, confirm: String, message: String
+    ) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIHostingController(
+            rootView: NavigationStack { MobileSettingsView(removalQuestion: question) }.preferredColorScheme(.dark))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        for _ in 0..<400 where !Self.isUp(root.presentedViewController) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: image)
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let folder = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"] {
+            try image.pngData()?.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(title.prefix(4)).png"))
+        }
+
+        let alert = try XCTUnwrap(root.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.title, title)
+        XCTAssertEqual(alert.message, message)
+        XCTAssertEqual(Set(alert.actions.map(\.title)), [confirm, "Cancel"])
+        await withCheckedContinuation { done in root.dismiss(animated: false) { done.resume() } }
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    private static func isUp(_ controller: UIViewController?) -> Bool {
+        controller.map { !$0.isBeingPresented && $0.transitionCoordinator == nil } ?? false
+    }
 
     /// Exactly these downloads, by item and server, with their files.
     private func assertLeft(_ expected: [String: ServerConfig]) async throws {

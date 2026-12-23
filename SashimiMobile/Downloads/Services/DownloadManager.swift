@@ -236,6 +236,18 @@ final class DownloadManager: NSObject, ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.sessionChanged() }
             .store(in: &cancellables)
+        // Signing out by hand and removing a server take its entry out of
+        // this list; an expired session keeps it. Only servers seen here and
+        // then gone: never a guess made from a list that hasn't loaded.
+        SessionManager.shared.$servers
+            .map { Set($0.map(\.id)) }
+            .scan((previous: Set<String>(), current: Set<String>())) { (previous: $0.current, current: $1) }
+            .sink { [weak self] change in
+                for serverID in change.previous.subtracting(change.current) {
+                    Task { await self?.removeUnfinishedDownloads(of: serverID) }
+                }
+            }
+            .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.appBecameActive() }
             .store(in: &cancellables)
@@ -991,12 +1003,15 @@ final class DownloadManager: NSObject, ObservableObject {
         try? context.save()
     }
 
-    func cancelDownload(itemId: String, serverID: String? = nil) async {
+    /// `unlessComplete` leaves a download alone that has finished by the time
+    /// its task would be stopped.
+    func cancelDownload(itemId: String, serverID: String? = nil, unlessComplete: Bool = false) async {
         // Bind a legacy record to this server first, if that is what it is:
         // the bind moves its folder, and done after the folder delete below
         // it left the moved files behind with no record.
         if serverID != nil { _ = mainRecord(itemId: itemId, serverID: serverID) }
         let tasks = await backgroundSession.allTasks
+        if unlessComplete, mainRecord(itemId: itemId, serverID: serverID)?.isComplete == true { return }
         var cancelledKeys: Set<String> = []
         for task in tasks where taskIdMap[taskKey(task.taskIdentifier)] == itemId
             && (serverID == nil || taskServerMap[taskKey(task.taskIdentifier)] == serverID) {
@@ -1074,6 +1089,29 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         stateVersion += 1
         toastMessage = items.count == 1 ? String(localized: "Deleted 1 download") : String(localized: "Deleted \(items.count) downloads")
+    }
+
+    /// The downloads of these servers that have not finished, failed ones
+    /// included.
+    func unfinishedDownloads(of serverIDs: Set<String>) -> [DownloadedItem] {
+        let completed = DownloadStatus.completed.rawValue
+        let descriptor = FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.statusRaw != completed })
+        let unfinished = (try? mainContext?.fetch(descriptor)) ?? []
+        return unfinished.filter { item in item.serverID.map(serverIDs.contains) ?? false }
+    }
+
+    /// A server that is no longer saved: signing in again makes a new entry,
+    /// so its unfinished downloads could never go on (#1116).
+    private func removeUnfinishedDownloads(of serverID: String) async {
+        let itemIds = unfinishedDownloads(of: [serverID]).map(\.itemId)
+        guard !itemIds.isEmpty else { return }
+        await withBackgroundTime("remove-downloads") {
+            for itemId in itemIds {
+                await cancelDownload(itemId: itemId, serverID: serverID, unlessComplete: true)
+                retryStore.clear(itemId: itemId, serverID: serverID)
+            }
+        }
+        stateVersion += 1
     }
 
     /// Called once the player is gone, for each downloaded item it played:
