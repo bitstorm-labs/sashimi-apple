@@ -302,7 +302,9 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
         let outgoing = play.vm.player
         try await goCellular(play, during: during)
         await wait {
-            play.vm.error != nil || (play.vm.player !== outgoing && play.vm.isPlayerReady && play.vm.playSessionId == "direct")
+            // A local file can be ready before the change has finished.
+            play.vm.error != nil || (play.vm.player !== outgoing && play.vm.isPlayerReady
+                && !play.vm.isLoading && play.vm.playSessionId == "direct")
         }
         XCTAssertNil(play.vm.error, line: line)
         XCTAssertNil(play.vm.errorMessage, line: line)
