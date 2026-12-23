@@ -26,10 +26,13 @@ struct MobileSettingsView: View {
     @AppStorage(DownloadNetworkPolicy.allowCellularKey) private var downloadOverCellular = false
     @State private var showAddServer: Bool
     @State private var serverBeingEdited: ServerConfig?
+    @State private var removalQuestion: ServerRemovalQuestion?
 
-    /// `showAddServer` opens the Add Server sheet at once; tests use it.
-    init(showAddServer: Bool = false) {
+    /// `showAddServer` opens the Add Server sheet at once, and
+    /// `removalQuestion` that question; tests use them.
+    init(showAddServer: Bool = false, removalQuestion: ServerRemovalQuestion? = nil) {
         _showAddServer = State(initialValue: showAddServer)
+        _removalQuestion = State(initialValue: removalQuestion)
     }
 
     var body: some View {
@@ -96,7 +99,7 @@ struct MobileSettingsView: View {
             MobilePlexSettingsSection(model: plexSettings)
 
             // Servers (multi-server switcher; swipe to remove)
-            MobileServersSection(showAddServer: $showAddServer, serverBeingEdited: $serverBeingEdited)
+            MobileServersSection(showAddServer: $showAddServer, serverBeingEdited: $serverBeingEdited, removalQuestion: $removalQuestion)
 
             // Settings sync lives in Jellyfin's display preferences.
             if sessionManager.activeCapabilities.settingsSync {
@@ -212,7 +215,7 @@ struct MobileSettingsView: View {
             // Sign Out
             Section {
                 Button("Sign Out", role: .destructive) {
-                    sessionManager.logout()
+                    ServerRemoval.signOut.request(asking: $removalQuestion)
                 }
             }
         }
@@ -240,6 +243,7 @@ struct MobileSettingsView: View {
             await plexSettings.load()
         }
         .task { downloadStorage = await DownloadStorageSummary.load() }
+        .serverRemovalQuestion($removalQuestion)
         .confirmationDialog("Delete All Downloads?", isPresented: $showingDeleteAllDownloads) {
             Button("Delete All", role: .destructive) {
                 Task {

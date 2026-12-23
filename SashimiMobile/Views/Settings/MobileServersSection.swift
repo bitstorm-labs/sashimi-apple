@@ -7,6 +7,7 @@ import SwiftUI
 struct MobileServersSection: View {
     @Binding var showAddServer: Bool
     @Binding var serverBeingEdited: ServerConfig?
+    @Binding var removalQuestion: ServerRemovalQuestion?
     @ObservedObject private var sessionManager = SessionManager.shared
     @ObservedObject private var switcher = ServerSwitcherModel.shared
 
@@ -17,7 +18,7 @@ struct MobileServersSection: View {
             }
             .onDelete { offsets in
                 let ids = offsets.map { sessionManager.servers[$0].id }
-                Task { for id in ids { await sessionManager.removeServer(id: id) } }
+                ServerRemoval.remove(ids).request(asking: $removalQuestion)
             }
 
             Button {

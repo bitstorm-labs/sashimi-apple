@@ -5403,6 +5403,40 @@
         }
       }
     },
+    "%lld unfinished downloads will be removed. Finished downloads stay on your device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unfertige Downloads werden entfernt. Fertige Downloads bleiben auf deinem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminarán %lld descargas sin terminar. Las descargas terminadas se quedan en tu dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld téléchargements inachevés seront supprimés. Les téléchargements terminés restent sur votre appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のダウンロード%lld件が削除されます。完了したダウンロードはデバイスに残ります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld downloads não concluídos serão removidos. Os downloads concluídos ficam no seu dispositivo."
+          }
+        }
+      }
+    },
     "%lld watched downloads will be removed from this device, freeing %@." : {
       "localizations" : {
         "de" : {
@@ -6721,6 +6755,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 título adicionado"
+          }
+        }
+      }
+    },
+    "1 unfinished download will be removed. Finished downloads stay on your device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 unfertiger Download wird entfernt. Fertige Downloads bleiben auf deinem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminará 1 descarga sin terminar. Las descargas terminadas se quedan en tu dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 téléchargement inachevé sera supprimé. Les téléchargements terminés restent sur votre appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のダウンロード1件が削除されます。完了したダウンロードはデバイスに残ります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 download não concluído será removido. Os downloads concluídos ficam no seu dispositivo."
           }
         }
       }
@@ -34875,6 +34943,40 @@
         }
       }
     },
+    "Remove Server?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar servidor?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le serveur ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを削除しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover servidor?"
+          }
+        }
+      }
+    },
     "Remove watched (%@)" : {
       "localizations" : {
         "de" : {
@@ -41731,6 +41833,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sair"
+          }
+        }
+      }
+    },
+    "Sign Out?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abmelden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cerrar sesión?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déconnecter ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインアウトしますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sair?"
           }
         }
       }
