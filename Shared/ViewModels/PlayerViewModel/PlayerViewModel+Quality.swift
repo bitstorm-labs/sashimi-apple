@@ -21,6 +21,9 @@ enum StreamChange: Equatable {
     /// Auto started on an unmeasured default and a measurement has since
     /// landed that carries a better stream (#631).
     case bandwidthMeasured
+    /// The device moved to cellular (or another metered network) under an
+    /// Auto stream (#1089).
+    case meteredNetwork
     /// mpv failed and the item is rebuilt on mpv again or on AVPlayer
     /// (`EngineFallbackPolicy`). Nothing is shown: the viewer only sees the
     /// picture come back.
@@ -34,6 +37,7 @@ enum StreamChange: Equatable {
         case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Loading subtitles: \(name)…")
         case .removeBurnedInSubtitle, .removeStreamSubtitle: return String(localized: "Switching subtitles…")
         case .bandwidthMeasured: return String(localized: "Improving quality for your connection…")
+        case .meteredNetwork: return String(localized: "Lowering quality for your connection")
         case .engineFallback: return nil
         }
     }
@@ -53,6 +57,7 @@ enum StreamChange: Equatable {
         case .removeBurnedInSubtitle: return "subtitle-burn-in-removed"
         case .removeStreamSubtitle: return "subtitle-in-stream-removed"
         case .bandwidthMeasured: return "bandwidth-upgrade"
+        case .meteredNetwork: return "metered-network"
         case .engineFallback: return "engine-fallback"
         }
     }
@@ -289,7 +294,7 @@ extension PlayerViewModel {
 
     private func finishNotice(for change: StreamChange) -> String? {
         switch change {
-        case .quality, .bandwidthMeasured: return String(localized: "Quality: \(qualityStatusLabel)")
+        case .quality, .bandwidthMeasured, .meteredNetwork: return String(localized: "Quality: \(qualityStatusLabel)")
         case .audio(let name): return String(localized: "Audio: \(name)")
         case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Subtitles: \(name)")
         case .removeBurnedInSubtitle, .removeStreamSubtitle, .engineFallback: return nil
@@ -311,10 +316,13 @@ extension PlayerViewModel {
         // Only where Auto adapts (Jellyfin and Plex both measure their link).
         guard client.capabilities.adaptiveQuality, !bandwidthUpgradeDone else { return }
         let client = self.client
+        let hasStalled = recoveryAttempts > 0 || qualityStepDowns > 0
         bandwidthUpgradeTask = Task { [weak self] in
             // A player on a server the session never probed (another saved
-            // server) still gets one measurement.
-            await client.startBandwidthMeasurementIfDue()
+            // server) still gets one measurement, and a round that failed some
+            // minutes ago gets another go (#1090). Not under a stream that
+            // stalled: the sample would take what the link has left.
+            if !hasStalled { await client.startBandwidthMeasurementIfDue() }
             await client.waitForAnyBandwidthMeasurement(upTo: Self.bandwidthUpgradeWaitLimit)
             while !Task.isCancelled {
                 guard let self, self.isCurrentPlaybackGeneration(generation) else { return }
@@ -400,7 +408,7 @@ extension PlayerViewModel {
                 sourceBitrate: self.currentMediaSource?.bitrate,
                 sustainedBitrate: sustained,
                 isTranscoding: self.currentMediaSource?.transcodingUrl?.isEmpty == false,
-                isBusy: self.isRecovering || self.transitionState.isTransitioning || self.stallWatchdogTask != nil,
+                isBusy: self.automaticRebuildMustWait,
                 secondsSinceRecovery: self.lastRecoveryAt.map { now.timeIntervalSince($0) },
                 secondsSinceQualityChange: self.lastAdaptiveChangeAt.map { now.timeIntervalSince($0) },
                 failedUpgrades: self.failedAdaptiveUpgrades
@@ -440,7 +448,7 @@ extension PlayerViewModel {
             alreadyRenegotiated: bandwidthUpgradeDone,
             isTranscoding: currentMediaSource?.transcodingUrl?.isEmpty == false,
             sourceBitrate: currentMediaSource?.bitrate,
-            isBusy: isRecovering || transitionState.isTransitioning || stallWatchdogTask != nil,
+            isBusy: automaticRebuildMustWait,
             secondsSinceRecovery: lastRecoveryAt.map { now.timeIntervalSince($0) }
         ))
     }

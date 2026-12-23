@@ -325,6 +325,7 @@ extension PlayerViewModel {
         ])
 
         let generation = PlaybackGeneration(itemID: item.id, attempt: playbackAttempt)
+        followNetworkChanges(generation: generation)
         guard engine == .avFoundation else {
             try prepareEngine(engine, url: resolvedURL, generation: generation)
             if activeCapIsUnmeasuredDefault {

@@ -303,5 +303,7 @@ extension PlayerViewModel {
         // A replacement built on a default starts its own (setupPlayer).
         bandwidthUpgradeTask?.cancel()
         bandwidthUpgradeTask = nil
+        networkFollowTask?.cancel()
+        networkFollowTask = nil
     }
 }

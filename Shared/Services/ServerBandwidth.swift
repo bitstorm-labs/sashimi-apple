@@ -118,14 +118,20 @@ struct ServerBandwidth: Sendable {
         })
     }
 
-    /// Whether no probe has run for this server in this process and there is
-    /// no measurement. A player on a server the session did not activate
-    /// still gets a measurement, but a round that already ran and failed is
-    /// not repeated on every play. A round that a metered network stopped
-    /// measured nothing, so it doesn't count once the network is not.
+    /// Whether a play should start a probe round: there is no measurement,
+    /// and no round has run for this server in this process. A player on a
+    /// server the session did not activate still gets a measurement. A round
+    /// that failed is repeated, but not on every play: only after
+    /// `failedRoundRetryInterval`, and never on a metered network (#1090). A
+    /// round that a metered network stopped measured nothing, so it doesn't
+    /// count once the network is not.
     var isRoundDue: Bool {
         guard serverURL != nil, measuredBitrate == nil else { return false }
-        return store.probe(for: serverURL) == nil || (!isMetered && store.skippedOnMeteredNetwork(for: serverURL))
+        if store.probe(for: serverURL) == nil { return true }
+        guard !isMetered else { return false }
+        if store.skippedOnMeteredNetwork(for: serverURL) { return true }
+        guard let failedAt = store.roundFailedAt(for: serverURL) else { return false }
+        return Date().timeIntervalSince(failedAt) >= Self.failedRoundRetryInterval
     }
 
     /// Gives an in-flight probe a short window to land before an Auto request
@@ -194,7 +200,9 @@ struct ServerBandwidth: Sendable {
         var bytesSpent = 0
         for delay in [Duration.zero] + probeBackoff {
             if delay > .zero {
+                guard !Task.isCancelled else { return }
                 guard probeBudgetAllowsAnotherAttempt(bytesSpent: bytesSpent) else {
+                    store.noteRoundFailed(for: serverURL)
                     logger.warning("Bandwidth probe data budget spent (\(bytesSpent) bytes); Auto uses the default cap")
                     return
                 }
@@ -216,6 +224,8 @@ struct ServerBandwidth: Sendable {
             logger.info("Bandwidth probe measured \(bitsPerSecond) bps from \(outcome.bytesReceived) bytes")
             return
         }
+        guard !Task.isCancelled else { return }
+        store.noteRoundFailed(for: serverURL)
         logger.warning("Bandwidth probe failed after all retries; Auto uses the default cap")
     }
 }

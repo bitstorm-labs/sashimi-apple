@@ -140,6 +140,7 @@ final class BandwidthMeasurementStore: @unchecked Sendable {
             let key = Self.key(for: url)
             let old = probes[key]
             probes[key] = task
+            failedRounds[key] = nil
             return old
         }
         previous?.cancel()

@@ -227,10 +227,10 @@ final class AutoQualityNetworkChangeTests: XCTestCase {
         override var isExternalPlaybackActive: Bool { external }
     }
 
-    private static let onWiFi = JellyfinClient.BandwidthStatus(
+    private nonisolated static let onWiFi = JellyfinClient.BandwidthStatus(
         measuredBitrate: 300_000_000, cap: 100_000_000, isLocalServer: false, isWired: false
     )
-    private static let onCellular = JellyfinClient.BandwidthStatus(
+    private nonisolated static let onCellular = JellyfinClient.BandwidthStatus(
         measuredBitrate: nil, cap: 4_000_000, isLocalServer: false, isWired: false, skippedOnMeteredNetwork: true
     )
 
