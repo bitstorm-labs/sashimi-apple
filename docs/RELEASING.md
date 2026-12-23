@@ -348,6 +348,11 @@ of the failed jobs is fine). With no `version` input it ships the untagged
 version already on `main` instead of bumping again (`scripts/next-version.sh`,
 #851); before that fix a re-run skipped a version (1.6.83 was never released).
 
+**The run says it gave the PR a fresh CI run, but no CI starts, or the PR isn't
+lined up to merge any more.** Close and reopen the bump PR as yourself: that starts
+its CI. Then `gh pr merge <number> --auto --squash`, and re-run Release if it has
+stopped meanwhile.
+
 **"bundle version must be higher than N".** Something reset the build number —
 historically caused by a stray `xcodegen generate` running *after*
 `increment_build_number`, which resets `CFBundleVersion` to xcodegen's default of
