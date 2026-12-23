@@ -521,6 +521,7 @@ struct ServerConnectionView: View {
         focusedField = .cancelSignInButton
 
         signInTask = Task {
+            var fieldToFix: ServerConnectionField?
             do {
                 try await sessionManager.login(serverURL: url, username: name, password: password)
                 guard !Task.isCancelled else { return }
@@ -529,13 +530,17 @@ struct ServerConnectionView: View {
             } catch {
                 // A cancelled attempt has already reset the form.
                 guard !Task.isCancelled else { return }
-                errorMessage = SignInFailure.message(for: error) ?? error.localizedDescription
+                let failure = SignInFailure.classify(error)
+                errorMessage = failure?.message ?? error.localizedDescription
+                // Cancel goes away with the attempt. If it has focus, send
+                // that to what needs fixing; a viewer already in a field stays.
+                if focusedField == .cancelSignInButton {
+                    fieldToFix = failure?.isAboutTheAddress == true ? .serverAddress : .password
+                }
             }
             isLoading = false
             signInTask = nil
-            // The focused Cancel has just gone, and focus would jump to the
-            // address: what needs fixing is usually the password.
-            if errorMessage != nil { focusedField = .password }
+            if let fieldToFix { focusedField = fieldToFix }
         }
     }
 

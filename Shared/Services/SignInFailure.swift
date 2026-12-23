@@ -29,6 +29,10 @@ enum SignInFailure: Equatable, Sendable {
         }
     }
 
+    /// The attempt never got an answer from the server, so the address is what
+    /// to look at, not the username or password.
+    var isAboutTheAddress: Bool { self != .wrongCredentials }
+
     /// The specific message for `error`, or nil when it is none of the cases
     /// above — the caller then shows whatever it showed before.
     static func message(for error: Error) -> String? {
