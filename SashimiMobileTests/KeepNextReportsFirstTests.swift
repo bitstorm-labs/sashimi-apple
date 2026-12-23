@@ -153,7 +153,8 @@ class ProgressReportTestCase: XCTestCase {
         return try context.fetch(FetchDescriptor<DownloadedItem>()).contains(where: \.needsProgressSync)
     }
 
-    func wait(_ what: String, until done: () -> Bool) async throws {
+    // XCTestCase offers its methods to Objective-C, which can't take this one.
+    @nonobjc func wait(_ what: String, until done: () -> Bool) async throws {
         let end = ContinuousClock.now + .seconds(15)
         while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(done(), "never: \(what)")
