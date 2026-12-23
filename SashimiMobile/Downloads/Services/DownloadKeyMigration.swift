@@ -33,6 +33,13 @@ enum DownloadKeyMigration {
             defaults.set(ids, forKey: key)
         }
 
+        if let owner = DownloadOwner.userID(recordID: old, defaults: defaults) {
+            if DownloadOwner.userID(recordID: new, defaults: defaults) == nil {
+                DownloadOwner.set(owner, recordID: new, defaults: defaults)
+            }
+            DownloadOwner.set(nil, recordID: old, defaults: defaults)
+        }
+
         if let input = DownloadEstimateStore.input(recordID: old, defaults: defaults) {
             if DownloadEstimateStore.input(recordID: new, defaults: defaults) == nil {
                 DownloadEstimateStore.set(input, recordID: new, defaults: defaults)

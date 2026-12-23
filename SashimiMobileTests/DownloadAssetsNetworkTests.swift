@@ -423,6 +423,7 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         item.status = status
         context.insert(item)
         try context.save()
+        DownloadOwner.set("u1", recordID: item.recordID)
         return item
     }
 }

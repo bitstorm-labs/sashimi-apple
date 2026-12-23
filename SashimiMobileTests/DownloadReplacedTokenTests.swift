@@ -378,7 +378,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// file: it used to turn the download into High.
     func testAnOriginalCheckWithoutASessionWaits() {
         for error in [JellyfinError.sessionExpired, .notConfigured] {
-            XCTAssertEqual(DownloadHandOff.originalCheckOutcome(.failure(error)), .waitForNetwork)
+            XCTAssertEqual(DownloadHandOff.originalCheckOutcome(.failure(error)), .waitForSignIn)
         }
     }
 
