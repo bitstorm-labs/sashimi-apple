@@ -94,12 +94,13 @@ actor LiveQuickConnectService: QuickConnectService {
     }
 
     /// 404 = the server has forgotten the request; 401 (surfaced by the
-    /// client as `invalidCredentials`) = Quick Connect is switched off.
+    /// client as `invalidCredentials`) = Quick Connect is switched off, and so
+    /// is a 403: no account is involved yet that could be refused.
     static func translate(_ error: Error) -> Error {
         switch error {
         case JellyfinError.httpError(statusCode: 404):
             return QuickConnectError.expired
-        case JellyfinError.invalidCredentials:
+        case JellyfinError.invalidCredentials, JellyfinError.signInNotAllowed:
             return QuickConnectError.disabled
         default:
             return error

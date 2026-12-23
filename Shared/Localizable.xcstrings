@@ -45566,6 +45566,40 @@
         }
       }
     },
+    "The server didn't allow this sign-in. The account may be restricted or disabled. Ask the server's administrator." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat diese Anmeldung nicht zugelassen. Das Konto ist möglicherweise eingeschränkt oder deaktiviert. Wende dich an den Serveradministrator."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no permitió este inicio de sesión. Puede que la cuenta esté restringida o desactivada. Consulta al administrador del servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas autorisé cette connexion. Le compte est peut-être restreint ou désactivé. Contactez l’administrateur du serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがこのサインインを許可しませんでした。アカウントが制限されているか、無効になっている可能性があります。サーバの管理者にお問い合わせください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não permitiu este login. A conta pode estar restrita ou desativada. Fale com o administrador do servidor."
+          }
+        }
+      }
+    },
     "The server didn't answer within 12 seconds. It may be down or busy. Try again." : {
       "localizations" : {
         "de" : {

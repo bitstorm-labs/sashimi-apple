@@ -7,7 +7,7 @@ import XCTest
 final class SignInMessageTests: XCTestCase {
     private static let languages = ["en", "de", "es", "fr", "ja", "pt-BR"]
     private static let failures: [SignInFailure] = [
-        .unreachable, .connectionRefused, .certificateRejected, .timedOut, .wrongCredentials
+        .unreachable, .connectionRefused, .certificateRejected, .timedOut, .wrongCredentials, .notAllowed
     ]
     private static let formWidth: CGFloat = 600
 
@@ -19,7 +19,7 @@ final class SignInMessageTests: XCTestCase {
                 let needed = height(Text(text).font(.callout).multilineTextAlignment(.center)
                     .frame(width: Self.formWidth + 2 * SignInMessage.overhang))
                 XCTAssertEqual(heightInFullForm(SignInMessage(text: text)), needed, accuracy: 1, "\(language): \(text)")
-                XCTAssertLessThanOrEqual(needed, 3 * height(Text("X").font(.callout)) + 1, "\(language): \(text)")
+                XCTAssertLessThanOrEqual(needed, height(Text("X\nX\nX").font(.callout)) + 1, "\(language): \(text)")
             }
         }
     }

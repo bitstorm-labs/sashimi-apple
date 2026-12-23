@@ -227,4 +227,53 @@ final class QuickConnectNetworkTests: XCTestCase {
             XCTFail("unexpected \(error)")
         }
     }
+
+    // MARK: - An account the server doesn't let in (#1134)
+
+    private let notAllowed = """
+        The server didn't allow this sign-in. The account may be restricted or disabled. \
+        Ask the server's administrator.
+        """
+
+    /// Jellyfin answers a wrong password with 401, and an account limited to
+    /// other devices, disabled or at its session limit with 403.
+    func testARefusedAccountIsNotToldItsPasswordIsWrong() async throws {
+        for (status, message) in [(401, "Wrong username or password."), (403, notAllowed)] {
+            QuickConnectStubServer.routes["POST /Users/AuthenticateByName"] = (status, "Error processing request.")
+            let client = JellyfinClient()
+            await client.configure(serverURL: try XCTUnwrap(serverURL))
+            do {
+                _ = try await client.authenticate(username: "me", password: "pw")
+                XCTFail("expected an error")
+            } catch {
+                XCTAssertEqual(SignInFailure.message(for: error), message, "\(status)")
+            }
+        }
+    }
+
+    /// The server checks the account as the code is approved, so the device
+    /// that approves gets the 403.
+    func testApprovingForARefusedAccountDoesNotBlameQuickConnect() async throws {
+        let off = "The server refused the approval. Quick Connect may be turned off."
+        for (status, message) in [(401, off), (403, notAllowed)] {
+            QuickConnectStubServer.routes["POST /QuickConnect/Authorize"] = (status, "Error processing request.")
+            do {
+                _ = try await signedInClient().authorizeQuickConnect(code: "482917")
+                XCTFail("expected an error")
+            } catch {
+                XCTAssertEqual(QuickConnectApprovalViewModel.message(for: error), message, "\(status)")
+            }
+        }
+    }
+
+    /// Asking for a code involves no account yet: a 403 there still means off.
+    func testA403ForTheCodeStillReadsAsTurnedOff() async throws {
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (403, "")
+        do {
+            _ = try await LiveQuickConnectService().initiate(serverURL: try XCTUnwrap(serverURL))
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(error as? QuickConnectError, .disabled)
+        }
+    }
 }

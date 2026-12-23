@@ -213,15 +213,18 @@ struct ServerEditView: View {
                 dismiss()
             } catch {
                 isSaving = false
-                errorMessage = userFacingErrorMessage(for: error)
+                errorMessage = Self.message(for: error)
             }
         }
     }
 
-    private func userFacingErrorMessage(for error: Error) -> String {
+    static func message(for error: Error) -> String {
         if let sessionError = error as? SessionError {
             return sessionError.localizedDescription
         }
+        // Only the sign-in itself throws this: a 403 to anything else can come
+        // from a proxy and says nothing about the account (#1134).
+        if case JellyfinError.signInNotAllowed = error { return SignInFailure.notAllowed.message }
         return String(localized: "Couldn’t connect to the server. Check the server details and try again.")
     }
 }

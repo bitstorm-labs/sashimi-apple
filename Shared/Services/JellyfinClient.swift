@@ -1180,13 +1180,13 @@ actor JellyfinClient {
                 throw JellyfinError.invalidResponse
             }
 
-            // A failed authentication can be reported as either 401 or 403.
+            // At sign-in a 401 is a wrong password (or Quick Connect turned
+            // off) and a 403 an account the server doesn't let in (#1134).
             // For normal requests, only 401 proves that the token is no
             // longer valid. A 403 is a permission response and must not delete
             // a healthy saved session from a read-only Jellyfin account.
-            if isAuthRequest && (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) {
-                throw JellyfinError.invalidCredentials
-            }
+            if isAuthRequest && httpResponse.statusCode == 401 { throw JellyfinError.invalidCredentials }
+            if isAuthRequest && httpResponse.statusCode == 403 { throw JellyfinError.signInNotAllowed }
             if httpResponse.statusCode == 401 {
                 await SessionManager.shared.serverRefused(token: sentToken, serverURL: serverURL)
                 throw JellyfinError.sessionExpired
@@ -3692,6 +3692,9 @@ enum JellyfinError: LocalizedError {
     case httpError(statusCode: Int)
     case decodingError
     case invalidCredentials
+    /// A 403 at sign-in: the account is limited to other devices, disabled, at
+    /// its session limit… The server doesn't say which.
+    case signInNotAllowed
     case sessionExpired
     case networkError(Error)
     case nonPlayableItem(ItemType)
@@ -3729,6 +3732,8 @@ enum JellyfinError: LocalizedError {
             return String(localized: "Could not load content. Try again.")
         case .invalidCredentials:
             return String(localized: "Incorrect username or password.")
+        case .signInNotAllowed:
+            return SignInFailure.notAllowed.message
         case .sessionExpired:
             return String(localized: "Session expired. Please sign in again.")
         case .networkError(let underlying):
