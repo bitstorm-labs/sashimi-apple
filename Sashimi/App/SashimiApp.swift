@@ -129,6 +129,11 @@ struct ContentView: View {
                 // deep link that closed it presents once it has gone.
                 .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
+                // Re-auth a saved server whose session expired, and a Plex
+                // server that is no longer shared. Outside the id: signing in
+                // changes the active server, and prompts rebuilt with the tabs
+                // forget that the sign-in is still going away (#987).
+                .serverPrompts()
             } else {
                 SignedOutRootView()
             }
@@ -351,9 +356,6 @@ struct MainTabView: View {
             // one row that is not a destination.
             if newValue != .avatar { selection = newValue }
         }
-        // Re-auth a saved server whose session expired, and a Plex server
-        // that is no longer shared.
-        .serverPrompts()
     }
 
     private func loadLibraries() async {

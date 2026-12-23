@@ -54,10 +54,14 @@ struct PlexServerUnavailableAlert: ViewModifier {
     let reauthSheetIsUp: Bool
     @EnvironmentObject private var sessionManager: SessionManager
 
+    private var unavailableName: String? {
+        sessionManager.plexServerUnavailable.map { ServerSwitcherText.name(of: $0, among: sessionManager.servers) }
+    }
+
     func body(content: Content) -> some View {
         content
             .alert(
-                NamedSentence.noLongerShared(server: sessionManager.plexServerUnavailable?.displayName),
+                NamedSentence.noLongerShared(server: unavailableName),
                 isPresented: Binding(
                     get: {
                         PlexServerUnavailableAlert.isShown(

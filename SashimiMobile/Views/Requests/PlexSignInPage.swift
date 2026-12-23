@@ -10,13 +10,15 @@ final class PlexSignInPage: NSObject, ASWebAuthenticationPresentationContextProv
     private var finished: CheckedContinuation<Void, Never>?
 
     /// Returns when the person closes the page or `close()` is called.
-    func show(_ url: URL) async {
+    /// Without the browser's cookies Plex asks who is signing in.
+    func show(_ url: URL, sharesCookies: Bool = true) async {
         await withCheckedContinuation { continuation in
             finished = continuation
             let session = ASWebAuthenticationSession(url: url, callbackURLScheme: nil) { [weak self] _, _ in
                 Task { @MainActor in self?.finish() }
             }
             session.presentationContextProvider = self
+            session.prefersEphemeralWebBrowserSession = !sharesCookies
             self.session = session
             if !session.start() { finish() }
         }

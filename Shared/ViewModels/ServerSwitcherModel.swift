@@ -13,6 +13,12 @@ enum ServerSwitcherText {
         named(server.displayName, server.username)
     }
 
+    /// The server's name; "Server · account" when the same server is saved for
+    /// another account too.
+    static func name(of server: ServerConfig, among saved: [ServerConfig]) -> String {
+        saved.contains { $0.id != server.id && $0.isSameServer(as: server) } ? label(for: server) : server.displayName
+    }
+
     /// "Server · sharer" for a Plex server the account reaches but hasn't
     /// saved; "Server · Your server" when the account owns it; "(offline)"
     /// while plex.tv says it is.

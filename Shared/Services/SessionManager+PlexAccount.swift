@@ -11,25 +11,33 @@ extension SessionManager {
         return known == uuid
     }
 
+    /// The entry `account` already has for the same server as `server`.
+    func savedPlexServer(sameAs server: ServerConfig, of account: PlexAccount) -> ServerConfig? {
+        servers.first {
+            $0.isSameServer(as: server) && $0.kind == .plex && $0.plex?.accountUUID == account.uuid
+        }
+    }
+
     /// Signing in again for `server` was done with another account: `choice`,
-    /// the same server through that account, is added as its own entry, or
-    /// signed in again if it is one already, and made active. `server` stays
-    /// signed out, with its waiting reports. False when nothing answered or
-    /// the token couldn't be saved.
-    func signInToPlexServer(
-        _ choice: PlexServerChoice, as account: PlexAccount, insteadOf server: ServerConfig
+    /// the same server through that account, is added as its own entry and
+    /// made active. `server` stays signed out, with its waiting reports.
+    /// False when nothing answered.
+    func addPlexServer(
+        _ choice: PlexServerChoice, of account: PlexAccount, insteadOf server: ServerConfig
     ) async throws -> Bool {
-        let saved = servers.first {
-            $0.kind == .plex && $0.plex?.machineIdentifier == choice.id && $0.plex?.accountUUID == account.uuid
-        }
-        if let saved {
-            guard await reauthorizePlexServer(id: saved.id, from: [choice]) else { throw SessionError.credentialStorageFailed }
-        } else {
-            guard try await addPlexServers([choice], account: account) > 0 else { return false }
-            plexServerAddedSeparately = choice.name
-        }
+        guard try await addPlexServers([choice], account: account) > 0 else { return false }
+        plexServerAddedSeparately = choice.name
         // Only now, as in `reauthorizePlexServer`.
         if reauthServer?.id == server.id { reauthServer = nil }
         return true
+    }
+}
+
+extension ServerConfig {
+    /// One server, whoever is signed in to it.
+    func isSameServer(as other: ServerConfig) -> Bool {
+        guard kind == other.kind else { return false }
+        guard kind == .plex else { return url == other.url }
+        return plex != nil && plex?.machineIdentifier == other.plex?.machineIdentifier
     }
 }

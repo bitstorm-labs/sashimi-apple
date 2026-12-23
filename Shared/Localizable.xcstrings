@@ -1508,6 +1508,46 @@
         }
       }
     },
+    "You signed in to Plex as %@, but “%@” uses another account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast dich bei Plex als %1$@ angemeldet, aber „%2$@“ verwendet ein anderes Konto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You signed in to Plex as %1$@, but “%2$@” uses another account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has iniciado sesión en Plex como %1$@, pero “%2$@” usa otra cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous vous êtes connecté à Plex en tant que %1$@, mais « %2$@ » utilise un autre compte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plexに%1$@としてサインインしましたが、「%2$@」は別のアカウントを使用しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você entrou no Plex como %1$@, mas “%2$@” usa outra conta."
+          }
+        }
+      }
+    },
     "You've finished this series." : {
       "localizations" : {
         "de" : {

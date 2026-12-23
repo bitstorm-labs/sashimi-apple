@@ -50,7 +50,7 @@ struct PlexSignInFlowView: View {
 
     private var title: String {
         if case .choosing = model.state { return PlexPickerText.title }
-        if let server = model.reauthServer { return String(localized: "Sign in to \(server.displayName)") }
+        if let name = model.reauthServerName { return String(localized: "Sign in to \(name)") }
         return PlexPickerText.signInWithPlex
     }
 

@@ -16,14 +16,14 @@ extension SessionManagerPlexTests {
 
     /// A Jellyfin server (active) and a Plex server saved with only its
     /// public connection, as it was at sign-in.
-    private func jellyfinThenStalePlex() async -> StalePlexSetup {
+    private func jellyfinThenStalePlex(accountUUID: String? = nil) async -> StalePlexSetup {
         let info = PlexServerInfo(
-            machineIdentifier: machineID, accountUUID: account.uuid, isOwned: true, sourceTitle: nil,
+            machineIdentifier: machineID, accountUUID: accountUUID ?? account.uuid, isOwned: true, sourceTitle: nil,
             connections: [PlexConnectionInfo(uri: url(publicURI), isLocal: false, isRelay: false)],
             lastGoodURI: url(publicURI)
         )
         let plex = ServerConfig(id: "plex-stale", name: "Home", url: url(publicURI), username: "owner",
-                                userId: account.uuid, kind: .plex, plex: info)
+                                userId: info.accountUUID, kind: .plex, plex: info)
         let jellyfin = ServerConfig(id: "jf-active", name: "jf", url: url("https://jf.example:8920"),
                                     username: "tester", userId: "user-jf")
         saveToken("plex-server-token", for: plex.id)
@@ -113,6 +113,30 @@ extension SessionManagerPlexTests {
         XCTAssertNil(manager.plexAccountStore.token(), "a revoked account token is dropped")
         XCTAssertEqual(manager.reauthServer?.id, plex.id, "the sign-in expiry is surfaced")
         let saved = try XCTUnwrap(manager.servers.first { $0.id == plex.id })
+        XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
+    }
+
+    /// The revoked account isn't this entry's (#1151): its own sign-in still works.
+    func testAnotherAccountRevokedDuringTheRefreshAsksNothing() async throws {
+        let setup = await jellyfinThenStalePlex(accountUUID: "guest-uuid")
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (401, "")
+
+        await setup.manager.switchServer(to: setup.plex.id)
+        await setup.manager.plexLaunchResolveTask?.value
+
+        XCTAssertNil(setup.manager.plexAccountStore.token(), "a revoked account token is dropped")
+        XCTAssertNil(setup.manager.reauthServer)
+    }
+
+    func testAnotherAccountsAddressesAreNotSaved() async throws {
+        let setup = await jellyfinThenStalePlex(accountUUID: "guest-uuid")
+        serveResourcesWithLAN()
+
+        await setup.manager.switchServer(to: setup.plex.id)
+        await setup.manager.plexLaunchResolveTask?.value
+
+        XCTAssertFalse(JellyfinRouteStub.requests("GET", "/api/v2/resources").isEmpty)
+        let saved = try XCTUnwrap(setup.manager.servers.first { $0.id == setup.plex.id })
         XCTAssertEqual(saved.plex?.connections.map(\.uri.absoluteString), [publicURI])
     }
 

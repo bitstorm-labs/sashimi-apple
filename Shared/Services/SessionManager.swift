@@ -2177,6 +2177,8 @@ extension SessionManager {
               let match = choices.first(where: { $0.id == machineIdentifier }),
               !match.connections.isEmpty,
               let index = servers.firstIndex(where: { $0.id == serverID }),
+              // Another account's list isn't this entry's (#1151).
+              Self.isAccount(account, of: servers[index]),
               servers[index].plex?.connections != match.connections else { return }
         servers[index].plex?.connections = match.connections
         saveServers()

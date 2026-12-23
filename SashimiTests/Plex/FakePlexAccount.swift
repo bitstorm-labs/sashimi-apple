@@ -29,9 +29,10 @@ final class FakePlexAccount: PlexAccountProviding {
 
     @MainActor func token() -> String? { storedAccount == nil ? nil : storedToken }
 
-    @MainActor func adopt(token: String) async -> PlexAccountCheck {
+    @MainActor func adopt(token: String, isWanted: @MainActor () -> Bool) async -> PlexAccountCheck {
         adoptedTokens.append(token)
         onAdopt?()
+        guard isWanted() else { return .cancelled }
         if adoptResult == .signedIn {
             storedToken = token
             storedAccount = adoptedAccount

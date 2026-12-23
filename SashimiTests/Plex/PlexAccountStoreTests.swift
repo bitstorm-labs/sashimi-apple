@@ -95,6 +95,16 @@ final class PlexAccountStoreTests: XCTestCase {
         XCTAssertEqual(tokens.token, "t")
     }
 
+    /// Cancelled while plex.tv answered: the account there was stays (#1151).
+    func testAdoptNoLongerWantedKeepsTheAccountThereWas() async throws {
+        try stubUser()
+        let store = PlexAccountStore.testStore(token: "old", username: "before")
+        let adopted = await store.adopt(token: "t", isWanted: { false })
+        XCTAssertEqual(adopted, .cancelled)
+        XCTAssertEqual(store.account?.username, "before")
+        XCTAssertEqual(store.token(), "old")
+    }
+
     func testAdoptRejectsRevokedToken() async {
         JellyfinRouteStub.routes["GET /api/v2/user"] = (401, "")
         let store = PlexAccountStore(defaults: defaults, keychain: MemoryTokenStore())
