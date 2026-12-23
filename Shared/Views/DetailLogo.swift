@@ -20,9 +20,11 @@ struct DetailLogo: View {
     let serverID: String?
     /// The space to hold; an infinite width takes what the page offers.
     let maxSize: CGSize
-    let title: String
-    let font: Font
-    let color: Color
+    /// Nil when the name is on the page anyway: only the space stands in for
+    /// the logo then, and VoiceOver passes over the picture.
+    let title: String?
+    var font: Font = .title
+    var color: Color = .primary
 
     /// How long a logo may take before the name shows. The image session waits
     /// up to two minutes for a server it can't reach.
@@ -43,8 +45,22 @@ struct DetailLogo: View {
     var body: some View {
         let isLate = lateID == id
         let isHeld = heldID == id
+        let isAsked = url.map { isReported || !missing.urls.contains($0) } ?? false
+        // Nothing at all, or a stack would still put its spacing under it.
+        if isAsked || isHeld || title != nil {
+            logo(isAsked: isAsked, isLate: isLate, isHeld: isHeld)
+                .frame(maxWidth: maxSize.width, alignment: .leading)
+                // The full item said there is none: the next visit knows.
+                .onChange(of: url) { old, new in
+                    if let old, new == nil { missing.insert(old) }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func logo(isAsked: Bool, isLate: Bool, isHeld: Bool) -> some View {
         Group {
-            if let url, isReported || !missing.urls.contains(url) {
+            if let url, isAsked {
                 LazyImage(request: SashimiImagePipeline.request(url: url, serverID: serverID)) { state in
                     ZStack(alignment: .bottomLeading) {
                         if isLate || state.error != nil {
@@ -60,8 +76,9 @@ struct DetailLogo: View {
                                 .resizable().scaledToFit()
                                 .frame(height: maxSize.height, alignment: .bottomLeading)
                                 .accessibilityElement()
-                                .accessibilityLabel(title)
+                                .accessibilityLabel(title ?? "")
                                 .accessibilityAddTraits(.isImage)
+                                .accessibilityHidden(title == nil)
                         } else {
                             space.task(id: id) { await wait() }
                         }
@@ -80,16 +97,17 @@ struct DetailLogo: View {
                 }
             }
         }
-        .frame(maxWidth: maxSize.width, alignment: .leading)
     }
 
     /// Not held to the logo's height: a long name at a large text size pushes
     /// the page down instead of spilling over it.
-    private var name: some View {
-        Text(title)
-            .font(font)
-            .foregroundStyle(color)
-            .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var name: some View {
+        if let title {
+            Text(title)
+                .font(font)
+                .foregroundStyle(color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var space: some View {
