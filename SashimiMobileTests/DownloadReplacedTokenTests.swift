@@ -279,6 +279,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try signIn(token: "new")
         let item = try refuse(sentToken: "old", owner: nil)
         try await assertLeftToTheViewer(item)
+
+        await manager.restartAllFailed()
+        try await wait("Retry All starts it") { self.handedOverAgain }
     }
 
     /// The first launch after the update: what was waiting goes on by itself.
@@ -328,7 +331,8 @@ final class DownloadReplacedTokenTests: XCTestCase {
         let server = try await reallySignIn(user: "u1", token: "mine")
         let early = SessionManager(restoreOnLaunch: false)
         XCTAssertEqual(early.servers, [])
-        XCTAssertEqual(early.savedServers.first { $0.id == server.id }?.userId, "u1")
+        let saved: [ServerConfig]? = early.savedServers
+        XCTAssertEqual(saved?.first { $0.id == server.id }?.userId, "u1")
     }
 
     func testTheUserIsForgottenOnceItFinishesOrIsDeleted() async throws {
@@ -344,6 +348,65 @@ final class DownloadReplacedTokenTests: XCTestCase {
         setOwner("u1", of: "deleted")
         await manager.deleteDownload(itemId: "deleted", serverID: serverID, userInitiated: false)
         XCTAssertNil(ownerMap["\(serverID):deleted"])
+    }
+
+    /// A list that can't be read says nothing about which servers are left.
+    func testAnUnreadableServerListKeepsTheQueue() async throws {
+        let saved = try keepingSavedSession()
+        UserDefaults.standard.set(Data("broken".utf8), forKey: "servers")
+        manager.enqueueDownload(item: try episode("waiting"), quality: .high, serverID: serverID)
+        XCTAssertEqual(manager.downloadStatus(for: "waiting", serverID: serverID)?.status, .queued)
+
+        try insertUnowned()
+        try launch(updated: true)
+        XCTAssertNil(ownerMap["\(serverID):ep"])
+
+        // Readable at the next launch: still in time to note the user.
+        UserDefaults.standard.set(try JSONEncoder().encode([saved]), forKey: "servers")
+        try launch(updated: false)
+        XCTAssertEqual(ownerMap["\(serverID):ep"], "u1")
+    }
+
+    /// The restore used to write its empty list over the one it couldn't read.
+    func testARestoreLeavesAnUnreadableServerListAlone() async throws {
+        _ = try keepingSavedSession()
+        let broken = Data("broken".utf8)
+        UserDefaults.standard.set(broken, forKey: "servers")
+        UserDefaults.standard.set(serverID, forKey: "activeServerId")
+        await SessionManager().restoreSession()
+        XCTAssertEqual(UserDefaults.standard.data(forKey: "servers"), broken)
+    }
+
+    // MARK: - Seasons
+
+    func testASeasonStarts() throws {
+        try signIn(token: "new")
+        manager.downloadSeason(episodes: [try episode("ep"), try episode("ep2")], quality: .high, serverID: serverID)
+        for id in ["ep", "ep2"] {
+            XCTAssertEqual(tasks(of: id).count, 1)
+            XCTAssertNil(manager.downloadStatus(for: id, serverID: serverID)?.errorMessage)
+        }
+    }
+
+    func testASeasonQueuedWhileSignedOutGoesOnAfterTheSignIn() async throws {
+        let server = try await reallySignIn(user: "u1", token: "old")
+        serverID = server.id
+        manager.signInForTesting = { _ in nil }
+        manager.downloadSeason(episodes: [try episode("ep"), try episode("ep2")], quality: .high, serverID: serverID)
+        for id in ["ep", "ep2"] {
+            XCTAssertEqual(manager.downloadStatus(for: id, serverID: serverID)?.status, .queued)
+        }
+
+        let item = try XCTUnwrap(manager.downloadStatus(for: "ep", serverID: serverID))
+        let second = try XCTUnwrap(manager.downloadStatus(for: "ep2", serverID: serverID))
+        watch(item)
+        manager.signInForTesting = nil
+        RefusingServer.nextSignIn = ("u1", "new")
+        try await SessionManager.shared.updateServer(
+            id: server.id, nameOverride: nil, serverURL: server.url, username: "u1", password: "pw")
+        try await wait("both go on") { self.handedOverAgain && (second.status != .queued || !self.tasks(of: "ep2").isEmpty) }
+        XCTAssertFalse(errors.contains(othersRetry))
+        XCTAssertNotEqual(second.errorMessage, othersRetry)
     }
 
     // MARK: - The queue
@@ -570,9 +633,23 @@ final class DownloadReplacedTokenTests: XCTestCase {
     }
 
     /// The download's tasks, by number.
-    private var tasks: [String] {
+    private var tasks: [String] { tasks(of: "ep") }
+
+    private func tasks(of item: String) -> [String] {
         let map = UserDefaults.standard.dictionary(forKey: taskMap) as? [String: String] ?? [:]
-        return map.filter { $0.value == "ep" }.map(\.key)
+        return map.filter { $0.value == item }.map(\.key)
+    }
+
+    /// The saved session's settings are put back after the test; returns an
+    /// entry for the download's server.
+    private func keepingSavedSession() throws -> ServerConfig {
+        let saved = UserDefaults.standard.dictionaryWithValues(forKeys: defaultsKeys)
+        addTeardownBlock {
+            for (key, value) in saved { UserDefaults.standard.set(value is NSNull ? nil : value, forKey: key) }
+        }
+        XCTAssertEqual(SessionManager.shared.servers, [], "the test needs a signed-out app")
+        let url = try XCTUnwrap(URL(string: "http://refused.stub"))
+        return ServerConfig(id: serverID, name: "Stub", url: url, username: "me", userId: "u1")
     }
 
     /// The refused task has been dealt with, whichever way.
