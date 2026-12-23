@@ -90,6 +90,11 @@ struct PlexSignInFlowView: View {
                     ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", isPrimary: true) {
                         Task { await model.start() }
                     }
+                    if let other = model.otherSavedServer {
+                        ActionButton(title: PlexPickerText.use(other), icon: "server.rack") {
+                            Task { await model.useOtherSavedServer() }
+                        }
+                    }
                     ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                 }
                 .padding(.top, 10)

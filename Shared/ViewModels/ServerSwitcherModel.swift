@@ -33,13 +33,13 @@ enum ServerSwitcherText {
     static func detail(for server: ServerConfig) -> String {
         guard server.kind == .plex else { return server.url.absoluteString }
         if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
-            return String(localized: "Plex · Shared by \(owner)")
+            return String(localized: "Plex · Shared by \(AccountName.shown(owner))")
         }
         return String(localized: "Plex")
     }
 
     private static func named(_ name: String, _ account: String) -> String {
-        let account = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = AccountName.shown(account)
         guard !account.isEmpty else { return name }
         return String(localized: "\(name) · \(account)")
     }

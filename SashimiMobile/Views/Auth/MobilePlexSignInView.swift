@@ -71,6 +71,9 @@ struct MobilePlexSignInView: View {
             } actions: {
                 Button { Task { await model.start() } } label: { Text("Try Again").onServerTint() }
                     .buttonStyle(.borderedProminent)
+                if let other = model.otherSavedServer {
+                    Button(PlexPickerText.use(other)) { Task { await model.useOtherSavedServer() } }
+                }
             }
         }
     }
@@ -159,6 +162,6 @@ enum MobilePlexPickerText {
     static func owner(of choice: PlexServerChoice) -> String {
         if choice.isOwned { return PlexPickerText.yourServer }
         guard let owner = choice.sourceTitle, !owner.isEmpty else { return PlexPickerText.shared }
-        return String(localized: "Shared by \(owner)")
+        return String(localized: "Shared by \(AccountName.shown(owner))")
     }
 }

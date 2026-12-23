@@ -950,7 +950,7 @@ final class SessionManager: ObservableObject {
         await JellyfinClient.shared.startBandwidthMeasurement()
 
         self.serverURL = server.url
-        self.currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        self.currentUser = UserDto(id: server.userId, name: AccountName.shown(server.username), serverID: nil, primaryImageTag: nil)
         self.isAuthenticated = true
         refreshAdministratorFlag(for: server)
     }
@@ -2062,7 +2062,7 @@ extension SessionManager {
         #endif
 
         serverURL = server.url
-        currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        currentUser = UserDto(id: server.userId, name: AccountName.shown(server.username), serverID: nil, primaryImageTag: nil)
         isAuthenticated = true
         clearAdministratorFlag()
     }

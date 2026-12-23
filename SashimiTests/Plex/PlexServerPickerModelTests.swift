@@ -532,6 +532,21 @@ extension PlexServerPickerModelTests {
         XCTAssertEqual(codesAskedFor, 2, "Try Again asks for another sign-in")
     }
 
+    /// Both entries signed out: the sign-in just made can still be used.
+    func testTheOtherSavedServerCanBeUsedInstead() async {
+        let (session, model) = await signInAgainAsGuest(listing: [choice("m1", name: "Home")], alsoSaved: [guestsServer()])
+        XCTAssertEqual(model.otherSavedServer.map(PlexPickerText.use), "Use Home · guest")
+
+        await model.useOtherSavedServer()
+
+        XCTAssertEqual(model.state, .done)
+        XCTAssertEqual(session.activeServerId, "plex-guest")
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.plex-guest"), "REDACTED-m1")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"), "the other stays signed out")
+        XCTAssertNil(session.reauthServer)
+        XCTAssertEqual(codesAskedFor, 1)
+    }
+
     func testAnotherAccountsServerNotAnsweringKeepsTheSignInForTryAgain() async {
         let (session, model) = await signInAgainAsGuest(listing: [choice("m1", name: "Home")], alive: false)
         XCTAssertEqual(model.state, .failed(PlexPickerText.couldntReach([choice("m1", name: "Home")])))
@@ -593,8 +608,7 @@ extension PlexServerPickerModelTests {
         let both = manager(servers: [owners, guests])
         XCTAssertEqual(model(account: FakePlexAccount(), session: both, reauth: owners).reauthServerName, "Home · owner")
         XCTAssertEqual(model(account: FakePlexAccount(), session: both, reauth: guests).reauthServerName, "Home · guest")
-        XCTAssertEqual(ServersSettingsView.rowName(of: guests, among: both.servers), "Home · guest")
-        XCTAssertEqual(ServersSettingsView.rowName(of: guests, among: [guests]), "Home")
+        XCTAssertEqual(ServersSettingsView.rowName(of: guests), "Home · guest", "the list always does")
     }
 
     private var codesAskedFor: Int { SeerrStubServer.requests("POST", "/api/v2/pins").count }

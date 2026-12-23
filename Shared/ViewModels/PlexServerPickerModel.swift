@@ -49,6 +49,9 @@ final class PlexServerPickerModel: ObservableObject {
     /// The last sign-in was no use for `reauthServer`. Plex's page then opens
     /// without the browser's sign-in, which would give the same account again.
     private(set) var needsAnotherAccount = false
+    /// That sign-in was for this saved server: offered instead of trying again.
+    private(set) var otherSavedServer: ServerConfig?
+    private var otherChoice: PlexServerChoice?
     /// Bumped by `cancel()` and each `start()`, so a flow that was waiting on
     /// plex.tv when the person cancelled changes nothing.
     private var epoch = 0
@@ -71,7 +74,7 @@ final class PlexServerPickerModel: ObservableObject {
     }
 
     /// The account's name, once signed in ("Signed in as …").
-    var accountName: String? { account.account?.username }
+    var accountName: String? { account.account.map(\.username).flatMap { $0.isEmpty ? nil : $0 } }
 
     /// With the shared account: straight to its servers. Otherwise the
     /// plex.tv/link code, polled until it is linked, adopted as the shared
@@ -80,6 +83,7 @@ final class PlexServerPickerModel: ObservableObject {
         epoch += 1
         let current = epoch
         selected = []
+        otherSavedServer = nil
         // Not for an entry of another account: skipping the sign-in would
         // leave no way back into that one.
         if account.token() != nil,
@@ -164,7 +168,7 @@ final class PlexServerPickerModel: ObservableObject {
 
     static func label(for choice: PlexServerChoice) -> String {
         guard !choice.isOwned, let owner = choice.sourceTitle, !owner.isEmpty else { return choice.name }
-        return String(localized: "\(choice.name) · Shared by \(owner)")
+        return String(localized: "\(choice.name) · Shared by \(AccountName.shown(owner))")
     }
 
     // MARK: Flow
@@ -272,7 +276,9 @@ final class PlexServerPickerModel: ObservableObject {
             return
         }
         // Nothing to add: often the browser's own sign-in, which nobody chose.
-        if session.savedPlexServer(sameAs: server, of: other) != nil {
+        if let saved = session.savedPlexServer(sameAs: server, of: other) {
+            otherSavedServer = saved
+            otherChoice = choice
             let name = ServerSwitcherText.name(of: server, among: session.servers)
             askForAnotherAccount(PlexPickerText.otherAccountUsed(other.username, name))
             return
@@ -280,6 +286,17 @@ final class PlexServerPickerModel: ObservableObject {
         await add([choice], epoch: current) { [session] in
             try await session.addPlexServer(choice, of: other, insteadOf: server) ? 1 : 0
         }
+    }
+
+    /// Goes on with the server the sign-in was for; `reauthServer` stays signed out.
+    func useOtherSavedServer() async {
+        guard case .failed = state, let saved = otherSavedServer, let choice = otherChoice else { return }
+        let current = epoch
+        state = .adding
+        let refreshed = await session.reauthorizePlexServer(id: saved.id, from: [choice])
+        if refreshed, session.reauthServer?.id == reauthServer?.id { session.reauthServer = nil }
+        guard current == epoch else { return }
+        state = refreshed ? .done : .failed(PlexPickerText.notSaved)
     }
 
     private func askForAnotherAccount(_ message: String) {
@@ -333,7 +350,15 @@ enum PlexPickerText {
     static func accountHasNoAccess(_ name: String) -> String { String(localized: "This Plex account doesn't have access to “\(name)”.") }
 
     static func otherAccountUsed(_ account: String, _ server: String) -> String {
-        String(localized: "You signed in to Plex as \(account), but “\(server)” uses another account.")
+        let account = AccountName.shown(account)
+        guard !account.isEmpty else {
+            return String(localized: "You signed in to Plex, but “\(server)” uses another account.")
+        }
+        return String(localized: "You signed in to Plex as \(account), but “\(server)” uses another account.")
+    }
+
+    static func use(_ server: ServerConfig) -> String {
+        String(localized: "Use \(ServerSwitcherText.label(for: server))")
     }
 
     static func addedSeparately(_ name: String) -> String {
