@@ -24,6 +24,9 @@ private final class HeldStub: URLProtocol {
     static func release(_ key: String) {
         (lock.withLock { held.removeValue(forKey: key) } ?? []).forEach { $0() }
     }
+    static func hasSent(token: String) -> Bool {
+        lock.withLock { log.contains { $0.authorization.contains("Token=\"\(token)\"") } }
+    }
     static func requests(_ key: String) -> [Recorded] { lock.withLock { log.filter { $0.key == key } } }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
@@ -421,6 +424,19 @@ final class SignInTokenReplacementTests: XCTestCase {
         XCTAssertEqual(HeldStub.requests(quickConnectSignIn).count, 1)
     }
 
+    /// Another user approved the code: that explains no 401, and their token
+    /// is theirs alone.
+    func testACodeApprovedByAnotherUserDoesNotKeepTheSession() async throws {
+        let saved = try await refuseAfterAnApproval(trade: session("theirs", user: "u2"))
+        XCTAssertFalse(saved.contains("theirs"), "not saved for the first user")
+        XCTAssertFalse(HeldStub.hasSent(token: "theirs"), "nor sent as them")
+    }
+
+    func testAnApprovedCodeThatCannotBeTradedDoesNotKeepTheSession() async throws {
+        let saved = try await refuseAfterAnApproval(trade: (500, ""))
+        XCTAssertEqual(saved, [])
+    }
+
     /// A code nobody approved explains no 401: the session has ended.
     func testA401WhileTheCodeIsNotApprovedStillSignsOut() async throws {
         let manager = SessionManager.shared
@@ -470,12 +486,37 @@ final class SignInTokenReplacementTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func session(_ token: String) -> (Int, String) {
-        (200, #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"\#(token)","ServerId":"s"}"#)
+    private func session(_ token: String, user: String = "u1") -> (Int, String) {
+        (200, #"{"User":{"Id":"\#(user)","Name":"me"},"AccessToken":"\#(token)","ServerId":"s"}"#)
     }
 
     private func code(approved: Bool) -> (Int, String) {
         (200, #"{"Secret":"s","Code":"482917","Authenticated":\#(approved)}"#)
+    }
+
+    /// The session gets a 401 after a code was approved, and the server answers
+    /// `trade` to the code. The session must end. Returns the tokens saved since.
+    private func refuseAfterAnApproval(trade: (Int, String), line: UInt = #line) async throws -> [String] {
+        let manager = SessionManager.shared
+        _ = try await signedIn(token: "old", manager: manager)
+        let (model, _) = try await showCode()
+        defer { model.cancel() }
+        HeldStub.answer(quickConnectState, code(approved: true))
+        HeldStub.answer(quickConnectSignIn, trade)
+        let save = manager.saveCredential
+        defer { manager.saveCredential = save }
+        var saved: [String] = []
+        manager.saveCredential = { token, key in
+            saved.append(token)
+            return save(token, key)
+        }
+        HeldStub.answer(probe, (401, ""))
+        _ = try? await JellyfinClient.shared.getUser(userId: "late")
+        XCTAssertEqual(HeldStub.requests(quickConnectSignIn).count, 1, "the code was traded", line: line)
+        XCTAssertFalse(manager.isAuthenticated, line: line)
+        XCTAssertEqual(manager.logoutReason, .sessionExpired, line: line)
+        await manager.pendingTeardown?.value
+        return saved
     }
 
     /// The code screen for `home`, with its code up. It asks whether the code
