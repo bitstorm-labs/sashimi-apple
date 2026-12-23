@@ -189,6 +189,8 @@ final class AutoQualityNetworkChangeTests: XCTestCase {
     func testBackOnWiFiTheStreamIsRaisedOnce() async throws {
         let play = try await playing(transcoding: true, metered: true)
         XCTAssertEqual(play.vm.activeBitrateCap, 4_000_000)
+        // The look for a measurement at the start is over: it found none.
+        await play.vm.bandwidthUpgradeTask?.value
         await returnToWiFi(play)
         await wait { play.engines.all.count == 2 }
         XCTAssertEqual(play.engines.all.count, 2)
