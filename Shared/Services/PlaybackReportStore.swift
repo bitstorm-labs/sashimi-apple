@@ -206,6 +206,21 @@ final class PlaybackReportStore {
         return reports.count != before
     }
 
+    /// The server has `report`'s position, or a newer one is saved elsewhere:
+    /// what is still queued from before it would move the user back. Not the
+    /// completions, nor the stops the server already took (their check
+    /// remains): those count plays.
+    func dropOlderPositions(than report: PendingPlaybackReport) {
+        let dropped = reports.filter {
+            $0.isSamePlay(as: report) && $0.createdAt < report.createdAt && $0.kind != .completion
+                && !$0.completionStoppedDelivered && $0.id != report.id
+        }.map(\.id)
+        guard !dropped.isEmpty else { return }
+        reports.removeAll { dropped.contains($0.id) }
+        volatileIDs.subtract(dropped)
+        persist()
+    }
+
     func remove(id: UUID) {
         reports.removeAll { $0.id == id }
         volatileIDs.remove(id)
@@ -417,8 +432,17 @@ final class PlaybackReportDelivery {
     @discardableResult
     func enqueue(_ report: PendingPlaybackReport) -> PendingPlaybackReport {
         guard !report.serverID.isEmpty else { return report }
+        noteNewestPosition(report)
         return store.enqueue(report)
     }
+
+    /// `report` is of a play going on now: a position still unsent from a
+    /// download would move the user back.
+    private func noteNewestPosition(_ report: PendingPlaybackReport) {
+        guard sessionManager.isSignedIn(as: report.userID, toServer: report.serverID) else { return }
+        sessionManager.offlinePositions?.dropPosition(itemID: report.itemID, serverID: report.serverID)
+    }
+
     func sendStart(
         _ report: PendingPlaybackReport,
         playMethod: String,
@@ -440,7 +464,7 @@ final class PlaybackReportDelivery {
         _ report: PendingPlaybackReport,
         client: any PlaybackReportingClient
     ) async {
-        await send(report, durable: false, client: client, action: { client in
+        let sent = await send(report, durable: false, client: client, action: { client in
             try await client.reportPlaybackProgress(
                 itemId: report.itemID,
                 positionTicks: report.positionTicks,
@@ -448,6 +472,10 @@ final class PlaybackReportDelivery {
                 playSessionId: report.playSessionID
             )
         })
+        if sent {
+            store.dropOlderPositions(than: report)
+            noteNewestPosition(report)
+        }
     }
 
     /// - Returns: whether the server accepted the stopped report. Its
@@ -460,7 +488,7 @@ final class PlaybackReportDelivery {
         guard !report.serverID.isEmpty else {
             return await sendStoppedWithoutServer(report, client: client)
         }
-        let stored = store.enqueue(report)
+        let stored = enqueue(report)
         guard inFlightReportIDs.insert(stored.id).inserted else { return false }
         defer { inFlightReportIDs.remove(stored.id) }
         return await deliverStopped(stored, using: client)
@@ -471,7 +499,7 @@ final class PlaybackReportDelivery {
         client: any PlaybackReportingClient
     ) async {
         if !report.serverID.isEmpty {
-            let stored = store.enqueue(report)
+            let stored = enqueue(report)
             _ = await deliver(stored, using: client)
         } else {
             do {
@@ -502,17 +530,19 @@ final class PlaybackReportDelivery {
         await sessionManager.restoreSession()
         for server in sessionManager.servers { store.claimReports(ofServer: server.id, for: server.userId) }
 
-        var clients: [String: any MediaServerClient] = [:]
+        // Jellyfin's are shared already, by address, token and user.
+        var plexClients: [[String?]: any MediaServerClient] = [:]
         for report in store.reports {
             // The report's own server: a scoped JellyfinClient, or that Plex
             // server's PlexClient (ratingKeys repeat across Plex servers).
             // Another user's waits until the server is signed in as them again.
-            // Asked for each one: an edit can change the user meanwhile.
+            // Both asked for each report, with nothing awaited in between: an
+            // edit can change the user while one is being sent.
             guard !report.serverID.isEmpty, sessionManager.isSignedIn(as: report.userID, toServer: report.serverID),
-                  let client = clients[report.serverID] ?? sessionManager.makeMediaClient(for: report.serverID) else {
+                  let client = plexClients[[report.serverID, report.userID]] ?? sessionManager.makeMediaClient(for: report.serverID) else {
                 continue
             }
-            clients[report.serverID] = client
+            if !(client is JellyfinClient) { plexClients[[report.serverID, report.userID]] = client }
             _ = await deliver(report, using: client)
         }
     }
@@ -559,6 +589,7 @@ final class PlaybackReportDelivery {
             case .completion:
                 try await deliverCompletion(report, using: client)
             }
+            if report.kind != .start { store.dropOlderPositions(than: report) }
             if report.kind == .completion {
                 if let current = store.reports.first(where: { $0.id == report.id }) {
                     store.remove(current)

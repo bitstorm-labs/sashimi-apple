@@ -305,8 +305,8 @@ final class SessionManager: ObservableObject {
     private let clientConfigurationMutex = AsyncMutex()
     /// The sign-in each server is answering (see `signIn`).
     private var signInsInFlight: [URL: Task<AuthenticationResult, Error>] = [:]
-    /// The server an edit is signing in anew.
-    private var serverBeingEdited: String?
+    /// The servers an edit is signing in anew, once per edit.
+    private var serversBeingEdited: [String] = []
     weak var offlinePositions: (any OfflinePositionKeeping)?
     /// The last Quick Connect code asked for, until a 401 made us look at it
     /// (`collectApprovedCode`).
@@ -1048,7 +1048,7 @@ final class SessionManager: ObservableObject {
         func isCurrent() -> Bool {
             guard self.serverURL == serverURL else { return false }
             // Its new sign-in is on the way; signing out now would delete it.
-            if let serverBeingEdited, serverBeingEdited == activeServerId { return false }
+            if let activeServerId, serversBeingEdited.contains(activeServerId) { return false }
             guard let current = activeServer.flatMap({ self.token(for: $0) }) else { return true }
             return current == token
         }
@@ -1479,6 +1479,35 @@ extension SessionManager {
         }
     }
 
+    /// The token and the entry, or neither.
+    private func saveEdit(_ prepared: PreparedServerEdit, of current: ServerConfig, at index: Int) throws {
+        let id = current.id
+        let previousToken = token(for: current)
+        // First: if the app is killed before the rest is saved, what is unsent
+        // already carries the name of the user it belongs to.
+        keepUnsentReports(of: servers[index], nowSignedInAs: prepared.server.userId)
+        if let newToken = prepared.accessToken {
+            guard saveCredential(newToken, tokenKey(id)) else {
+                throw SessionError.credentialStorageFailed
+            }
+        }
+
+        servers[index] = prepared.server
+        guard saveServers() else {
+            // Roll back both pieces of the record if metadata cannot be
+            // persisted after a successful credential write.
+            servers[index] = current
+            if let previousToken {
+                if !KeychainHelper.save(previousToken, forKey: tokenKey(id)) {
+                    logger.error("Could not restore the previous credential after server edit rollback")
+                }
+            } else if !KeychainHelper.delete(forKey: tokenKey(id)) {
+                logger.error("Could not remove the replacement credential after server edit rollback")
+            }
+            throw SessionError.credentialStorageFailed
+        }
+    }
+
     /// Edits a saved server without disturbing the active shared client until
     /// any changed connection credentials have been verified. Alias-only
     /// changes remain local and do not contact Jellyfin.
@@ -1504,46 +1533,31 @@ extension SessionManager {
             password: password
         )
         let connectionChanged = request.changesConnection(from: current)
-        if connectionChanged { serverBeingEdited = id }
-        defer { serverBeingEdited = nil }
+        if connectionChanged { serversBeingEdited.append(id) }
+        defer {
+            if connectionChanged, let index = serversBeingEdited.firstIndex(of: id) { serversBeingEdited.remove(at: index) }
+        }
+        // Made now: another window may change the entry's user meanwhile.
+        let client = makeClient(for: id)
         // Before the sign-in: servers before 10.9 end the old one with it.
         let newName = request.username != current.username && request.password != nil
-        if newName { await sendUnsentReports(of: current) }
+        if newName { await sendUnsentReports(of: current, using: client) }
 
         let prepared = try await ServerEditCoordinator.prepare(
             current: current,
             request: request,
             authenticate: authenticate ?? editAuthenticator(for: current)
         )
-        if !newName, prepared.server.userId != current.userId { await sendUnsentReports(of: current) }
+        if !newName, prepared.server.userId != current.userId {
+            await sendUnsentReports(of: current, using: client)
+        }
 
         // The list may have changed while the server answered.
         guard let index = servers.firstIndex(where: { $0.id == id }) else { throw SessionError.serverNotFound }
-        let previousToken = token(for: current)
-        if let newToken = prepared.accessToken {
-            guard saveCredential(newToken, tokenKey(id)) else {
-                throw SessionError.credentialStorageFailed
-            }
-        }
+        let previousUserID = servers[index].userId
+        try saveEdit(prepared, of: current, at: index)
 
-        // Before the list: if the app is killed in between, they are still sent
-        // as the user they belong to.
-        keepUnsentReports(of: current, nowSignedInAs: prepared.server.userId)
-        servers[index] = prepared.server
-        guard saveServers() else {
-            // Roll back both pieces of the record if metadata cannot be
-            // persisted after a successful credential write.
-            servers[index] = current
-            if let previousToken {
-                if !KeychainHelper.save(previousToken, forKey: tokenKey(id)) {
-                    logger.error("Could not restore the previous credential after server edit rollback")
-                }
-            } else if !KeychainHelper.delete(forKey: tokenKey(id)) {
-                logger.error("Could not remove the replacement credential after server edit rollback")
-            }
-            throw SessionError.credentialStorageFailed
-        }
-
+        if prepared.server.userId != previousUserID { sendReportsKept(for: prepared.server) }
         guard activeServerId == id else { return }
 
         // Alias-only edits are local presentation changes. Do not reactivate

@@ -27,8 +27,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertEqual(ReportServer.reportTokens, [], "sent as the new user")
 
         try await edit(to: "u1")
-        try await sendEverything()
-        XCTAssertEqual(ReportServer.reportTokens, ["token-u1"])
+        try await wait("it goes out") { ReportServer.reportTokens == ["token-u1"] }
         try await sendEverything()
         XCTAssertEqual(ReportServer.reports, 1, "sent twice")
     }
@@ -38,10 +37,109 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         try insertWatched()
         ReportServer.answer(500)
         try await edit(to: "u2")
-        try await wait("the position is gone") {
-            self.manager.offlinePlaybackPosition(for: "ep", serverID: self.sessions.activeServerId) == nil
-        }
+        try await waitForNoPosition()
         XCTAssertFalse(try isPending())
+    }
+
+    /// A position the server already has goes from the download too.
+    func testTheNewUserStartsWithoutASentPosition() async throws {
+        try insertWatched()
+        await manager.syncPendingProgress()
+        XCTAssertFalse(try isPending())
+        XCTAssertNotNil(manager.offlinePlaybackPosition(for: "ep", serverID: try serverID()))
+        try await edit(to: "u2")
+        try await waitForNoPosition()
+    }
+
+    /// The store refuses to clear a position: it is still not sent as the new
+    /// user, and goes once the store works again.
+    func testAPositionThatCannotBeClearedIsNotSentAsTheNewUser() async throws {
+        let saveForgotten = manager.persistence.saveForgotten
+        defer { manager.persistence.saveForgotten = saveForgotten }
+        manager.persistence.saveForgotten = { _ in throw CocoaError(.fileWriteUnknown) }
+        try insertWatched()
+        ReportServer.answer(500)
+        try await edit(to: "u2")
+        ReportServer.answer(204)
+        try await sendEverything()
+        XCTAssertEqual(ReportServer.reportTokens, [])
+        XCTAssertTrue(try isPending())
+        // Another edit must not take it for the second user's.
+        try await edit(to: "u3")
+        let id = try serverID()
+        XCTAssertEqual(PlaybackReportStore.shared.reports.filter { $0.serverID == id }.map(\.userID), ["u1"])
+
+        manager.persistence.saveForgotten = saveForgotten
+        try await sendEverything()
+        XCTAssertEqual(ReportServer.reportTokens, [])
+        XCTAssertFalse(try isPending())
+    }
+
+    /// A stop saved on this device, then the same title streamed further: the
+    /// old position must not be sent after the new one. No edit involved.
+    func testStreamingFurtherReplacesAnUnsentPosition() async throws {
+        try insertWatched()
+        let id = try serverID()
+        let client = try XCTUnwrap(sessions.makeClient(for: id))
+        await PlaybackReportDelivery.shared.sendStopped(PendingPlaybackReport(
+            serverID: id, userID: "u1", itemID: "ep", playSessionID: "s", kind: .stopped, positionTicks: 2_000), client: client)
+        try await sendEverything()
+        XCTAssertEqual(ReportServer.reports, 1)
+        XCTAssertFalse(try isPending())
+    }
+
+    /// And the other way round: a queued stop, then the download played on.
+    func testPlayingTheDownloadFurtherReplacesAQueuedStop() async throws {
+        try insertWatched()
+        let id = try serverID()
+        PlaybackReportStore.shared.enqueue(PendingPlaybackReport(
+            serverID: id, userID: "u1", itemID: "ep", playSessionID: "s", kind: .stopped, positionTicks: 400))
+        manager.savePlaybackPosition(itemId: "ep", serverID: id, positionTicks: 700)
+        try await sendEverything()
+        XCTAssertEqual(ReportServer.reports, 1)
+    }
+
+    /// Delete after watching, from a player opened before the edit: the play
+    /// waits for its user, the download goes.
+    func testAWatchedDownloadIsReportedForThePlayersUser() async throws {
+        let key = DownloadWatchPolicy.deleteAfterWatchingKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+        try insertWatched()
+        await manager.syncPendingProgress()
+        ReportServer.answer(204)
+        try await edit(to: "u2")
+
+        await manager.handleOfflinePlaybackFinished(itemId: "ep", serverID: try serverID(), userID: "u1")
+        try await sendEverything()
+        let id = try serverID()
+        XCTAssertEqual(PlaybackReportStore.shared.reports.filter { $0.serverID == id }.map(\.userID), ["u1"])
+        XCTAssertEqual(ReportServer.reports, 0)
+        XCTAssertTrue(try items().isEmpty)
+    }
+
+    /// The watched marks kept for the Downloads screen, and an answer about
+    /// them still on its way.
+    func testTheOldUsersWatchedMarksGo() async throws {
+        try insertWatched()
+        await manager.syncPendingProgress()
+        let store = DownloadWatchStateStore.shared
+        let record = try XCTUnwrap(items().first)
+        let refs = [DownloadWatchStateStore.ItemRef(recordID: record.recordID, itemID: "ep", serverID: try serverID())]
+        ReportServer.markWatched(by: "token")
+        await store.refresh(refs)
+        XCTAssertEqual(store.serverStates[record.recordID]?.played, true)
+
+        ReportServer.answer(204)
+        ReportServer.holdEpisodes()
+        let refresh = Task { await store.refresh(refs) }
+        try await wait("the marks are asked for") { ReportServer.episodeTokens == ["token"] }
+        try await edit(to: "u2")
+        XCTAssertNil(store.serverStates[record.recordID])
+        ReportServer.releaseEpisodes()
+        await refresh.value
+        XCTAssertNil(store.serverStates[record.recordID], "the old user's answer was saved")
     }
 
     /// The other user's position can't be sent. That must not hold up Keep
@@ -63,6 +161,26 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         KeepNextEpisodesService.shared.scheduleSync(after: .zero)
         try await wait("the watched episode goes") { (try? self.items().isEmpty) == true }
         XCTAssertEqual(ReportServer.reportTokens, ["token-u2"])
+    }
+
+    /// The user changes while Keep Next waits for the episodes: what the old
+    /// one has watched decides nothing for the new one, and Keep Next starts
+    /// over by itself.
+    func testKeepNextStartsOverWhenTheUserChanges() async throws {
+        try insertWatched()
+        await manager.syncPendingProgress()
+        ReportServer.answer(204)
+        KeepNextEpisodesService.shared.start()
+        KeepNextEpisodesStore.shared.set(count: 1, serverID: try serverID(), seriesId: "show")
+        ReportServer.markWatched(by: "token")
+        ReportServer.holdEpisodes()
+        KeepNextEpisodesService.shared.scheduleSync(after: .zero)
+        try await wait("Keep Next asks as the old user") { ReportServer.episodeTokens == ["token"] }
+
+        try await edit(to: "u2")
+        ReportServer.releaseEpisodes()
+        try await wait("Keep Next asks as the new user") { ReportServer.episodeTokens.last == "token-u2" }
+        XCTAssertEqual(try items().count, 1, "deleted by what the old user has watched")
     }
 
     /// Nothing answers: the edit goes on, and what is under way is still the
@@ -93,11 +211,16 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertFalse(try isPending())
 
         try await edit(to: "u1")
-        try await sendEverything()
-        XCTAssertEqual(ReportServer.reportTokens, ["token-u1"])
+        try await wait("it goes out") { ReportServer.reportTokens == ["token-u1"] }
     }
 
     // MARK: - Helpers
+
+    private func waitForNoPosition() async throws {
+        try await wait("the position is gone") {
+            self.manager.offlinePlaybackPosition(for: "ep", serverID: self.sessions.activeServerId) == nil
+        }
+    }
 
     private func edit(to user: String) async throws {
         let server = try XCTUnwrap(sessions.servers.first)

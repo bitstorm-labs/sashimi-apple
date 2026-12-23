@@ -73,14 +73,16 @@ extension PlaybackReportDelivery {
                 return false
             }
             store.markCompletionPhase(id: report.id, stoppedDelivered: true)
+            store.dropOlderPositions(than: report)
         }
         // Read from the store, not the snapshot: a later report may have
-        // superseded this one while its stopped request was in flight.
-        let current = store.reports.first { $0.id == report.id } ?? report
+        // superseded this one while its stopped request was in flight, or been
+        // delivered first, which drops this one (`dropOlderPositions`).
+        let superseded = store.reports.first { $0.id == report.id }.map { $0.superseded == true } ?? true
         do {
             try await client.confirmPlaybackStopped(
                 itemId: report.itemID, positionTicks: report.positionTicks, playSessionId: report.playSessionID,
-                reportedAt: report.createdAt, superseded: current.superseded == true
+                reportedAt: report.createdAt, superseded: superseded
             )
             removeCurrent(report)
         } catch {

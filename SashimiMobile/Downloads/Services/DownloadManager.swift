@@ -13,6 +13,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     static let shared = DownloadManager()
 
     nonisolated private static let sessionIdentifier = "com.mondominator.sashimi.mobile.downloads"
+    private static let handedOverKey = "downloadPositionsHandedOver"
     /// The attempts whose files the last launch still waited for.
     private static let undeliveredKey = "downloadUndeliveredAttempts"
 
@@ -54,7 +55,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     // Pending image/subtitle downloads (non-background, fire-and-forget)
     private var pendingAssetTasks: [String: [Task<Void, Never>]] = [:]
 
-    private let persistence = DownloadPersistence()
+    let persistence = DownloadPersistence()
     private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "DownloadManager")
 
     #if DEBUG
@@ -1616,6 +1617,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             queueReport(itemID: itemId, serverID: record.serverID, userID: userID, positionTicks: positionTicks)
             return
         }
+        if let server = record.serverID ?? SessionManager.shared.activeServerId {
+            PlaybackReportStore.shared.dropOlderPositions(than: PendingPlaybackReport(
+                serverID: server, userID: currentUserID(of: server), itemID: itemId, playSessionID: nil,
+                kind: .stopped, positionTicks: positionTicks))
+        }
         persistence.savePlaybackPosition(
             itemId: itemId,
             serverID: record.serverID,
@@ -1646,7 +1652,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func sendPendingProgress() async {
         var unreachable: Set<String?> = []
         // Every position is its server's current user's (`handOverPositions`).
-        let pending = persistence.fetchPendingSync().map { (item: $0, userID: currentUserID(of: $0.serverID)) }
+        let pending = unsentPositions().map { (item: $0, userID: currentUserID(of: $0.serverID)) }
         for (item, userID) in pending where !unreachable.contains(item.serverID) {
             // Handed over since: the server was signed in as someone else.
             guard currentUserID(of: item.serverID) == userID else { continue }
@@ -1680,13 +1686,49 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         /// One without a server belongs to the active one.
         func isTheirs(_ serverID: String?) -> Bool { serverID.map { $0 == server.id } ?? isActive }
 
-        for item in persistence.fetchPendingSync() where isTheirs(item.serverID) {
+        for item in unsentPositions() where isTheirs(item.serverID) {
             queueReport(itemID: item.itemID, serverID: server.id, userID: server.userId, positionTicks: item.positionTicks)
             OfflineProgressRefusals.forget(recordID: downloadKey(itemId: item.itemID, serverID: item.serverID))
         }
         // The sent ones too: they would be the new user's resume points, and
         // Keep Next would take the episodes for watched.
-        persistence.forgetPositions(where: { isTheirs($0.serverID) }, didSave: Self.noteOfflineProgressChanged)
+        let positions = persistence.positions { isTheirs($0.serverID) }
+        UserDefaults.standard.set(handedOver.merging(positions) { $1 }, forKey: Self.handedOverKey)
+        forgetHandedOver()
+        DownloadWatchStateStore.shared.forget(serverID: server.id, isActive: isActive)
+    }
+
+    /// Positions handed over but maybe still on their downloads, by record ID:
+    /// if they can't be cleared now, they are before the next send.
+    private var handedOver: [String: Int64] {
+        UserDefaults.standard.dictionary(forKey: Self.handedOverKey) as? [String: Int64] ?? [:]
+    }
+
+    /// Without those of a previous user that could not be cleared.
+    private func unsentPositions() -> [DownloadPersistence.PendingPlaybackSync] {
+        forgetHandedOver()
+        let previous = handedOver
+        return persistence.fetchPendingSync().filter {
+            previous[downloadKey(itemId: $0.itemID, serverID: $0.serverID)] != $0.positionTicks
+        }
+    }
+
+    private func forgetHandedOver() {
+        let positions = handedOver
+        guard !positions.isEmpty else { return }
+        guard persistence.forgetPositions(positions) else {
+            return logger.error("Could not clear the positions of a server's previous user")
+        }
+        UserDefaults.standard.removeObject(forKey: Self.handedOverKey)
+        Self.noteOfflineProgressChanged()
+    }
+
+    func dropPosition(itemID: String, serverID: String) {
+        // A record without a server is the active one's.
+        let servers: [String?] = SessionManager.shared.activeServerId == serverID ? [serverID, nil] : [serverID]
+        for serverID in servers {
+            persistence.dropUnsentPosition(itemId: itemID, serverID: serverID, didSave: Self.noteOfflineProgressChanged)
+        }
     }
 
     /// Keeps a position in the report queue, which sends it only as `userID`.

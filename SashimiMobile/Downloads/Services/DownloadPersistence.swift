@@ -13,6 +13,8 @@ final class DownloadPersistence {
 
     private let queue = DispatchQueue(label: "com.mondominator.sashimi.downloadPersistence")
     private var modelContext: ModelContext?
+    /// Tests make it fail.
+    var saveForgotten: (ModelContext) throws -> Void = { try $0.save() }
 
     func setModelContainer(_ container: ModelContainer) {
         queue.sync {
@@ -168,17 +170,45 @@ final class DownloadPersistence {
         }
     }
 
-    /// Forgets the positions of these downloads, sent or not.
-    func forgetPositions(where isIncluded: @escaping (DownloadedItem) -> Bool, didSave: (@Sendable () -> Void)? = nil) {
+    /// The positions of these downloads, sent or not, by record ID.
+    func positions(where isIncluded: (DownloadedItem) -> Bool) -> [String: Int64] {
         queue.sync {
             guard let context = modelContext,
-                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
-            for item in items where isIncluded(item) {
-                item.lastPlaybackPositionTicks = 0
-                item.needsProgressSync = false
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return [:] }
+            let kept = items.filter { ($0.lastPlaybackPositionTicks > 0 || $0.needsProgressSync) && isIncluded($0) }
+            return Dictionary(kept.map { ($0.recordID, $0.lastPlaybackPositionTicks) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// Forgets these positions, by record ID; one saved since stays.
+    /// False if that could not be stored.
+    func forgetPositions(_ positions: [String: Int64]) -> Bool {
+        queue.sync {
+            guard let context = modelContext else { return false }
+            do {
+                for item in try context.fetch(FetchDescriptor<DownloadedItem>())
+                where positions[item.recordID] == item.lastPlaybackPositionTicks {
+                    item.lastPlaybackPositionTicks = 0
+                    item.needsProgressSync = false
+                }
+                try saveForgotten(context)
+                return true
+            } catch {
+                context.rollback()
+                return false
             }
+        }
+    }
+
+    /// The position is not to be sent any more, whatever it is.
+    func dropUnsentPosition(itemId: String, serverID: String?, didSave: @escaping @Sendable () -> Void) {
+        queue.async { [weak self] in
+            guard let self, let context = self.modelContext,
+                  let record = self.record(itemId: itemId, serverID: serverID, in: context),
+                  record.needsProgressSync else { return }
+            record.needsProgressSync = false
             try? context.save()
-            didSave?()
+            didSave()
         }
     }
 

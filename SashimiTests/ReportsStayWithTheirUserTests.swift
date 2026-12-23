@@ -7,6 +7,19 @@ private final class ReportStub: URLProtocol {
     private static let state = OSAllocatedUnfairLock(initialState: (status: 204, tokens: [String]()))
     static var tokens: [String] { state.withLock { $0.tokens } }
     static func answer(_ status: Int) { state.withLock { $0 = (status, []) } }
+    static func answerFromNowOn(_ status: Int) { state.withLock { $0.status = status } }
+
+    /// The answer to one report, waiting for `release`.
+    private static let held = OSAllocatedUnfairLock(initialState: (holdsNext: false, answer: (@Sendable () -> Void)?.none))
+    static var isHolding: Bool { held.withLock { $0.answer != nil } }
+    static func holdNext() { held.withLock { $0.holdsNext = true } }
+    static func release() {
+        let answer = held.withLock { held in
+            defer { held = (false, nil) }
+            return held.answer
+        }
+        answer?()
+    }
 
     override static func canInit(with request: URLRequest) -> Bool { true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -28,6 +41,17 @@ private final class ReportStub: URLProtocol {
                 return state.status
             }
         }
+        let (answered, text) = (status, body)
+        let send: @Sendable () -> Void = { [self] in finish(url, answered, text) }
+        let isHeld = url.path == "/Sessions/Playing/Stopped" && Self.held.withLock { held in
+            guard held.holdsNext else { return false }
+            held = (false, send)
+            return true
+        }
+        if !isHeld { send() }
+    }
+
+    private func finish(_ url: URL, _ status: Int, _ body: String) {
         if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         }
@@ -60,6 +84,7 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        ReportStub.release()
         store.removeReports(forServer: serverID)
         KeychainHelper.delete(forKey: "accessToken.\(serverID)")
         ScopedJellyfinClients.remove(serverID: serverID)
@@ -85,11 +110,32 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
         XCTAssertEqual(ReportStub.tokens, [], "sent as the new user")
         XCTAssertEqual(waiting, ["film"])
 
+        // By itself, before she can watch any further.
         try await edit(to: "anna")
-        XCTAssertEqual(ReportStub.tokens, [])
-        await flush()
+        try await waitUntil { self.waiting.isEmpty }
         XCTAssertEqual(ReportStub.tokens, ["token-anna"])
-        XCTAssertEqual(waiting, [])
+    }
+
+    /// The user changes while the first report of a pass is being sent: the
+    /// new user's, behind it, doesn't go out with the old sign-in.
+    func testAUserChangeDuringAPass() async throws {
+        store.enqueue(report("film", user: "anna"))
+        store.enqueue(report("show", user: "ben"))
+        ReportStub.holdNext()
+        let pass = Task { await flush() }
+        try await waitUntil { ReportStub.isHolding }
+
+        // What the edit itself sends fails, so both stay for the pass.
+        ReportStub.answerFromNowOn(500)
+        try await edit(to: "ben")
+        try await waitUntil { ReportStub.tokens.count == 3 }
+        XCTAssertEqual(ReportStub.tokens, ["token-old", "token-old", "token-ben"])
+
+        ReportStub.release()
+        await pass.value
+        XCTAssertEqual(ReportStub.tokens.count, 4)
+        XCTAssertEqual(ReportStub.tokens.last, "token-ben", "sent with the old user's client")
+        XCTAssertEqual(waiting, ["show"])
     }
 
     /// Another address can be another server, with the same name but another
@@ -158,26 +204,87 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
     /// The old sign-in has expired unnoticed: its 401 comes in the middle of
     /// the edit and must not sign the new user out.
     func testAnExpiredOldSignInDoesNotEndTheNewOne() async throws {
-        let shared = SessionManager.shared
-        let url = try XCTUnwrap(URL(string: "http://reports.example"))
-        XCTAssertEqual(shared.servers, [], "the test needs a signed-out app")
-        await JellyfinClient.shared.remakeSessionsForTesting()
-        try await shared.login(serverURL: url, username: "anna", password: "pw")
-        let id = try XCTUnwrap(shared.activeServerId)
-        addTeardownBlock { @MainActor in
-            await shared.removeServer(id: id)
-            await shared.lastSessionRevocation?.value
-            await JellyfinClient.shared.remakeSessionsForTesting()
-        }
+        let (shared, id) = try await signInForReal()
         ReportStub.answer(401)
         store.enqueue(PendingPlaybackReport(serverID: id, itemID: "film", playSessionID: "s", kind: .stopped, positionTicks: 1))
-        try await shared.updateServer(id: id, nameOverride: nil, serverURL: url, username: "ben", password: "pw") { _, _, _ in
-            ServerEditAuthentication(accessToken: "token-ben", username: "ben", userId: "ben", serverName: "Home")
-        }
+        try await edit(shared, id: id, to: "ben")
         await shared.pendingTeardown?.value
         XCTAssertFalse(ReportStub.tokens.isEmpty)
         XCTAssertTrue(shared.isAuthenticated)
         XCTAssertEqual(shared.activeServer.flatMap { shared.token(for: $0) }, "token-ben")
+    }
+
+    /// 401s are only ignored while an edit runs, not after one that failed.
+    func testA401AfterAFailedEditStillSignsOut() async throws {
+        let (shared, id) = try await signInForReal()
+        let server = try XCTUnwrap(shared.activeServer)
+        do {
+            try await shared.updateServer(
+                id: id, nameOverride: nil, serverURL: server.url, username: "ben", password: "wrong"
+            ) { _, _, _ in throw JellyfinError.invalidCredentials }
+            XCTFail("the edit should fail")
+        } catch {}
+        XCTAssertTrue(shared.isAuthenticated)
+
+        ReportStub.answer(401)
+        let client = try XCTUnwrap(shared.makeClient(for: id))
+        try? await client.reportPlaybackStopped(itemId: "film", positionTicks: 1)
+        await shared.pendingTeardown?.value
+        XCTAssertFalse(shared.isAuthenticated)
+    }
+
+    /// The player hands its user to the reports it makes, also after an edit.
+    func testThePlayersReportsNameTheUserWhoOpenedIt() async throws {
+        let (shared, id) = try await signInForReal()
+        ReportStub.answer(500)
+        let player = PlayerViewModel(
+            serverID: id, client: FakeMediaServerClient(kind: .jellyfin),
+            reportDelivery: PlaybackReportDelivery(store: store, sessionManager: shared)
+        )
+        try await edit(shared, id: id, to: "ben")
+        await player.playbackReporter.start(itemID: "film", positionTicks: 0, playSessionID: "s", playMethod: "DirectStream")
+        player.playbackReporter.prepareStopped(itemID: "film", positionTicks: 5, playSessionID: "s")
+        XCTAssertEqual(store.reports.filter { $0.serverID == id && $0.kind == .stopped }.map(\.userID), ["anna"])
+    }
+
+    // MARK: - Older positions
+
+    /// Anna's stop can't be sent, the server goes to Ben and back, and she
+    /// watches further: her old position must not come after the new one.
+    func testSwitchingBackAndWatchingFurtherDoesNotRewind() async throws {
+        ReportStub.answer(500)
+        store.enqueue(report("film", session: "first", ticks: 40))
+        try await edit(to: "ben")
+        try await edit(to: "anna")
+        try await waitUntil { ReportStub.tokens.last == "token-anna" }
+
+        ReportStub.answer(204)
+        try await watchFurther(user: "anna")
+        XCTAssertEqual(waiting, [])
+        await flush()
+        XCTAssertEqual(ReportStub.tokens, ["token-anna"], "the old position went out after the new one")
+    }
+
+    /// The same without an edit.
+    func testAnOldStopIsNotSentAfterANewerOne() async throws {
+        store.enqueue(report("film", user: "anna", session: "first", ticks: 40))
+        store.enqueue(report("other", user: "anna", ticks: 1))
+        try await watchFurther(user: "anna")
+        XCTAssertEqual(waiting, ["other"], "only that title's")
+    }
+
+    /// A finished play still has to be counted, whatever came after it.
+    func testAnOldCompletionIsKept() async throws {
+        store.enqueue(report("film", user: "anna", session: "first", kind: .completion, ticks: 90))
+        try await watchFurther(user: "anna")
+        XCTAssertEqual(store.reports.filter { $0.serverID == serverID }.map(\.kind), [.completion])
+    }
+
+    private func watchFurther(user: String) async throws {
+        let client = try XCTUnwrap(manager.makeClient(for: serverID))
+        let sent = await PlaybackReportDelivery(store: store, sessionManager: manager)
+            .sendStopped(report("film", user: user, session: "second", ticks: 70), client: client)
+        XCTAssertTrue(sent)
     }
 
     // MARK: - Helpers
@@ -185,19 +292,46 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
     private var waiting: [String] { store.reports.filter { $0.serverID == serverID }.map(\.itemID) }
 
     private func report(
-        _ item: String, user: String? = nil, kind: PlaybackReportKind = .stopped, ticks: Int64 = 1
+        _ item: String, user: String? = nil, session: String = "s", kind: PlaybackReportKind = .stopped, ticks: Int64 = 1
     ) -> PendingPlaybackReport {
         PendingPlaybackReport(
-            serverID: serverID, userID: user, itemID: item, playSessionID: "s", kind: kind, positionTicks: ticks)
+            serverID: serverID, userID: user, itemID: item, playSessionID: session, kind: kind, positionTicks: ticks)
     }
 
     private func edit(to user: String) async throws {
-        let server = try XCTUnwrap(manager.servers.first)
+        try await edit(manager, id: serverID, to: user)
+    }
+
+    private func edit(_ manager: SessionManager, id: String, to user: String) async throws {
+        let server = try XCTUnwrap(manager.servers.first { $0.id == id })
         try await manager.updateServer(
-            id: serverID, nameOverride: nil, serverURL: server.url, username: user, password: "pw"
+            id: id, nameOverride: nil, serverURL: server.url, username: user, password: "pw"
         ) { _, _, _ in
             ServerEditAuthentication(accessToken: "token-\(user)", username: user, userId: user, serverName: "Home")
         }
+    }
+
+    /// Signs the app itself in, as anna with "token-old".
+    private func signInForReal() async throws -> (SessionManager, id: String) {
+        let shared = SessionManager.shared
+        XCTAssertEqual(shared.servers, [], "the test needs a signed-out app")
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        let url = try XCTUnwrap(URL(string: "http://reports.example"))
+        try await shared.login(serverURL: url, username: "anna", password: "pw")
+        let id = try XCTUnwrap(shared.activeServerId)
+        addTeardownBlock { @MainActor in
+            await shared.removeServer(id: id)
+            await shared.lastSessionRevocation?.value
+            JellyfinClient.testURLProtocolClasses = []
+            await JellyfinClient.shared.remakeSessionsForTesting()
+        }
+        return (shared, id)
+    }
+
+    private func waitUntil(_ done: () -> Bool, line: UInt = #line) async throws {
+        let end = ContinuousClock.now + .seconds(15)
+        while !done(), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(done(), line: line)
     }
 
     private func flush() async {
