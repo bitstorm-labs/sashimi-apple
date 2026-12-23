@@ -281,14 +281,15 @@ magick source.png -trim +repage -resize 780x -background '#1a1a2e' \
 ## Releasing: use the Release workflow
 
 Merging app code to `main` releases automatically: `auto-release.yml` waits 15
-minutes for more merges, then runs Release with its defaults. Run Release by hand
-only for a specific version, notes, or a single-platform re-release.
+minutes for more merges, then runs Release with its defaults: `main`'s version
+with the next beta number (1.7.0 beta 1, 2, 3). Run Release by hand only to start
+a new version, for notes, or for a single-platform re-release.
 
 **Actions → Release → Run workflow** on `main` (`gh workflow run release.yml`, or
-`-f dry_run=true` from any branch to rehearse). It bumps `MARKETING_VERSION` (the
-three entries in `project.yml`) via an auto-merged PR, tags the merge commit
-(`vX.Y.Z-betaN`, `ios-v…`, `mac-v…` for the selected platforms) and calls the
-three deploy workflows directly. Full details, inputs and troubleshooting:
+`-f dry_run=true` from any branch to rehearse). Only when given a new
+`version` does it bump `MARKETING_VERSION` (the three entries in `project.yml`) via
+an auto-merged PR. It then tags the commit (`vX.Y.Z-betaN`, `ios-v…`, `mac-v…` for
+the selected platforms) and calls the three deploy workflows directly. Full details, inputs and troubleshooting:
 [docs/RELEASING.md](docs/RELEASING.md).
 
 Every TestFlight build needs a new `MARKETING_VERSION` (or a new beta number of

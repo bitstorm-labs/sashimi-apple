@@ -54,6 +54,22 @@ class ReleaseNotesFormatTest < Minitest::Test
     assert_operator ReleaseNotes.for_platform(:ios, override: "y" * 9000).length, :<=, ReleaseNotes::MAX_CHARS
   end
 
+  def test_a_long_version_drops_its_oldest_builds_and_counts_them
+    builds = 40.downto(1).map { |beta| [beta, ["fix: #{beta} #{'x' * 170}", "fix: also #{beta} #{'y' * 170}"]] }
+    notes = ReleaseNotes.format_version(builds, :tvos, "1.7.0")
+    assert_operator notes.length, :<=, ReleaseNotes::MAX_CHARS
+    assert_operator notes.length, :>, ReleaseNotes::MAX_CHARS - 450
+    kept = notes.scan(/^Beta (\d+):$/).flatten.map(&:to_i)
+    assert_equal (kept.last..39).to_a.reverse, kept
+    assert_equal "And #{2 * (kept.last - 1)} earlier changes in 1.7.0", notes.lines.last
+  end
+
+  def test_the_tag_carries_the_version_and_the_beta_number
+    assert_equal ["1.7.0", 12], [ReleaseTag.version("ios-v1.7.0-beta12"), ReleaseTag.beta("ios-v1.7.0-beta12")]
+    ["v1.7.0", "v1.7.0-rc2", "v1.7.0-beta.17", "", nil].each { |tag| assert_nil ReleaseTag.beta(tag) }
+    ["main", "", nil].each { |tag| assert_nil ReleaseTag.version(tag) }
+  end
+
   def test_override_is_used_verbatim
     text = "• Up Next countdown now plays the next episode\n• Home updates after watching elsewhere"
     assert_equal text, ReleaseNotes.for_platform(:tvos, override: "#{text}\n")
@@ -114,7 +130,75 @@ class ReleaseNotesTagTest < Minitest::Test
     assert_equal "v1.6.36-beta1", ReleaseNotes.previous_tag(:tvos, repo: @dir)
   end
 
+  def test_notes_cover_the_version_so_far_newest_build_first
+    release "1.6.133", 1
+    commit "feat: lists"
+    commit "fix: second line"
+    release "1.7.0", 1
+    commit "fix: second line (#12)"
+    commit "fix(iOS): phone only"
+    release "1.7.0", 2
+    commit "fix: newest"
+    tag "v1.7.0-beta3"
+
+    assert_equal <<~NOTES.chomp, notes_for(:tvos, "v1.7.0-beta3")
+      What to test in beta 3:
+      • Newest
+
+      Beta 2:
+      • Second line
+
+      Beta 1:
+      • Lists
+    NOTES
+    assert_includes notes_for(:ios, "ios-v1.7.0-beta3"), "Beta 2:\n• Phone only\n• Second line"
+  end
+
+  def test_a_new_versions_first_build_says_nothing_about_the_old_version
+    release "1.6.133", 1
+    commit "feat: lists"
+    assert_equal "What to test:\n• Lists", notes_for(:tvos, "v1.7.0-beta1")
+  end
+
+  def test_beta_ten_is_newer_than_beta_nine_and_quiet_builds_are_left_out
+    release "1.7.0", 1
+    (2..11).each do |beta|
+      commit(beta == 5 ? "ci: nothing to see" : "fix: change #{beta}")
+      release "1.7.0", beta
+    end
+    commit "docs: words"
+    headers = notes_for(:mac, "mac-v1.7.0-beta12").lines.map(&:chomp).select { |line| line.end_with?(":") }
+    assert_equal ["What to test in beta 12:"] + [11, 10, 9, 8, 7, 6, 4, 3, 2, 1].map { |b| "Beta #{b}:" }, headers
+    assert_includes notes_for(:mac, "mac-v1.7.0-beta12"), "• #{ReleaseNotes::FALLBACK}\n\nBeta 11:"
+  end
+
+  def test_a_beta_one_platform_skipped_is_not_listed_for_it_but_its_changes_are
+    release "1.7.0", 1
+    commit "fix: went to iOS first"
+    tag "ios-v1.7.0-beta2"
+    commit "fix: newest"
+    assert_equal "What to test in beta 3:\n• Newest\n• Went to iOS first\n\nBeta 1:\n• New in 37\n• iOS-only rebuild fix",
+                 notes_for(:tvos, "v1.7.0-beta3")
+  end
+
+  def test_a_deploy_without_a_tag_covers_the_projects_version
+    File.write(File.join(@dir, "project.yml"), "  MARKETING_VERSION: 1.7.0\n")
+    git "add", "project.yml"
+    commit "chore: 1.7.0"
+    release "1.7.0", 1
+    commit "fix: newest"
+    assert_equal "What to test:\n• Newest\n\nBeta 1:\n• New in 37\n• iOS-only rebuild fix", notes_for(:tvos, nil)
+  end
+
   private
+
+  def notes_for(platform, current_tag)
+    ReleaseNotes.for_platform(platform, current_tag: current_tag, override: nil, repo: @dir)
+  end
+
+  def release(version, beta)
+    %w[v ios-v mac-v].each { |prefix| tag "#{prefix}#{version}-beta#{beta}" }
+  end
 
   def git(*args)
     out, status = Open3.capture2e("git", *args, chdir: @dir)
