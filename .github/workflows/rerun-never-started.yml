@@ -13,15 +13,23 @@ on:
   workflow_run:
     workflows: [CI, Release, Deploy, Deploy iOS, Deploy Mac]
     types: [completed]
+  # From Release itself, when Auto release started it: GitHub sends no
+  # workflow_run event for those. The script waits for that run to end.
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'The run whose never-started jobs to re-run'
+        type: string
+        required: true
 
 permissions: {}
 
 jobs:
   rerun:
     name: Re-run never-started jobs
-    if: contains(fromJSON('["cancelled","failure"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.event != 'merge_group'
+    if: github.event_name == 'workflow_dispatch' || (contains(fromJSON('["cancelled","failure"]'), github.event.workflow_run.conclusion) && github.event.workflow_run.event != 'merge_group')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: write   # re-run the job
@@ -36,5 +44,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
         run: ruby scripts/rerun-never-started.rb "$RUN_ID"

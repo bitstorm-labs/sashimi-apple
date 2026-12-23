@@ -2,6 +2,7 @@
 
 # ruby scripts/test/rerun_never_started_test.rb
 require "minitest/autorun"
+require "yaml"
 require_relative "../rerun-never-started"
 
 class RerunNeverStartedTest < Minitest::Test
@@ -57,5 +58,29 @@ class RerunNeverStartedTest < Minitest::Test
 
   def test_merge_queue_runs_are_left_to_the_queue
     assert_equal :none, plan([job(1, "cancelled", never: true)], event: "merge_group").first
+  end
+
+  def test_a_run_that_is_still_ending_is_waited_for
+    states = %w[in_progress in_progress completed]
+    pauses = []
+    run = RerunNeverStarted.ended(pause: ->(s) { pauses << s }) { { "status" => states.shift } }
+    assert_equal ["completed", 2], [run["status"], pauses.size]
+  end
+
+  def test_a_run_that_never_ends_is_an_error
+    assert_raises(RuntimeError) { RerunNeverStarted.ended(pause: ->(_) {}) { { "status" => "in_progress" } } }
+  end
+
+  # GitHub sends no workflow_run event for a release that Auto release started,
+  # so Release has to ask, after every job that could be left without a runner.
+  def test_automatic_releases_ask_for_the_restart_themselves
+    folder = File.expand_path("../../.github/workflows", __dir__)
+    jobs = YAML.safe_load(File.read("#{folder}/release.yml"), aliases: true)["jobs"]
+    restart = jobs["restart"]
+    refute_nil restart, "nothing restarts a deploy of an automatic release"
+    assert_equal jobs.keys - %w[restart cleanup], restart["needs"]
+    asked = YAML.safe_load(File.read("#{folder}/rerun-never-started.yml"), aliases: true)
+    triggers = asked["on"] || asked[true] # YAML reads a bare "on" as true.
+    assert triggers["workflow_dispatch"]["inputs"].key?("run_id")
   end
 end
