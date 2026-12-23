@@ -14,7 +14,7 @@ class RerunNeverStartedTest < Minitest::Test
   end
 
   def plan(jobs, event: "pull_request", attempt: 1, newer: false)
-    RerunNeverStarted.plan(run: { "event" => event, "run_attempt" => attempt }, jobs: jobs, newer_run: newer) { |j| [j["message"]] }
+    RerunNeverStarted.plan(run: { "event" => event, "run_attempt" => attempt }, jobs: jobs, newer_run: -> { newer }) { |j| [j["message"]] }
   end
 
   def test_one_never_started_job_is_rerun_on_its_own
@@ -54,6 +54,57 @@ class RerunNeverStartedTest < Minitest::Test
 
   def test_a_newer_run_is_never_disturbed
     assert_equal :manual, plan([job(1, "cancelled", never: true)], newer: true).first
+  end
+
+  def test_a_run_without_dropped_jobs_never_waits_for_a_newer_one
+    asked = false
+    RerunNeverStarted.plan(run: { "event" => "push", "run_attempt" => 1 }, jobs: [job(1, "success")], newer_run: -> { asked = true }) { [] }
+    refute asked
+  end
+
+  # 1.6.132: the next automatic release was waiting, and ended with nothing to do.
+  def test_a_newer_release_that_released_nothing_is_not_in_the_way
+    assert_equal false, in_the_way?([over("skipped"), over("failure"), over(nil)])
+  end
+
+  def test_a_newer_release_that_released_something_is
+    assert_equal true, in_the_way?([over("skipped"), over("success")])
+  end
+
+  def test_a_newer_release_that_still_might_is
+    %w[queued pending in_progress waiting].each { |status| assert_equal true, in_the_way?([{ "status" => status, "id" => 9 }], looks: 3) }
+  end
+
+  def test_a_waiting_release_is_given_time_to_find_nothing_to_do
+    looks = [[{ "status" => "pending", "id" => 9 }], [{ "status" => "in_progress", "id" => 9 }], [over("skipped")]]
+    pauses = 0
+    result = RerunNeverStarted.release_in_the_way?(pause: ->(_) { pauses += 1 }, tagged: TAGGED) { looks.shift }
+    assert_equal [false, 2], [result, pauses]
+  end
+
+  # No use waiting for a second one once the version is out of date.
+  def test_a_release_that_is_out_is_not_waited_behind
+    pauses = 0
+    newer = [{ "status" => "in_progress", "id" => 9 }, over("success")]
+    assert RerunNeverStarted.release_in_the_way?(pause: ->(_) { pauses += 1 }, tagged: TAGGED) { newer }
+    assert_equal 0, pauses
+  end
+
+  TAGGED = ->(run) { RerunNeverStarted.tagged?(run["jobs"]) }
+
+  def over(tag) = { "status" => "completed", "id" => 8, "jobs" => tag ? [{ "name" => "Tag", "conclusion" => tag }] : [] }
+
+  def in_the_way?(newer, looks: 1)
+    seen = 0
+    result = RerunNeverStarted.release_in_the_way?(pause: ->(_) {}, tagged: TAGGED) { (seen += 1) && newer }
+    assert_operator seen, :>=, looks
+    result
+  end
+
+  # The name the script looks for, and the names it must not mistake for it.
+  def test_the_release_has_one_job_named_tag
+    release = YAML.safe_load(File.read(File.expand_path("../../.github/workflows/release.yml", __dir__)), aliases: true)
+    assert_equal 1, release["jobs"].values.count { |j| j["name"] == RerunNeverStarted::TAG_JOB }
   end
 
   def test_merge_queue_runs_are_left_to_the_queue

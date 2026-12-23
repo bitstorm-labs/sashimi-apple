@@ -19,6 +19,10 @@ module RerunNeverStarted
   # Release asks for this from its own last job, so it is still ending.
   PAUSE = 10
   MAX_PAUSES = 60
+  # The next automatic release waits behind every release, and takes under a
+  # minute to find it has nothing to do.
+  NEWER_PAUSES = 24
+  TAG_JOB = "Tag"
 
   module_function
 
@@ -27,7 +31,8 @@ module RerunNeverStarted
   #   [:job, job id]    re-run that one job (and the jobs that need it)
   #   [:failed, names]  re-run every unsuccessful job; all of them never started
   #   [:manual, reason] a never-started job was left alone; someone should look
-  # The block returns a job's annotation messages.
+  # The block returns a job's annotation messages. `newer_run` is only called
+  # when there is something to re-run: it may wait.
   def plan(run:, jobs:, newer_run:)
     unsuccessful = jobs.reject { |j| %w[success skipped neutral].include?(j["conclusion"]) }
     never = unsuccessful.select { |j| never_started?(j) && yield(j).any? { |m| m.include?(MESSAGE) } }
@@ -38,8 +43,9 @@ module RerunNeverStarted
     return [:none, "merge queue run"] if run["event"] == "merge_group"
     return [:manual, "#{names}: gave up after #{run['run_attempt']} attempts"] if run["run_attempt"] >= MAX_ATTEMPTS
     # CI cancels the older run of a branch and Release holds one waiting run, so
-    # re-running an old run could knock out the newer one.
-    return [:manual, "#{names}: a newer run exists for this branch"] if newer_run
+    # re-running an old run could knock out the newer one, or upload an old
+    # version after a new one.
+    return [:manual, "#{names}: a newer run exists for this branch"] if newer_run.call
     return [:job, never.first["id"]] if never.size == 1
     return [:failed, names] if never.size == unsuccessful.size
 
@@ -59,6 +65,34 @@ module RerunNeverStarted
     raise "the run has not ended"
   end
 
+  # Whether a newer release run rules out restarting an older one: it released
+  # something, or still might. One that ended without tagging a version doesn't.
+  # The block reads the newer runs; `tagged` tells whether a finished one tagged.
+  def release_in_the_way?(tagged:, pause: ->(seconds) { sleep seconds })
+    NEWER_PAUSES.times do
+      over, going = yield.partition { |r| r["status"] == "completed" }
+      return true if over.any?(&tagged)
+      return false if going.empty?
+
+      pause.call(PAUSE)
+    end
+    true
+  end
+
+  def tagged?(jobs) = jobs.any? { |j| j["name"] == TAG_JOB && j["conclusion"] == "success" }
+
+  def newer_run?(base, run)
+    list = "#{base}/actions/workflows/#{run['workflow_id']}/runs"
+    newer = lambda do |*filter|
+      gh("--method", "GET", list, *filter, "-f", "per_page=30")["workflow_runs"].select { |r| r["run_number"] > run["run_number"] }
+    end
+    return newer.call("-f", "branch=#{run['head_branch']}", "-f", "event=#{run['event']}").any? unless run["name"] == "Release"
+
+    # All releases share one line, whichever branch a dry run is started from.
+    tagged = ->(r) { tagged?(gh("#{base}/actions/runs/#{r['id']}/jobs?per_page=100")["jobs"]) }
+    release_in_the_way?(tagged: tagged) { newer.call }
+  end
+
   def never_started?(job)
     job["conclusion"] == "cancelled" && job["runner_id"].to_i.zero? && (job["steps"] || []).empty?
   end
@@ -76,11 +110,8 @@ module RerunNeverStarted
     base = "repos/#{ENV.fetch('GH_REPO')}"
     run = ended { gh("#{base}/actions/runs/#{run_id}") }
     jobs = gh("#{base}/actions/runs/#{run_id}/jobs?per_page=100")["jobs"]
-    latest = gh("--method", "GET", "#{base}/actions/workflows/#{run['workflow_id']}/runs",
-                "-f", "branch=#{run['head_branch']}", "-f", "event=#{run['event']}", "-f", "per_page=1")["workflow_runs"].first
-    newer = !latest.nil? && latest["run_number"] > run["run_number"]
 
-    action, detail = plan(run: run, jobs: jobs, newer_run: newer) do |job|
+    action, detail = plan(run: run, jobs: jobs, newer_run: -> { newer_run?(base, run) }) do |job|
       gh("#{base}/check-runs/#{job['id']}/annotations").map { |a| a["message"].to_s }
     end
 
