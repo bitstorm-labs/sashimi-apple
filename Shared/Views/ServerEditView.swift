@@ -222,6 +222,9 @@ struct ServerEditView: View {
         if let sessionError = error as? SessionError {
             return sessionError.localizedDescription
         }
+        // Only the sign-in itself throws this: a 403 to anything else can come
+        // from a proxy and says nothing about the account (#1134).
+        if case JellyfinError.signInNotAllowed = error { return SignInFailure.notAllowed.message }
         return String(localized: "Couldn’t connect to the server. Check the server details and try again.")
     }
 }

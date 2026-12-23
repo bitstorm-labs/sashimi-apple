@@ -41,7 +41,7 @@ enum DownloadRetryPolicy {
             switch jellyfin {
             case .httpError(let code), .serverMessage(let code, _):
                 return classify(httpStatusCode: code)
-            case .notConfigured, .invalidCredentials, .sessionExpired, .invalidURL, .nonPlayableItem:
+            case .notConfigured, .invalidCredentials, .signInNotAllowed, .sessionExpired, .invalidURL, .nonPlayableItem:
                 return .permanent
             case .networkError(let underlying):
                 return classify(error: underlying)

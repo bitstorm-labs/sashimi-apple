@@ -13,6 +13,9 @@ enum SignInFailure: Equatable, Sendable {
     case certificateRejected
     case timedOut
     case wrongCredentials
+    /// The server knows the account and doesn't let it in, for a reason it
+    /// doesn't give (#1134).
+    case notAllowed
 
     var message: String {
         switch self {
@@ -26,12 +29,14 @@ enum SignInFailure: Equatable, Sendable {
             return String(localized: "The server didn't answer within 12 seconds. It may be down or busy. Try again.")
         case .wrongCredentials:
             return String(localized: "Wrong username or password.")
+        case .notAllowed:
+            return String(localized: "The server didn't allow this sign-in. The account may be restricted or disabled. Ask the server's administrator.")
         }
     }
 
     /// The attempt never got an answer from the server, so the address is what
     /// to look at, not the username or password.
-    var isAboutTheAddress: Bool { self != .wrongCredentials }
+    var isAboutTheAddress: Bool { self != .wrongCredentials && self != .notAllowed }
 
     /// The specific message for `error`, or nil when it is none of the cases
     /// above — the caller then shows whatever it showed before.
@@ -43,8 +48,9 @@ enum SignInFailure: Equatable, Sendable {
         if let jellyfinError = error as? JellyfinError {
             switch jellyfinError {
             case .invalidCredentials:
-                // The auth request maps both 401 and 403 here.
                 return .wrongCredentials
+            case .signInNotAllowed:
+                return .notAllowed
             case .networkError(let underlying):
                 return classify(underlying)
             default:
