@@ -88,17 +88,21 @@ jobs:
         run: xcodegen generate
 
       - name: Cache SPM Dependencies
+        # Keyed by runner.environment: the archive holds paths relative to the
+        # workspace, which is one folder deeper on the Mac VM than on GitHub's
+        # runners, so neither can use what the other saved.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.environment }}-spm-
 
       - name: Resolve Dependencies
-        run: xcodebuild -resolvePackageDependencies -project Sashimi.xcodeproj -scheme Sashimi
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh Sashimi
 
       - name: List Available Destinations
         run: xcodebuild -project Sashimi.xcodeproj -scheme Sashimi -showdestinations | head -30
@@ -195,12 +199,13 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.environment }}-spm-
 
       - name: Resolve Dependencies
-        run: xcodebuild -resolvePackageDependencies -project Sashimi.xcodeproj -scheme SashimiMobile
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh SashimiMobile
 
       - name: Build for iOS Simulator
         if: ${{ !inputs.tests_only }}
@@ -290,9 +295,13 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.environment }}-spm-
+
+      - name: Resolve Dependencies
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh SashimiMobile
 
       - name: Build for Mac Catalyst (Debug and Release)
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
@@ -366,6 +375,10 @@ jobs:
       - name: Generate Xcode Project
         run: xcodegen generate
 
+      - name: Resolve Dependencies
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh Sashimi
+
       - name: Build tvOS and iOS (Simulator)
         shell: bash
         run: |
@@ -417,6 +430,9 @@ jobs:
 
       - name: Never-started job re-run tests
         run: ruby scripts/test/rerun_never_started_test.rb
+
+      - name: Package download retry tests
+        run: scripts/test/resolve_packages_test.sh
 
       - name: Version bump script tests
         run: scripts/test/bump_version_test.sh

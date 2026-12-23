@@ -36,6 +36,15 @@ final class DownloadNetworkPolicyTests: XCTestCase {
         XCTAssertEqual(Policy.waitReason(allowCellular: false, network: offline), .offline)
     }
 
+    /// "Waiting for Wi-Fi" is only said when Wi-Fi is what would help.
+    func testWaitingForWiFi() {
+        XCTAssertTrue(Policy.isWaitingForWiFi(allowCellular: false, network: cellular))
+        XCTAssertTrue(Policy.isWaitingForWiFi(allowCellular: false, network: offline))
+        XCTAssertFalse(Policy.isWaitingForWiFi(allowCellular: false, network: wifi))
+        XCTAssertFalse(Policy.isWaitingForWiFi(allowCellular: false, network: lowDataWiFi), "this may be Wi-Fi already")
+        XCTAssertFalse(Policy.isWaitingForWiFi(allowCellular: true, network: offline))
+    }
+
     func testSettingDefaultsToWiFiOnly() {
         let defaults = UserDefaults.standard
         let saved = defaults.object(forKey: Policy.allowCellularKey)

@@ -23,7 +23,10 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Republished with `activeDownloads` on the progress timer.
     @Published private(set) var progressDetails: [String: DownloadProgressDetail] = [:]
     @Published var stateVersion: Int = 0 { // bumped on any download state change
-        didSet { refreshFailedCount() }
+        didSet {
+            refreshFailedCount()
+            refreshSubtitlesWaiting()
+        }
     }
     /// How the downloads list opened this launch (`DownloadStoreLoader`);
     /// the Downloads screen explains anything but `.none`.
@@ -32,6 +35,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Failed downloads, for the iPad rail's badge. Recounted on each state
     /// change rather than fetched by the rail's body on every redraw.
     @Published private(set) var failedCount = 0
+    /// Downloads whose subtitles are on the server and will be fetched on the
+    /// next Wi-Fi connection, by record ID (see `refreshSubtitlesWaiting`).
+    @Published private(set) var subtitlesWaitingForWiFi: Set<String> = []
 
     // swiftlint:disable:next implicitly_unwrapped_optional
     private var backgroundSession: URLSession!
@@ -213,6 +219,15 @@ final class DownloadManager: NSObject, ObservableObject {
                 self?.settledNetwork = status
                 self?.downloadConditionsChanged()
             }
+            .store(in: &cancellables)
+        // Not dropFirst: the app may launch on cellular, or signed out.
+        NetworkMonitor.shared.downloadStatusPublisher
+            .sink { [weak self] _ in self?.refreshSubtitlesWaiting() }
+            .store(in: &cancellables)
+        // @Published emits before the property is stored, hence the hop.
+        Publishers.CombineLatest(SessionManager.shared.$servers, SessionManager.shared.$isAuthenticated)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshSubtitlesWaiting() }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.appBecameActive() }
@@ -448,6 +463,11 @@ final class DownloadManager: NSObject, ObservableObject {
         originalCheck: OriginalDownloadCheck?
     ) -> Bool {
         guard insertQueuedRecord(item: item, quality: quality, serverID: serverID) else { return false }
+        // Known here when the title page loaded them: Wi-Fi may be gone before
+        // the server is asked again.
+        if let streams = originalCheck?.source?.mediaStreams ?? item.mediaStreams {
+            noteSubtitles(in: streams, for: downloadKey(itemId: item.id, serverID: serverID))
+        }
         var job = DownloadJob(item: item, quality: quality, serverID: serverID)
         if quality == .original, let originalCheck, originalCheck.isAllowed, originalCheck.itemID == item.id {
             job.originalVerified = true
@@ -585,6 +605,31 @@ final class DownloadManager: NSObject, ObservableObject {
     private func refreshFailedCount() {
         let count = mainContext.map(Self.failedCount(in:)) ?? 0
         if failedCount != count { failedCount = count }
+    }
+
+    /// Which downloads' subtitles wait for Wi-Fi: known to be on the server,
+    /// not settled, and on a server that is still signed in, so the next Wi-Fi
+    /// connection does fetch them. A title the server answered 404 for is not
+    /// asked again this launch, so it isn't waiting.
+    private func refreshSubtitlesWaiting() {
+        var waiting: Set<String> = []
+        if DownloadNetworkPolicy.isWaitingForWiFi(allowCellular: DownloadNetworkPolicy.allowsCellular, network: .current) {
+            let missing = DownloadSubtitlesOnServer.recordIDs()
+                .subtracting(DownloadSubtitleCompletion.completed())
+                .subtracting(goneThisLaunch)
+            // One credential lookup per server, not per download.
+            for (serverID, keys) in Dictionary(grouping: missing, by: { DownloadRecordKey.split($0)?.serverID })
+                where serverContext(for: serverID) != nil {
+                waiting.formUnion(keys)
+            }
+        }
+        if subtitlesWaitingForWiFi != waiting { subtitlesWaitingForWiFi = waiting }
+    }
+
+    /// Remembers whether the title has subtitles that can be saved with it.
+    private func noteSubtitles(in streams: [MediaStream], for key: String) {
+        let subtitles = Self.subtitleStreamsToFetch(streams.filter { $0.type == "Subtitle" }, skipping: [])
+        DownloadSubtitlesOnServer.set(!subtitles.isEmpty, recordID: key)
     }
 
     static func failedCount(in context: ModelContext) -> Int {
@@ -936,6 +981,7 @@ final class DownloadManager: NSObject, ObservableObject {
         deleteRecordFromMainContext(itemId: itemId, serverID: serverID)
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
+        DownloadSubtitlesOnServer.set(false, recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
         assetClaims.removeValue(forKey: key)
         goneThisLaunch.remove(key)
@@ -1381,6 +1427,7 @@ final class DownloadManager: NSObject, ObservableObject {
         // nothing stale reaches a later download of the same item.
         DownloadEncodingAudit.clearAll()
         DownloadSubtitleCompletion.clearAll()
+        DownloadSubtitlesOnServer.clearAll()
         DownloadArtworkCompletion.clearAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
@@ -1658,14 +1705,20 @@ final class DownloadManager: NSObject, ObservableObject {
         if images.isEmpty { DownloadArtworkCompletion.markComplete(recordID: key) }
         let needsSubtitles = !DownloadSubtitleCompletion.isComplete(recordID: key)
         guard needsSubtitles || !images.isEmpty, !goneThisLaunch.contains(key) else { return }
+        // Wi-Fi may have gone while this ran.
+        defer { refreshSubtitlesWaiting() }
 
         await withBackgroundTime("download-assets") {
             let source = await mediaSource(itemId: job.itemId, itemType: job.itemType, server: server)
             guard !Task.isCancelled else { return }
             if case .gone = source {
                 goneThisLaunch.insert(key)
+                // Saved, unlike that: no note about them after a relaunch
+                // until the server lists them again.
+                DownloadSubtitlesOnServer.set(false, recordID: key)
                 return
             }
+            if case .found(let mediaSource) = source { noteSubtitles(in: mediaSource.subtitleStreams, for: key) }
             async let artwork: Void = fetchArtwork(images, key: key, source: source)
             if needsSubtitles, case .found(let mediaSource) = source {
                 await fetchMissingSubtitles(for: job, source: mediaSource, server: server, token: token)

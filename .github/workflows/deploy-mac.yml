@@ -108,7 +108,7 @@ jobs:
     if: ${{ !cancelled() && needs.tag-origin.result != 'failure' && needs.tag-origin.outputs.released_by_workflow != 'true' }}
     runs-on: xcode-27
     environment: ${{ inputs.environment || 'testflight' }}
-    timeout-minutes: 40
+    timeout-minutes: 60  # the slowest deploy took 31; resolving packages may take 25
     env:
       # Tag being shipped: the Release workflow's, or the pushed/selected tag.
       RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
@@ -142,6 +142,10 @@ jobs:
 
       - name: Generate Xcode Project
         run: xcodegen generate
+
+      - name: Resolve Dependencies
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh SashimiMobile
 
       - name: Install Fastlane
         run: bundle install
