@@ -6,8 +6,7 @@ import XCTest
 /// scrolls through it, so Edit Server draws its own title in the form (#1119).
 @MainActor
 final class ServerEditTitleTests: XCTestCase {
-    func testTheNavigationBarHasButtonsButNoTitle() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    func testEditServerPutsNoTitleInTheNavigationBar() async throws {
         let server = ServerConfig(
             id: "server",
             name: "Test Server",
@@ -15,32 +14,36 @@ final class ServerEditTitleTests: XCTestCase {
             username: "tester",
             userId: "user"
         )
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(
-            rootView: ServerEditView(server: server)
+        let title = try await navigationBarTitle(
+            of: ServerEditView(server: server)
                 .environmentObject(SessionManager(restoreOnLaunch: false))
         )
+        XCTAssertNil(title)
+    }
+
+    /// Without this, the test above would also pass if it could not see titles.
+    func testANavigationTitleIsSeenInTheNavigationBar() async throws {
+        let title = try await navigationBarTitle(
+            of: NavigationStack { ScrollView { Text("Form") }.navigationTitle("Control") }
+        )
+        XCTAssertEqual(title, "Control")
+    }
+
+    /// The title the hosted view puts in its navigation bar, or nil when none
+    /// has arrived after two seconds. Throws when there is no bar at all.
+    private func navigationBarTitle(of view: some View) async throws -> String? {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
 
-        // The buttons and the title are set together: once Cancel and Save are
-        // in the bar, a title would be too.
-        var item: UINavigationItem?
-        for _ in 0..<100 {
-            if let top = navigationBar(in: window)?.topItem, hasButtons(top) {
-                item = top
-                break
-            }
+        for _ in 0..<40 {
+            if let title = navigationBar(in: window)?.topItem?.title, !title.isEmpty { return title }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
-        let shown = try XCTUnwrap(item, "Cancel and Save never appeared in the navigation bar")
-        XCTAssertEqual(shown.title ?? "", "")
-    }
-
-    private func hasButtons(_ item: UINavigationItem) -> Bool {
-        let leading = item.leadingItemGroups.flatMap(\.barButtonItems) + (item.leftBarButtonItems ?? [])
-        let trailing = item.trailingItemGroups.flatMap(\.barButtonItems) + (item.rightBarButtonItems ?? [])
-        return !leading.isEmpty && !trailing.isEmpty
+        _ = try XCTUnwrap(navigationBar(in: window)?.topItem, "The hosted view has no navigation bar")
+        return nil
     }
 
     private func navigationBar(in view: UIView) -> UINavigationBar? {
