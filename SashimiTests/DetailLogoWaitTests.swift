@@ -445,7 +445,8 @@ private final class HeldLoader: DataLoading, @unchecked Sendable {
     }
 }
 
-/// Holds the answer for one item until released; 404 to everything else.
+/// Holds the answer for one item until released. Lists are empty rather than
+/// missing: a failed one puts up a toast, whose red icon would pass for a title.
 private final class PageStubServer: URLProtocol {
     nonisolated(unsafe) private static var itemPath = ""
     nonisolated(unsafe) private static var body = ""
@@ -482,7 +483,10 @@ private final class PageStubServer: URLProtocol {
 
     override func startLoading() {
         let isItem = Self.lock.withLock { request.url?.path == Self.itemPath }
-        guard isItem else { return answer(404, "") }
+        guard isItem else {
+            let isList = request.url?.path.hasPrefix("/Shows/") == true
+            return isList ? answer(200, #"{"Items":[],"TotalRecordCount":0}"#) : answer(404, "")
+        }
         let isHeld = Self.lock.withLock {
             if !Self.isReleased { Self.waiting.append(self) }
             return !Self.isReleased
