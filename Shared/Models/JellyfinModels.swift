@@ -205,22 +205,11 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case canDelete = "CanDelete"
     }
 
+    /// Equality is the compiler's own and compares every field: SwiftUI skips
+    /// drawing for an equal value, so anything left out of it goes stale on
+    /// screen (#1129). Hashing stays on `id`; equal items still hash alike.
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
-    }
-
-    /// Identity plus the watch state a card or hero shows. Hashing stays on
-    /// `id` (equal items still hash alike), but id-only equality made
-    /// `.onChange` blind to a title being watched or its progress moving.
-    static func == (lhs: BaseItemDto, rhs: BaseItemDto) -> Bool {
-        guard lhs.id == rhs.id else { return false }
-        let left = lhs.userData
-        let right = rhs.userData
-        return left?.played == right?.played
-            && left?.playbackPositionTicks == right?.playbackPositionTicks
-            && left?.isFavorite == right?.isFavorite
-            && left?.playCount == right?.playCount
-            && left?.unplayedItemCount == right?.unplayedItemCount
     }
 
     var displayTitle: String {
@@ -294,7 +283,7 @@ enum ItemType: String, Codable {
     }
 }
 
-struct UserItemDataDto: Codable {
+struct UserItemDataDto: Codable, Equatable {
     let playbackPositionTicks: Int64?
     let playCount: Int?
     let isFavorite: Bool?
@@ -633,7 +622,7 @@ struct LibraryViewsResponse: Codable {
 
 // MARK: - Chapters
 
-struct ChapterInfo: Codable {
+struct ChapterInfo: Codable, Equatable {
     let startPositionTicks: Int64
     let name: String?
     let imageTag: String?
