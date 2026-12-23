@@ -175,6 +175,8 @@ final class DownloadRemovalRaceTests: XCTestCase {
         await settle()
 
         try assertFinished(item)
+        let kept = try Data(contentsOf: folder().appendingPathComponent("video.mp4"))
+        XCTAssertEqual(kept, Data("file".utf8), "not the first video")
         XCTAssertNil(taskMap(0)[String(task.taskIdentifier)])
     }
 

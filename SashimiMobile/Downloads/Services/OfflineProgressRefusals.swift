@@ -11,17 +11,16 @@ enum OfflineProgressRefusals {
 
     private static let defaultsKey = "offlineProgressRefusals"
     static let limit = 3
-    /// An account may be shut out for a while only, so tries in quick
-    /// succession count as one.
-    static let interval: TimeInterval = 60 * 60
+    /// An account may be shut out overnight, and a proxy answers 404 while
+    /// the server restarts, so at most one refusal a day counts.
+    static let interval: TimeInterval = 24 * 60 * 60
 
-    /// Whether to give up after this error. At once if the server doesn't
-    /// have the title (404), and after `limit` other refusals. Being signed
-    /// out, a timeout, too many requests and a server's own errors pass.
+    /// Whether to give up after this error: at the last of `limit` refusals.
+    /// Being signed out, a timeout, too many requests and a server's own
+    /// errors are none.
     static func isFinal(_ error: Error, recordID: String, positionTicks: Int64, now: Date = Date()) -> Bool {
         guard case JellyfinError.httpError(let status) = error,
               (400..<500).contains(status), ![401, 408, 429].contains(status) else { return false }
-        if status == 404 { return true }
 
         var all = refusals
         var refusal = all[recordID].flatMap { $0.positionTicks == positionTicks ? $0 : nil }
