@@ -13,8 +13,6 @@ final class DownloadManager: NSObject, ObservableObject {
     static let shared = DownloadManager()
 
     nonisolated private static let sessionIdentifier = "com.mondominator.sashimi.mobile.downloads"
-    nonisolated private static let taskMapKey = "downloadTaskMap"
-    nonisolated private static let taskServerMapKey = "downloadTaskServerMap"
 
     /// recordID -> shown fraction (0...0.99), or negative when there is
     /// neither a Content-Length nor anything to estimate a total from.
@@ -42,24 +40,10 @@ final class DownloadManager: NSObject, ObservableObject {
     // swiftlint:disable:next implicitly_unwrapped_optional
     private var backgroundSession: URLSession!
     private var backgroundCompletionHandler: (() -> Void)?
+    /// The session has delivered everything it woke the app for.
+    private var backgroundEventsDelivered = false
     private(set) var modelContainer: ModelContainer?
     private var cachedContext: ModelContext?
-
-    // Maps URLSessionTask.taskIdentifier (as String) -> itemId for surviving app relaunches
-    // UserDefaults plist format requires String keys, so we store Int taskIdentifiers as Strings
-    private var taskIdMap: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: Self.taskMapKey) as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: Self.taskMapKey) }
-    }
-
-    private var taskServerMap: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: Self.taskServerMapKey) as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: Self.taskServerMapKey) }
-    }
-
-    private func taskKey(_ taskIdentifier: Int) -> String {
-        String(taskIdentifier)
-    }
 
     private func downloadKey(itemId: String, serverID: String?) -> String {
         DownloadRecordKey.make(itemId: itemId, serverID: serverID)
@@ -295,6 +279,8 @@ final class DownloadManager: NSObject, ObservableObject {
     /// has run against a real store (never into this launch's in-memory one,
     /// which would be lost), so a launch that dies first tries again.
     private func rebuildListIfReset() {
+        // Files that came in for the lost list go into their folders first.
+        landIncoming()
         // The request is written by DownloadStoreLoader the moment it sets
         // a store aside, so a launch whose fresh store also failed to open
         // still leaves it for the next one.
@@ -338,7 +324,17 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     func setBackgroundCompletionHandler(_ handler: @escaping () -> Void) {
+        backgroundEventsDelivered = false
         backgroundCompletionHandler = handler
+    }
+
+    /// iOS may suspend the app as soon as the handler runs, so not before
+    /// every file the session handed over is in its place.
+    private func finishBackgroundEvents() {
+        guard backgroundEventsDelivered, hasReconciled else { return }
+        landIncoming()
+        backgroundCompletionHandler?()
+        backgroundCompletionHandler = nil
     }
 
     // MARK: - Progress Timer
@@ -526,8 +522,10 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     /// Insert a queued download record on the main actor's context so @Query sees it immediately.
+    /// Not for a server that was removed meanwhile: a season may still have
+    /// been loading, or Keep Next at work.
     private func insertQueuedRecord(item: BaseItemDto, quality: DownloadQuality, serverID: String?) -> Bool {
-        guard let context = mainContext else { return false }
+        guard let context = mainContext, !isRemoved(serverID) else { return false }
         let itemId = item.id
         let existing = mainRecord(itemId: itemId, serverID: serverID)
         if let existing {
@@ -581,7 +579,7 @@ final class DownloadManager: NSObject, ObservableObject {
             try? context.save()
             // Its record ID changes ("legacy:<id>" to "<server>:<id>"): carry
             // the state kept under the old ID over with it.
-            rebindLegacyState(itemId: itemId, to: serverID)
+            rebindLegacyState(of: legacy, to: serverID)
             return legacy
         }
         return records.first { $0.itemId == itemId && $0.serverID == nil }
@@ -590,13 +588,26 @@ final class DownloadManager: NSObject, ObservableObject {
 
     /// Moves every piece of per-download state keyed by the legacy record
     /// ID to the server-scoped one.
-    private func rebindLegacyState(itemId: String, to serverID: String) {
+    private func rebindLegacyState(of record: DownloadedItem, to serverID: String) {
+        let itemId = record.itemId
         let old = downloadKey(itemId: itemId, serverID: nil)
         let new = downloadKey(itemId: itemId, serverID: serverID)
         DownloadKeyMigration.rebindLegacy(itemId: itemId, to: serverID)
         retryStore.rebind(itemId: itemId, to: serverID)
         if let input = estimateInputs.removeValue(forKey: old), estimateInputs[new] == nil {
             estimateInputs[new] = input
+        }
+        // Its task and its place in the queue too, or the finished file
+        // would belong to nothing.
+        DownloadTaskMap.rebindLegacy(itemId: itemId, to: serverID)
+        for (identifier, scheduled) in scheduledTasks where scheduled.recordID == old {
+            scheduledTasks[identifier] = ScheduledTask(recordID: new, host: scheduled.host, task: scheduled.task)
+        }
+        if let job = pendingJobs.removeValue(forKey: old) {
+            var moved = DownloadJob(record: record)
+            moved.originalVerified = job.originalVerified
+            pendingJobs[new] = moved
+            pendingOrder = pendingOrder.map { $0 == old ? new : $0 }
         }
     }
 
@@ -618,6 +629,124 @@ final class DownloadManager: NSObject, ObservableObject {
         // in the background, where the app may next be opened offline.
         Task { await backfillAssets() }
         NotificationCenter.default.post(name: .downloadDidComplete, object: nil)
+    }
+
+    // MARK: - Finished files (#1141)
+
+    /// Deals with every file the session has handed over (`DownloadIncoming`):
+    /// each goes to its download, or away if it belongs to none.
+    private func landIncoming() {
+        let files = DownloadIncoming.files()
+        guard !files.isEmpty, let context = mainContext else { return }
+        let entries = Dictionary(DownloadTaskMap.entries().values.map { ($0.attempt, $0) }, uniquingKeysWith: { first, _ in first })
+        for file in files {
+            guard let entry = entries[file.attempt] else {
+                DownloadIncoming.discard(file)
+                continue
+            }
+            if let record = DownloadPersistence.record(itemId: entry.itemId, serverID: entry.serverID, in: context) {
+                land(file, for: record)
+            } else if storeRecovery == .inMemory || UserDefaults.standard.bool(forKey: DownloadLibraryRebuilder.pendingKey) {
+                // Not removed: the list itself couldn't be opened or was lost.
+                // The next launch or the rebuild finds the video in its folder.
+                _ = try? placeVideo(file, itemId: entry.itemId, serverID: entry.serverID)
+                forgetTasks(of: entry.recordID)
+            } else {
+                forgetTasks(of: entry.recordID)
+            }
+        }
+        recomputeSchedule()
+        // Downloads held back for disk space (DownloadDiskBudget) may fit now.
+        if !pendingJobs.isEmpty { handOffPending() }
+    }
+
+    private func land(_ file: DownloadIncoming.File, for record: DownloadedItem) {
+        // A second task's file: the first one's stays.
+        guard !record.isComplete, !finishIfVideoIsThere(record) else {
+            DownloadIncoming.discard(file)
+            return
+        }
+        do {
+            finish(record, videoFileName: try placeVideo(file, itemId: record.itemId, serverID: record.serverID))
+        } catch {
+            forgetTasks(of: record.recordID)
+            clearProgress(for: record.recordID)
+            appliedSlots.removeValue(forKey: record.recordID)
+            markFailed(
+                itemId: record.itemId,
+                serverID: record.serverID,
+                message: String(localized: "File move failed: \(error.localizedDescription)"),
+                kind: DownloadRetryPolicy.classify(error: error)
+            )
+        }
+    }
+
+    /// The one place that puts a video in a download's folder, in a single
+    /// rename: a video there is always whole. Never over another one.
+    private func placeVideo(_ file: DownloadIncoming.File, itemId: String, serverID: String?) throws -> String {
+        let folder = DownloadFileManager.itemDirectory(for: itemId, serverID: serverID)
+        if let present = DownloadLibraryRebuilder.download(in: folder, serverID: serverID) { return present.videoFileName }
+        try DownloadFileManager.createItemDirectory(for: itemId, serverID: serverID)
+        let destination = DownloadFileManager.videoPath(for: itemId, container: file.fileExtension, serverID: serverID)
+        try FileManager.default.moveItem(at: file.url, to: destination)
+        return destination.lastPathComponent
+    }
+
+    /// A video in the folder means the download is finished, whatever its
+    /// record says: the app may have been killed in between.
+    private func finishIfVideoIsThere(_ record: DownloadedItem) -> Bool {
+        let folder = DownloadFileManager.itemDirectory(for: record.itemId, serverID: record.serverID)
+        guard !record.isComplete,
+              let present = DownloadLibraryRebuilder.download(in: folder, serverID: record.serverID) else { return false }
+        finish(record, videoFileName: present.videoFileName)
+        return true
+    }
+
+    /// The video is in place: the record says so, and what else was under
+    /// way for this download stops.
+    private func finish(_ record: DownloadedItem, videoFileName: String) {
+        let key = record.recordID
+        recordCompletion(itemId: record.itemId, serverID: record.serverID, videoFileName: videoFileName)
+        forgetTasks(of: key)
+        removePending(key)
+        clearProgress(for: key)
+        appliedSlots.removeValue(forKey: key)
+        forgetEstimate(for: key)
+    }
+
+    /// At launch, before anything is queued again: records and files are made
+    /// to agree, and what a removed server left unfinished goes.
+    private func settleAtLaunch() {
+        landIncoming()
+        guard let context = mainContext, let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
+        // Nil if the list can't be read: then no server is known to be gone.
+        let saved = SessionManager.shared.savedServers.map { Set($0.map(\.id)) }
+        var stranded: [DownloadedItem] = []
+        for record in records {
+            if record.isComplete {
+                settleFinished(record)
+            } else if !finishIfVideoIsThere(record), storeRecovery != .inMemory,
+                      // One that was finished before is the user's to retry or delete.
+                      record.dateCompleted == nil,
+                      let saved, let serverID = record.serverID, !saved.contains(serverID) {
+                stranded.append(record)
+            }
+        }
+        guard !stranded.isEmpty else { return }
+        let removed = stranded.filter { remove(itemId: $0.itemId, serverID: $0.serverID, record: $0) }.count
+        logger.info("Removed \(removed, privacy: .public) unfinished downloads of removed servers")
+    }
+
+    /// A finished download whose video is gone says so and can be retried.
+    private func settleFinished(_ record: DownloadedItem) {
+        if let video = record.videoFileURL, DownloadFileManager.fileExists(at: video) { return }
+        let folder = DownloadFileManager.itemDirectory(for: record.itemId, serverID: record.serverID)
+        if let present = DownloadLibraryRebuilder.download(in: folder, serverID: record.serverID) {
+            record.videoFileName = present.videoFileName
+            try? mainContext?.save()
+        } else {
+            setStatus(record, .failed, errorMessage: String(localized: "The downloaded file is missing."))
+        }
     }
 
     /// Writes a status on the main context (see DownloadRecordWriter).
@@ -699,9 +828,7 @@ final class DownloadManager: NSObject, ObservableObject {
         var sessions: [String?: ServerSession] = [:]
         for key in pendingOrder {
             guard let job = pendingJobs[key], !checkingOriginal.contains(key) else { continue }
-            let status = mainRecord(itemId: job.itemId, serverID: job.serverID)?.status
-            guard status == .queued || status == .downloading || status == .preparing,
-                  !scheduledTasks.values.contains(where: { $0.recordID == key }) else {
+            guard needsTask(job, key: key) else {
                 removePending(key) // Cancelled, finished, or already handed over.
                 continue
             }
@@ -749,6 +876,15 @@ final class DownloadManager: NSObject, ObservableObject {
                 await self?.checkOriginal(key: key)
             }
         }
+    }
+
+    /// Whether a queued download is still to be handed over. Never one whose
+    /// video is there: that finishes it, and nothing is deleted.
+    private func needsTask(_ job: DownloadJob, key: String) -> Bool {
+        guard let record = mainRecord(itemId: job.itemId, serverID: job.serverID),
+              [.queued, .downloading, .preparing].contains(record.status),
+              !scheduledTasks.values.contains(where: { $0.recordID == key }) else { return false }
+        return !finishIfVideoIsThere(record)
     }
 
     /// The expected size of a queued download, from its tier, runtime and
@@ -871,14 +1007,7 @@ final class DownloadManager: NSObject, ObservableObject {
         }
 
         let task = backgroundSession.downloadTask(with: downloadRequest)
-        var map = taskIdMap
-        map[taskKey(task.taskIdentifier)] = itemId
-        taskIdMap = map
-        var serverMap = taskServerMap
-        if let serverID {
-            serverMap[taskKey(task.taskIdentifier)] = serverID
-        }
-        taskServerMap = serverMap
+        DownloadTaskMap.add(task.taskIdentifier, itemId: itemId, serverID: serverID)
         scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: downloadURL), task: task)
         byteCounts.removeValue(forKey: key)
         speedTrackers.removeValue(forKey: key)
@@ -955,26 +1084,41 @@ final class DownloadManager: NSObject, ObservableObject {
 
     /// Forgets a task the app no longer tracks (finished, failed, cancelled).
     private func forgetTask(_ taskIdentifier: Int) {
-        var map = taskIdMap
-        map.removeValue(forKey: taskKey(taskIdentifier))
-        taskIdMap = map
-        var serverMap = taskServerMap
-        serverMap.removeValue(forKey: taskKey(taskIdentifier))
-        taskServerMap = serverMap
+        DownloadTaskMap.remove([taskIdentifier])
         scheduledTasks.removeValue(forKey: taskIdentifier)
     }
 
-    /// Cancels every task running a download (there is normally one).
-    private func cancelTasks(for key: String) async {
-        for task in await backgroundSession.allTasks
-        where scheduledTasks[task.taskIdentifier]?.recordID == key || taskRecordID(task.taskIdentifier) == key {
-            forgetTask(task.taskIdentifier)
-            task.cancel()
-        }
+    /// Whether a task still runs this try at its download.
+    private func isCurrent(_ taskIdentifier: Int, _ entry: DownloadTaskMap.Entry) -> Bool {
+        DownloadTaskMap.entry(taskIdentifier)?.attempt == entry.attempt
     }
 
-    private func taskRecordID(_ taskIdentifier: Int) -> String? {
-        taskIdMap[taskKey(taskIdentifier)].map { downloadKey(itemId: $0, serverID: taskServerMap[taskKey(taskIdentifier)]) }
+    /// Forgets and stops every task of a download (there is normally one),
+    /// with any file it has handed over. By the saved map and not by the
+    /// session's list, which can lack a task that finished while the app was
+    /// gone. A file that comes in later belongs to nothing.
+    private func forgetTasks(of key: String) {
+        let mapped = DownloadTaskMap.entries().filter { $0.value.recordID == key }
+        let scheduled = scheduledTasks.filter { $0.value.recordID == key }
+        guard !mapped.isEmpty || !scheduled.isEmpty else { return }
+        DownloadTaskMap.remove(Set(mapped.keys).union(scheduled.keys))
+        for (identifier, running) in scheduled {
+            scheduledTasks.removeValue(forKey: identifier)
+            running.task.cancel()
+        }
+        DownloadIncoming.discard(attempts: Set(mapped.values.map(\.attempt)))
+        cancelForgottenTasks()
+    }
+
+    /// Stops the session's tasks that the app has forgotten.
+    private func cancelForgottenTasks() {
+        backgroundSession.getAllTasks { tasks in
+            Task { @MainActor in
+                // Read now: a task made meanwhile is in the map.
+                let known = DownloadTaskMap.entries()
+                tasks.filter { known[$0.taskIdentifier] == nil }.forEach { $0.cancel() }
+            }
+        }
     }
 
     /// The device slept, the app was suspended or killed, or the network
@@ -984,7 +1128,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let key = downloadKey(itemId: itemId, serverID: serverID)
         clearProgress(for: key)
         appliedSlots.removeValue(forKey: key)
-        if let record = mainRecord(itemId: itemId, serverID: serverID) {
+        if let record = mainRecord(itemId: itemId, serverID: serverID), !record.isComplete, !finishIfVideoIsThere(record) {
             setStatus(record, .queued)
             var job = DownloadJob(record: record)
             job.originalVerified = true // Checked when it was first handed over.
@@ -996,66 +1140,69 @@ final class DownloadManager: NSObject, ObservableObject {
         }
     }
 
-    private func deleteRecordFromMainContext(itemId: String, serverID: String?) {
-        guard let context = mainContext,
-              let record = mainRecord(itemId: itemId, serverID: serverID) else { return }
-        context.delete(record)
-        try? context.save()
+    /// Stops everything under way for a download.
+    private func stopWork(on key: String) {
+        forgetTasks(of: key)
+        removePending(key)
+        appliedSlots.removeValue(forKey: key)
+        pendingAssetTasks[key]?.forEach { $0.cancel() }
+        pendingAssetTasks.removeValue(forKey: key)
+        assetClaims.removeValue(forKey: key)
+        clearProgress(for: key)
+        forgetEstimate(for: key)
     }
 
-    /// `unlessComplete` leaves a download alone that has finished by the time
-    /// its task would be stopped.
-    func cancelDownload(itemId: String, serverID: String? = nil, unlessComplete: Bool = false) async {
-        // Bind a legacy record to this server first, if that is what it is:
-        // the bind moves its folder, and done after the folder delete below
-        // it left the moved files behind with no record.
-        if serverID != nil { _ = mainRecord(itemId: itemId, serverID: serverID) }
-        let tasks = await backgroundSession.allTasks
-        if unlessComplete, mainRecord(itemId: itemId, serverID: serverID)?.isComplete == true { return }
-        var cancelledKeys: Set<String> = []
-        for task in tasks where taskIdMap[taskKey(task.taskIdentifier)] == itemId
-            && (serverID == nil || taskServerMap[taskKey(task.taskIdentifier)] == serverID) {
-            if let key = taskRecordID(task.taskIdentifier) { cancelledKeys.insert(key) }
-            forgetTask(task.taskIdentifier)
-            task.cancel()
-        }
-
-        // Handed over while the list was on its way, so not on it.
-        for (identifier, scheduled) in scheduledTasks {
-            guard let (scheduledItem, scheduledServer) = DownloadRecordKey.split(scheduled.recordID),
-                  scheduledItem == itemId, serverID == nil || scheduledServer == serverID else { continue }
-            cancelledKeys.insert(scheduled.recordID)
-            forgetTask(identifier)
-            scheduled.task.cancel()
-        }
-
-        let key = downloadKey(itemId: itemId, serverID: serverID)
-        cancelledKeys.insert(key)
-        if serverID == nil {
-            // Unscoped: whatever server's copy of this item is queued.
-            pendingJobs.values.filter { $0.itemId == itemId }
-                .forEach { cancelledKeys.insert(downloadKey(itemId: $0.itemId, serverID: $0.serverID)) }
-        }
-        for cancelled in cancelledKeys {
-            removePending(cancelled)
-            appliedSlots.removeValue(forKey: cancelled)
-            pendingAssetTasks[cancelled]?.forEach { $0.cancel() }
-            pendingAssetTasks.removeValue(forKey: cancelled)
-            clearProgress(for: cancelled)
-        }
-        forgetEstimate(for: key)
-
-        try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
-        deleteRecordFromMainContext(itemId: itemId, serverID: serverID)
+    /// Forgets what is kept about a download beside its record.
+    private func forgetState(of key: String) {
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
-        DownloadSubtitlesOnServer.set(false, recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
-        assetClaims.removeValue(forKey: key)
         goneThisLaunch.remove(key)
         requeuedForToken.removeValue(forKey: key)
-        cancelledKeys.forEach { DownloadOwner.set(nil, recordID: $0) }
-        recomputeSchedule()
+    }
+
+    /// Deletes a download's files. Failing that, its record must stay, or
+    /// they would take up space with nothing to delete them by: an unfinished
+    /// one says what went wrong.
+    private func deleteFiles(itemId: String, serverID: String?, record: DownloadedItem?) -> Bool {
+        do {
+            try DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
+            return true
+        } catch {
+            logger.error("Could not delete the files of \(itemId, privacy: .public): \((error as NSError).code, privacy: .public)")
+            if let record, !record.isComplete { setStatus(record, .failed, errorMessage: error.localizedDescription) }
+            return false
+        }
+    }
+
+    /// Removes a download: its tasks, its files, then its record, with no
+    /// `await` in between. False if the files could not be deleted.
+    private func remove(itemId: String, serverID: String?, record: DownloadedItem?) -> Bool {
+        let key = downloadKey(itemId: itemId, serverID: serverID)
+        stopWork(on: key)
+        defer { recomputeSchedule() }
+        guard deleteFiles(itemId: itemId, serverID: serverID, record: record) else { return false }
+        if let record, let context = mainContext {
+            context.delete(record)
+            try? context.save()
+        }
+        forgetState(of: key)
+        retryStore.clear(itemId: itemId, serverID: serverID)
+        DownloadSubtitlesOnServer.set(false, recordID: key)
+        DownloadOwner.set(nil, recordID: key)
+        return true
+    }
+
+    /// Also removes a video that finished in this very moment, except with
+    /// `unlessComplete`. False if the download is still there.
+    @discardableResult
+    func cancelDownload(itemId: String, serverID: String? = nil, unlessComplete: Bool = false) async -> Bool {
+        if unlessComplete { landIncoming() }
+        // Binds a legacy record to this server first, if that is what it is:
+        // the bind moves its folder.
+        let record = mainRecord(itemId: itemId, serverID: serverID)
+        if unlessComplete, let record, record.isComplete || finishIfVideoIsThere(record) { return false }
+        return remove(itemId: itemId, serverID: record?.serverID ?? serverID, record: record)
     }
 
     /// `userInitiated` is false only for Keep Next's own clean-up of watched
@@ -1064,7 +1211,6 @@ final class DownloadManager: NSObject, ObservableObject {
     func deleteDownload(itemId: String, serverID: String? = nil, userInitiated: Bool = true) async {
         if userInitiated { noteDeliberateRemoval(itemId: itemId, serverID: serverID) }
         await cancelDownload(itemId: itemId, serverID: serverID)
-        retryStore.clear(itemId: itemId, serverID: serverID)
         stateVersion += 1
     }
 
@@ -1082,13 +1228,14 @@ final class DownloadManager: NSObject, ObservableObject {
     /// delete) with one state bump and one toast.
     func deleteDownloads(_ items: [(itemId: String, serverID: String?)]) async {
         guard !items.isEmpty else { return }
+        var deleted = 0
         for item in items {
             noteDeliberateRemoval(itemId: item.itemId, serverID: item.serverID)
-            await cancelDownload(itemId: item.itemId, serverID: item.serverID)
-            retryStore.clear(itemId: item.itemId, serverID: item.serverID)
+            if await cancelDownload(itemId: item.itemId, serverID: item.serverID) { deleted += 1 }
         }
         stateVersion += 1
-        toastMessage = items.count == 1 ? String(localized: "Deleted 1 download") : String(localized: "Deleted \(items.count) downloads")
+        guard deleted > 0 else { return }
+        toastMessage = deleted == 1 ? String(localized: "Deleted 1 download") : String(localized: "Deleted \(deleted) downloads")
     }
 
     /// The downloads of these servers that have not finished, failed ones
@@ -1105,11 +1252,8 @@ final class DownloadManager: NSObject, ObservableObject {
     private func removeUnfinishedDownloads(of serverID: String) async {
         let itemIds = unfinishedDownloads(of: [serverID]).map(\.itemId)
         guard !itemIds.isEmpty else { return }
-        await withBackgroundTime("remove-downloads") {
-            for itemId in itemIds {
-                await cancelDownload(itemId: itemId, serverID: serverID, unlessComplete: true)
-                retryStore.clear(itemId: itemId, serverID: serverID)
-            }
+        for itemId in itemIds {
+            await cancelDownload(itemId: itemId, serverID: serverID, unlessComplete: true)
         }
         stateVersion += 1
     }
@@ -1147,9 +1291,9 @@ final class DownloadManager: NSObject, ObservableObject {
             ))
         }
 
-        await cancelDownload(itemId: itemId, serverID: recordServerID)
+        let deleted = await cancelDownload(itemId: itemId, serverID: recordServerID)
         stateVersion += 1
-        toastMessage = String(localized: "Deleted \(name) after watching")
+        if deleted { toastMessage = String(localized: "Deleted \(name) after watching") }
 
         if let report, let client = SessionManager.shared.makeClient(for: report.serverID) {
             Task { await PlaybackReportDelivery.shared.deliver(report, using: client) }
@@ -1167,6 +1311,11 @@ final class DownloadManager: NSObject, ObservableObject {
             // Whoever asks for it now, it is theirs (`DownloadOwner`).
             DownloadOwner.set(currentUserID(of: resolvedServerID), recordID: record.recordID)
         }
+        landIncoming()
+        guard record.isComplete || !finishIfVideoIsThere(record) else {
+            stateVersion += 1
+            return
+        }
         requeueFromScratch(record)
         if userInitiated {
             announceIfWaitingForNetwork(count: 1)
@@ -1182,26 +1331,12 @@ final class DownloadManager: NSObject, ObservableObject {
         let itemId = record.itemId
         let serverID = record.serverID
         let key = downloadKey(itemId: itemId, serverID: serverID)
-        let cancelled = scheduledTasks.filter { $0.value.recordID == key }.map(\.key)
-        cancelled.forEach(forgetTask)
-        if !cancelled.isEmpty {
-            backgroundSession.getAllTasks { tasks in
-                tasks.filter { cancelled.contains($0.taskIdentifier) }.forEach { $0.cancel() }
-            }
+        stopWork(on: key)
+        guard deleteFiles(itemId: itemId, serverID: serverID, record: record) else {
+            recomputeSchedule()
+            return
         }
-        removePending(key)
-        appliedSlots.removeValue(forKey: key)
-        pendingAssetTasks[key]?.forEach { $0.cancel() }
-        pendingAssetTasks.removeValue(forKey: key)
-        clearProgress(for: key)
-        forgetEstimate(for: key)
-        DownloadEncodingAudit.forget(recordID: key)
-        DownloadSubtitleCompletion.forget(recordID: key)
-        DownloadArtworkCompletion.forget(recordID: key)
-        assetClaims.removeValue(forKey: key)
-        goneThisLaunch.remove(key)
-        requeuedForToken.removeValue(forKey: key)
-        try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
+        forgetState(of: key)
 
         for subtitle in record.subtitles {
             mainContext?.delete(subtitle)
@@ -1347,15 +1482,14 @@ final class DownloadManager: NSObject, ObservableObject {
         let network = DownloadNetworkStatus.current
         var restarted = false
         for task in await backgroundSession.allTasks.sorted(by: { $0.taskIdentifier < $1.taskIdentifier }) {
-            let key = taskKey(task.taskIdentifier)
             guard task.state == .running || task.state == .suspended,
-                  let itemId = taskIdMap[key],
+                  let entry = DownloadTaskMap.entry(task.taskIdentifier),
                   DownloadNetworkPolicy.shouldRestartTask(
                       taskAllowsCellular: task.originalRequest?.allowsCellularAccess ?? true,
                       allowCellular: allowCellular,
                       network: network
                   ) else { continue }
-            restartTask(task, itemId: itemId, serverID: taskServerMap[key])
+            restartTask(task, entry: entry)
             restarted = true
         }
         guard restarted else { return }
@@ -1366,9 +1500,11 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Cancels a task and queues its download to be handed over again,
     /// keeping its record, so the new task picks up the current setting.
     /// Rebuilt from the record: no network needed.
-    private func restartTask(_ task: URLSessionTask, itemId: String, serverID: String?) {
-        let key = taskKey(task.taskIdentifier)
-        guard taskIdMap[key] == itemId else { return } // Finished or cancelled meanwhile.
+    private func restartTask(_ task: URLSessionTask, entry: DownloadTaskMap.Entry) {
+        // Its file may be in already.
+        landIncoming()
+        guard isCurrent(task.taskIdentifier, entry) else { return }
+        let (itemId, serverID) = (entry.itemId, entry.serverID)
         forgetTask(task.taskIdentifier)
         task.cancel()
 
@@ -1508,11 +1644,10 @@ final class DownloadManager: NSObject, ObservableObject {
     // MARK: - Delete All
 
     func deleteAllDownloads() async {
-        // Cancel all active tasks
-        let tasks = await backgroundSession.allTasks
-        tasks.forEach { $0.cancel() }
-        taskIdMap = [:]
-        taskServerMap = [:]
+        // No `await` from here to the end: what is queued later is not part of "all".
+        scheduledTasks.values.forEach { $0.task.cancel() }
+        DownloadTaskMap.removeAll()
+        cancelForgottenTasks()
         activeDownloads = [:]
         progressDetails = [:]
         speedTrackers.removeAll()
@@ -1550,12 +1685,18 @@ final class DownloadManager: NSObject, ObservableObject {
         stopProgressTimer()
 
         // Delete all files
-        try? DownloadFileManager.deleteAllDownloads()
+        do {
+            try DownloadFileManager.deleteAllDownloads()
+        } catch {
+            logger.error("Could not delete all download files: \((error as NSError).code, privacy: .public)")
+        }
 
         // Delete all records, on the main context so the list and the
         // manager's own reads see it at once.
         if let context = mainContext, let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) {
-            records.forEach { context.delete($0) }
+            for record in records where deleteFiles(itemId: record.itemId, serverID: record.serverID, record: record) {
+                context.delete(record)
+            }
             try? context.save()
         }
         stateVersion += 1
@@ -1600,6 +1741,15 @@ final class DownloadManager: NSObject, ObservableObject {
         // Unreadable, they don't say that it was removed.
         guard let saved = SessionManager.shared.savedServers else { return .signedOut }
         return saved.contains { $0.id == resolved && $0.kind == .jellyfin } ? .signedOut : .removed
+    }
+
+    /// Whether a server is known to be no longer saved.
+    private func isRemoved(_ serverID: String?) -> Bool {
+        #if DEBUG
+        if signInForTesting != nil { return false }
+        #endif
+        guard let serverID, let saved = SessionManager.shared.savedServers else { return false }
+        return !saved.contains { $0.id == serverID }
     }
 
     /// The user a saved server is, or was last, signed in as.
@@ -1655,8 +1805,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Each saved token puts a download back once, so that none goes round
     /// and round: refused again, the server is asked. It is also asked about a
     /// task without its header, where the refused token is unknown.
-    private func downloadRefused(taskId: Int, itemId: String, serverID: String?, sent: String?) async {
-        let key = downloadKey(itemId: itemId, serverID: serverID)
+    private func downloadRefused(taskId: Int, entry: DownloadTaskMap.Entry, sent: String?) async {
+        guard isCurrent(taskId, entry) else { return }
+        let (itemId, serverID, key) = (entry.itemId, entry.serverID, entry.recordID)
         var failure: DownloadFailureKind?
         switch serverSession(for: serverID) {
         case .signedOut: break
@@ -1675,9 +1826,9 @@ final class DownloadManager: NSObject, ObservableObject {
             }
         }
         // Cancelled or deleted meanwhile.
-        guard taskIdMap[taskKey(taskId)] == itemId else { return }
+        guard isCurrent(taskId, entry) else { return }
         if let failure {
-            failTask(taskId, itemId: itemId, serverID: serverID, status: 401, kind: failure)
+            failTask(taskId, entry: entry, message: Self.message(forHTTPStatus: 401), kind: failure)
             return
         }
         forgetTask(taskId)
@@ -1687,12 +1838,17 @@ final class DownloadManager: NSObject, ObservableObject {
         handOffPending()
     }
 
-    /// The server answered a download's task with an error.
-    private func failTask(_ taskId: Int, itemId: String, serverID: String?, status: Int, kind: DownloadFailureKind) {
-        markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Server returned HTTP \(status)"), kind: kind)
-        let key = downloadKey(itemId: itemId, serverID: serverID)
-        clearProgress(for: key)
-        appliedSlots.removeValue(forKey: key)
+    private static func message(forHTTPStatus status: Int) -> String {
+        String(localized: "Server returned HTTP \(status)")
+    }
+
+    /// The server answered a download's task with an error, or its file can't
+    /// be used. Nothing to do with a task that was cancelled meanwhile.
+    private func failTask(_ taskId: Int, entry: DownloadTaskMap.Entry, message: String, kind: DownloadFailureKind) {
+        guard isCurrent(taskId, entry) else { return }
+        markFailed(itemId: entry.itemId, serverID: entry.serverID, message: message, kind: kind)
+        clearProgress(for: entry.recordID)
+        appliedSlots.removeValue(forKey: entry.recordID)
         forgetTask(taskId)
         recomputeSchedule()
     }
@@ -1722,6 +1878,7 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func reconcile(with tasks: [URLSessionTask]) {
+        settleAtLaunch()
         guard let context = mainContext,
               let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else {
             // No store yet (setModelContainer runs at app start): try again
@@ -1744,7 +1901,7 @@ final class DownloadManager: NSObject, ObservableObject {
             tasks: tasks.map {
                 DownloadRelaunchReconciler.SessionTask(
                     taskIdentifier: $0.taskIdentifier,
-                    recordID: taskRecordID($0.taskIdentifier),
+                    recordID: DownloadTaskMap.entry($0.taskIdentifier)?.recordID,
                     isLive: $0.state == .running || $0.state == .suspended,
                     bytesReceived: $0.countOfBytesReceived
                 )
@@ -1758,7 +1915,7 @@ final class DownloadManager: NSObject, ObservableObject {
         }
         let recordsByID = Dictionary(records.map { ($0.recordID, $0) }, uniquingKeysWith: { first, _ in first })
         for task in tasks {
-            guard let recordID = taskRecordID(task.taskIdentifier),
+            guard let recordID = DownloadTaskMap.entry(task.taskIdentifier)?.recordID,
                   plan.adopt[recordID] == task.taskIdentifier else { continue }
             adopt(task, recordID: recordID, isQueued: recordsByID[recordID]?.status == .queued)
         }
@@ -1782,6 +1939,7 @@ final class DownloadManager: NSObject, ObservableObject {
         // Already active: appBecameActive came too early and left it to this.
         resumeFailedDownloads(inForeground: UIApplication.shared.applicationState == .active)
         handOffPending()
+        finishBackgroundEvents()
     }
 
     /// The task kept going while the app was gone: pick its byte counts up
@@ -2230,75 +2388,58 @@ extension DownloadManager: URLSessionDownloadDelegate {
             (response?.suggestedFilename).map { ($0 as NSString).pathExtension })
     }
 
-    // Background URLSession requires the file move and state cleanup to remain
-    // in one synchronous callback before Apple's temporary file is removed.
+    /// Whether the body can be a video at all. A proxy's sign-in page comes
+    /// with a 200, and used to be saved as a finished download.
+    nonisolated static func canBeVideo(_ file: URL, response: URLResponse?) -> Bool {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+        return size > 0 && response?.mimeType?.lowercased() != "text/html"
+    }
+
+    // iOS deletes its temporary file once this returns, so the move happens
+    // here, on the session's thread. Everything else is the main thread's
+    // (`landIncoming`).
     nonisolated func urlSession(
         _ session: URLSession,
         downloadTask: URLSessionDownloadTask,
         didFinishDownloadingTo location: URL
     ) {
         let taskId = downloadTask.taskIdentifier
-        let ext = Self.fileExtension(of: downloadTask.response)
-
-        // MUST move file synchronously — temp file at `location` is deleted when this callback returns
-        let itemId: String? = UserDefaults.standard.dictionary(forKey: Self.taskMapKey)?[String(taskId)] as? String
-        guard let itemId else { return }
-        let serverID: String? = UserDefaults.standard.dictionary(forKey: Self.taskServerMapKey)?[String(taskId)] as? String
+        guard let entry = DownloadTaskMap.entry(taskId) else { return }
 
         // A background download task reports HTTP 4xx/5xx here (not as a
         // transport error), with the error page as the "downloaded" body.
-        // Without this guard we'd move that page to video.mp4 and mark the
-        // item COMPLETED — a broken file masquerading as a finished download.
         if let status = Self.failedHTTPStatus(of: downloadTask.response) {
             let sent = downloadTask.originalRequest?.value(forHTTPHeaderField: "Authorization")
             Task { @MainActor in
                 if status == 401 {
-                    await self.downloadRefused(taskId: taskId, itemId: itemId, serverID: serverID, sent: sent)
+                    await self.downloadRefused(taskId: taskId, entry: entry, sent: sent)
                 } else {
-                    self.failTask(taskId, itemId: itemId, serverID: serverID, status: status,
+                    self.failTask(taskId, entry: entry, message: Self.message(forHTTPStatus: status),
                                   kind: DownloadRetryPolicy.classify(httpStatusCode: status))
                 }
             }
             return
         }
+        guard Self.canBeVideo(location, response: downloadTask.response) else {
+            Task { @MainActor in
+                self.failTask(taskId, entry: entry, message: String(localized: "The server didn't send a video."), kind: .transient)
+            }
+            return
+        }
 
-        let destination = DownloadFileManager.videoPath(for: itemId, container: ext, serverID: serverID)
-        let moveError: Error?
         do {
-            try DownloadFileManager.moveFile(from: location, to: destination)
-            moveError = nil
-            Self.retagForAVFoundation(destination, itemId: itemId)
+            let fileExtension = Self.fileExtension(of: downloadTask.response)
+            try DownloadIncoming.receive(location, attempt: entry.attempt, fileExtension: fileExtension) {
+                Self.retagForAVFoundation($0, itemId: entry.itemId)
+            }
         } catch {
-            moveError = error
-        }
-
-        Task { @MainActor in
-            if let moveError {
-                self.markFailed(
-                    itemId: itemId,
-                    serverID: serverID,
-                    message: String(localized: "File move failed: \(moveError.localizedDescription)"),
-                    kind: DownloadRetryPolicy.classify(error: moveError)
-                )
-            } else {
-                self.recordCompletion(itemId: itemId, serverID: serverID, videoFileName: "video.\(ext)")
+            Task { @MainActor in
+                self.failTask(taskId, entry: entry, message: String(localized: "File move failed: \(error.localizedDescription)"),
+                              kind: DownloadRetryPolicy.classify(error: error))
             }
-
-            let key = self.downloadKey(itemId: itemId, serverID: serverID)
-            self.clearProgress(for: key)
-            self.appliedSlots.removeValue(forKey: key)
-            self.forgetTask(taskId)
-            if moveError == nil {
-                self.forgetEstimate(for: key)
-                // A completion delivered after a relaunch may find the
-                // download already handed over again: drop the duplicate.
-                self.removePending(key)
-                await self.cancelTasks(for: key)
-            }
-            self.recomputeSchedule()
-            // Downloads held back for disk space (DownloadDiskBudget) may fit now.
-            if !self.pendingJobs.isEmpty { self.handOffPending() }
+            return
         }
+        Task { @MainActor in self.landIncoming() }
     }
 
     /// The server's stream-copy remux labels HEVC `hev1`, which AVFoundation
@@ -2330,9 +2471,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
             : -1 // negative signals unknown total
 
         Task { @MainActor in
-            guard let itemId = self.taskIdMap[self.taskKey(taskId)] else { return }
-            let serverID = self.taskServerMap[self.taskKey(taskId)]
-            let key = self.downloadKey(itemId: itemId, serverID: serverID)
+            guard let entry = DownloadTaskMap.entry(taskId) else { return }
+            let (itemId, serverID, key) = (entry.itemId, entry.serverID, entry.recordID)
 
             // Update in-memory progress (published on timer)
             let firstBytes = (self.byteCounts[key]?.written ?? 0) <= 0 && totalBytesWritten > 0
@@ -2370,9 +2510,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
         let taskId = task.taskIdentifier
 
         Task { @MainActor in
-            guard let itemId = self.taskIdMap[self.taskKey(taskId)] else { return }
-            let serverID = self.taskServerMap[self.taskKey(taskId)]
-            let key = self.downloadKey(itemId: itemId, serverID: serverID)
+            guard let entry = DownloadTaskMap.entry(taskId) else { return }
+            let (itemId, serverID, key) = (entry.itemId, entry.serverID, entry.recordID)
             let end = DownloadTaskEnd.resolve(
                 error: error,
                 appIsActive: UIApplication.shared.applicationState == .active,
@@ -2403,8 +2542,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
     nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         // Nothing to start: every queued download already has its task.
         Task { @MainActor in
-            backgroundCompletionHandler?()
-            backgroundCompletionHandler = nil
+            backgroundEventsDelivered = true
+            finishBackgroundEvents()
         }
     }
 }

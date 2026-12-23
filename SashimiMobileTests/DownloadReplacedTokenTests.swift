@@ -39,7 +39,7 @@ private final class RefusingServer: URLProtocol {
         guard let url = request.url else { return }
         switch url.path {
         case "/video":
-            answer(url, Self.videoStatus)
+            answer(url, Self.videoStatus, "video")
         case "/Users/AuthenticateByName":
             let (user, token) = Self.nextSignIn
             answer(url, 200, #"{"User":{"Id":"\#(user)","Name":"\#(user)"},"AccessToken":"\#(token)","ServerId":"s"}"#)
