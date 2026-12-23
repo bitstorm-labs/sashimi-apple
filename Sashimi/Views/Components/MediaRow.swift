@@ -25,8 +25,7 @@ struct MediaPosterButton: View {
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
 
     private var isPlayed: Bool {
-        if let localMark, localMark.itemId == item.id { return localMark.played }
-        return item.userData?.played == true
+        Self.showsPlayed(item: item, localMark: localMark)
     }
 
     // Card dimensions
@@ -315,6 +314,7 @@ struct MediaPosterButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard(item.id)
         .onChange(of: isFocused) { _, focused in onFocusChange?(focused) }
         // Fresh state from the server replaces the local mark.
         .onChange(of: item.userData?.played) { _, _ in localMark = nil }
@@ -357,6 +357,13 @@ extension MediaPosterButton {
         if await Self.setPlayed(played, itemId: item.id, client: SessionManager.shared.currentClient) {
             localMark = PlayedStateChange(itemId: item.id, played: played)
         }
+    }
+
+    /// The card's own mark wins over the item it was given, which its row
+    /// refetches later or never; a mark for another item (a reused card) does not.
+    static func showsPlayed(item: BaseItemDto, localMark: PlayedStateChange?) -> Bool {
+        if let localMark, localMark.itemId == item.id { return localMark.played }
+        return item.userData?.played == true
     }
 
     /// Marks `itemId` watched or unwatched from the context menu. False when

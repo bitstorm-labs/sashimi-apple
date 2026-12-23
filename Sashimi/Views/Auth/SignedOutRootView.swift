@@ -40,7 +40,7 @@ extension View {
     /// session expired (picking it in the switcher raises `reauthServer`),
     /// and "no longer shared" for a Plex server plex.tv stopped listing.
     func serverPrompts() -> some View {
-        modifier(ServerPrompts()).plexServerUnavailableAlert()
+        modifier(ServerPrompts())
     }
 }
 
@@ -48,29 +48,24 @@ private struct ServerPrompts: ViewModifier {
     @EnvironmentObject private var sessionManager: SessionManager
 
     func body(content: Content) -> some View {
-        content
-            .fullScreenCover(item: $sessionManager.reauthServer, onDismiss: sessionManager.reauthSheetDismissed) { server in
-                Group {
-                    if server.kind == .plex {
-                        PlexSignInFlowView(
-                            reauthServer: server,
-                            onCancel: { sessionManager.reauthServer = nil },
-                            onDone: { sessionManager.reauthServer = nil }
-                        )
-                    } else {
-                        ServerConnectionView(
-                            onCancel: { sessionManager.reauthServer = nil },
-                            onComplete: { sessionManager.reauthServer = nil },
-                            prefillServerURL: server.url,
-                            prefillUsername: server.username
-                        )
-                        .onDisappear {
-                            Task { await sessionManager.restoreActiveClient() }
-                        }
-                    }
+        content.reauthPrompts { server in
+            if server.kind == .plex {
+                PlexSignInFlowView(
+                    reauthServer: server,
+                    onCancel: { sessionManager.reauthServer = nil },
+                    onDone: { sessionManager.reauthServer = nil }
+                )
+            } else {
+                ServerConnectionView(
+                    onCancel: { sessionManager.reauthServer = nil },
+                    onComplete: { sessionManager.reauthServer = nil },
+                    prefillServerURL: server.url,
+                    prefillUsername: server.username
+                )
+                .onDisappear {
+                    Task { await sessionManager.restoreActiveClient() }
                 }
-                // The "no longer shared" alert waits until this has gone away.
-                .onAppear { sessionManager.reauthSheetIsUp = true }
             }
+        }
     }
 }

@@ -34,7 +34,7 @@ final class DownloadForegroundRetryTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for id in ["exhausted", "waiting", "refused", "signed-out", "due"] {
+        for id in ["exhausted", "waiting", "refused", "signed-out", "due", "interrupted"] {
             await DownloadManager.shared.deleteDownload(itemId: id, serverID: serverID, userInitiated: false)
         }
         DownloadManager.shared.signInForTesting = nil
@@ -86,6 +86,22 @@ final class DownloadForegroundRetryTests: XCTestCase {
         returnToForeground()
         try await waitUntilRetried(exhausted)
         try await waitUntilRetried(due)
+    }
+
+    /// Failed under a build that counted a sleeping device as a failure and
+    /// kept no retry entry: queued again by itself, and noted so that it is
+    /// only once.
+    func testADownloadAnOldBuildFailedForSleepingIsQueuedAgain() async throws {
+        let message = try XCTUnwrap(DownloadRelaunchReconciler.interruptionMessages.first)
+        let item = try insertFailed("interrupted", message: message)
+        try signIn()
+
+        returnToForeground()
+
+        for _ in 0..<50 where item.errorMessage == message { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNotEqual(item.errorMessage, message, "the interrupted download was never queued again")
+        let recovered = UserDefaults.standard.stringArray(forKey: DownloadManager.recoveredKey) ?? []
+        XCTAssertTrue(recovered.contains(item.recordID))
     }
 
     func testARetryStillWaitingForItsBackOffIsLeftAlone() async throws {
@@ -144,11 +160,11 @@ final class DownloadForegroundRetryTests: XCTestCase {
         }
     }
 
-    private func insertFailed(_ itemId: String) throws -> DownloadedItem {
+    private func insertFailed(_ itemId: String, message: String = DownloadForegroundRetryTests.message) throws -> DownloadedItem {
         let context = try XCTUnwrap(container).mainContext
         let item = DownloadedItem(itemId: itemId, name: itemId, itemType: .movie, quality: .high, serverID: serverID)
         item.status = .failed
-        item.errorMessage = Self.message
+        item.errorMessage = message
         context.insert(item)
         try context.save()
         return item

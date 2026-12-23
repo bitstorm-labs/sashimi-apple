@@ -76,8 +76,8 @@ actor FakeMediaServerClient: MediaServerClient {
     var holdResumeUntilLatest = false
     private(set) var holdTimedOut = false
     private var latestCalled = false
-    /// Libraries whose `getLatestMedia` doesn't answer until removed from
-    /// this set (or 5 s pass): a slow library.
+    /// Libraries whose `getLatestMedia` doesn't answer until the test
+    /// removes them from this set: a slow library.
     var holdLatestFor: Set<String> = []
     /// Calls named here ("getItem", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
     /// until `release(_:)`, so a test can act while one is in flight.
@@ -203,8 +203,7 @@ actor FakeMediaServerClient: MediaServerClient {
         parentId: String?, limit: Int, includeWatched: Bool, collectionType: String?, groupItems: Bool
     ) async throws -> [BaseItemDto] {
         latestCalled = true
-        let heldSince = Date()
-        while let parentId, holdLatestFor.contains(parentId), Date().timeIntervalSince(heldSince) < 5 {
+        while let parentId, holdLatestFor.contains(parentId) {
             try await Task.sleep(for: .milliseconds(10))
         }
         try record(
@@ -308,6 +307,7 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getMediaSegments(itemId: String) async throws -> [MediaSegmentDto] {
+        await holdIfAsked("getMediaSegments")
         try record("getMediaSegments(\(itemId))")
         return mediaSegments
     }
