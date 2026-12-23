@@ -370,7 +370,14 @@ jobs:
           # admins delete branches.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           BRANCH: ${{ needs.prepare.outputs.dry_run_branch }}
-        run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
+        # Already gone when a restarted deploy ends: the first attempt deleted it.
+        run: |
+          found=$(gh api "repos/${{ github.repository }}/git/matching-refs/heads/$BRANCH" --jq '.[].ref')
+          if [ -z "$found" ]; then
+            echo "$BRANCH is already gone"
+            exit 0
+          fi
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
 
   # GitHub cancels a deploy that no macOS runner picks up. rerun-never-started.yml
   # restarts those when a run ends, but GitHub doesn't tell it about runs started
