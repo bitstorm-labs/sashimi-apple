@@ -75,9 +75,10 @@ jobs:
   prepare:
     name: Bump version${{ inputs.dry_run && ' (dry run)' || '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120  # waits for the bump PR's CI + merge
+    timeout-minutes: 358  # the bump PR's CI + merge queue: scripts/wait-for-merge.rb waits up to 345
     permissions:
       contents: write   # dry run: push the throwaway release-dry-run/* branch
+      actions: read     # see whether the bump PR's CI failed
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.commit.outputs.sha }}
@@ -208,6 +209,7 @@ jobs:
           # admins may create branches here, and GITHUB_TOKEN can't be exempted
           # from that ruleset.
           PUSH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          CI_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -261,21 +263,8 @@ jobs:
           # Queues the PR (merge queue) / enables auto-merge; merges on green.
           gh pr merge "$url" --auto --squash
 
-          # Wait up to ~110 min for the merge (CI is ~20 min, plus the queue).
-          for _ in $(seq 1 220); do
-            read -r state sha < <(gh pr view "$url" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid // "")"')
-            case "$state" in
-              MERGED)
-                echo "Merged as $sha"
-                echo "sha=$sha" >> "$GITHUB_OUTPUT"
-                exit 0 ;;
-              CLOSED)
-                echo "::error::$url was closed without merging"; exit 1 ;;
-            esac
-            sleep 30
-          done
-          echo "::error::$url did not merge in time; check its CI. Re-run this workflow once it merges (it releases the merged bump without bumping again)."
-          exit 1
+          # Up to 345 minutes; sooner if the PR is closed or can't merge.
+          ruby scripts/wait-for-merge.rb "$url" >> "$GITHUB_OUTPUT"
 
   tag:
     name: Tag
@@ -376,3 +365,23 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           BRANCH: ${{ needs.prepare.outputs.dry_run_branch }}
         run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
+
+  # GitHub cancels a deploy that no macOS runner picks up. rerun-never-started.yml
+  # restarts those when a run ends, but GitHub doesn't tell it about runs started
+  # with GITHUB_TOKEN, as Auto release does (1.6.131's tvOS deploy was left that
+  # way), nor when such a run is restarted by hand. So this asks for it. A deploy
+  # without a runner can count as failed here; the script leaves real failures alone.
+  restart:
+    name: Restart jobs that never started
+    needs: [prepare, tag, deploy-tvos, deploy-ios, deploy-mac]
+    if: ${{ always() && github.actor == 'github-actions[bot]' && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # start the workflow
+    steps:
+      - name: Start Re-run never-started jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run rerun-never-started.yml --ref main -f run_id="$GITHUB_RUN_ID"

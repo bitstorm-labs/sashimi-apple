@@ -16,6 +16,9 @@ require "open3"
 module RerunNeverStarted
   MESSAGE = "was not acquired by Runner"
   MAX_ATTEMPTS = 3
+  # Release asks for this from its own last job, so it is still ending.
+  PAUSE = 10
+  MAX_PAUSES = 60
 
   module_function
 
@@ -45,6 +48,17 @@ module RerunNeverStarted
     [:manual, "#{names}: another job in the run failed for real"]
   end
 
+  # The run once it has ended. The block reads it.
+  def ended(pause: ->(seconds) { sleep seconds })
+    MAX_PAUSES.times do
+      run = yield
+      return run if run["status"] == "completed"
+
+      pause.call(PAUSE)
+    end
+    raise "the run has not ended"
+  end
+
   def never_started?(job)
     job["conclusion"] == "cancelled" && job["runner_id"].to_i.zero? && (job["steps"] || []).empty?
   end
@@ -60,7 +74,7 @@ module RerunNeverStarted
     raise "run id must be a number" unless run_id.to_s.match?(/\A\d+\z/)
 
     base = "repos/#{ENV.fetch('GH_REPO')}"
-    run = gh("#{base}/actions/runs/#{run_id}")
+    run = ended { gh("#{base}/actions/runs/#{run_id}") }
     jobs = gh("#{base}/actions/runs/#{run_id}/jobs?per_page=100")["jobs"]
     latest = gh("--method", "GET", "#{base}/actions/workflows/#{run['workflow_id']}/runs",
                 "-f", "branch=#{run['head_branch']}", "-f", "event=#{run['event']}", "-f", "per_page=1")["workflow_runs"].first

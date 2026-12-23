@@ -4,12 +4,6 @@ import XCTest
 
 @MainActor
 final class DetailLogoTests: XCTestCase {
-    /// #1100: a movie with no logo on the server had no title on its page.
-    func testTheTitleTakesTheLogosPlaceWhenItDoesNotLoad() async throws {
-        let height = try await fallbackHeight(title: "Movie", size: .large)
-        XCTAssertGreaterThan(height, 20)
-    }
-
     /// The logo's 100 points don't hold a long name at the largest text size:
     /// the page makes room for it, and nothing is drawn over what follows.
     func testALongTitleAtTheLargestTextSizeGetsTheHeightItNeeds() async throws {
@@ -28,14 +22,14 @@ final class DetailLogoTests: XCTestCase {
     private static let font = MobileTypography.scaled(28, weight: .bold)
     private static let page = CGSize(width: 800, height: CGFloat.greatestFiniteMagnitude)
 
-    /// The height the page gives a logo that failed to load.
+    /// The height the page gives a logo that failed to load: the name's, once it needs more than the logo.
     private func fallbackHeight(title: String, size: DynamicTypeSize) async throws -> CGFloat {
         // Fails at once, as a server's 404 does. An address nobody answers
         // doesn't: the image session waits for a connection.
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("no-logo-\(UUID().uuidString).png")
         var height: CGFloat = 0
         let logo = DetailLogo(
-            url: url, serverID: nil, maxSize: CGSize(width: 300, height: 100),
+            id: "movie", url: url, serverID: nil, maxSize: CGSize(width: 300, height: 100),
             title: title, font: Self.font, color: .white
         )
         // In a scroll view, as on the page: its content has the height it asks for.
@@ -51,7 +45,8 @@ final class DetailLogoTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
 
-        for _ in 0..<100 where height < 20 { try await Task.sleep(for: .milliseconds(100)) }
+        // 100 points are held while the logo may still come.
+        for _ in 0..<100 where height == 0 || height == 100 { try await Task.sleep(for: .milliseconds(100)) }
         return height
     }
 }

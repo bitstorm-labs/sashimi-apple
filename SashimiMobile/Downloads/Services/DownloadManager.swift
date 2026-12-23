@@ -118,6 +118,7 @@ final class DownloadManager: NSObject, ObservableObject {
     private struct ScheduledTask {
         let recordID: String
         let host: String
+        let task: URLSessionTask
     }
 
     /// Downloads whose artwork and subtitles are being fetched, so two passes
@@ -127,6 +128,12 @@ final class DownloadManager: NSObject, ObservableObject {
     /// launch, and never saved: a reverse proxy answers 404 by itself while
     /// the server restarts, which must not settle a whole library.
     private var goneThisLaunch: Set<String> = []
+    /// By server ID, a saved token the server has refused: until another one
+    /// is saved, that server counts as signed out (`serverSession`).
+    private var refusedTokens: [String: String] = [:]
+    /// By download key, the token a refused download was last put back in the
+    /// queue for: each token does that once (`downloadRefused`).
+    private var requeuedForToken: [String: String] = [:]
     private var isBackfillingAssets = false
     private var backfillAssetsAgain = false
 
@@ -227,11 +234,17 @@ final class DownloadManager: NSObject, ObservableObject {
         // @Published emits before the property is stored, hence the hop.
         Publishers.CombineLatest(SessionManager.shared.$servers, SessionManager.shared.$isAuthenticated)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshSubtitlesWaiting() }
+            .sink { [weak self] _ in self?.sessionChanged() }
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.appBecameActive() }
             .store(in: &cancellables)
+    }
+
+    private func sessionChanged() {
+        refreshSubtitlesWaiting()
+        // What waited for a sign-in goes on.
+        if !pendingJobs.isEmpty { handOffPending() }
     }
 
     private func appBecameActive() {
@@ -260,6 +273,7 @@ final class DownloadManager: NSObject, ObservableObject {
         self.cachedContext = container.mainContext
         persistence.setModelContainer(container)
         rebuildListIfReset()
+        noteOwnersOnce()
     }
 
     // MARK: - Rebuilding the list after a store reset (#989)
@@ -280,6 +294,8 @@ final class DownloadManager: NSObject, ObservableObject {
             in: context
         )
         defaults.removeObject(forKey: DownloadLibraryRebuilder.pendingKey)
+        // What was unfinished went with the old store.
+        DownloadOwner.clearAll()
         logger.info("Rebuilt \(created.count, privacy: .public) downloads from the files on disk")
         stateVersion += 1
         fillRebuiltMetadata()
@@ -526,6 +542,7 @@ final class DownloadManager: NSObject, ObservableObject {
         )
         context.insert(record)
         try? context.save()
+        DownloadOwner.set(currentUserID(of: serverID), recordID: record.recordID)
         return true
     }
 
@@ -583,6 +600,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 totalBytes: DownloadFileManager.itemSize(for: itemId, serverID: serverID),
                 in: context
             )
+            DownloadOwner.set(nil, recordID: downloadKey(itemId: itemId, serverID: serverID))
         }
         // Its artwork or subtitles may have waited for Wi-Fi, or failed. Also
         // in the background, where the app may next be opened offline.
@@ -665,6 +683,8 @@ final class DownloadManager: NSObject, ObservableObject {
         let freeBytes = DownloadFileManager.availableDiskSpace()
         var budget = DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
         var originals: [String] = []
+        // Read once per server: each one is a Keychain read.
+        var sessions: [String?: ServerSession] = [:]
         for key in pendingOrder {
             guard let job = pendingJobs[key], !checkingOriginal.contains(key) else { continue }
             let status = mainRecord(itemId: job.itemId, serverID: job.serverID)?.status
@@ -673,13 +693,30 @@ final class DownloadManager: NSObject, ObservableObject {
                 removePending(key) // Cancelled, finished, or already handed over.
                 continue
             }
+            let session = sessions[job.serverID] ?? serverSession(for: job.serverID)
+            sessions[job.serverID] = session
+            let context: ServerDownloadContext
+            switch session {
+            case .signedIn(let current): context = current
+            // Stays queued until the sign-in (`sessionChanged`).
+            case .signedOut: continue
+            case .removed:
+                removePending(key)
+                markFailed(itemId: job.itemId, serverID: job.serverID, message: DownloadHandOff.serverRemovedMessage, kind: .permanent)
+                continue
+            }
+            guard DownloadOwner.userID(recordID: key) == context.server.userId else {
+                removePending(key)
+                markFailed(itemId: job.itemId, serverID: job.serverID, message: DownloadOwner.retryMessage, kind: .permanent)
+                continue
+            }
             switch DownloadHandOff.step(quality: job.quality, originalVerified: job.originalVerified, freeBytes: freeBytes) {
             case .handOver:
                 // Only what fits beside what is already downloading goes now;
                 // the rest stays queued until those finish (see
                 // DownloadDiskBudget), instead of each failing out of space.
                 guard budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else { continue }
-                handOver(job)
+                handOver(job, context: context)
             case .checkOriginal:
                 originals.append(key)
             case .fail(let message):
@@ -741,6 +778,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// check runs again when the app is active or the network changes.
     private func checkOriginal(key: String) async {
         guard var job = pendingJobs[key] else { return }
+        let askedWith = serverContext(for: job.serverID)?.token
         let compatible: Result<Bool, Error>
         do {
             let check = try await checkOriginal(itemID: job.itemId, itemType: nil, serverID: job.serverID)
@@ -756,6 +794,14 @@ final class DownloadManager: NSObject, ObservableObject {
         switch DownloadHandOff.originalCheckOutcome(compatible) {
         case .waitForNetwork:
             return
+        case .waitForSignIn:
+            // Things may have changed while the server was asked, and the
+            // queue skipped this one meanwhile.
+            switch serverSession(for: job.serverID) {
+            case .signedOut: return
+            case .signedIn(let context) where context.token == askedWith: return
+            case .signedIn, .removed: handOffPending()
+            }
         case .quality(let effective):
             if effective != job.quality, let context = mainContext,
                let record = mainRecord(itemId: job.itemId, serverID: job.serverID) {
@@ -773,7 +819,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// Builds the request with the (already-resolved) quality and creates
     /// the background task. The row stays Queued until the session gives
     /// the task a connection (recomputeSchedule).
-    private func handOver(_ job: DownloadJob) {
+    private func handOver(_ job: DownloadJob, context: ServerDownloadContext) {
         let itemId = job.itemId
         let serverID = job.serverID
         let key = downloadKey(itemId: itemId, serverID: serverID)
@@ -781,8 +827,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
         // URLRequest (not bare URL) so the token travels in a header and the
         // background task keeps it across app relaunches.
-        guard let context = serverContext(for: serverID),
-              let downloadURL = DownloadURLBuilder.downloadURL(
+        guard let downloadURL = DownloadURLBuilder.downloadURL(
                   itemId: itemId,
                   quality: job.quality,
                   serverURL: context.server.url
@@ -791,7 +836,6 @@ final class DownloadManager: NSObject, ObservableObject {
                   for: downloadURL,
                   accessToken: context.token
               ) else {
-            // No server or token for it: retrying can't help until sign-in.
             markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Could not build download URL"), kind: .permanent)
             return
         }
@@ -823,7 +867,7 @@ final class DownloadManager: NSObject, ObservableObject {
             serverMap[taskKey(task.taskIdentifier)] = serverID
         }
         taskServerMap = serverMap
-        scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: downloadURL))
+        scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: downloadURL), task: task)
         byteCounts.removeValue(forKey: key)
         speedTrackers.removeValue(forKey: key)
         updateEstimateInput(for: key) { input in
@@ -961,6 +1005,15 @@ final class DownloadManager: NSObject, ObservableObject {
             task.cancel()
         }
 
+        // Handed over while the list was on its way, so not on it.
+        for (identifier, scheduled) in scheduledTasks {
+            guard let (scheduledItem, scheduledServer) = DownloadRecordKey.split(scheduled.recordID),
+                  scheduledItem == itemId, serverID == nil || scheduledServer == serverID else { continue }
+            cancelledKeys.insert(scheduled.recordID)
+            forgetTask(identifier)
+            scheduled.task.cancel()
+        }
+
         let key = downloadKey(itemId: itemId, serverID: serverID)
         cancelledKeys.insert(key)
         if serverID == nil {
@@ -985,6 +1038,8 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.forget(recordID: key)
         assetClaims.removeValue(forKey: key)
         goneThisLaunch.remove(key)
+        requeuedForToken.removeValue(forKey: key)
+        cancelledKeys.forEach { DownloadOwner.set(nil, recordID: $0) }
         recomputeSchedule()
     }
 
@@ -1071,6 +1126,8 @@ final class DownloadManager: NSObject, ObservableObject {
         let resolvedServerID = record.serverID
         if userInitiated {
             retryStore.clear(itemId: itemId, serverID: resolvedServerID)
+            // Whoever asks for it now, it is theirs (`DownloadOwner`).
+            DownloadOwner.set(currentUserID(of: resolvedServerID), recordID: record.recordID)
         }
         requeueFromScratch(record)
         if userInitiated {
@@ -1105,6 +1162,7 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.forget(recordID: key)
         assetClaims.removeValue(forKey: key)
         goneThisLaunch.remove(key)
+        requeuedForToken.removeValue(forKey: key)
         try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
 
         for subtitle in record.subtitles {
@@ -1431,6 +1489,8 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.clearAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
+        requeuedForToken.removeAll()
+        DownloadOwner.clearAll()
         UserDefaults.standard.removeObject(forKey: Self.recoveredKey)
         retriesInFlight.removeAll()
         // "Delete All" means all: Keep Next would otherwise queue the next
@@ -1481,6 +1541,124 @@ final class DownloadManager: NSObject, ObservableObject {
         return ServerDownloadContext(server: server, token: token)
     }
 
+    private enum ServerSession {
+        case signedIn(ServerDownloadContext)
+        /// Saved, without a token it accepts: its downloads wait for the user
+        /// to sign in.
+        case signedOut
+        /// No longer saved: nothing will sign in to it.
+        case removed
+    }
+
+    private func serverSession(for serverID: String?) -> ServerSession {
+        if let context = serverContext(for: serverID) {
+            return refusedTokens[context.server.id] == context.token ? .signedOut : .signedIn(context)
+        }
+        #if DEBUG
+        if signInForTesting != nil { return .signedOut }
+        #endif
+        guard let resolved = serverID ?? SessionManager.shared.activeServerId else { return .signedOut }
+        // The saved entries: at launch the session may not be restored yet.
+        // Unreadable, they don't say that it was removed.
+        guard let saved = SessionManager.shared.savedServers else { return .signedOut }
+        return saved.contains { $0.id == resolved && $0.kind == .jellyfin } ? .signedOut : .removed
+    }
+
+    /// The user a saved server is, or was last, signed in as.
+    private func currentUserID(of serverID: String?) -> String? {
+        if let context = serverContext(for: serverID) { return context.server.userId }
+        let resolved = serverID ?? SessionManager.shared.activeServerId
+        return SessionManager.shared.savedServers?.first { $0.id == resolved }?.userId
+    }
+
+    /// Once, on the first launch that keeps owners: downloads already under
+    /// way belong to the user their server is saved with, so that an update
+    /// stops nobody's queue. Done as the store opens, before anything is
+    /// handed over or Edit Server can be opened, and from the saved entries:
+    /// the session may not be restored yet, or not at all in the background.
+    /// If the entries or the store can't be read, the next launch does it.
+    private func noteOwnersOnce() {
+        let defaults = UserDefaults.standard
+        guard storeRecovery != .inMemory, !defaults.bool(forKey: DownloadOwner.notedKey),
+              let servers = SessionManager.shared.savedServers,
+              let records = try? mainContext?.fetch(FetchDescriptor<DownloadedItem>()) else { return }
+        for record in records where !record.isComplete && DownloadOwner.userID(recordID: record.recordID) == nil {
+            guard let server = servers.first(where: { $0.id == record.serverID }) else { continue }
+            DownloadOwner.set(server.userId, recordID: record.recordID)
+        }
+        defaults.set(true, forKey: DownloadOwner.notedKey)
+    }
+
+    private enum TokenCheck { case accepted, refused, unknown }
+
+    /// Whether the server still accepts its saved token at all.
+    private func checkToken(of context: ServerDownloadContext) async -> TokenCheck {
+        do {
+            let client = try await client(for: context.server.id)
+            _ = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
+                try await client.getUser(userId: context.server.userId)
+            }
+            return .accepted
+        } catch JellyfinError.sessionExpired {
+            return .refused
+        } catch {
+            return .unknown
+        }
+    }
+
+    /// A download's task got a 401. The task carries the token it was created
+    /// with, and Jellyfin revokes that one when the user signs in again
+    /// (#1112): the download goes back in the queue, and on with the current
+    /// token, or waits for the user to sign in. Neither counts as a failed
+    /// try. Only a token the server still accepts makes the 401 the
+    /// download's own failure. (`handOffPending` stops one that belongs to
+    /// another user.)
+    ///
+    /// Each saved token puts a download back once, so that none goes round
+    /// and round: refused again, the server is asked. It is also asked about a
+    /// task without its header, where the refused token is unknown.
+    private func downloadRefused(taskId: Int, itemId: String, serverID: String?, sent: String?) async {
+        let key = downloadKey(itemId: itemId, serverID: serverID)
+        var failure: DownloadFailureKind?
+        switch serverSession(for: serverID) {
+        case .signedOut: break
+        case .removed: failure = .permanent
+        case .signedIn(let context):
+            let mayGoBack = requeuedForToken[key] != context.token
+            if let sent, sent != DownloadURLBuilder.authorizationHeader(accessToken: context.token), mayGoBack {
+                requeuedForToken[key] = context.token
+                break
+            }
+            switch await withBackgroundTime("check-token", { await checkToken(of: context) }) {
+            case .accepted where sent == nil && mayGoBack: requeuedForToken[key] = context.token
+            case .accepted: failure = .permanent
+            case .unknown: failure = .transient
+            case .refused: refusedTokens[context.server.id] = context.token
+            }
+        }
+        // Cancelled or deleted meanwhile.
+        guard taskIdMap[taskKey(taskId)] == itemId else { return }
+        if let failure {
+            failTask(taskId, itemId: itemId, serverID: serverID, status: 401, kind: failure)
+            return
+        }
+        forgetTask(taskId)
+        requeueInterrupted(itemId: itemId, serverID: serverID)
+        recomputeSchedule()
+        // In the background too, where the queue is what keeps the app going.
+        handOffPending()
+    }
+
+    /// The server answered a download's task with an error.
+    private func failTask(_ taskId: Int, itemId: String, serverID: String?, status: Int, kind: DownloadFailureKind) {
+        markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Server returned HTTP \(status)"), kind: kind)
+        let key = downloadKey(itemId: itemId, serverID: serverID)
+        clearProgress(for: key)
+        appliedSlots.removeValue(forKey: key)
+        forgetTask(taskId)
+        recomputeSchedule()
+    }
+
     private func client(for serverID: String?) async throws -> JellyfinClient {
         guard let context = serverContext(for: serverID) else {
             throw JellyfinError.notConfigured
@@ -1497,7 +1675,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// that belong to nothing (or duplicate another), and hands every
     /// unfinished download without a task to the session again -- with no
     /// retry attempt used and no server call needed.
-    private func reconnectTasks() {
+    func reconnectTasks() {
         backgroundSession.getAllTasks { [weak self] tasks in
             Task { @MainActor in
                 self?.reconcile(with: tasks)
@@ -1544,18 +1722,7 @@ final class DownloadManager: NSObject, ObservableObject {
         for task in tasks {
             guard let recordID = taskRecordID(task.taskIdentifier),
                   plan.adopt[recordID] == task.taskIdentifier else { continue }
-            // The task kept going while the app was gone: pick its byte
-            // counts up rather than starting the row from "Preparing...".
-            scheduledTasks[task.taskIdentifier] = ScheduledTask(
-                recordID: recordID,
-                host: Self.hostKey(for: task.originalRequest?.url)
-            )
-            if task.countOfBytesReceived > 0 {
-                byteCounts[recordID] = (task.countOfBytesReceived, task.countOfBytesExpectedToReceive)
-            }
-            if recordsByID[recordID]?.status != .queued {
-                appliedSlots[recordID] = .downloading
-            }
+            adopt(task, recordID: recordID, isQueued: recordsByID[recordID]?.status == .queued)
         }
         // Queue order: oldest first.
         let requeue = plan.requeue.compactMap { recordsByID[$0] }.sorted { $0.dateAdded < $1.dateAdded }
@@ -1577,6 +1744,22 @@ final class DownloadManager: NSObject, ObservableObject {
         // Already active: appBecameActive came too early and left it to this.
         resumeFailedDownloads(inForeground: UIApplication.shared.applicationState == .active)
         handOffPending()
+    }
+
+    /// The task kept going while the app was gone: pick its byte counts up
+    /// rather than starting the row from "Preparing...".
+    private func adopt(_ task: URLSessionTask, recordID: String, isQueued: Bool) {
+        scheduledTasks[task.taskIdentifier] = ScheduledTask(
+            recordID: recordID,
+            host: Self.hostKey(for: task.originalRequest?.url),
+            task: task
+        )
+        if task.countOfBytesReceived > 0 {
+            byteCounts[recordID] = (task.countOfBytesReceived, task.countOfBytesExpectedToReceive)
+        }
+        if !isQueued {
+            appliedSlots[recordID] = .downloading
+        }
     }
 
     /// Failed downloads that only failed because the device slept, the app
@@ -2029,18 +2212,14 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // Without this guard we'd move that page to video.mp4 and mark the
         // item COMPLETED — a broken file masquerading as a finished download.
         if let status = Self.failedHTTPStatus(of: downloadTask.response) {
+            let sent = downloadTask.originalRequest?.value(forHTTPHeaderField: "Authorization")
             Task { @MainActor in
-                self.markFailed(
-                    itemId: itemId,
-                    serverID: serverID,
-                    message: String(localized: "Server returned HTTP \(status)"),
-                    kind: DownloadRetryPolicy.classify(httpStatusCode: status)
-                )
-                let key = self.downloadKey(itemId: itemId, serverID: serverID)
-                self.clearProgress(for: key)
-                self.appliedSlots.removeValue(forKey: key)
-                self.forgetTask(taskId)
-                self.recomputeSchedule()
+                if status == 401 {
+                    await self.downloadRefused(taskId: taskId, itemId: itemId, serverID: serverID, sent: sent)
+                } else {
+                    self.failTask(taskId, itemId: itemId, serverID: serverID, status: status,
+                                  kind: DownloadRetryPolicy.classify(httpStatusCode: status))
+                }
             }
             return
         }

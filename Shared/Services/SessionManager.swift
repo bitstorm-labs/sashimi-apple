@@ -461,14 +461,25 @@ final class SessionManager: ObservableObject {
 
     // MARK: - Persistence
 
-    private func loadServers() {
-        if let data = UserDefaults.standard.data(forKey: serversKey) {
-            do {
-                servers = try JSONDecoder().decode([ServerConfig].self, from: data)
-            } catch {
-                logger.error("Could not decode saved server metadata: \(error.localizedDescription, privacy: .public)")
-            }
+    /// The saved servers, also before the launch restore has loaded them.
+    /// Nil if there is a saved list that can't be read.
+    var savedServers: [ServerConfig]? {
+        guard servers.isEmpty, UserDefaults.standard.data(forKey: serversKey) != nil else { return servers }
+        return readServers()
+    }
+
+    private func readServers() -> [ServerConfig]? {
+        guard let data = UserDefaults.standard.data(forKey: serversKey) else { return nil }
+        do {
+            return try JSONDecoder().decode([ServerConfig].self, from: data)
+        } catch {
+            logger.error("Could not decode saved server metadata: \(error.localizedDescription, privacy: .public)")
+            return nil
         }
+    }
+
+    private func loadServers() {
+        if let saved = readServers() { servers = saved }
         activeServerId = UserDefaults.standard.string(forKey: activeServerIdKey)
         defaultServerId = UserDefaults.standard.string(forKey: defaultServerIdKey)
     }
@@ -775,7 +786,8 @@ final class SessionManager: ObservableObject {
                 activeServerId = nil
                 persistenceChanged = true
             }
-            if persistenceChanged {
+            // Never an empty list over one that couldn't be read.
+            if persistenceChanged, savedServers != nil {
                 saveServers()
             }
             reauthServer = nil

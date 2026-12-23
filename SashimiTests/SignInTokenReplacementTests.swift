@@ -1,4 +1,5 @@
 import Combine
+import os
 import XCTest
 @testable import Sashimi
 
@@ -53,6 +54,15 @@ private final class HeldStub: URLProtocol {
             return true
         }
         if !isHeld { send() }
+    }
+}
+
+private extension JellyfinClient {
+    /// Holds this actor without suspending: a suspended actor would let the
+    /// next caller in. The limit only keeps a failed test from hanging the rest.
+    func stayBusy(until gate: DispatchSemaphore, started: @Sendable () -> Void) {
+        started()
+        _ = gate.wait(timeout: .now() + 60)
     }
 }
 
@@ -218,17 +228,50 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "new")
     }
 
-    /// The same for a page opening on another server.
+    /// The same for a page opening on another server while a switch has the
+    /// client: it has read the token and waits for its turn.
     func testAScopeUsesATokenReplacedMeanwhile() async throws {
-        let (manager, away, _) = try await signedInTwice()
-        let opening = Task { await manager.beginServerScope(for: away.id) }
-        // It has read the token and waits for its turn at the client.
-        await Task.yield()
-        XCTAssertTrue(KeychainHelper.save("newer", forKey: "accessToken.\(away.id)"))
+        let (manager, away, server) = try await signedInTwice()
+        let letGo = try await occupyClient()
+        defer { letGo() }
+        let switching = try await switchUpToTheClient(manager, to: away)
+        let hasRead = OSAllocatedUnfairLock(initialState: false)
+        let opening = Task {
+            hasRead.withLock { $0 = true }
+            // Runs on from here, without a pause, until it waits for its turn.
+            return await manager.beginServerScope(for: server.id)
+        }
+        try await wait("the page is opening") { hasRead.withLock { $0 } }
+        XCTAssertTrue(KeychainHelper.save("newer", forKey: "accessToken.\(server.id)"))
+        letGo()
+        await switching.value
         let opened = await opening.value
         let scope = try XCTUnwrap(opened)
-        try await assertClient(on: away, token: "newer")
+        try await assertClient(on: server, token: "newer")
         await manager.endServerScope(scope)
+        try await assertLive(manager, away, token: "away")
+    }
+
+    /// Too late for that second read: the sign-in that saved the token waits
+    /// for its turn and hands it to the client itself.
+    func testATokenReplacedAfterTheLastReadStillReachesTheClient() async throws {
+        let (manager, away, _) = try await signedInTwice()
+        let letGo = try await occupyClient()
+        defer { letGo() }
+        let switching = try await switchUpToTheClient(manager, to: away)
+        HeldStub.answer(passwordSignIn, session("newer"))
+        HeldStub.hold(passwordSignIn)
+        let sent = HeldStub.requests(passwordSignIn).count
+        let signIn = Task { try await manager.login(serverURL: self.other, username: "me", password: "pw") }
+        try await wait("the sign-in is under way") { HeldStub.requests(self.passwordSignIn).count > sent }
+        // Backed out, so it only replaces the token and activates nothing.
+        signIn.cancel()
+        HeldStub.release(passwordSignIn)
+        try await wait("the new token is saved") { KeychainHelper.get(forKey: "accessToken.\(away.id)") == "newer" }
+        letGo()
+        await switching.value
+        guard case .failure = await signIn.result else { return XCTFail("a cancelled sign-in must not succeed") }
+        try await assertLive(manager, away, token: "newer")
     }
 
     // MARK: - Edit Server
@@ -421,6 +464,29 @@ final class SignInTokenReplacementTests: XCTestCase {
         return (first, second)
     }
 
+    /// Keeps the shared client busy, so whatever sets it up waits, until the
+    /// returned closure is called.
+    private func occupyClient() async throws -> () -> Void {
+        let gate = DispatchSemaphore(value: 0)
+        let isBusy = OSAllocatedUnfairLock(initialState: false)
+        Task.detached {
+            await JellyfinClient.shared.stayBusy(until: gate) { isBusy.withLock { $0 = true } }
+        }
+        try await wait("the client is busy") { isBusy.withLock { $0 } }
+        return { gate.signal() }
+    }
+
+    /// Starts a switch and returns once it has read the token for the last
+    /// time and has the client's turn: it writes the server's address to the
+    /// defaults between that read and setting up the client.
+    private func switchUpToTheClient(_ manager: SessionManager, to server: ServerConfig) async throws -> Task<Void, Never> {
+        let switching = Task { await manager.switchServer(to: server.id) }
+        try await wait("the switch is at the client") {
+            UserDefaults.standard.string(forKey: "serverURL") == server.url.absoluteString
+        }
+        return switching
+    }
+
     private func assertDuplicate(_ signIn: () async throws -> Void) async {
         do {
             try await signIn()
@@ -446,8 +512,10 @@ final class SignInTokenReplacementTests: XCTestCase {
     private func assertClient(on server: ServerConfig, token: String, line: UInt = #line) async throws {
         let url = await JellyfinClient.shared.currentServerURL
         XCTAssertEqual(url, server.url, line: line)
+        let before = HeldStub.requests("GET /Users/live").count
         _ = try? await JellyfinClient.shared.getUser(userId: "live")
-        let sent = HeldStub.requests("GET /Users/live").last
+        // This request's, not one an earlier check sent.
+        let sent = HeldStub.requests("GET /Users/live").dropFirst(before).last
         XCTAssertEqual(sent?.host, server.url.host, line: line)
         XCTAssertTrue(sent?.authorization.contains("Token=\"\(token)\"") ?? false, "the token in use", line: line)
     }

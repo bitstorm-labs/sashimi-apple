@@ -64,12 +64,16 @@ struct OriginalDownloadCheck {
 /// The result of the Original compatibility check.
 enum DownloadOriginalCheckOutcome: Equatable {
     case quality(DownloadQuality)
-    /// The server couldn't be asked (offline, asleep, server unreachable):
-    /// stay queued and ask again later, rather than fall back to High.
+    /// The server couldn't be asked (offline, asleep, unreachable): stay
+    /// queued and ask again later, rather than fall back to High.
     case waitForNetwork
+    /// Nobody was signed in to ask. Waits too, while the server is saved.
+    case waitForSignIn
 }
 
 enum DownloadHandOff {
+    static var serverRemovedMessage: String { String(localized: "This download's server was removed.") }
+
     static func step(quality: DownloadQuality, originalVerified: Bool, freeBytes: Int64) -> DownloadHandOffStep {
         guard freeBytes >= DownloadQueuePolicy.minimumFreeBytes else {
             let available = ByteCountFormatter.string(fromByteCount: freeBytes, countStyle: .file)
@@ -96,12 +100,15 @@ enum DownloadHandOff {
     }
 
     /// `compatible` is the check's answer, or the error that prevented one.
-    /// A transient error (no network, timeout, server hiccup) waits; any
-    /// other failure keeps the old fail-closed answer, High.
+    /// A transient error (no network, timeout, server hiccup) or a missing
+    /// session waits; any other failure keeps the old fail-closed answer, High.
     static func originalCheckOutcome(_ compatible: Result<Bool, Error>) -> DownloadOriginalCheckOutcome {
         switch compatible {
         case .success(let isCompatible):
             return .quality(DownloadQuality.effectiveQuality(requested: .original, sourceIsCompatible: isCompatible))
+        // Nobody was signed in to ask, or the token was being replaced.
+        case .failure(JellyfinError.sessionExpired), .failure(JellyfinError.notConfigured):
+            return .waitForSignIn
         case .failure(let error):
             return DownloadRetryPolicy.classify(error: error) == .transient ? .waitForNetwork : .quality(.high)
         }

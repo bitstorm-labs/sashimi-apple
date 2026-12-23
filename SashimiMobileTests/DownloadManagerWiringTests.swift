@@ -185,6 +185,7 @@ final class DownloadManagerWiringTests: XCTestCase {
         item.status = status
         context.insert(item)
         try context.save()
+        DownloadOwner.set("u", recordID: item.recordID)
         return item
     }
 }

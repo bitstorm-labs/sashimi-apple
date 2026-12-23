@@ -114,6 +114,7 @@ final class DownloadsAuditKeyingTests: XCTestCase {
         defaults.set(["legacy:item", "legacy:other"], forKey: DownloadManager.recoveredKey)
         let input = DownloadEstimateInput(quality: "high", runTimeTicks: 42, sourceBitrate: 7, sourceVideoBitrate: 6)
         DownloadEstimateStore.set(input, recordID: "legacy:item", defaults: defaults)
+        DownloadOwner.set("u1", recordID: "legacy:item", defaults: defaults)
 
         DownloadKeyMigration.rebindLegacy(itemId: "item", to: "srv", defaults: defaults)
 
@@ -124,6 +125,8 @@ final class DownloadsAuditKeyingTests: XCTestCase {
         XCTAssertEqual(Set(defaults.stringArray(forKey: DownloadManager.recoveredKey) ?? []), ["srv:item", "legacy:other"])
         XCTAssertEqual(DownloadEstimateStore.input(recordID: "srv:item", defaults: defaults), input)
         XCTAssertNil(DownloadEstimateStore.input(recordID: "legacy:item", defaults: defaults))
+        XCTAssertEqual(DownloadOwner.userID(recordID: "srv:item", defaults: defaults), "u1")
+        XCTAssertNil(DownloadOwner.userID(recordID: "legacy:item", defaults: defaults))
     }
 
     func testARebindKeepsTheRetryCountAndSchedule() {

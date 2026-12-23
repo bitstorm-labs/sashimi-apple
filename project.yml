@@ -227,6 +227,8 @@ targets:
       - path: SashimiTests/Plex/FakeMediaServerClient.swift
       # The AVPlayer path, which is all iPhone, iPad and Mac ever use.
       - path: SashimiTests/AutoQualityNetworkChangeAVPlayerTests.swift
+      # The title pages' logo, one view for both apps.
+      - path: SashimiTests/DetailLogoWaitTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests
