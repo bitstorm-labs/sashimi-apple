@@ -5,8 +5,29 @@ import XCTest
 
 /// Refuses every video with a 401, as Jellyfin does for a revoked token.
 private final class RefusingServer: URLProtocol {
-    /// What it answers when asked who the token's user is.
+    private static let lock = NSLock()
+    /// What it answers when asked who a token's user is.
     nonisolated(unsafe) static var userStatus = 200
+    /// Tokens it has revoked: asked with one of these, it answers 401.
+    nonisolated(unsafe) static var revoked: Set<String> = []
+    /// Who the next sign-in is, and its token.
+    nonisolated(unsafe) static var nextSignIn = (user: "u1", token: "old")
+    nonisolated(unsafe) private static var userRequests = 0
+    /// Answers about users that wait for `releaseUsers`, while not nil.
+    nonisolated(unsafe) private static var held: [() -> Void]?
+
+    static func reset() {
+        lock.withLock { userStatus = 200; revoked = []; userRequests = 0; held = nil }
+    }
+    static var userRequestCount: Int { lock.withLock { userRequests } }
+    static func holdUsers() { lock.withLock { held = [] } }
+    static func releaseUsers() {
+        let waiting = lock.withLock { () -> [() -> Void] in
+            defer { held = nil }
+            return held ?? []
+        }
+        waiting.forEach { $0() }
+    }
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "refused.stub" }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -14,15 +35,37 @@ private final class RefusingServer: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        let status = switch url.path {
-        case "/video": 401
-        case "/Users/u1": Self.userStatus
-        default: 404
+        switch url.path {
+        case "/video":
+            answer(url, 401)
+        case "/Users/AuthenticateByName":
+            let (user, token) = Self.nextSignIn
+            answer(url, 200, #"{"User":{"Id":"\#(user)","Name":"\#(user)"},"AccessToken":"\#(token)","ServerId":"s"}"#)
+        case "/Users/u1", "/Users/u2":
+            let sent = request.value(forHTTPHeaderField: "Authorization") ?? ""
+            let send = { [self] in
+                let refused = Self.revoked.contains { sent.contains("Token=\"\($0)\"") }
+                answer(url, refused ? 401 : Self.userStatus, #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#)
+            }
+            let isHeld = Self.lock.withLock { () -> Bool in
+                Self.userRequests += 1
+                Self.held?.append(send)
+                return Self.held != nil
+            }
+            if !isHeld { send() }
+        case "/Playback/BitrateTest":
+            // A complete sample, so the bandwidth probe doesn't come back for more.
+            answer(url, 200, String(repeating: "0", count: 1_100_000))
+        default:
+            answer(url, 404)
         }
+    }
+
+    private func answer(_ url: URL, _ status: Int, _ body: String = "") {
         if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         }
-        client?.urlProtocol(self, didLoad: Data(#"{"Id":"u1","Name":"me"}"#.utf8))
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }
@@ -31,7 +74,9 @@ private final class RefusingServer: URLProtocol {
 /// again revokes that one, and each used to fail for good.
 @MainActor
 final class DownloadReplacedTokenTests: XCTestCase {
-    private let serverID = "replaced-token-server"
+    /// The download's server: a stand-in, unless the test signs in for real.
+    private var serverID = "replaced-token-server"
+    private let defaultsKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName"]
     private let taskMap = "downloadTaskMap"
     private let taskServerMap = "downloadTaskServerMap"
     private var sandbox = FileManager.default.temporaryDirectory
@@ -42,12 +87,13 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// The refused task, so a new one for the same download can be told apart.
     private var refusedTask = 0
     private var handedOverAgain = false
+    private var signedInForReal = false
     private var errors: Set<String> = []
     private var manager: DownloadManager { .shared }
 
     override func setUp() async throws {
         try await super.setUp()
-        RefusingServer.userStatus = 200
+        RefusingServer.reset()
         JellyfinClient.testURLProtocolClasses = [RefusingServer.self]
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RefusingServer.self]
@@ -69,6 +115,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
 
     override func tearDown() async throws {
         observation = nil
+        RefusingServer.releaseUsers()
         await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
         session?.invalidateAndCancel()
         manager.signInForTesting = nil
@@ -123,6 +170,77 @@ final class DownloadReplacedTokenTests: XCTestCase {
         XCTAssertFalse(handedOverAgain)
     }
 
+    /// Without its header there is no telling which token was refused, so the
+    /// server is asked. It used to go round and round, uncounted.
+    func testARefusalWithoutItsHeaderIsCheckedWithTheServer() async throws {
+        try signIn(token: "current")
+        try refuse(sentToken: nil)
+        try await wait("the refusal is handled") { self.refusalIsHandled }
+        XCTAssertTrue(errors.contains("Server returned HTTP 401"))
+        XCTAssertFalse(handedOverAgain)
+    }
+
+    /// Put back once for a token, and refused again without it: the server is
+    /// asked instead of another round. A newer token earns another one.
+    func testEachNewTokenPutsADownloadBackOnlyOnce() async throws {
+        try signIn(token: "new")
+        let item = try refuse(sentToken: "old")
+        try await wait("the first refusal is handled") { self.refusalIsHandled }
+        XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+
+        try signIn(token: "newer")
+        try refuse(sentToken: "new", item: item)
+        try await wait("the refusal of the next token is handled") { self.refusalIsHandled }
+        XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+
+        try refuse(sentToken: "old", item: item)
+        try await wait("the repeated refusal is handled") { self.refusalIsHandled }
+        XCTAssertTrue(errors.contains("Server returned HTTP 401"))
+    }
+
+    // MARK: - The active account (signed in for real)
+
+    /// Two accounts on one server: the other one's dead token is not the
+    /// active one's.
+    func testARefusedTokenOfAnotherAccountLeavesTheActiveOneSignedIn() async throws {
+        let other = try await reallySignIn(user: "u2", token: "theirs")
+        let active = try await reallySignIn(user: "u1", token: "mine")
+        RefusingServer.revoked = ["theirs"]
+        serverID = other.id
+        let item = try refuse(sentToken: "theirs")
+        try await assertWaits(item)
+
+        await SessionManager.shared.pendingTeardown?.value
+        XCTAssertTrue(SessionManager.shared.isAuthenticated)
+        XCTAssertEqual(SessionManager.shared.activeServerId, active.id)
+        XCTAssertEqual(SessionManager.shared.token(for: active), "mine")
+    }
+
+    /// The password is entered again in Edit Server while the server is being
+    /// asked about the old token: its answer must not cost the new one.
+    func testALateAnswerAboutTheOldTokenKeepsTheNewOne() async throws {
+        let server = try await reallySignIn(user: "u1", token: "old")
+        serverID = server.id
+        RefusingServer.holdUsers()
+        let asked = RefusingServer.userRequestCount
+        let item = try refuse(sentToken: "old")
+        try await wait("the server is asked about the old token") { RefusingServer.userRequestCount > asked }
+
+        RefusingServer.revoked = ["old"]
+        RefusingServer.nextSignIn = ("u1", "new")
+        try await SessionManager.shared.updateServer(
+            id: server.id, nameOverride: nil, serverURL: server.url, username: "u1", password: "pw")
+        XCTAssertEqual(SessionManager.shared.token(for: server), "new")
+        RefusingServer.releaseUsers()
+        try await wait("the refusal is handled") { self.refusalIsHandled }
+
+        await SessionManager.shared.pendingTeardown?.value
+        XCTAssertTrue(SessionManager.shared.isAuthenticated)
+        guard SessionManager.shared.token(for: server) == "new" else { return XCTFail("the new token is gone") }
+        try await wait("it goes on") { self.handedOverAgain || item.status == .failed }
+        XCTAssertTrue(handedOverAgain)
+    }
+
     /// An Original's check that finds the session gone says nothing about the
     /// file: it used to turn the download into High.
     func testAnOriginalCheckWithoutASessionWaits() {
@@ -139,6 +257,35 @@ final class DownloadReplacedTokenTests: XCTestCase {
         manager.signInForTesting = { _ in (server, token) }
     }
 
+    /// Signs in through the app's own session manager; undone after the test.
+    private func reallySignIn(user: String, token: String) async throws -> ServerConfig {
+        let sessions = SessionManager.shared
+        if !signedInForReal {
+            signedInForReal = true
+            let saved = UserDefaults.standard.dictionaryWithValues(forKeys: defaultsKeys)
+            await JellyfinClient.shared.remakeSessionsForTesting()
+            addTeardownBlock { @MainActor in
+                RefusingServer.releaseUsers()
+                // The active one last, so that no other takes over from it.
+                for server in sessions.servers.sorted(by: { $1.id == sessions.activeServerId && $0.id != $1.id }) {
+                    await sessions.removeServer(id: server.id)
+                    await sessions.lastSessionRevocation?.value
+                }
+                JellyfinClient.testURLProtocolClasses = []
+                await JellyfinClient.shared.remakeSessionsForTesting()
+                for (key, value) in saved { UserDefaults.standard.set(value is NSNull ? nil : value, forKey: key) }
+            }
+        }
+        RefusingServer.nextSignIn = (user, token)
+        let asked = RefusingServer.userRequestCount
+        try await sessions.login(
+            serverURL: XCTUnwrap(URL(string: "http://refused.stub")), username: user, password: "pw")
+        // Each sign-in asks whether the user is an administrator. Once that is
+        // out, the next question about a user is the download's.
+        try await wait("the sign-in has settled") { RefusingServer.userRequestCount > asked }
+        return try XCTUnwrap(sessions.activeServer)
+    }
+
     /// The app's session manager says something changed, as after a sign-in.
     private func sessionChanges() async {
         SessionManager.shared.logout()
@@ -148,15 +295,17 @@ final class DownloadReplacedTokenTests: XCTestCase {
     }
 
     /// A download under way whose task, sent with `sentToken`, gets a 401.
-    private func refuse(sentToken: String) throws -> DownloadedItem {
+    @discardableResult
+    private func refuse(sentToken: String?, item existing: DownloadedItem? = nil) throws -> DownloadedItem {
         let context = try XCTUnwrap(container).mainContext
-        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID)
+        let item = existing
+            ?? DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID)
         item.status = .downloading
-        context.insert(item)
+        if existing == nil { context.insert(item) }
         try context.save()
 
         let url = try XCTUnwrap(URL(string: "http://refused.stub/video"))
-        let request = try XCTUnwrap(DownloadURLBuilder.authorizedRequest(for: url, accessToken: sentToken))
+        let request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: sentToken) ?? URLRequest(url: url)
         let session = try XCTUnwrap(session)
         // Well past the background session's own task numbers.
         let task = try XCTUnwrap((0..<500).map { _ in session.downloadTask(with: request) }.last)
@@ -184,6 +333,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
         let map = UserDefaults.standard.dictionary(forKey: taskMap) as? [String: String] ?? [:]
         return map.filter { $0.value == "ep" }.map(\.key)
     }
+
+    /// The refused task has been dealt with, whichever way.
+    private var refusalIsHandled: Bool { !tasks.contains(String(refusedTask)) }
 
     /// Queued with nothing running, no error and no retry spent.
     private func assertWaits(_ item: DownloadedItem) async throws {
