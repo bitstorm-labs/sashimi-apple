@@ -999,6 +999,7 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.forget(recordID: key)
         assetClaims.removeValue(forKey: key)
         goneThisLaunch.remove(key)
+        requeuedForToken.removeValue(forKey: key)
         recomputeSchedule()
     }
 
@@ -1119,6 +1120,7 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.forget(recordID: key)
         assetClaims.removeValue(forKey: key)
         goneThisLaunch.remove(key)
+        requeuedForToken.removeValue(forKey: key)
         try? DownloadFileManager.deleteItemDirectory(for: itemId, serverID: serverID)
 
         for subtitle in record.subtitles {
@@ -1445,6 +1447,7 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadArtworkCompletion.clearAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
+        requeuedForToken.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.recoveredKey)
         retriesInFlight.removeAll()
         // "Delete All" means all: Keep Next would otherwise queue the next

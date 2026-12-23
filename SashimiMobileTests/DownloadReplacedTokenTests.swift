@@ -198,6 +198,19 @@ final class DownloadReplacedTokenTests: XCTestCase {
         XCTAssertTrue(errors.contains("Server returned HTTP 401"))
     }
 
+    /// Deleted and queued anew, it is a new download, not a second refusal.
+    func testADownloadQueuedAfreshMayGoBackAgain() async throws {
+        try signIn(token: "new")
+        try refuse(sentToken: "old")
+        try await wait("the first refusal is handled") { self.refusalIsHandled }
+        await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
+
+        errors = []
+        try refuse(sentToken: "old")
+        try await wait("the refusal is handled") { self.refusalIsHandled }
+        XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+    }
+
     // MARK: - The active account (signed in for real)
 
     /// Two accounts on one server: the other one's dead token is not the
