@@ -369,12 +369,13 @@ jobs:
   # GitHub cancels a deploy that no macOS runner picks up. rerun-never-started.yml
   # restarts those when a run ends, but GitHub doesn't tell it about runs started
   # with GITHUB_TOKEN, as Auto release does (1.6.131's tvOS deploy was left that
-  # way), nor when such a run is restarted by hand. So this asks for it. A deploy
-  # without a runner can count as failed here; the script leaves real failures alone.
+  # way), nor when such a run is restarted by hand. So this asks for it, whatever
+  # the results: a deploy without a runner is "abandoned" here, not "cancelled"
+  # (1.6.132), and the script finds out by itself whether there is one.
   restart:
     name: Restart jobs that never started
     needs: [prepare, tag, deploy-tvos, deploy-ios, deploy-mac]
-    if: ${{ always() && github.actor == 'github-actions[bot]' && (contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure')) }}
+    if: ${{ always() && github.actor == 'github-actions[bot]' && needs.prepare.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -384,4 +385,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run rerun-never-started.yml --ref main -f run_id="$GITHUB_RUN_ID"
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          gh workflow run rerun-never-started.yml --ref main -f run_id="$GITHUB_RUN_ID"

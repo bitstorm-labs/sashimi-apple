@@ -84,8 +84,8 @@ module GitHubPull
       queued: queue && !queue["mergeQueueEntry"].nil?, ci: ci(pull["headRefOid"]) }
   end
 
-  # "failure" only when a job really failed: jobs that never got a runner make
-  # the run "cancelled", and those are re-run (rerun-never-started.yml).
+  # Also "failure" when a job never got a runner. Those are re-run within a
+  # minute or so (rerun-never-started.yml), and then this is nil again.
   def ci(commit)
     runs = gh("api", "repos/#{ENV.fetch('GH_REPO')}/actions/workflows/ci.yml/runs?head_sha=#{commit}&event=pull_request&per_page=1",
               token: ENV["CI_TOKEN"])

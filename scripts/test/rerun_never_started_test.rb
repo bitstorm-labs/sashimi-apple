@@ -103,8 +103,7 @@ class RerunNeverStartedTest < Minitest::Test
 
   # The name the script looks for, and the names it must not mistake for it.
   def test_the_release_has_one_job_named_tag
-    release = YAML.safe_load(File.read(File.expand_path("../../.github/workflows/release.yml", __dir__)), aliases: true)
-    assert_equal 1, release["jobs"].values.count { |j| j["name"] == RerunNeverStarted::TAG_JOB }
+    assert_equal 1, workflow("release")["jobs"].values.count { |j| j["name"] == RerunNeverStarted::TAG_JOB }
   end
 
   def test_merge_queue_runs_are_left_to_the_queue
@@ -125,13 +124,40 @@ class RerunNeverStartedTest < Minitest::Test
   # GitHub sends no workflow_run event for a release that Auto release started,
   # so Release has to ask, after every job that could be left without a runner.
   def test_automatic_releases_ask_for_the_restart_themselves
-    folder = File.expand_path("../../.github/workflows", __dir__)
-    jobs = YAML.safe_load(File.read("#{folder}/release.yml"), aliases: true)["jobs"]
+    jobs = workflow("release")["jobs"]
     restart = jobs["restart"]
     refute_nil restart, "nothing restarts a deploy of an automatic release"
     assert_equal jobs.keys - %w[restart cleanup], restart["needs"]
-    asked = YAML.safe_load(File.read("#{folder}/rerun-never-started.yml"), aliases: true)
-    triggers = asked["on"] || asked[true] # YAML reads a bare "on" as true.
+    triggers = workflow("rerun-never-started")
+    triggers = triggers["on"] || triggers[true] # YAML reads a bare "on" as true.
     assert triggers["workflow_dispatch"]["inputs"].key?("run_id")
   end
+
+  # 1.6.132: to the jobs after it, a job no runner picked up is "abandoned",
+  # which GitHub's documentation doesn't list. The script judges, not the condition.
+  def test_the_restart_is_asked_for_whatever_the_results
+    condition = workflow("release")["jobs"]["restart"]["if"]
+    assert_match(/always\(\)/, condition)
+    refute_match(/\.result/, condition)
+  end
+
+  # So a condition may only name the results it goes on with. "Not a failure"
+  # let a deploy go ahead when the check against a second upload never ran.
+  def test_conditions_only_name_the_results_they_go_on_with
+    read = 0
+    Dir["#{WORKFLOWS}/*.yml"].each do |file|
+      workflow(File.basename(file, ".yml"))["jobs"].each do |name, job|
+        condition = job["if"].to_s
+        results = condition.scan(/needs\.[\w*-]+\.result/).size
+        read += results
+        good = condition.scan(/needs\.[\w-]+\.result == '(?:success|skipped)'/).size
+        assert_equal results, good, "#{File.basename(file)}, #{name}: #{condition}"
+      end
+    end
+    assert_operator read, :>, 0
+  end
+
+  WORKFLOWS = File.expand_path("../../.github/workflows", __dir__)
+
+  def workflow(name) = YAML.safe_load(File.read("#{WORKFLOWS}/#{name}.yml"), aliases: true)
 end
