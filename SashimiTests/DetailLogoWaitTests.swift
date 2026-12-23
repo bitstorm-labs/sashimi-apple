@@ -386,7 +386,7 @@ final class DetailLogoPageTests: XCTestCase {
 // MARK: - Support
 
 @MainActor
-private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
     for _ in 0..<100 {
         if condition() { return }
         try await Task.sleep(for: .milliseconds(100))
@@ -397,7 +397,7 @@ private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
 /// A window whose logos come from `loader`, read back by colour: the title is
 /// red, the logo blue.
 @MainActor
-private final class LogoStage {
+final class LogoStage {
     let loader = HeldLoader()
     private(set) var window: UIWindow?
     private let savedPipeline = ImagePipeline.shared
@@ -439,8 +439,9 @@ private final class LogoStage {
     var showsTitle: Bool { colors().title }
     var showsLogo: Bool { colors().logo }
 
-    private func colors() -> (title: Bool, logo: Bool) {
-        guard let window else { return (false, false) }
+    /// What is on screen, as RGBA rows.
+    func screen() -> (width: Int, height: Int, pixels: [UInt8])? {
+        guard let window else { return nil }
         let width = Int(window.bounds.width), height = Int(window.bounds.height)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -451,8 +452,13 @@ private final class LogoStage {
         guard let image = shot.cgImage, let context = CGContext(
             data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return (false, false) }
+        ) else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return (width, height, pixels)
+    }
+
+    private func colors() -> (title: Bool, logo: Bool) {
+        guard let (width, height, pixels) = screen() else { return (false, false) }
         // Every other pixel of a TV's screen: enough, and quick in a debug build.
         let step = width > 1000 ? 2 : 1
         var red = 0, blue = 0
@@ -469,7 +475,7 @@ private final class LogoStage {
 }
 
 /// Answers a request only when told to, like a server that is slow or away.
-private final class HeldLoader: DataLoading, @unchecked Sendable {
+final class HeldLoader: DataLoading, @unchecked Sendable {
     private struct Request {
         let url: URL?
         let didReceiveData: (Data, URLResponse) -> Void
@@ -535,7 +541,7 @@ private final class HeldLoader: DataLoading, @unchecked Sendable {
 
 /// Holds the answer for one item until released. Lists are empty rather than
 /// missing: a failed one puts up a toast, whose red icon would pass for a title.
-private final class PageStubServer: URLProtocol {
+final class PageStubServer: URLProtocol {
     nonisolated(unsafe) private static var itemPath = ""
     nonisolated(unsafe) private static var body = ""
     nonisolated(unsafe) private static var isReleased = false
