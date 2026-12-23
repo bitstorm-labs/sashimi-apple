@@ -3,6 +3,7 @@
 
 # Short TestFlight "What to Test" notes (see scripts/release_notes.rb).
 require_relative "../scripts/release_notes"
+require_relative "../scripts/release_tag"
 
 default_platform(:tvos)
 
@@ -16,6 +17,27 @@ def testflight_notes(platform)
   notes = ReleaseNotes.for_platform(platform, current_tag: ENV["RELEASE_TAG"])
   UI.message("TestFlight notes:\n#{notes}")
   notes
+end
+
+# The beta number of the tag being shipped, for TestFlight builds only: the App
+# Store lane must never show one. nil without a -betaN tag.
+def tag_beta
+  ReleaseTag.beta(ENV["RELEASE_TAG"])
+end
+
+# Build setting behind the beta number in Settings, "1.7.0 (beta 3)" (#1147).
+def beta_setting(beta)
+  "SASHIMI_BETA=#{beta}"
+end
+
+# Stops a deploy whose app would show another beta number than its tag, or none.
+def check_beta_shown(archive, beta)
+  app = Dir[File.join(archive, "Products", "Applications", "*.app")].first
+  UI.user_error!("No .app in #{archive}") unless app
+  plist = [File.join(app, "Contents", "Info.plist"), File.join(app, "Info.plist")].find { |path| File.exist?(path) }
+  shown = sh("/usr/libexec/PlistBuddy", "-c", "Print :SashimiBeta", plist, log: false).strip
+  UI.user_error!("The app would show beta '#{shown}', but the tag says '#{beta}'") unless shown == beta.to_s
+  UI.success("Settings shows #{beta ? "beta #{beta}" : 'no beta number'}")
 end
 
 platform :tvos do
@@ -48,7 +70,7 @@ platform :tvos do
   # ============================================
 
   desc "Build the app"
-  lane :build do
+  lane :build do |options|
     # NOTE: do NOT run `xcodegen generate` here — the CI workflow already
     # generates the project before fastlane runs, and regenerating here would
     # reset CFBundleVersion to xcodegen's default (1), wiping the build number
@@ -78,8 +100,10 @@ platform :tvos do
       configuration: "Release",
       export_method: "app-store",
       output_directory: "./build",
-      output_name: "Sashimi.ipa"
+      output_name: "Sashimi.ipa",
+      xcargs: beta_setting(options[:beta])
     )
+    check_beta_shown(lane_context[SharedValues::XCODEBUILD_ARCHIVE], options[:beta])
   end
 
   # ============================================
@@ -107,7 +131,7 @@ platform :tvos do
     certificates
 
     # Build
-    build
+    build(beta: tag_beta)
 
     notes = testflight_notes(:tvos)
     if dry_run?(options)
@@ -199,7 +223,7 @@ platform :ios do
   end
 
   desc "Build the iOS app"
-  lane :build do
+  lane :build do |options|
     # Do NOT run xcodegen here — the CI workflow already generated the project,
     # and regenerating would reset CFBundleVersion (see tvOS build lane note).
 
@@ -221,8 +245,10 @@ platform :ios do
       configuration: "Release",
       export_method: "app-store",
       output_directory: "./build",
-      output_name: "SashimiMobile.ipa"
+      output_name: "SashimiMobile.ipa",
+      xcargs: beta_setting(options[:beta])
     )
+    check_beta_shown(lane_context[SharedValues::XCODEBUILD_ARCHIVE], options[:beta])
   end
 
   desc "Push a new iOS build to TestFlight (dry_run:true builds and signs but does not upload)"
@@ -240,7 +266,7 @@ platform :ios do
     increment_build_number(build_number: Time.now.to_i.to_s)
 
     certificates
-    build
+    build(beta: tag_beta)
 
     notes = testflight_notes(:ios)
     if dry_run?(options)
@@ -327,8 +353,10 @@ platform :mac do
       "CODE_SIGN_IDENTITY=-",
       "PROVISIONING_PROFILE_SPECIFIER=",
       "DEVELOPMENT_TEAM=#{team_id}",
-      "CURRENT_PROJECT_VERSION=#{build_number}"
+      "CURRENT_PROJECT_VERSION=#{build_number}",
+      beta_setting(options[:beta])
     )
+    check_beta_shown(archive, options[:beta])
 
     app = Dir[File.join(archive, "Products", "Applications", "*.app")].first
     UI.user_error!("Archive has no .app") unless app
@@ -408,7 +436,7 @@ platform :mac do
     # Epoch-seconds build number, as on tvOS and iOS: unique and increasing.
     build_number = Time.now.to_i.to_s
     increment_build_number(build_number: build_number)
-    pkg = build(build_number: build_number)
+    pkg = build(build_number: build_number, beta: tag_beta)
 
     notes = testflight_notes(:mac)
     if dry_run?(options)

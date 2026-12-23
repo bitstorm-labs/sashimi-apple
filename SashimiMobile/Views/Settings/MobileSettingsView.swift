@@ -208,7 +208,7 @@ struct MobileSettingsView: View {
 
             // About Section
             Section("About") {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")
+                LabeledContent("Version", value: AppVersion.current.label)
                 LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown")
             }
 

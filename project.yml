@@ -15,6 +15,9 @@ settings:
     # Extract String(localized:) and SwiftUI text into the String Catalog (#944).
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    # The beta number Settings shows ("1.7.0 (beta 3)"). Empty here; the deploy
+    # sets it from the release tag (fastlane/Fastfile, #1147).
+    SASHIMI_BETA: ""
 
 schemes:
   Sashimi:
@@ -59,6 +62,7 @@ targets:
         # a single source of truth (xcodegen otherwise hardcodes a default "1.0"),
         # and the Settings About row shows the real version.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        SashimiBeta: "$(SASHIMI_BETA)"
         # Dark-only theme: an Apple TV set to Light appearance otherwise draws
         # system surfaces (alerts, lists, menus) light behind the app's
         # fixed dark colours.
@@ -143,6 +147,7 @@ targets:
         # Marketing version flows from the MARKETING_VERSION build setting so it's
         # a single source of truth (xcodegen otherwise hardcodes a default "1.0").
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        SashimiBeta: "$(SASHIMI_BETA)"
         # App uses only exempt encryption (standard HTTPS/TLS + Keychain) —
         # declares export compliance so TestFlight never prompts per-build.
         ITSAppUsesNonExemptEncryption: false
