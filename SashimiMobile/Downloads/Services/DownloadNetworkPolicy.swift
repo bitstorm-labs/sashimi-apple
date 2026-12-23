@@ -61,6 +61,17 @@ enum DownloadNetworkPolicy {
         waitReason(allowCellular: allowCellular, network: network) == nil
     }
 
+    /// Whether Wi-Fi is what would get downloads moving: on cellular or a
+    /// hotspot, or with no network at all. Not on a Low Data Mode network,
+    /// which may well be Wi-Fi.
+    static func isWaitingForWiFi(allowCellular: Bool, network: DownloadNetworkStatus) -> Bool {
+        guard !allowCellular else { return false }
+        switch waitReason(allowCellular: allowCellular, network: network) {
+        case .cellular, .offline: return true
+        case .lowDataMode, nil: return false
+        }
+    }
+
     /// Wi-Fi-only also rules out hotspots (expensive) and Low Data Mode
     /// (constrained). A background task that may not use the current network
     /// waits for one it may use rather than failing.

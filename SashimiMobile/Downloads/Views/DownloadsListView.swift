@@ -408,6 +408,7 @@ struct DownloadsListView: View {
             communityRating: showReviewRatings ? watchStore.serverStates[item.recordID]?.communityRating : nil,
             isEditing: isEditing,
             isSelected: selection.contains(item.recordID),
+            subtitlesWaitForWiFi: downloadManager.subtitlesWaitingForWiFi.contains(item.recordID),
             needsRedownload: needsRedownload,
             onRedownload: {
                 let target = (itemId: item.itemId, serverID: item.serverID)

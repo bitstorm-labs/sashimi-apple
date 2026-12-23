@@ -22,6 +22,11 @@ final class LocalizationTests: XCTestCase {
             "Couldn't delete the list": ["es": "No se pudo eliminar la lista", "de": "Liste konnte nicht gelöscht werden",
                                          "fr": "Impossible de supprimer la liste", "pt-BR": "Não foi possível excluir a lista",
                                          "ja": "リストを削除できませんでした"],
+            // #1095: the note on a finished download's row.
+            "Subtitles waiting for Wi-Fi": [
+                "es": "Subtítulos esperando Wi-Fi", "de": "Untertitel warten auf WLAN", "fr": "Sous-titres en attente du Wi-Fi",
+                "pt-BR": "Legendas aguardando Wi-Fi", "ja": "字幕はWi-Fiを待機中"
+            ],
             // #999: transport failures say what failed.
             "Can't find the server. Check the server address.": [
                 "es": "No se encuentra el servidor. Revisa la dirección del servidor.",
