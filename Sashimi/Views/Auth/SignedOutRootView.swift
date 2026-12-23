@@ -62,9 +62,6 @@ private struct ServerPrompts: ViewModifier {
                     prefillServerURL: server.url,
                     prefillUsername: server.username
                 )
-                .onDisappear {
-                    Task { await sessionManager.restoreActiveClient() }
-                }
             }
         }
     }

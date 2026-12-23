@@ -702,14 +702,14 @@ actor JellyfinClient {
     private static let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
 
     // Internal so SubtitleManager can use the same certificate trust config
-    let urlSession: URLSession
+    private(set) var urlSession: URLSession
     /// Shared with the image pipeline so both use one trust policy. When they
     /// disagreed, the API worked on a self-signed server while every image
     /// silently failed.
     let certificateDelegate: CertificateValidationDelegate
     /// Short-budget session for sign-in requests only (#476); see
     /// `SignInNetworking`.
-    private let signInSession: URLSession
+    private var signInSession: URLSession
     /// Session for reachability probes: never waits for connectivity (the
     /// API session does, which turns a dead server into a two-minute hang).
     /// Made on first use; `close()` invalidates it only if it exists.
@@ -809,6 +809,15 @@ actor JellyfinClient {
     /// in a test never reaches the network (#874).
     nonisolated(unsafe) static var testURLProtocolClasses: [AnyClass] = []
 
+    #if DEBUG
+    /// Tests only: `shared` is made at launch, before a test can set
+    /// `testURLProtocolClasses`; this makes it use them.
+    func remakeSessionsForTesting() {
+        urlSession = Self.makeURLSession(delegate: certificateDelegate)
+        signInSession = SignInNetworking.makeSession()
+    }
+    #endif
+
     private static func makeSocketSession(delegate: CertificateValidationDelegate) -> URLSession {
         let config = URLSessionConfiguration.default
         // Idle limit between frames; the keep-alive runs every 30 s.
@@ -900,8 +909,8 @@ actor JellyfinClient {
         self.userId = userId
         // Bandwidth state is keyed by server URL in `bandwidthStore`, so there
         // is nothing to reset here: a new server has its own entry, and
-        // repointing at the same server (a server-scoped route ending,
-        // restoreActiveClient) keeps its measurement. This used to wipe the
+        // repointing at the same server (a server-scoped route ending)
+        // keeps its measurement. This used to wipe the
         // measurement on every configure, same server or not, and nothing
         // re-probed afterwards (#631).
     }
@@ -1153,6 +1162,8 @@ actor JellyfinClient {
         let url = try Self.requestURL(
             base: serverURL, path: path, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems)
         let request = apiRequest(url: url, method: method, body: body)
+        // This client may be given another token before the answer is in.
+        let sentToken = accessToken
 
         // Only idempotent requests are safe to retry: a timed-out-but-delivered
         // POST (e.g. reportPlaybackStopped) would otherwise be applied twice.
@@ -1177,15 +1188,7 @@ actor JellyfinClient {
                 throw JellyfinError.invalidCredentials
             }
             if httpResponse.statusCode == 401 {
-                // Only treat as session expiry when the request was against the
-                // ACTIVE server. During an Add Server probe the shared client is
-                // briefly pointed at a different server; a 401 there must not
-                // nuke the live session (that stranded users with a saved-but-
-                // tokenless server they couldn't re-add).
-                let activeURL = await SessionManager.shared.serverURL
-                if let activeURL, self.serverURL == activeURL {
-                    await SessionManager.shared.logout(reason: .sessionExpired)
-                }
+                await SessionManager.shared.serverRefused(token: sentToken, serverURL: serverURL)
                 throw JellyfinError.sessionExpired
             }
 
@@ -1256,15 +1259,13 @@ actor JellyfinClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = body
+        let sentToken = accessToken
 
         do {
             let (data, response) = try await send(request, isSignInStep: false)
             guard let http = response as? HTTPURLResponse else { throw JellyfinError.invalidResponse }
             if http.statusCode == 401 {
-                let activeURL = await SessionManager.shared.serverURL
-                if let activeURL, self.serverURL == activeURL {
-                    await SessionManager.shared.logout(reason: .sessionExpired)
-                }
+                await SessionManager.shared.serverRefused(token: sentToken, serverURL: serverURL)
                 throw JellyfinError.sessionExpired
             }
             // A 5xx the caller handles is the route's own answer, not Jellyfin being down.
@@ -1385,14 +1386,18 @@ actor JellyfinClient {
     }
 
     /// Starts a request; the result carries the code to show and the secret
-    /// to poll with.
+    /// to poll with. Jellyfin 10.8 has only GET for this and newer servers
+    /// are dropping it, so a 405 to the POST is asked again once with GET.
     func initiateQuickConnect() async throws -> QuickConnectResult {
-        let data = try await request(
-            path: "/QuickConnect/Initiate",
-            method: "POST",
-            isAuthRequest: true,
-            isSignInStep: true
-        )
+        func initiate(_ method: String) async throws -> Data {
+            try await request(path: "/QuickConnect/Initiate", method: method, isAuthRequest: true, isSignInStep: true)
+        }
+        let data: Data
+        do {
+            data = try await initiate("POST")
+        } catch JellyfinError.httpError(statusCode: 405) {
+            data = try await initiate("GET")
+        }
         return try JSONDecoder().decode(QuickConnectResult.self, from: data)
     }
 

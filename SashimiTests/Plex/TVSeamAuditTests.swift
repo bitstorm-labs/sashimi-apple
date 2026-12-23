@@ -39,11 +39,7 @@ final class TVSeamAuditTests: XCTestCase {
             "Task 17 launch gate: capabilities.remoteControl",
         // Plex branch beside it: the Plex account's avatar on a Plex server.
         "Shared/Services/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
-        // Not Plex-reachable: Jellyfin sign-in and the shared client's own
-        // lifecycle, or plumbing that carries no server identity.
-        "Shared/Services/SessionManager.swift:authenticate": "not Plex-reachable (Jellyfin sign-in)",
-        "Shared/Services/SessionManager.swift:authenticateWithQuickConnect": "not Plex-reachable (Jellyfin sign-in)",
-        "Shared/Services/SessionManager.swift:getPublicSystemInfo": "not Plex-reachable (Jellyfin sign-in)",
+        // Not Plex-reachable: the shared client's own lifecycle, or plumbing that carries no server identity.
         "Shared/Services/SessionManager.swift:configure": "not Plex-reachable (Jellyfin activation)",
         "Shared/Services/SessionManager.swift:clearCredentials": "not Plex-reachable (clears the Jellyfin client)",
         "Shared/Services/SessionManager.swift:startBandwidthMeasurement": "not Plex-reachable (Jellyfin activation)",

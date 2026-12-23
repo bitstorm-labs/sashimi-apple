@@ -84,10 +84,12 @@ struct MobileAuthView: View {
         } message: { url in
             Text(PlainHttpWarning.message(url))
         }
-        // Leaving the screen (signed in, sheet dismissed) stops any poll
-        // and drops the typed password.
+        // Leaving the screen (signed in, sheet dismissed) stops any poll or
+        // sign-in under way and drops the typed password: a server must not
+        // be added, and switched to, after the user has left.
         .onDisappear {
             quickConnect.cancel()
+            cancelSignIn()
             password = ""
         }
         // Ask the connected server whether it accepts Quick Connect.
@@ -96,7 +98,6 @@ struct MobileAuthView: View {
         }
         .task {
             guard let prefillServerURL, !showLogin else { return }
-            await JellyfinClient.shared.configure(serverURL: prefillServerURL)
             serverURL = prefillServerURL.absoluteString
             normalizedServerURL = prefillServerURL
             if let prefillUsername {
@@ -295,8 +296,10 @@ enum MobileServerCheck {
 
     /// Pointing the client at the address can't fail, so a wrong address used
     /// to go on to the password step and fail only at sign-in. Ask the server
-    /// itself, unauthenticated, before that step.
-    static func verify(_ url: URL, client: JellyfinClient = .shared) async throws {
+    /// itself, unauthenticated, before that step. On a client of its own:
+    /// this is Add Server's first step too, with a session live.
+    static func verify(_ url: URL, client: JellyfinClient = JellyfinClient()) async throws {
+        defer { Task { await client.close() } }
         await client.configure(serverURL: url)
         do {
             _ = try await client.getPublicSystemInfo()
