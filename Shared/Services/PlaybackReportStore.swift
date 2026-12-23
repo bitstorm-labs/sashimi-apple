@@ -16,6 +16,10 @@ enum PlaybackReportKind: String, Codable, Hashable, Sendable {
 struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     var id: UUID
     let serverID: String
+    /// Who watched: Edit Server can sign the same server in as someone else,
+    /// and a report is only sent as its own user (#1150). Nil in a report
+    /// queued before this was kept, until `claimReports`.
+    var userID: String?
     let itemID: String
     let playSessionID: String?
     let kind: PlaybackReportKind
@@ -44,6 +48,7 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     init(
         id: UUID = UUID(),
         serverID: String,
+        userID: String? = nil,
         itemID: String,
         playSessionID: String?,
         kind: PlaybackReportKind,
@@ -56,6 +61,7 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     ) {
         self.id = id
         self.serverID = serverID
+        self.userID = userID
         self.itemID = itemID
         self.playSessionID = playSessionID
         self.kind = kind
@@ -67,10 +73,15 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
         self.completionMarkedPlayed = completionMarkedPlayed
     }
 
+    /// Whether both are about the same user's play of the same item.
+    func isSamePlay(as other: PendingPlaybackReport) -> Bool {
+        serverID == other.serverID && userID == other.userID && itemID == other.itemID
+    }
+
     /// Events of one kind for one server-local item/session coalesce. This is
     /// what keeps a reconnect from replaying every five-second progress sample.
     var deduplicationKey: String {
-        [serverID, itemID, playSessionID ?? "", kind.rawValue].joined(separator: "|")
+        [serverID, userID ?? "", itemID, playSessionID ?? "", kind.rawValue].joined(separator: "|")
     }
 }
 
@@ -171,7 +182,7 @@ final class PlaybackReportStore {
         var changed = false
         for index in reports.indices {
             let queued = reports[index]
-            guard queued.kind == .stopped, queued.serverID == report.serverID, queued.itemID == report.itemID,
+            guard queued.kind == .stopped, queued.isSamePlay(as: report),
                   queued.deduplicationKey != report.deduplicationKey, queued.createdAt < report.createdAt,
                   queued.superseded != true else { continue }
             reports[index].superseded = true
@@ -189,8 +200,8 @@ final class PlaybackReportStore {
         guard report.kind == .stopped || report.kind == .completion else { return false }
         let before = reports.count
         reports.removeAll { queued in
-            (queued.kind == .start || queued.kind == .progress) && queued.serverID == report.serverID
-                && queued.itemID == report.itemID && queued.createdAt <= report.createdAt
+            (queued.kind == .start || queued.kind == .progress) && queued.isSamePlay(as: report)
+                && queued.createdAt <= report.createdAt
         }
         return reports.count != before
     }
@@ -229,6 +240,17 @@ final class PlaybackReportStore {
             reports[index].completionMarkedPlayed = true
         }
         persist()
+    }
+
+    /// Reports for `serverID` that an earlier version queued without a user
+    /// are this one's.
+    func claimReports(ofServer serverID: String, for userID: String) {
+        var claimed = false
+        for index in reports.indices where reports[index].serverID == serverID && reports[index].userID == nil {
+            reports[index].userID = userID
+            claimed = true
+        }
+        if claimed { persist() }
     }
 
     /// Drops every queued report for `serverID`: the server was removed or
@@ -478,17 +500,28 @@ final class PlaybackReportDelivery {
         defer { isFlushing = false }
 
         await sessionManager.restoreSession()
+        for server in sessionManager.servers { store.claimReports(ofServer: server.id, for: server.userId) }
 
         var clients: [String: any MediaServerClient] = [:]
         for report in store.reports {
             // The report's own server: a scoped JellyfinClient, or that Plex
             // server's PlexClient (ratingKeys repeat across Plex servers).
-            guard !report.serverID.isEmpty,
+            // Another user's waits until the server is signed in as them again.
+            // Asked for each one: an edit can change the user meanwhile.
+            guard !report.serverID.isEmpty, sessionManager.isSignedIn(as: report.userID, toServer: report.serverID),
                   let client = clients[report.serverID] ?? sessionManager.makeMediaClient(for: report.serverID) else {
                 continue
             }
             clients[report.serverID] = client
             _ = await deliver(report, using: client)
+        }
+    }
+
+    /// Sends what is queued for the user `server` is signed in as, once each.
+    func sendReports(of server: ServerConfig, using client: any PlaybackReportingClient) async {
+        store.claimReports(ofServer: server.id, for: server.userId)
+        for report in store.reports where report.serverID == server.id && report.userID == server.userId {
+            await deliver(report, using: client)
         }
     }
 

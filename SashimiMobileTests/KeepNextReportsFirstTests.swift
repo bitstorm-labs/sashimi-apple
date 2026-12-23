@@ -8,12 +8,17 @@ final class ReportServer: URLProtocol {
     nonisolated(unsafe) private static var status = 204
     nonisolated(unsafe) private static var reported = 0
     nonisolated(unsafe) private static var userRequests = 0
+    nonisolated(unsafe) private static var episodeRequests = 0
+    nonisolated(unsafe) private static var senders: [String] = []
     /// Answers to reports that wait for `release`, while not nil.
     nonisolated(unsafe) private static var held: [() -> Void]?
 
     static var reports: Int { lock.withLock { reported } }
+    /// The tokens the reports came with, in order.
+    static var reportTokens: [String] { lock.withLock { senders } }
+    static var episodeRequestCount: Int { lock.withLock { episodeRequests } }
     static var userRequestCount: Int { lock.withLock { userRequests } }
-    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0 } }
+    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0; senders = []; episodeRequests = 0 } }
     static func hold() { lock.withLock { held = [] } }
     static func release() {
         let waiting = lock.withLock { () -> [() -> Void] in
@@ -32,18 +37,22 @@ final class ReportServer: URLProtocol {
         switch url.path {
         case "/Users/AuthenticateByName":
             answer(url, 200, #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"token","ServerId":"s"}"#)
-        case "/Users/u1":
+        case "/Users/u1", "/Users/u2":
             Self.lock.withLock { Self.userRequests += 1 }
-            answer(url, 200, #"{"Id":"u1","Name":"me"}"#)
+            answer(url, 200, #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#)
         case "/Shows/show/Episodes":
+            Self.lock.withLock { Self.episodeRequests += 1 }
             answer(url, 200, #"{"Items":[{"Id":"ep","Name":"Pilot","Type":"Episode"}],"TotalRecordCount":1}"#)
         case "/Playback/BitrateTest":
             // A complete sample, so the bandwidth probe doesn't come back for more.
             answer(url, 200, String(repeating: "0", count: 1_100_000))
         case "/Sessions/Playing/Stopped":
+            let token = (request.value(forHTTPHeaderField: "Authorization") ?? "")
+                .components(separatedBy: "Token=\"").last?.components(separatedBy: "\"").first ?? ""
             let send = { [self] in answer(url, Self.lock.withLock { Self.status }) }
             let isHeld = Self.lock.withLock { () -> Bool in
                 Self.reported += 1
+                Self.senders.append(token)
                 Self.held?.append(send)
                 return Self.held != nil
             }

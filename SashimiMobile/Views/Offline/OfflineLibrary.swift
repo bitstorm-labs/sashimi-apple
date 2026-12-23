@@ -381,9 +381,11 @@ extension DownloadedItem {
 @MainActor
 final class DownloadedEpisodeSource: OfflineEpisodeSource {
     private let serverID: String?
+    private let userID: String?
 
-    init(serverID: String?) {
+    init(serverID: String?, userID: String?) {
         self.serverID = serverID ?? SessionManager.shared.activeServerId
+        self.userID = userID
     }
 
     func adjacentEpisodes(to item: BaseItemDto) -> (previous: BaseItemDto?, next: BaseItemDto?) {
@@ -408,7 +410,8 @@ final class DownloadedEpisodeSource: OfflineEpisodeSource {
     }
 
     func recordPosition(_ positionTicks: Int64, for item: BaseItemDto) {
-        DownloadManager.shared.savePlaybackPosition(itemId: item.id, serverID: serverID, positionTicks: positionTicks)
+        DownloadManager.shared.savePlaybackPosition(
+            itemId: item.id, serverID: serverID, userID: userID, positionTicks: positionTicks)
     }
 
     /// The completed downloads of `item`'s show on this server.

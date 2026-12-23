@@ -305,6 +305,9 @@ final class SessionManager: ObservableObject {
     private let clientConfigurationMutex = AsyncMutex()
     /// The sign-in each server is answering (see `signIn`).
     private var signInsInFlight: [URL: Task<AuthenticationResult, Error>] = [:]
+    /// The server an edit is signing in anew.
+    private var serverBeingEdited: String?
+    weak var offlinePositions: (any OfflinePositionKeeping)?
     /// The last Quick Connect code asked for, until a 401 made us look at it
     /// (`collectApprovedCode`).
     private var quickConnectCode: (serverURL: URL, secret: String)?
@@ -1044,6 +1047,8 @@ final class SessionManager: ObservableObject {
     func serverRefused(token: String?, serverURL: URL) async {
         func isCurrent() -> Bool {
             guard self.serverURL == serverURL else { return false }
+            // Its new sign-in is on the way; signing out now would delete it.
+            if let serverBeingEdited, serverBeingEdited == activeServerId { return false }
             guard let current = activeServer.flatMap({ self.token(for: $0) }) else { return true }
             return current == token
         }
@@ -1455,6 +1460,25 @@ final class SessionManager: ObservableObject {
 }
 
 extension SessionManager {
+    private func editAuthenticator(for server: ServerConfig) -> ServerEditCoordinator.Authenticator {
+        { url, username, password in
+            let client = JellyfinClient()
+            // A one-off client: its sessions go when the check is done.
+            defer { Task { await client.close() } }
+            await client.configure(serverURL: url)
+            let result = try await self.authenticateInTurn(at: url, editing: server, with: client) {
+                try await $0.authenticate(username: username, password: password)
+            }
+            let serverName = try? await client.getPublicSystemInfo().serverName
+            return ServerEditAuthentication(
+                accessToken: result.accessToken,
+                username: result.user.name,
+                userId: result.user.id,
+                serverName: serverName
+            )
+        }
+    }
+
     /// Edits a saved server without disturbing the active shared client until
     /// any changed connection credentials have been verified. Alias-only
     /// changes remain local and do not contact Jellyfin.
@@ -1480,28 +1504,18 @@ extension SessionManager {
             password: password
         )
         let connectionChanged = request.changesConnection(from: current)
+        if connectionChanged { serverBeingEdited = id }
+        defer { serverBeingEdited = nil }
+        // Before the sign-in: servers before 10.9 end the old one with it.
+        let newName = request.username != current.username && request.password != nil
+        if newName { await sendUnsentReports(of: current) }
 
-        let authenticator: ServerEditCoordinator.Authenticator = authenticate ?? { url, loginUsername, loginPassword in
-            let client = JellyfinClient()
-            // A one-off client: its sessions go when the check is done.
-            defer { Task { await client.close() } }
-            await client.configure(serverURL: url)
-            let result = try await self.authenticateInTurn(at: url, editing: current, with: client) {
-                try await $0.authenticate(username: loginUsername, password: loginPassword)
-            }
-            let serverName = try? await client.getPublicSystemInfo().serverName
-            return ServerEditAuthentication(
-                accessToken: result.accessToken,
-                username: result.user.name,
-                userId: result.user.id,
-                serverName: serverName
-            )
-        }
         let prepared = try await ServerEditCoordinator.prepare(
             current: current,
             request: request,
-            authenticate: authenticator
+            authenticate: authenticate ?? editAuthenticator(for: current)
         )
+        if !newName, prepared.server.userId != current.userId { await sendUnsentReports(of: current) }
 
         // The list may have changed while the server answered.
         guard let index = servers.firstIndex(where: { $0.id == id }) else { throw SessionError.serverNotFound }
@@ -1512,6 +1526,9 @@ extension SessionManager {
             }
         }
 
+        // Before the list: if the app is killed in between, they are still sent
+        // as the user they belong to.
+        keepUnsentReports(of: current, nowSignedInAs: prepared.server.userId)
         servers[index] = prepared.server
         guard saveServers() else {
             // Roll back both pieces of the record if metadata cannot be

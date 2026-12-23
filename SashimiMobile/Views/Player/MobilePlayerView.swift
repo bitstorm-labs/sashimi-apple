@@ -164,7 +164,7 @@ struct MobilePlayerView: View {
             } else {
                 // A download rolls into the next downloaded episode of its
                 // show, with the same Up Next / end card as online.
-                viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID)
+                viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID, userID: viewModel.userID)
                 await viewModel.loadMedia(
                     item: item,
                     localFileURL: localFileURL,
@@ -399,7 +399,8 @@ struct MobilePlayerView: View {
         // zero over the stored position (#593).
         guard localFileURL != nil, !viewModel.playbackEnded, viewModel.player != nil,
               let ticks = viewModel.livePositionTicks() else { return nil }
-        DownloadManager.shared.savePlaybackPosition(itemId: displayedItem.id, serverID: serverID, positionTicks: ticks)
+        DownloadManager.shared.savePlaybackPosition(
+            itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, positionTicks: ticks)
         let stopped = StoppedDownload(itemID: displayedItem.id, positionTicks: ticks)
         stoppedDownload = stopped
         return stopped
@@ -431,13 +432,15 @@ extension MobilePlayerView {
             for itemId in finishedDownloads {
                 await DownloadManager.shared.handleOfflinePlaybackFinished(
                     itemId: itemId,
-                    serverID: serverID
+                    serverID: serverID,
+                    userID: viewModel.userID
                 )
             }
             if let stopped {
                 await DownloadManager.shared.handleOfflinePlaybackFinished(
                     itemId: stopped.itemID,
                     serverID: serverID,
+                    userID: viewModel.userID,
                     stoppedAtTicks: stopped.positionTicks
                 )
             }

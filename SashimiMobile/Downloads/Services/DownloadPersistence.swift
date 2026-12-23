@@ -168,6 +168,20 @@ final class DownloadPersistence {
         }
     }
 
+    /// Forgets the positions of these downloads, sent or not.
+    func forgetPositions(where isIncluded: @escaping (DownloadedItem) -> Bool, didSave: (@Sendable () -> Void)? = nil) {
+        queue.sync {
+            guard let context = modelContext,
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
+            for item in items where isIncluded(item) {
+                item.lastPlaybackPositionTicks = 0
+                item.needsProgressSync = false
+            }
+            try? context.save()
+            didSave?()
+        }
+    }
+
     /// Waits for every write queued so far (tests, and callers that must
     /// read their own write back).
     func flush() {

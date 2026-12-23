@@ -9,7 +9,7 @@ import UIKit
 // a large but cohesive type; splitting it would require a risky refactor of the URLSession delegate wiring.
 
 @MainActor
-final class DownloadManager: NSObject, ObservableObject {
+final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping {
     static let shared = DownloadManager()
 
     nonisolated private static let sessionIdentifier = "com.mondominator.sashimi.mobile.downloads"
@@ -217,6 +217,7 @@ final class DownloadManager: NSObject, ObservableObject {
         NetworkMonitor.shared.downloadStatusPublisher
             .sink { [weak self] _ in self?.refreshSubtitlesWaiting() }
             .store(in: &cancellables)
+        SessionManager.shared.offlinePositions = self
         // @Published emits before the property is stored, hence the hop.
         Publishers.CombineLatest(SessionManager.shared.$servers, SessionManager.shared.$isAuthenticated)
             .receive(on: DispatchQueue.main)
@@ -1296,7 +1297,9 @@ final class DownloadManager: NSObject, ObservableObject {
     /// the durable report queue (so the server still learns it was watched
     /// after the local record is gone, offline included) and the download is
     /// deleted.
-    func handleOfflinePlaybackFinished(itemId: String, serverID: String?, stoppedAtTicks: Int64? = nil) async {
+    func handleOfflinePlaybackFinished(
+        itemId: String, serverID: String?, userID: String? = nil, stoppedAtTicks: Int64? = nil
+    ) async {
         let record = downloadStatus(for: itemId, serverID: serverID)
         let enabled = UserDefaults.standard.bool(forKey: DownloadWatchPolicy.deleteAfterWatchingKey)
         guard DownloadWatchPolicy.shouldAutoDelete(
@@ -1315,6 +1318,7 @@ final class DownloadManager: NSObject, ObservableObject {
         let report = resolvedServerID.map {
             PlaybackReportDelivery.shared.enqueue(PendingPlaybackReport(
                 serverID: $0,
+                userID: userID ?? currentUserID(of: $0),
                 itemID: itemId,
                 playSessionID: nil,
                 kind: .completion,
@@ -1326,7 +1330,8 @@ final class DownloadManager: NSObject, ObservableObject {
         stateVersion += 1
         if deleted { toastMessage = String(localized: "Deleted \(name) after watching") }
 
-        if let report, let client = SessionManager.shared.makeClient(for: report.serverID) {
+        if let report, SessionManager.shared.isSignedIn(as: report.userID, toServer: report.serverID),
+           let client = SessionManager.shared.makeClient(for: report.serverID) {
             Task { await PlaybackReportDelivery.shared.deliver(report, using: client) }
         }
     }
@@ -1596,7 +1601,8 @@ final class DownloadManager: NSObject, ObservableObject {
 
     // MARK: - Offline Progress Tracking
 
-    func savePlaybackPosition(itemId: String, serverID: String? = nil, positionTicks: Int64) {
+    /// `userID`: who is watching, if the player knows.
+    func savePlaybackPosition(itemId: String, serverID: String? = nil, userID: String? = nil, positionTicks: Int64) {
         // The persistence context matches the server exactly, so resolve a
         // screen's nil (the active server) to the record's own server first:
         // the active server's record, else a legacy one. Never a rebind,
@@ -1605,6 +1611,11 @@ final class DownloadManager: NSObject, ObservableObject {
               let record = DownloadPersistence.record(
                   itemId: itemId, serverID: serverID ?? SessionManager.shared.activeServerId, in: context
               ) ?? DownloadPersistence.record(itemId: itemId, serverID: nil, in: context) else { return }
+        // The server was signed in as someone else under a running player.
+        if let userID, let current = currentUserID(of: record.serverID), userID != current {
+            queueReport(itemID: itemId, serverID: record.serverID, userID: userID, positionTicks: positionTicks)
+            return
+        }
         persistence.savePlaybackPosition(
             itemId: itemId,
             serverID: record.serverID,
@@ -1629,22 +1640,16 @@ final class DownloadManager: NSObject, ObservableObject {
     /// The same, but returns after `limit` at the latest; a slow server then
     /// gets the rest of the reports in the background.
     func syncPendingProgress(waitingAtMost limit: Duration) async {
-        let (ended, end) = AsyncStream.makeStream(of: Void.self)
-        Task {
-            await syncPendingProgress()
-            end.yield()
-        }
-        let timer = Task {
-            try? await Task.sleep(for: limit)
-            end.yield()
-        }
-        for await _ in ended { break }
-        timer.cancel()
+        await waitAtMost(limit) { await self.syncPendingProgress() }
     }
 
     private func sendPendingProgress() async {
         var unreachable: Set<String?> = []
-        for item in persistence.fetchPendingSync() where !unreachable.contains(item.serverID) {
+        // Every position is its server's current user's (`handOverPositions`).
+        let pending = persistence.fetchPendingSync().map { (item: $0, userID: currentUserID(of: $0.serverID)) }
+        for (item, userID) in pending where !unreachable.contains(item.serverID) {
+            // Handed over since: the server was signed in as someone else.
+            guard currentUserID(of: item.serverID) == userID else { continue }
             // Its server is gone for good: there is no one to tell.
             if isRemoved(item.serverID) {
                 clearSyncFlag(item)
@@ -1654,18 +1659,51 @@ final class DownloadManager: NSObject, ObservableObject {
                 let client = try await client(for: item.serverID)
                 try await client.reportPlaybackStopped(itemId: item.itemID, positionTicks: item.positionTicks)
                 clearSyncFlag(item)
+                if currentUserID(of: item.serverID) != userID { dropQueuedReport(of: item, userID: userID) }
             } catch JellyfinError.networkError(_) {
                 // Retried on the next pass; its other reports would fail alike.
                 unreachable.insert(item.serverID)
             } catch {
                 let key = downloadKey(itemId: item.itemID, serverID: item.serverID)
-                guard OfflineProgressRefusals.isFinal(error, recordID: key, positionTicks: item.positionTicks) else { continue }
+                guard currentUserID(of: item.serverID) == userID,
+                      OfflineProgressRefusals.isFinal(error, recordID: key, positionTicks: item.positionTicks) else { continue }
                 logger.error("Gave up reporting the position of \(item.itemID, privacy: .public): the server refuses it")
                 noteWatchedForGood(item)
                 clearSyncFlag(item)
             }
         }
         persistence.flush()
+    }
+
+    func handOverPositions(of server: ServerConfig) {
+        let isActive = SessionManager.shared.activeServerId == server.id
+        /// One without a server belongs to the active one.
+        func isTheirs(_ serverID: String?) -> Bool { serverID.map { $0 == server.id } ?? isActive }
+
+        for item in persistence.fetchPendingSync() where isTheirs(item.serverID) {
+            queueReport(itemID: item.itemID, serverID: server.id, userID: server.userId, positionTicks: item.positionTicks)
+            OfflineProgressRefusals.forget(recordID: downloadKey(itemId: item.itemID, serverID: item.serverID))
+        }
+        // The sent ones too: they would be the new user's resume points, and
+        // Keep Next would take the episodes for watched.
+        persistence.forgetPositions(where: { isTheirs($0.serverID) }, didSave: Self.noteOfflineProgressChanged)
+    }
+
+    /// Keeps a position in the report queue, which sends it only as `userID`.
+    private func queueReport(itemID: String, serverID: String?, userID: String, positionTicks: Int64) {
+        guard let serverID = serverID ?? SessionManager.shared.activeServerId else { return }
+        PlaybackReportStore.shared.enqueue(PendingPlaybackReport(
+            serverID: serverID, userID: userID, itemID: itemID, playSessionID: nil, kind: .stopped, positionTicks: positionTicks))
+    }
+
+    /// The server took the position just after it was handed over.
+    private func dropQueuedReport(of item: DownloadPersistence.PendingPlaybackSync, userID: String?) {
+        let store = PlaybackReportStore.shared
+        let serverID = item.serverID ?? SessionManager.shared.activeServerId
+        store.reports.filter {
+            $0.kind == .stopped && $0.playSessionID == nil && $0.userID == userID && $0.itemID == item.itemID
+                && $0.serverID == serverID && $0.positionTicks == item.positionTicks
+        }.forEach { store.remove($0) }
     }
 
     /// Compare-and-clear: a position saved during the report stays pending.
