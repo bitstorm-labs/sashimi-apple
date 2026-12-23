@@ -73,6 +73,7 @@ private extension JellyfinClient {
 final class SignInTokenReplacementTests: XCTestCase {
     private let passwordSignIn = "POST /Users/AuthenticateByName"
     private let quickConnectSignIn = "POST /Users/AuthenticateWithQuickConnect"
+    private let quickConnectState = "GET /QuickConnect/Connect"
     /// A request only these tests make: the app's Home also loads while
     /// `SessionManager.shared` is signed in.
     private let probe = "GET /Users/late"
@@ -367,6 +368,50 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "new")
     }
 
+    /// Quick Connect: the server revokes the old token when the code is
+    /// approved, seconds before the app asks and collects the new one.
+    func testA401AfterTheCodeIsApprovedDoesNotSignOut() async throws {
+        let manager = SessionManager.shared
+        let (_, server) = try await signedIn(token: "old", manager: manager)
+        let (model, poll) = try await showCode()
+        var signedOut = false
+        let observation = manager.$isAuthenticated.sink {
+            guard !$0 else { return }
+            signedOut = true
+            // The code screen is part of the signed-in app, and goes with it.
+            model.cancel()
+        }
+        defer { observation.cancel() }
+
+        HeldStub.answer(quickConnectState, code(approved: true))
+        HeldStub.answer(quickConnectSignIn, session("new"))
+        HeldStub.answer(probe, (401, ""))
+        let refused = Task { try await JellyfinClient.shared.getUser(userId: "late") }
+        // Not before the 401 has been dealt with: it signs out, or the code is
+        // looked at first.
+        try await wait("the 401 is dealt with") { signedOut || !HeldStub.requests(self.quickConnectState).isEmpty }
+        poll()
+        await model.pollTask?.value
+        _ = await refused.result
+
+        await manager.pendingTeardown?.value
+        XCTAssertFalse(signedOut)
+        try await assertLive(manager, server, token: "new")
+    }
+
+    /// A code nobody approved explains no 401: the session has ended.
+    func testA401WhileTheCodeIsNotApprovedStillSignsOut() async throws {
+        let manager = SessionManager.shared
+        _ = try await signedIn(token: "old", manager: manager)
+        let (model, _) = try await showCode()
+        defer { model.cancel() }
+        HeldStub.answer(probe, (401, ""))
+        _ = try? await JellyfinClient.shared.getUser(userId: "late")
+        XCTAssertFalse(manager.isAuthenticated)
+        XCTAssertEqual(manager.logoutReason, .sessionExpired)
+        await manager.pendingTeardown?.value
+    }
+
     /// The Keychain refuses the new token while the old one is already dead:
     /// the form says so, and the next request asks the user to sign in.
     func testATokenThatCannotBeSavedIsReportedAndThenAsksForASignIn() async throws {
@@ -405,6 +450,24 @@ final class SignInTokenReplacementTests: XCTestCase {
 
     private func session(_ token: String) -> (Int, String) {
         (200, #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"\#(token)","ServerId":"s"}"#)
+    }
+
+    private func code(approved: Bool) -> (Int, String) {
+        (200, #"{"Secret":"s","Code":"482917","Authenticated":\#(approved)}"#)
+    }
+
+    /// The code screen for `home`, with its code up. It asks whether the code
+    /// is approved once the returned closure is called.
+    private func showCode() async throws -> (model: QuickConnectViewModel, poll: () -> Void) {
+        HeldStub.answer("POST /QuickConnect/Initiate", code(approved: false))
+        HeldStub.answer(quickConnectState, code(approved: false))
+        let mayPoll = OSAllocatedUnfairLock(initialState: false)
+        let model = QuickConnectViewModel(service: LiveQuickConnectService(), sleep: { _ in
+            while !mayPoll.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+        })
+        model.start(serverURL: home)
+        try await wait("the code is up") { model.phase == .waiting(code: "482917") }
+        return (model, { mayPoll.withLock { $0 = true } })
     }
 
     /// Signed in to `url` through the real sign-in, and removed again after the test.
