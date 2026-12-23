@@ -83,6 +83,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
     private let taskServerMap = "downloadTaskServerMap"
     /// How the user who queued a download is stored, by record.
     private let owners = "downloadOwnerUserIDs"
+    private let ownersNoted = "downloadOwnersNoted"
     private let othersRetry = "Retry to download this as the current user."
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
@@ -273,19 +274,76 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try await assertLeftToTheViewer(item)
     }
 
-    /// Queued before the user was noted.
+    /// None was noted: it has no server, or its server wasn't saved.
     func testADownloadOfAnUnknownUserIsLeftToTheViewer() async throws {
         try signIn(token: "new")
         let item = try refuse(sentToken: "old", owner: nil)
         try await assertLeftToTheViewer(item)
     }
 
-    /// Unless it was sent with the token that is still saved.
-    func testTheSavedTokenTellsWhoseAnOldDownloadIs() async throws {
+    /// The first launch after the update: what was waiting goes on by itself.
+    func testAnUpdateKeepsTheQueueGoing() async throws {
+        serverID = try await reallySignIn(user: "u1", token: "mine").id
+        let item = try insertUnowned()
+        let withoutServer = try insertUnowned(on: nil)
+        watch(item)
+
+        try launch(updated: true)
+        manager.reconnectTasks()
+
+        try await wait("it goes on") { self.handedOverAgain || item.status == .failed }
+        XCTAssertTrue(handedOverAgain)
+        XCTAssertFalse(errors.contains(othersRetry))
+        try await wait("the one without a server stops") { withoutServer.status == .failed }
+        XCTAssertEqual(withoutServer.errorMessage, othersRetry)
+    }
+
+    func testAChangeOfUserAfterTheUpdateStopsTheQueue() async throws {
+        let server = try await reallySignIn(user: "u1", token: "mine")
+        serverID = server.id
+        let item = try insertUnowned()
+        watch(item)
+        try launch(updated: true)
+
+        RefusingServer.nextSignIn = ("u2", "theirs")
+        try await SessionManager.shared.updateServer(
+            id: server.id, nameOverride: nil, serverURL: server.url, username: "u2", password: "pw")
+        try launch(updated: false)
+        manager.reconnectTasks()
+
+        try await assertLeftToTheViewer(item)
+    }
+
+    /// Only the first launch: later, a download without a user is a question.
+    func testOnlyTheFirstLaunchNotesTheUser() async throws {
+        serverID = try await reallySignIn(user: "u1", token: "mine").id
+        try launch(updated: true)
+        try insertUnowned()
+        try launch(updated: false)
+        XCTAssertNil(ownerMap["\(serverID):ep"])
+    }
+
+    /// At launch the downloads can be ahead of the session's restore.
+    func testTheSavedServersAreKnownBeforeTheSessionIsRestored() async throws {
+        let server = try await reallySignIn(user: "u1", token: "mine")
+        let early = SessionManager(restoreOnLaunch: false)
+        XCTAssertEqual(early.servers, [])
+        XCTAssertEqual(early.savedServers.first { $0.id == server.id }?.userId, "u1")
+    }
+
+    func testTheUserIsForgottenOnceItFinishesOrIsDeleted() async throws {
+        RefusingServer.videoStatus = 200
         try signIn(token: "current")
-        try refuse(sentToken: "current", owner: nil)
-        try await wait("the refusal is handled") { self.refusalIsHandled }
-        XCTAssertEqual(ownerMap["\(serverID):ep"], "u1")
+        let item = try refuse(sentToken: "current")
+        XCTAssertNotNil(ownerMap["\(serverID):ep"])
+        try await wait("it finishes") { item.status == .completed }
+        XCTAssertNil(ownerMap["\(serverID):ep"])
+
+        manager.signInForTesting = { _ in nil }
+        manager.enqueueDownload(item: try episode("deleted"), quality: .high, serverID: serverID)
+        setOwner("u1", of: "deleted")
+        await manager.deleteDownload(itemId: "deleted", serverID: serverID, userInitiated: false)
+        XCTAssertNil(ownerMap["\(serverID):deleted"])
     }
 
     // MARK: - The queue
@@ -453,24 +511,49 @@ final class DownloadReplacedTokenTests: XCTestCase {
         servers[String(refusedTask)] = serverID
         UserDefaults.standard.set(servers, forKey: taskServerMap)
 
-        // Every change of the download's state: the new task finds no server
-        // and may fail (for that) before a poll would see it.
+        watch(item)
+        task.resume()
+        return item
+    }
+
+    /// Every change of the download's state: the new task finds no server
+    /// and may fail (for that) before a poll would see it.
+    private func watch(_ item: DownloadedItem) {
         observation = manager.$stateVersion.sink { [weak self] _ in
             guard let self else { return }
             if let message = item.errorMessage { errors.insert(message) }
             if tasks.contains(where: { $0 != String(self.refusedTask) }) { handedOverAgain = true }
         }
-        task.resume()
+    }
+
+    /// Waiting since before downloads had a user.
+    @discardableResult
+    private func insertUnowned(on server: String?) throws -> DownloadedItem {
+        let context = try XCTUnwrap(container).mainContext
+        let item = DownloadedItem(
+            itemId: server == nil ? "old" : "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: server)
+        item.status = .queued
+        context.insert(item)
+        try context.save()
         return item
+    }
+
+    @discardableResult
+    private func insertUnowned() throws -> DownloadedItem { try insertUnowned(on: serverID) }
+
+    /// The store opens, as at a launch; `updated`: the first with this version.
+    private func launch(updated: Bool) throws {
+        if updated { UserDefaults.standard.removeObject(forKey: ownersNoted) }
+        manager.setModelContainer(try XCTUnwrap(container))
     }
 
     private var ownerMap: [String: String] {
         UserDefaults.standard.dictionary(forKey: owners) as? [String: String] ?? [:]
     }
 
-    private func setOwner(_ user: String?) {
+    private func setOwner(_ user: String?, of item: String = "ep") {
         var map = ownerMap
-        map["\(serverID):ep"] = user
+        map["\(serverID):\(item)"] = user
         UserDefaults.standard.set(map, forKey: owners)
     }
 

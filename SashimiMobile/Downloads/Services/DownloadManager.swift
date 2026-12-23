@@ -273,6 +273,7 @@ final class DownloadManager: NSObject, ObservableObject {
         self.cachedContext = container.mainContext
         persistence.setModelContainer(container)
         rebuildListIfReset()
+        noteOwnersOnce()
     }
 
     // MARK: - Rebuilding the list after a store reset (#989)
@@ -293,6 +294,8 @@ final class DownloadManager: NSObject, ObservableObject {
             in: context
         )
         defaults.removeObject(forKey: DownloadLibraryRebuilder.pendingKey)
+        // What was unfinished went with the old store.
+        DownloadOwner.clearAll()
         logger.info("Rebuilt \(created.count, privacy: .public) downloads from the files on disk")
         stateVersion += 1
         fillRebuiltMetadata()
@@ -589,6 +592,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// main context, so the queue and rows see it at once).
     private func recordCompletion(itemId: String, serverID: String?, videoFileName: String) {
         retryStore.clear(itemId: itemId, serverID: serverID)
+        DownloadOwner.set(nil, recordID: downloadKey(itemId: itemId, serverID: serverID))
         if let context = mainContext {
             DownloadRecordWriter.markCompleted(
                 itemId: itemId,
@@ -1554,22 +1558,32 @@ final class DownloadManager: NSObject, ObservableObject {
         if signInForTesting != nil { return .signedOut }
         #endif
         guard let resolved = serverID ?? SessionManager.shared.activeServerId else { return .signedOut }
-        return SessionManager.shared.servers.contains { $0.id == resolved && $0.kind == .jellyfin } ? .signedOut : .removed
+        // The saved entries: at launch the session may not be restored yet.
+        return SessionManager.shared.savedServers.contains { $0.id == resolved && $0.kind == .jellyfin } ? .signedOut : .removed
     }
 
     /// The user a saved server is, or was last, signed in as.
     private func currentUserID(of serverID: String?) -> String? {
         if let context = serverContext(for: serverID) { return context.server.userId }
         let resolved = serverID ?? SessionManager.shared.activeServerId
-        return SessionManager.shared.servers.first { $0.id == resolved }?.userId
+        return SessionManager.shared.savedServers.first { $0.id == resolved }?.userId
     }
 
-    /// A download without an owner whose task carries the token still saved
-    /// belongs to that token's user.
-    private func noteOwner(recordID: String, sent: String?, context: ServerDownloadContext?) {
-        guard let context, let sent, DownloadOwner.userID(recordID: recordID) == nil,
-              sent == DownloadURLBuilder.authorizationHeader(accessToken: context.token) else { return }
-        DownloadOwner.set(context.server.userId, recordID: recordID)
+    /// Once, on the first launch that keeps owners: downloads already under
+    /// way belong to the user their server is saved with, so that an update
+    /// stops nobody's queue. Done as the store opens, before anything is
+    /// handed over or Edit Server can be opened, and from the saved entries:
+    /// the session may not be restored yet, or not at all in the background.
+    private func noteOwnersOnce() {
+        let defaults = UserDefaults.standard
+        guard storeRecovery != .inMemory, !defaults.bool(forKey: DownloadOwner.notedKey),
+              let records = try? mainContext?.fetch(FetchDescriptor<DownloadedItem>()) else { return }
+        let servers = SessionManager.shared.savedServers
+        for record in records where !record.isComplete && DownloadOwner.userID(recordID: record.recordID) == nil {
+            guard let server = servers.first(where: { $0.id == record.serverID }) else { continue }
+            DownloadOwner.set(server.userId, recordID: record.recordID)
+        }
+        defaults.set(true, forKey: DownloadOwner.notedKey)
     }
 
     private enum TokenCheck { case accepted, refused, unknown }
@@ -1607,7 +1621,6 @@ final class DownloadManager: NSObject, ObservableObject {
         case .signedOut: break
         case .removed: failure = .permanent
         case .signedIn(let context):
-            noteOwner(recordID: key, sent: sent, context: context)
             let mayGoBack = requeuedForToken[key] != context.token
             if let sent, sent != DownloadURLBuilder.authorizationHeader(accessToken: context.token), mayGoBack {
                 requeuedForToken[key] = context.token
@@ -1659,7 +1672,7 @@ final class DownloadManager: NSObject, ObservableObject {
     /// that belong to nothing (or duplicate another), and hands every
     /// unfinished download without a task to the session again -- with no
     /// retry attempt used and no server call needed.
-    private func reconnectTasks() {
+    func reconnectTasks() {
         backgroundSession.getAllTasks { [weak self] tasks in
             Task { @MainActor in
                 self?.reconcile(with: tasks)
@@ -1737,12 +1750,6 @@ final class DownloadManager: NSObject, ObservableObject {
             recordID: recordID,
             host: Self.hostKey(for: task.originalRequest?.url),
             task: task
-        )
-        // Queued before owners were kept: its token tells whose it is.
-        noteOwner(
-            recordID: recordID,
-            sent: task.originalRequest?.value(forHTTPHeaderField: "Authorization"),
-            context: serverContext(for: DownloadRecordKey.split(recordID)?.serverID)
         )
         if task.countOfBytesReceived > 0 {
             byteCounts[recordID] = (task.countOfBytesReceived, task.countOfBytesExpectedToReceive)
