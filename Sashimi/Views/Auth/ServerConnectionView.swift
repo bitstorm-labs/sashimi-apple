@@ -83,20 +83,22 @@ struct ServerConnectionView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if quickConnect.isActive {
-                QuickConnectPanel(
-                    viewModel: quickConnect,
-                    focusedField: $focusedField,
-                    onCancel: cancelQuickConnect
-                )
-            } else {
-                signInForm
-                    // Cancel sits above and far left of the form, out of line
-                    // with every field: without a section as wide as the
-                    // screen, no arrow press leads from it into the form.
-                    .frame(maxWidth: .infinity)
-                    .focusSection()
+            Group {
+                if quickConnect.isActive {
+                    QuickConnectPanel(
+                        viewModel: quickConnect,
+                        focusedField: $focusedField,
+                        onCancel: cancelQuickConnect
+                    )
+                } else {
+                    signInForm
+                }
             }
+            // The top-left Cancel is out of line with everything here: without
+            // a section as wide as the screen, no arrow press leads from it
+            // back into the form or the code screen.
+            .frame(maxWidth: .infinity)
+            .focusSection()
         }
         .padding(80)
         // Opaque and full-screen: as a tvOS fullScreenCover (Add Server, re-auth)
@@ -531,6 +533,9 @@ struct ServerConnectionView: View {
             }
             isLoading = false
             signInTask = nil
+            // The focused Cancel has just gone, and focus would jump to the
+            // address: what needs fixing is usually the password.
+            if errorMessage != nil { focusedField = .password }
         }
     }
 
