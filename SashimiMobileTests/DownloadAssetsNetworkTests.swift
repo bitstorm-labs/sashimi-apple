@@ -87,6 +87,10 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         previousPath = (monitor.isConnected, monitor.isExpensive, monitor.isConstrained)
         previousCellular = UserDefaults.standard.object(forKey: DownloadNetworkPolicy.allowCellularKey)
         UserDefaults.standard.set(false, forKey: DownloadNetworkPolicy.allowCellularKey)
+        // A test before this one may have ended on cellular: the change back
+        // starts a pass of its own, and `backfillAssets` returns at once
+        // while one runs. Let it come and go while there is nothing to fetch.
+        try await settledOnWiFi()
     }
 
     override func tearDown() async throws {
@@ -396,8 +400,10 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     /// `onWiFi`, once the downloads have acted on it: else going to cellular
     /// next may be no change to them.
     private func settledOnWiFi() async throws {
+        let wifi = DownloadNetworkStatus(isConnected: true, isExpensive: false, isConstrained: false)
+        let isNoChange = manager.settledNetwork == nil && DownloadNetworkStatus.current == wifi
         onWiFi()
-        try await wait("the downloads see Wi-Fi") { self.manager.settledNetwork?.isExpensive != true }
+        try await wait("the downloads see Wi-Fi") { isNoChange || self.manager.settledNetwork == wifi }
     }
 
     /// Returns once the downloads have acted on it. Switching back before that
