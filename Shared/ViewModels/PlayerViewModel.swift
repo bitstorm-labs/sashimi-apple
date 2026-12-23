@@ -53,6 +53,17 @@ struct SubtitleTrackOption: Identifiable, Hashable {
     }
 }
 
+extension PlayerViewModel {
+    struct PendingPlaybackEnd {
+        let itemID: String
+        let attempt: Int
+    }
+    struct PlaybackGeneration {
+        let itemID: String
+        let attempt: Int
+    }
+}
+
 @MainActor
 final class PlayerViewModel: ObservableObject {
     typealias RecoverySetup = @MainActor (BaseItemDto, Int?, Int?, Bool) async throws -> Void
@@ -284,14 +295,6 @@ final class PlayerViewModel: ObservableObject {
     @Published var tracksVersion = 0
     /// Re-entrancy guard for end-of-playback handling (see handlePlaybackEnded).
     var isHandlingEnd = false
-    struct PendingPlaybackEnd {
-        let itemID: String
-        let attempt: Int
-    }
-    struct PlaybackGeneration {
-        let itemID: String
-        let attempt: Int
-    }
     var pendingPlaybackEnd: PendingPlaybackEnd?
     var isChangingQuality = false
     var playbackAttemptItemID: String?
