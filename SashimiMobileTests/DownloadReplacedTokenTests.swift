@@ -93,6 +93,8 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// The refused task, so a new one for the same download can be told apart.
     private var refusedTask = 0
     private var handedOverAgain = false
+    /// What the app's own session was given for "ep", by task.
+    private var handedOver: [Int: URLRequest] = [:]
     private var signedInForReal = false
     private var errors: Set<String> = []
     private var manager: DownloadManager { .shared }
@@ -254,9 +256,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try signIn(token: "new")
         let earlier = try earlierRequest(token: "old")
         try refuse(sentToken: "old", request: earlier)
-        try await wait("it is handed over again") { self.refusalIsHandled && !self.tasks.isEmpty }
+        try await wait("it is handed over again") { !self.handedOver.isEmpty }
 
-        let requests = try await requestsUnderWay()
+        let requests = Array(handedOver.values)
         XCTAssertEqual(requests.map(\.url), [earlier.url])
         XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="new""#])
     }
@@ -273,12 +275,12 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// Waiting without a task when the app was updated.
     func testAWaitingDownloadOfAnEarlierVersionGetsTheSameLink() async throws {
         serverID = try await reallySignIn(user: "u1", token: "mine").id
-        try insertUnowned()
+        watch(try insertUnowned())
         try launch(updated: true)
         manager.reconnectTasks()
-        try await wait("it is handed over") { !self.tasks.isEmpty }
+        try await wait("it is handed over") { !self.handedOver.isEmpty }
 
-        let requests = try await requestsUnderWay()
+        let requests = Array(handedOver.values)
         XCTAssertEqual(requests.map(\.url), [try earlierRequest(token: "mine").url])
         XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="mine""#])
     }
@@ -626,11 +628,15 @@ final class DownloadReplacedTokenTests: XCTestCase {
         return request
     }
 
-    /// What the app's own background session was given for "ep".
-    private func requestsUnderWay() async throws -> [URLRequest] {
-        let session = try XCTUnwrap(Mirror(reflecting: manager).descendant("backgroundSession") as? URLSession)
-        let ids = tasks
-        return await session.allTasks.filter { ids.contains(String($0.taskIdentifier)) }.compactMap(\.originalRequest)
+    /// Asked at each change of state and not later: a task that finds no
+    /// server is soon gone, and its request with it.
+    private func noteHandOvers() {
+        guard let scheduled = Mirror(reflecting: manager).descendant("scheduledTasks") else { return }
+        for (_, entry) in Mirror(reflecting: scheduled).children {
+            guard let task = Mirror(reflecting: entry).descendant("value", "task") as? URLSessionTask,
+                  task.taskIdentifier != refusedTask, tasks.contains(String(task.taskIdentifier)) else { continue }
+            handedOver[task.taskIdentifier] = task.originalRequest
+        }
     }
 
     /// Every change of the download's state: the new task finds no server
@@ -640,6 +646,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
             guard let self else { return }
             if let message = item.errorMessage { errors.insert(message) }
             if tasks.contains(where: { $0 != String(self.refusedTask) }) { handedOverAgain = true }
+            noteHandOvers()
         }
     }
 
