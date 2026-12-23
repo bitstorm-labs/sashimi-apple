@@ -163,7 +163,7 @@ struct ServerStreamSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: CornerRadius.large))
 
             VStack(alignment: .leading, spacing: 24) {
-                Text(title ?? String(localized: "This stream"))
+                Text(NamedSentence.stream(title: title))
                     .font(Typography.headline)
                     .foregroundStyle(SashimiTheme.textPrimary)
                     .lineLimit(2)

@@ -164,7 +164,7 @@ private struct MobileSessionRow: View {
                 }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(title.title)
+                Text(NamedSentence.stream(title: title.title))
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
                 HStack(spacing: 6) {

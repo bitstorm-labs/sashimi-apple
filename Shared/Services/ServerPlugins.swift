@@ -181,7 +181,7 @@ struct ServerPluginsReport: Equatable, Sendable {
     /// "popcorn · Jellyfin 12.4.0"
     var serverLine: String {
         let version = serverVersion.flatMap { $0.isEmpty ? nil : "Jellyfin \($0)" }
-        return [serverName, version].compactMap { $0 }.joined(separator: " · ")
+        return [NamedSentence.named(serverName), version].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

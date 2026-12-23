@@ -60,7 +60,7 @@ struct MobileSeerrRequestListView: View {
             }
             Button("Keep It", role: .cancel) {}
         } message: { pending in
-            Text("\(pending.row.displayTitle), requested by \(pending.row.requesterName).")
+            Text(NamedSentence.requested(title: pending.row.displayTitle, by: pending.row.requesterName))
         }
     }
 
@@ -192,7 +192,7 @@ struct MobileSeerrRequestListRow: View {
                 }
             }
             .frame(width: 18, height: 18)
-            Text(row.requesterName)
+            Text(row.requesterName ?? String(localized: "Unknown"))
                 .font(MobileTypography.caption)
                 .foregroundStyle(MobileColors.textSecondary)
         }

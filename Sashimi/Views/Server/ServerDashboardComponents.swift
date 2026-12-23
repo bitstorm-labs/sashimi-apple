@@ -101,7 +101,7 @@ struct ServerSessionCard: View {
                 HStack(alignment: .top, spacing: 20) {
                     poster
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(title.title)
+                        Text(NamedSentence.stream(title: title.title))
                             .font(Typography.title)
                             .foregroundStyle(SashimiTheme.textPrimary)
                             .lineLimit(2)
@@ -145,7 +145,7 @@ struct ServerSessionCard: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
-        .accessibilityLabel("\(title.title), \(ServerDashboardLogic.viewerLine(session))")
+        .accessibilityLabel("\(NamedSentence.stream(title: title.title)), \(ServerDashboardLogic.viewerLine(session))")
     }
 
     private var poster: some View {

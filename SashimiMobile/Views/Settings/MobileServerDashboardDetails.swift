@@ -127,7 +127,7 @@ struct MobileStreamDetailsView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(session.nowPlayingItem?.displayTitle ?? "")
+                    Text(NamedSentence.stream(title: session.nowPlayingItem?.displayTitle))
                         .font(.headline)
                     MobileStreamPills(session: session)
                     Text(ServerDashboardLogic.footerReason(session))

@@ -38,8 +38,8 @@ enum SeerrRequestAction: String, Identifiable, Sendable {
 }
 
 extension SeerrRequestRow {
-    /// Who asked: their Seerr display name.
-    var requesterName: String { request.requestedBy?.name ?? String(localized: "Unknown") }
+    /// Who asked: their Seerr display name. Nil if Seerr doesn't say.
+    var requesterName: String? { request.requestedBy?.name }
 
     /// "Movie", "Series · S1–3".
     var kindLabel: String {

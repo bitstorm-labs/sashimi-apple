@@ -78,7 +78,7 @@ struct ServersSettingsView: View {
                 .environmentObject(sessionManager)
         }
         .alert(
-            "Remove \(serverPendingRemoval?.displayName ?? "server")?",
+            NamedSentence.remove(server: serverPendingRemoval?.displayName),
             isPresented: Binding(
                 get: { serverPendingRemoval != nil },
                 set: { if !$0 { serverPendingRemoval = nil } }
