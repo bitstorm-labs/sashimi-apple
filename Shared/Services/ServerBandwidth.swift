@@ -32,6 +32,9 @@ struct ServerBandwidth: Sendable {
     /// still starting up) must not leave Auto guessing all session.
     static let probeBackoff: [Duration] = [.seconds(3), .seconds(15), .seconds(60)]
 
+    /// How long after a failed round another may start. The next play asks.
+    static let failedRoundRetryInterval: TimeInterval = 300
+
     /// The most data one round of probing (first attempt plus retries) may
     /// download. Retries only happen after a failed attempt; this keeps a link
     /// that keeps dropping mid-sample from pulling sample after sample.
@@ -120,7 +123,7 @@ struct ServerBandwidth: Sendable {
     /// still gets a measurement, but a round that already ran and failed is
     /// not repeated on every play. A round that a metered network stopped
     /// measured nothing, so it doesn't count once the network is not.
-    var hasNeverProbed: Bool {
+    var isRoundDue: Bool {
         guard serverURL != nil, measuredBitrate == nil else { return false }
         return store.probe(for: serverURL) == nil || (!isMetered && store.skippedOnMeteredNetwork(for: serverURL))
     }

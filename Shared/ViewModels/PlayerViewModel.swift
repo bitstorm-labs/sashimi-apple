@@ -318,6 +318,12 @@ final class PlayerViewModel: ObservableObject {
     var bandwidthUpgradeTask: Task<Void, Never>?
     /// The one upward rebuild this player session allows has run.
     var bandwidthUpgradeDone = false
+    /// Follows the network under the current stream (`+NetworkChange`).
+    var networkFollowTask: Task<Void, Never>?
+    /// How often the network is looked at, and how long a change must last
+    /// before a stream follows it. Injectable for tests.
+    var networkPollInterval: Duration = .seconds(2)
+    var networkSettleTime: Duration = .seconds(10)
     /// When the last stall/error recovery began. An upward rebuild waits out
     /// a quiet period after it.
     var lastRecoveryAt: Date?

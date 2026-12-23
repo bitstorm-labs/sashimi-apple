@@ -314,7 +314,7 @@ extension PlayerViewModel {
         bandwidthUpgradeTask = Task { [weak self] in
             // A player on a server the session never probed (another saved
             // server) still gets one measurement.
-            await client.startBandwidthMeasurementIfNeverRun()
+            await client.startBandwidthMeasurementIfDue()
             await client.waitForAnyBandwidthMeasurement(upTo: Self.bandwidthUpgradeWaitLimit)
             while !Task.isCancelled {
                 guard let self, self.isCurrentPlaybackGeneration(generation) else { return }

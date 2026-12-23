@@ -335,8 +335,8 @@ actor FakeMediaServerClient: MediaServerClient {
         calls.append("startBandwidthMeasurement")
     }
 
-    func startBandwidthMeasurementIfNeverRun() async {
-        calls.append("startBandwidthMeasurementIfNeverRun")
+    func startBandwidthMeasurementIfDue() async {
+        calls.append("startBandwidthMeasurementIfDue")
     }
 
     func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async {

@@ -1038,9 +1038,9 @@ actor JellyfinClient {
     }
 
     /// Starts a probe only when this server has never been probed in this
-    /// process (`ServerBandwidth.hasNeverProbed`).
-    func startBandwidthMeasurementIfNeverRun() {
-        guard bandwidth.hasNeverProbed else { return }
+    /// process (`ServerBandwidth.isRoundDue`).
+    func startBandwidthMeasurementIfDue() {
+        guard bandwidth.isRoundDue else { return }
         startBandwidthMeasurement()
     }
 
