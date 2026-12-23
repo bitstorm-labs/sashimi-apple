@@ -692,7 +692,8 @@ actor JellyfinClient {
     private var accessToken: String?
     private var userId: String?
 
-    private let deviceId: String
+    /// What the server at `serverURL` knows this device by; set with it.
+    private var deviceId: String
     #if os(tvOS)
     private static let deviceName = "Sashimi tvOS"
     #else
@@ -751,7 +752,9 @@ actor JellyfinClient {
 
     static let shared = JellyfinClient()
 
-    nonisolated private static func deviceIdentifier() -> String {
+    /// This install's id: what a server saved without one of its own knows
+    /// this device by (`ServerConfig.sentDeviceId`). Kept from the first launch.
+    nonisolated static func installDeviceId() -> String {
         if let stored = UserDefaults.standard.string(forKey: "deviceId") {
             return stored
         }
@@ -850,10 +853,11 @@ actor JellyfinClient {
         scopedServerURL: URL?,
         accessToken: String?,
         userId: String?,
+        deviceId: String,
         pinned: Bool = false,
         bandwidthStore: BandwidthMeasurementStore = .shared
     ) {
-        self.deviceId = Self.deviceIdentifier()
+        self.deviceId = deviceId
         self.serverURL = scopedServerURL
         self.accessToken = accessToken
         self.userId = userId
@@ -867,7 +871,7 @@ actor JellyfinClient {
     }
 
     init() {
-        self.init(scopedServerURL: nil, accessToken: nil, userId: nil)
+        self.init(scopedServerURL: nil, accessToken: nil, userId: nil, deviceId: Self.installDeviceId())
     }
 
     /// Creates an immutable-in-practice client for one saved server. Unlike
@@ -877,20 +881,22 @@ actor JellyfinClient {
         serverURL: URL,
         accessToken: String,
         userId: String,
+        deviceId: String,
         bandwidthStore: BandwidthMeasurementStore = .shared
     ) {
         self.init(
             scopedServerURL: serverURL,
             accessToken: accessToken,
             userId: userId,
+            deviceId: deviceId,
             bandwidthStore: bandwidthStore
         )
     }
 
     /// The client `ScopedJellyfinClients` shares for one saved server: like
     /// the scoped init, and it refuses to be repointed.
-    static func pinned(serverURL: URL, accessToken: String, userId: String) -> JellyfinClient {
-        JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, pinned: true)
+    static func pinned(serverURL: URL, accessToken: String, userId: String, deviceId: String) -> JellyfinClient {
+        JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, deviceId: deviceId, pinned: true)
     }
 
     func clearCredentials() {
@@ -901,12 +907,13 @@ actor JellyfinClient {
         self.userId = nil
     }
 
-    func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil) {
+    func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil, deviceId: String) {
         guard !refusesRepoint() else { return }
         scopedImageBase?.withLock { $0 = serverURL }
         self.serverURL = serverURL
         self.accessToken = accessToken
         self.userId = userId
+        self.deviceId = deviceId
         // Bandwidth state is keyed by server URL in `bandwidthStore`, so there
         // is nothing to reset here: a new server has its own entry, and
         // repointing at the same server (a server-scoped route ending)
@@ -1094,11 +1101,11 @@ actor JellyfinClient {
     /// Static so a request built without a client (`subtitleRequest`) sends
     /// exactly the same header. Jellyfin 12 accepts only this form on
     /// authorized routes; the legacy `X-Emby-Token` header gets 401.
-    nonisolated static func authorizationHeader(token: String?, deviceId: String? = nil) -> String {
+    nonisolated static func authorizationHeader(token: String?, deviceId: String) -> String {
         var parts = [
             "MediaBrowser Client=\"\(clientName)\"",
             "Device=\"\(deviceName)\"",
-            "DeviceId=\"\(deviceId ?? deviceIdentifier())\"",
+            "DeviceId=\"\(deviceId)\"",
             "Version=\"\(clientVersion)\""
         ]
         if let token {
@@ -3461,7 +3468,7 @@ enum MultiServerSearchService {
                 group.addTask {
                     // The server's one scoped client, shared (#999).
                     let client = ScopedJellyfinClients.client(
-                        serverID: server.id, url: server.url, token: token, userId: server.userId)
+                        serverID: server.id, url: server.url, token: token, userId: server.userId, deviceId: server.sentDeviceId)
 
                     do {
                         let items = try await client.search(query: query, limit: limit)
@@ -3577,7 +3584,8 @@ enum MultiServerPeopleService {
         }
         let clientFactory = suppliedClientFactory ?? { server, token in
             // The server's one scoped client, shared (#999).
-            ScopedJellyfinClients.client(serverID: server.id, url: server.url, token: token, userId: server.userId)
+            ScopedJellyfinClients.client(
+                serverID: server.id, url: server.url, token: token, userId: server.userId, deviceId: server.sentDeviceId)
         }
         var attemptedServerCount = 0
 
@@ -3753,17 +3761,20 @@ extension JellyfinClient {
     /// without a server or token.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) -> URLRequest? {
         guard let serverURL, let accessToken else { return nil }
-        return Self.subtitleRequest(serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex)
+        return Self.subtitleRequest(
+            serverURL: serverURL, accessToken: accessToken, deviceId: deviceId, itemId: itemId, subtitleIndex: subtitleIndex)
     }
 
     /// The one builder of that request, for a known server and token.
     /// `SubtitleManager` uses it for the credential it resolves itself, so a
     /// subtitle load never has to construct a client (and its URLSessions).
-    nonisolated static func subtitleRequest(serverURL: URL, accessToken: String, itemId: String, subtitleIndex: Int) -> URLRequest {
+    nonisolated static func subtitleRequest(
+        serverURL: URL, accessToken: String, deviceId: String, itemId: String, subtitleIndex: Int
+    ) -> URLRequest {
         let url = serverURL
             .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
         var request = URLRequest(url: url)
-        request.setValue(authorizationHeader(token: accessToken), forHTTPHeaderField: "Authorization")
+        request.setValue(authorizationHeader(token: accessToken, deviceId: deviceId), forHTTPHeaderField: "Authorization")
         return request
     }
 }

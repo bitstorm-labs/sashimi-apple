@@ -1,18 +1,6 @@
 import Foundation
 
 enum DownloadURLBuilder {
-    /// Same persisted device id JellyfinClient uses (it writes this key on
-    /// first launch). Persist the fallback too so we never send a different
-    /// throwaway id per call, which would register phantom devices server-side.
-    private static var deviceId: String {
-        if let stored = UserDefaults.standard.string(forKey: "deviceId") {
-            return stored
-        }
-        let newId = UUID().uuidString
-        UserDefaults.standard.set(newId, forKey: "deviceId")
-        return newId
-    }
-
     // MARK: - Authorization
 
     /// Wraps a download URL in a URLRequest that carries the access token in
@@ -49,7 +37,7 @@ enum DownloadURLBuilder {
     /// finished file is relabelled by `MP4HEVCSampleEntry` (#817). Embedded subtitle
     /// tracks are dropped by the remux; subtitles are downloaded separately as
     /// VTT (subtitleURL), so nothing user-visible is lost.
-    static func originalDownloadURL(itemId: String, serverURL: URL? = nil) -> URL? {
+    static func originalDownloadURL(itemId: String, serverURL: URL? = nil, deviceId: String) -> URL? {
         guard let baseURL = resolvedServerURL(serverURL) else { return nil }
 
         var components = URLComponents(string: baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
@@ -78,7 +66,8 @@ enum DownloadURLBuilder {
     static func transcodedDownloadURL(
         itemId: String,
         quality: DownloadQuality,
-        serverURL: URL? = nil
+        serverURL: URL? = nil,
+        deviceId: String
     ) -> URL? {
         guard let baseURL = resolvedServerURL(serverURL),
               let videoBitrate = quality.videoBitrate,
@@ -110,11 +99,11 @@ enum DownloadURLBuilder {
     }
 
     /// Build download URL based on quality selection
-    static func downloadURL(itemId: String, quality: DownloadQuality, serverURL: URL? = nil) -> URL? {
+    static func downloadURL(itemId: String, quality: DownloadQuality, serverURL: URL? = nil, deviceId: String) -> URL? {
         guard quality != .original else {
-            return originalDownloadURL(itemId: itemId, serverURL: serverURL)
+            return originalDownloadURL(itemId: itemId, serverURL: serverURL, deviceId: deviceId)
         }
-        return transcodedDownloadURL(itemId: itemId, quality: quality, serverURL: serverURL)
+        return transcodedDownloadURL(itemId: itemId, quality: quality, serverURL: serverURL, deviceId: deviceId)
     }
 
     // MARK: - Subtitle URLs

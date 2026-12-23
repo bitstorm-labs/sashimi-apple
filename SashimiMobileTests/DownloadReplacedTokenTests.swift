@@ -285,6 +285,21 @@ final class DownloadReplacedTokenTests: XCTestCase {
         XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="mine""#])
     }
 
+    func testADownloadUsesItsServersOwnDeviceID() async throws {
+        let url = try XCTUnwrap(URL(string: "http://refused.stub"))
+        let server = ServerConfig(id: serverID, name: "Stub", url: url, username: "me", userId: "u1")
+        let key = ServerDeviceID.keyPrefix + serverID
+        XCTAssertTrue(KeychainHelper.save("own-id", forKey: key))
+        addTeardownBlock { KeychainHelper.delete(forKey: key) }
+        manager.signInForTesting = { _ in (server, "tok") }
+        manager.enqueueDownload(item: try episode("ep"), quality: .high, serverID: serverID)
+
+        noteHandOvers()
+        let installID = try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId"))
+        let link = try XCTUnwrap(try earlierRequest(token: "tok").url?.absoluteString)
+        XCTAssertEqual(handedOver.values.map { $0.url?.absoluteString }, [link.replacingOccurrences(of: installID, with: "own-id")])
+    }
+
     // MARK: - Whose download it is
 
     /// Edit Server can sign the same entry in as someone else.

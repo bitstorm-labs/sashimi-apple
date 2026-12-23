@@ -137,7 +137,7 @@ final class SashimiMediaSpotlightIndexer {
     /// mirrors the Spotlight snapshot: recent titles plus Continue Watching.
     func fetchSuggestedEntities() async -> [SashimiMediaEntity] {
         guard SessionManager.shared.isAuthenticated else { return [] }
-        let connections = Self.savedConnections()
+        let connections = Self.savedConnections(of: .shared)
         guard !connections.isEmpty else { return [] }
 
         var seenIDs = Set<String>()
@@ -175,9 +175,9 @@ final class SashimiMediaSpotlightIndexer {
         servers.filter { $0.kind == .jellyfin }
     }
 
-    private static func savedConnections() -> [ServerConnection] {
-        indexed(SessionManager.shared.servers).compactMap { server in
-            guard let accessToken = SessionManager.shared.token(for: server) else {
+    static func savedConnections(of session: SessionManager) -> [ServerConnection] {
+        indexed(session.servers).compactMap { server in
+            guard let accessToken = session.token(for: server) else {
                 return nil
             }
             return ServerConnection(
@@ -185,7 +185,8 @@ final class SashimiMediaSpotlightIndexer {
                 name: server.displayName,
                 url: server.url,
                 accessToken: accessToken,
-                userID: server.userId
+                userID: server.userId,
+                deviceID: server.sentDeviceId
             )
         }
     }
@@ -213,7 +214,8 @@ final class SashimiMediaSpotlightIndexer {
 
     nonisolated fileprivate static func fetchServer(_ connection: ServerConnection) async -> SashimiSpotlightServerFetch {
         let client = ScopedJellyfinClients.client(
-            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID,
+            deviceId: connection.deviceID)
 
         async let latestItems = client.getLatestMedia(
             limit: latestLimit,
@@ -269,6 +271,7 @@ final class SashimiMediaSpotlightIndexer {
         let url: URL
         let accessToken: String
         let userID: String
+        let deviceID: String
     }
 }
 
@@ -285,7 +288,7 @@ extension SashimiMediaSpotlightIndexer.Dependencies {
             // not move the app onto the default server (#958).
             await SessionManager.shared.restoreSession()
             guard SessionManager.shared.isAuthenticated else { return nil }
-            return SashimiMediaSpotlightIndexer.savedConnections()
+            return SashimiMediaSpotlightIndexer.savedConnections(of: .shared)
         },
         fetchServer: { await SashimiMediaSpotlightIndexer.fetchServer($0) },
         apply: { await SashimiMediaSpotlightIndexer.apply($0) },
