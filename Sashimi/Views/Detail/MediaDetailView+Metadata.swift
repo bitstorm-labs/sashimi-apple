@@ -48,6 +48,8 @@ extension MediaDetailView {
                     .resizable()
                     .scaledToFit()
                     .frame(height: 24)
+                    // TrueHD's logo is a template: its own colour is black.
+                    .foregroundStyle(.white)
                 Text(formatChannels(channels))
                     .font(.system(size: 18, weight: .bold))
                     .foregroundStyle(.white)

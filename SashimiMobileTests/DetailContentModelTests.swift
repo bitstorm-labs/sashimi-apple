@@ -124,6 +124,46 @@ final class DetailContentModelTests: XCTestCase {
         try await assertATapDuringLoadIsKept(try model(#"{"Id":"a2","Name":"a2","Type":"Episode","SeriesId":"show","SeasonId":"s1"}"#))
     }
 
+    /// Tap Season 2, leave before its episodes arrive, come back: the page
+    /// loads again on its own season, and the spinner must not wait for the
+    /// answer that is no longer wanted.
+    func testAReloadEndsTheSpinnerOfASeasonItLeaves() async throws {
+        try await scriptSeries(nextUp: [])
+        let model = try model(#"{"Id":"a2","Name":"a2","Type":"Episode","SeriesId":"show","SeasonId":"s1"}"#)
+        await model.load()
+        await fake.configure { $0.holds = ["getEpisodes(s2)"] }
+        let tap = model.select(try season("s2", 2))
+        for _ in 0..<500 {
+            if await fake.isHolding("getEpisodes(s2)") { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(model.isLoadingEpisodes)
+
+        await model.load()
+        XCTAssertFalse(model.isLoadingEpisodes)
+        await fake.release("getEpisodes(s2)")
+        await tap.value
+
+        XCTAssertEqual(model.selectedSeason?.id, "s1")
+        XCTAssertEqual(model.episodes.map(\.id), ["a1", "a2"])
+        XCTAssertFalse(model.isLoadingEpisodes)
+    }
+
+    /// A reload that fails or is cancelled keeps the show and seasons it had.
+    func testAFailedReloadKeepsTheShow() async throws {
+        try await scriptSeries(nextUp: [])
+        let model = try model(#"{"Id":"a2","Name":"a2","Type":"Episode","SeriesId":"show","SeasonId":"s1"}"#)
+        await model.load()
+        await fake.configure { $0.error = FakeMediaServerClient.Failure() }
+
+        await model.load()
+
+        XCTAssertEqual(model.series?.id, "show")
+        XCTAssertEqual(model.seasons.count, 3)
+        XCTAssertEqual(model.selectedSeason?.id, "s1")
+        XCTAssertEqual(model.episodes.map(\.id), ["a1", "a2"])
+    }
+
     /// The show's season list came back without the episode's season.
     func testAnEpisodeWhoseSeasonIsNotListedStillShowsItsSeason() async throws {
         let episodes = [try episode("q", season: "s9")]
