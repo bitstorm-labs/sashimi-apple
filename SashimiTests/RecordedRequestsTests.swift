@@ -357,15 +357,17 @@ private final class SocketServer: @unchecked Sendable {
 
     init() throws {
         let options = NWProtocolWebSocket.Options()
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
-        listener = try NWListener(using: parameters)
+        // Before the options go into the parameters, which copy them: a handler
+        // set later is never called.
         options.setClientRequestHandler(queue) { [state] _, headers in
             let header = headers.first { $0.name.lowercased() == "authorization" }?.value ?? "none"
             state.withLock { $0.headers.append(header) }
             return NWProtocolWebSocket.Response(status: .accept, subprotocol: nil)
         }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
+        listener = try NWListener(using: parameters)
         listener.newConnectionHandler = { [state, queue] connection in
             state.withLock { $0.connections.append(connection) }
             connection.start(queue: queue)
