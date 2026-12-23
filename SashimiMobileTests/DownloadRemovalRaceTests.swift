@@ -319,6 +319,8 @@ final class DownloadRemovalRaceTests: XCTestCase {
         set(0, late.itemId, for: other)
 
         let marker = try insert(.completed, id: "marker")
+        marker.dateCompleted = Date() // Once finished, so it is not cleaned up.
+        try save()
         manager.reconnectTasks()
         try await wait("the first launch is over") { marker.status == .failed }
         XCTAssertEqual(try items().count, 3)

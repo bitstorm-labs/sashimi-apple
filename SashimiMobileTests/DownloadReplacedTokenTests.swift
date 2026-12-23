@@ -415,6 +415,11 @@ final class DownloadReplacedTokenTests: XCTestCase {
     func testAnOriginalOfARemovedServerFails() async throws {
         manager.enqueueDownload(item: try episode("ep"), quality: .original, serverID: "removed-server")
         let item = try XCTUnwrap(manager.downloadStatus(for: "ep", serverID: "removed-server"))
+        // Without a saved list the server is not known to be gone.
+        let saved = UserDefaults.standard.object(forKey: "servers")
+        addTeardownBlock { UserDefaults.standard.set(saved, forKey: "servers") }
+        UserDefaults.standard.set(Data("[]".utf8), forKey: "servers")
+        await sessionChanges()
         try await wait("it fails") { item.status == .failed }
     }
 
