@@ -69,7 +69,9 @@ final class PlexServerPickerModel: ObservableObject {
         epoch += 1
         let current = epoch
         selected = []
-        if account.token() != nil {
+        // Not for an entry of another account: skipping the sign-in would
+        // leave no way back into that one.
+        if account.token() != nil, reauthServer.map({ SessionManager.isAccount(account.account, of: $0) }) ?? true {
             await loadServers(epoch: current, codeOnRevoked: true)
             return
         }
@@ -82,10 +84,13 @@ final class PlexServerPickerModel: ObservableObject {
         guard case .choosing(let choices) = state, let owner = account.account else { return }
         let chosen = choices.filter { selected.contains($0.id) }
         guard !chosen.isEmpty else { return }
-        let current = epoch
+        await add(chosen, epoch: epoch) { [session] in try await session.addPlexServers(chosen, account: owner) }
+    }
+
+    private func add(_ chosen: [PlexServerChoice], epoch current: Int,
+                     with adding: @escaping @MainActor () async throws -> Int) async {
         state = .adding
-        let session = session
-        let task = Task { try await session.addPlexServers(chosen, account: owner) }
+        let task = Task { try await adding() }
         addTask = task
         defer { if current == epoch { addTask = nil } }
         do {
@@ -247,7 +252,23 @@ final class PlexServerPickerModel: ObservableObject {
         return saved.first(where: { $0.id == session.defaultServer?.id }) ?? saved.first
     }
 
+    /// Signed in again for `server`, but with another account.
+    private func signIn(as other: PlexAccount, insteadOf server: ServerConfig, from choices: [PlexServerChoice],
+                        epoch current: Int) async {
+        guard let choice = choices.first(where: { $0.id == server.plex?.machineIdentifier }) else {
+            state = .failed(PlexPickerText.accountHasNoAccess(server.displayName))
+            return
+        }
+        await add([choice], epoch: current) { [session] in
+            try await session.signInToPlexServer(choice, as: other, insteadOf: server) ? 1 : 0
+        }
+    }
+
     private func reauthorize(_ server: ServerConfig, from choices: [PlexServerChoice], epoch current: Int) async {
+        if let other = account.account, !SessionManager.isAccount(other, of: server) {
+            await signIn(as: other, insteadOf: server, from: choices, epoch: current)
+            return
+        }
         guard choices.contains(where: { $0.id == server.plex?.machineIdentifier }) else {
             // Signing in again can't bring it back: ask Remove / Not now.
             session.reportPlexServerNoLongerShared(server)
@@ -283,5 +304,11 @@ enum PlexPickerText {
             return String(localized: "Couldn't reach \(only.name). Check that it's on and try again.")
         }
         return String(localized: "Couldn't reach those Plex servers. Check that they're on and try again.")
+    }
+
+    static func accountHasNoAccess(_ name: String) -> String { String(localized: "This Plex account doesn't have access to “\(name)”.") }
+
+    static func addedSeparately(_ name: String) -> String {
+        String(localized: "“\(name)” was added as a separate server because this is a different Plex account.")
     }
 }

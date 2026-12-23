@@ -1,7 +1,8 @@
 import SwiftUI
 
 extension View {
-    /// "<name> is no longer shared with you." with Remove / Not now.
+    /// "<name> is no longer shared with you." with Remove / Not now, and
+    /// "“<name>” was added as a separate server…" with OK.
     func plexServerUnavailableAlert() -> some View {
         modifier(PlexServerUnavailableAlert(reauthSheetIsUp: false))
     }
@@ -72,6 +73,15 @@ struct PlexServerUnavailableAlert: ViewModifier {
                     sessionManager.dismissPlexServerUnavailable()
                 }
                 Button("Not now", role: .cancel) { sessionManager.dismissPlexServerUnavailable() }
+            }
+            .alert(
+                PlexPickerText.addedSeparately(sessionManager.plexServerAddedSeparately ?? ""),
+                isPresented: Binding(
+                    get: { sessionManager.plexServerAddedSeparately != nil && !reauthSheetIsUp },
+                    set: { if !$0 { sessionManager.plexServerAddedSeparately = nil } }
+                )
+            ) {
+                Button("OK", role: .cancel) { sessionManager.plexServerAddedSeparately = nil }
             }
     }
 }

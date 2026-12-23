@@ -47652,6 +47652,40 @@
         }
       }
     },
+    "This Plex account doesn't have access to “%@”." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Plex-Konto hat keinen Zugriff auf „%@“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cuenta de Plex no tiene acceso a “%@”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte Plex n’a pas accès à « %@ »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexアカウントには「%@」へのアクセス権がありません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conta Plex não tem acesso a “%@”."
+          }
+        }
+      }
+    },
     "This Plex server can't be edited. Remove it and add it again from Plex." : {
       "localizations" : {
         "de" : {
@@ -53841,6 +53875,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O pulo automático usa os segmentos fornecidos pelo seu servidor: nativos a partir do Jellyfin 10.10 ou via plugin intro-skipper em versões anteriores."
+          }
+        }
+      }
+    },
+    "“%@” was added as a separate server because this is a different Plex account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde als eigener Server hinzugefügt, weil dies ein anderes Plex-Konto ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” se añadió como servidor aparte porque esta es otra cuenta de Plex."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a été ajouté comme serveur distinct, car il s’agit d’un autre compte Plex."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のPlexアカウントのため、「%@」は別のサーバーとして追加されました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” foi adicionado como um servidor separado porque esta é outra conta Plex."
           }
         }
       }

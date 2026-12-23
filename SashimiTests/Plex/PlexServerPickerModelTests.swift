@@ -472,6 +472,109 @@ extension PlexServerPickerModelTests {
     }
 }
 
+// MARK: - Signing in again with another account (#1151)
+
+extension PlexServerPickerModelTests {
+    private var guest: PlexAccount { PlexAccount(uuid: "guest-uuid", username: "guest", thumb: nil) }
+
+    /// The saved server, signed out, and a sign-in that turns out to be the guest's.
+    private func signInAgainAsGuest(
+        listing listed: [PlexServerChoice], alsoSaved: [ServerConfig] = []
+    ) async -> (session: SessionManager, model: PlexServerPickerModel) {
+        stubPin(token: "pin-token")
+        let server = savedPlexServer()
+        let session = manager(servers: [server] + alsoSaved)
+        session.reauthServer = server
+        let account = FakePlexAccount()
+        account.adoptedAccount = guest
+        account.serversResult = .success(listed)
+        let model = model(account: account, session: session, reauth: server)
+        await model.start()
+        return (session, model)
+    }
+
+    func testAnotherAccountIsAddedAsItsOwnServer() async throws {
+        let store = PlaybackReportStore.shared
+        defer { store.removeReports(forServer: "plex-saved") }
+        store.enqueue(PendingPlaybackReport(
+            serverID: "plex-saved", userID: "account-uuid", itemID: "1", playSessionID: nil, kind: .stopped, positionTicks: 1))
+
+        let (session, model) = await signInAgainAsGuest(listing: [choice("m1", name: "Home"), choice("m2", name: "Office")])
+
+        XCTAssertEqual(model.state, .done)
+        XCTAssertEqual(session.servers.map(\.userId), ["account-uuid", "guest-uuid"], "only that server")
+        let added = try XCTUnwrap(session.servers.last)
+        XCTAssertEqual(session.activeServerId, added.id)
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(added.id)"), "REDACTED-m1")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"), "the old entry stays signed out")
+        XCTAssertEqual(store.reports.filter { $0.serverID == "plex-saved" }.count, 1, "and keeps its reports")
+        XCTAssertNil(session.reauthServer)
+        XCTAssertEqual(session.plexServerAddedSeparately, "Home")
+        XCTAssertEqual(
+            PlexPickerText.addedSeparately("Home"),
+            "“Home” was added as a separate server because this is a different Plex account.")
+    }
+
+    func testAnotherAccountsSavedServerIsSignedInAgainInstead() async {
+        let connection = PlexConnectionInfo(uri: url("https://192-0-2-2.abc.plex.example:32400"), isLocal: true, isRelay: false)
+        let theirs = ServerConfig(
+            id: "plex-guest", name: "Home", url: connection.uri, username: "guest", userId: "guest-uuid", kind: .plex,
+            plex: PlexServerInfo(machineIdentifier: "m1", accountUUID: "guest-uuid", isOwned: false, sourceTitle: "owner",
+                                 connections: [connection], lastGoodURI: connection.uri))
+
+        let (session, model) = await signInAgainAsGuest(listing: [choice("m1", name: "Home")], alsoSaved: [theirs])
+
+        XCTAssertEqual(model.state, .done)
+        XCTAssertEqual(session.servers.map(\.id), ["plex-saved", "plex-guest"])
+        XCTAssertEqual(session.activeServerId, "plex-guest")
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.plex-guest"), "REDACTED-m1")
+        XCTAssertNil(KeychainHelper.get(forKey: "accessToken.plex-saved"))
+        XCTAssertNil(session.reauthServer)
+        XCTAssertNil(session.plexServerAddedSeparately, "nothing was added")
+    }
+
+    /// Not "no longer shared with you", which offers to remove the entry: that
+    /// is about the other account.
+    func testAnotherAccountWithoutThatServer() async {
+        let (session, model) = await signInAgainAsGuest(listing: [choice("m2", name: "Office")])
+
+        XCTAssertEqual(model.state, .failed("This Plex account doesn't have access to “Home”."))
+        XCTAssertNil(session.plexServerUnavailable)
+        XCTAssertEqual(session.servers.map(\.id), ["plex-saved"])
+        XCTAssertEqual(session.reauthServer?.id, "plex-saved", "still asking")
+    }
+
+    /// The app is signed in to Plex as the guest: the owner's entry asks for a
+    /// sign-in, or there would be no way back into it.
+    func testAnEntryOfAnotherAccountAsksForASignIn() async {
+        stubPin(token: "pin-token")
+        let server = savedPlexServer()
+        let session = manager(servers: [server])
+        session.reauthServer = server
+        let account = FakePlexAccount()
+        account.adoptedAccount = guest
+        _ = await account.adopt(token: "REDACTED")
+        account.adoptedAccount = PlexAccount(uuid: "account-uuid", username: "owner", thumb: nil)
+        account.serversResult = .success([choice("m1", name: "Home")])
+
+        await model(account: account, session: session, reauth: server).start()
+
+        XCTAssertEqual(account.adoptedTokens, ["REDACTED", "pin-token"])
+        XCTAssertEqual(session.servers.map(\.id), ["plex-saved"])
+        XCTAssertEqual(session.activeServerId, "plex-saved")
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.plex-saved"), "REDACTED-m1")
+        XCTAssertNil(session.plexServerAddedSeparately)
+    }
+
+    /// Without an account to compare with, it counts as the same one.
+    func testAnUnknownAccountCountsAsTheSame() {
+        let nameless = PlexAccount(uuid: "", username: "owner", thumb: nil)
+        XCTAssertTrue(SessionManager.isAccount(nil, of: savedPlexServer()))
+        XCTAssertTrue(SessionManager.isAccount(nameless, of: savedPlexServer()))
+        XCTAssertFalse(SessionManager.isAccount(guest, of: savedPlexServer()))
+    }
+}
+
 // MARK: - Helpers
 
 extension PlexServerPickerModelTests {
