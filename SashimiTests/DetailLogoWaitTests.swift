@@ -145,6 +145,23 @@ final class DetailLogoWaitTests: XCTestCase {
         try await waitUntil("the logo is asked for again") { self.loader.asked.count == 2 }
     }
 
+    /// Refresh Metadata may have brought the logo: the open page asks as well.
+    func testAMetadataRefreshAsksForTheLogoOnTheOpenPage() async throws {
+        try show()
+        try await waitUntil("the logo is asked for") { self.loader.isAsked }
+        loader.fail(status: 404)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+        try await Task.sleep(for: .milliseconds(300))
+
+        DetailLogo.forgetMissing()
+        try await waitUntil("the logo is asked for again") { self.loader.asked.count == 2 }
+        XCTAssertTrue(stage.showsTitle)
+
+        loader.finish(with: try XCTUnwrap(LogoStage.logoData))
+        try await waitUntil("the logo shows") { self.stage.showsLogo }
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
     // MARK: - Helpers
 
     private final class Logo: ObservableObject {
@@ -225,6 +242,10 @@ final class DetailLogoPageTests: XCTestCase {
         try await assertAnItemWithoutALogoStopsTheWait()
     }
 
+    func testALogoThatIsBackShowsOnTheNextVisitOnTVOS() async throws {
+        try await assertALogoThatIsBackShowsOnTheNextVisit(asksWithTag: true)
+    }
+
     private func page(_ item: BaseItemDto) -> some View { MediaDetailView(item: item) }
     private let size = CGSize(width: 1920, height: 1080)
     #else
@@ -241,6 +262,16 @@ final class DetailLogoPageTests: XCTestCase {
     func testAnItemWithoutALogoStopsTheWaitOnIPad() async throws {
         idiom = .pad
         try await assertAnItemWithoutALogoStopsTheWait()
+    }
+
+    func testALogoThatIsBackShowsOnTheNextVisitOnIPhone() async throws {
+        idiom = .phone
+        try await assertALogoThatIsBackShowsOnTheNextVisit(asksWithTag: false)
+    }
+
+    func testALogoThatIsBackShowsOnTheNextVisitOnIPad() async throws {
+        idiom = .pad
+        try await assertALogoThatIsBackShowsOnTheNextVisit(asksWithTag: false)
     }
 
     private var idiom = UIUserInterfaceIdiom.phone
@@ -282,6 +313,34 @@ final class DetailLogoPageTests: XCTestCase {
             XCTAssertTrue(stage.showsTitle, line: line)
             try await Task.sleep(for: .milliseconds(100))
         }
+    }
+
+    /// A 404 from a proxy while the server restarts: its item says there is a
+    /// logo, so the 404 isn't believed for the rest of the session.
+    private func assertALogoThatIsBackShowsOnTheNextVisit(asksWithTag: Bool) async throws {
+        let asked = { self.stage.loader.asked.filter { !asksWithTag || $0.contains("tag=logotag") }.count }
+        PageStubServer.hold(json(#","UserData":{"PlaybackPositionTicks":5},"ImageTags":{},"ParentLogoItemId":"show-\#(path)","ParentLogoImageTag":"logotag""#), for: path)
+        PageStubServer.release()
+        try open()
+        try await waitUntil("the logo is asked for") { asked() > 0 }
+        stage.loader.fail(status: 404)
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+        try await Task.sleep(for: .milliseconds(500))
+
+        let before = asked()
+        try open()
+        try await waitUntil("the logo is asked for again") { asked() > before }
+        stage.loader.finish(with: try XCTUnwrap(LogoStage.logoData))
+        try await waitUntil("the logo shows") { self.stage.showsLogo }
+    }
+
+    /// "No logo" is read from the item's tags, so they have to be asked for.
+    func testTheFullItemIsAskedForItsLogoTag() async throws {
+        PageStubServer.hold(json(""), for: path)
+        PageStubServer.release()
+        _ = try await JellyfinClient.shared.getItem(itemId: path)
+        let types = PageStubServer.itemQuery.first { $0.name == "EnableImageTypes" }?.value ?? ""
+        XCTAssertTrue(types.split(separator: ",").contains("Logo"), types)
     }
 
     private func assertAnItemWithoutALogoStopsTheWait(line: UInt = #line) async throws {
@@ -452,10 +511,15 @@ private final class PageStubServer: URLProtocol {
     nonisolated(unsafe) private static var body = ""
     nonisolated(unsafe) private static var isReleased = false
     nonisolated(unsafe) private static var waiting: [PageStubServer] = []
+    nonisolated(unsafe) private static var query: [URLQueryItem] = []
     private static let lock = NSLock()
+
+    /// What the last request for the item asked for.
+    static var itemQuery: [URLQueryItem] { lock.withLock { query } }
 
     static func reset() {
         lock.withLock {
+            query = []
             itemPath = ""
             isReleased = false
             waiting = []
@@ -487,7 +551,9 @@ private final class PageStubServer: URLProtocol {
             let isList = request.url?.path.hasPrefix("/Shows/") == true
             return isList ? answer(200, #"{"Items":[],"TotalRecordCount":0}"#) : answer(404, "")
         }
+        let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
         let isHeld = Self.lock.withLock {
+            Self.query = query
             if !Self.isReleased { Self.waiting.append(self) }
             return !Self.isReleased
         }
