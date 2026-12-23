@@ -462,7 +462,11 @@ final class SessionManager: ObservableObject {
     // MARK: - Persistence
 
     /// The saved servers, also before the launch restore has loaded them.
-    var savedServers: [ServerConfig] { servers.isEmpty ? readServers() ?? [] : servers }
+    /// Nil if there is a saved list that can't be read.
+    var savedServers: [ServerConfig]? {
+        guard servers.isEmpty, UserDefaults.standard.data(forKey: serversKey) != nil else { return servers }
+        return readServers()
+    }
 
     private func readServers() -> [ServerConfig]? {
         guard let data = UserDefaults.standard.data(forKey: serversKey) else { return nil }
@@ -782,7 +786,8 @@ final class SessionManager: ObservableObject {
                 activeServerId = nil
                 persistenceChanged = true
             }
-            if persistenceChanged {
+            // Never an empty list over one that couldn't be read.
+            if persistenceChanged, savedServers != nil {
                 saveServers()
             }
             reauthServer = nil

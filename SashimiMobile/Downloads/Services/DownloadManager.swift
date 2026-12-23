@@ -479,7 +479,6 @@ final class DownloadManager: NSObject, ObservableObject {
         originalCheck: OriginalDownloadCheck?
     ) -> Bool {
         guard insertQueuedRecord(item: item, quality: quality, serverID: serverID) else { return false }
-        DownloadOwner.set(currentUserID(of: serverID), recordID: downloadKey(itemId: item.id, serverID: serverID))
         // Known here when the title page loaded them: Wi-Fi may be gone before
         // the server is asked again.
         if let streams = originalCheck?.source?.mediaStreams ?? item.mediaStreams {
@@ -543,6 +542,7 @@ final class DownloadManager: NSObject, ObservableObject {
         )
         context.insert(record)
         try? context.save()
+        DownloadOwner.set(currentUserID(of: serverID), recordID: record.recordID)
         return true
     }
 
@@ -592,7 +592,6 @@ final class DownloadManager: NSObject, ObservableObject {
     /// main context, so the queue and rows see it at once).
     private func recordCompletion(itemId: String, serverID: String?, videoFileName: String) {
         retryStore.clear(itemId: itemId, serverID: serverID)
-        DownloadOwner.set(nil, recordID: downloadKey(itemId: itemId, serverID: serverID))
         if let context = mainContext {
             DownloadRecordWriter.markCompleted(
                 itemId: itemId,
@@ -601,6 +600,7 @@ final class DownloadManager: NSObject, ObservableObject {
                 totalBytes: DownloadFileManager.itemSize(for: itemId, serverID: serverID),
                 in: context
             )
+            DownloadOwner.set(nil, recordID: downloadKey(itemId: itemId, serverID: serverID))
         }
         // Its artwork or subtitles may have waited for Wi-Fi, or failed. Also
         // in the background, where the app may next be opened offline.
@@ -1559,14 +1559,16 @@ final class DownloadManager: NSObject, ObservableObject {
         #endif
         guard let resolved = serverID ?? SessionManager.shared.activeServerId else { return .signedOut }
         // The saved entries: at launch the session may not be restored yet.
-        return SessionManager.shared.savedServers.contains { $0.id == resolved && $0.kind == .jellyfin } ? .signedOut : .removed
+        // Unreadable, they don't say that it was removed.
+        guard let saved = SessionManager.shared.savedServers else { return .signedOut }
+        return saved.contains { $0.id == resolved && $0.kind == .jellyfin } ? .signedOut : .removed
     }
 
     /// The user a saved server is, or was last, signed in as.
     private func currentUserID(of serverID: String?) -> String? {
         if let context = serverContext(for: serverID) { return context.server.userId }
         let resolved = serverID ?? SessionManager.shared.activeServerId
-        return SessionManager.shared.savedServers.first { $0.id == resolved }?.userId
+        return SessionManager.shared.savedServers?.first { $0.id == resolved }?.userId
     }
 
     /// Once, on the first launch that keeps owners: downloads already under
@@ -1574,11 +1576,12 @@ final class DownloadManager: NSObject, ObservableObject {
     /// stops nobody's queue. Done as the store opens, before anything is
     /// handed over or Edit Server can be opened, and from the saved entries:
     /// the session may not be restored yet, or not at all in the background.
+    /// If the entries or the store can't be read, the next launch does it.
     private func noteOwnersOnce() {
         let defaults = UserDefaults.standard
         guard storeRecovery != .inMemory, !defaults.bool(forKey: DownloadOwner.notedKey),
+              let servers = SessionManager.shared.savedServers,
               let records = try? mainContext?.fetch(FetchDescriptor<DownloadedItem>()) else { return }
-        let servers = SessionManager.shared.savedServers
         for record in records where !record.isComplete && DownloadOwner.userID(recordID: record.recordID) == nil {
             guard let server = servers.first(where: { $0.id == record.serverID }) else { continue }
             DownloadOwner.set(server.userId, recordID: record.recordID)
