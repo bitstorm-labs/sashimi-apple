@@ -13,6 +13,8 @@ final class DownloadManager: NSObject, ObservableObject {
     static let shared = DownloadManager()
 
     nonisolated private static let sessionIdentifier = "com.mondominator.sashimi.mobile.downloads"
+    /// The attempts whose files the last launch still waited for.
+    private static let undeliveredKey = "downloadUndeliveredAttempts"
 
     /// recordID -> shown fraction (0...0.99), or negative when there is
     /// neither a Content-Length nor anything to estimate a total from.
@@ -169,8 +171,8 @@ final class DownloadManager: NSObject, ObservableObject {
 
     // Toast notification
     @Published var toastMessage: String?
-    /// Offline progress is being reported (see `syncPendingProgress`).
-    private var isSyncingProgress = false
+    /// Offline progress being reported (see `syncPendingProgress`).
+    private var progressSync: Task<Void, Never>?
 
     /// Automatic retries of failed downloads (see DownloadRetryPolicy).
     let retryStore = DownloadRetryStore()
@@ -663,6 +665,7 @@ final class DownloadManager: NSObject, ObservableObject {
     private func land(_ file: DownloadIncoming.File, for record: DownloadedItem) {
         // A second task's file: the first one's stays.
         guard !record.isComplete, !finishIfVideoIsThere(record) else {
+            forgetTasks(of: record.recordID)
             DownloadIncoming.discard(file)
             return
         }
@@ -716,7 +719,7 @@ final class DownloadManager: NSObject, ObservableObject {
 
     /// At launch, before anything is queued again: records and files are made
     /// to agree, and what a removed server left unfinished goes.
-    private func settleAtLaunch() {
+    private func settleAtLaunch(tasks: [URLSessionTask]) {
         landIncoming()
         guard let context = mainContext, let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
         // Nil if the list can't be read: then no server is known to be gone.
@@ -732,9 +735,27 @@ final class DownloadManager: NSObject, ObservableObject {
                 stranded.append(record)
             }
         }
+        stranded = leavingOutUndelivered(stranded, tasks: tasks)
         guard !stranded.isEmpty else { return }
         let removed = stranded.filter { remove(itemId: $0.itemId, serverID: $0.serverID, record: $0) }.count
         logger.info("Removed \(removed, privacy: .public) unfinished downloads of removed servers")
+    }
+
+    /// Leaves out downloads with a task that no longer runs: it may have
+    /// finished while the app was gone, with its file still to be handed over.
+    /// For one launch only, since that file may never come.
+    private func leavingOutUndelivered(_ records: [DownloadedItem], tasks: [URLSessionTask]) -> [DownloadedItem] {
+        let running = Set(tasks.filter { $0.state == .running || $0.state == .suspended }.map(\.taskIdentifier))
+        let waitedFor = Set(UserDefaults.standard.stringArray(forKey: Self.undeliveredKey) ?? [])
+        let ended = Dictionary(grouping: DownloadTaskMap.entries().filter { !running.contains($0.key) }.values, by: \.recordID)
+        var undelivered: Set<String> = []
+        let left = records.filter { record in
+            let attempts = Set((ended[record.recordID] ?? []).map(\.attempt)).subtracting(waitedFor)
+            undelivered.formUnion(attempts)
+            return attempts.isEmpty
+        }
+        UserDefaults.standard.set(undelivered.isEmpty ? nil : undelivered.sorted(), forKey: Self.undeliveredKey)
+        return left
     }
 
     /// A finished download whose video is gone says so and can be retried.
@@ -1110,6 +1131,11 @@ final class DownloadManager: NSObject, ObservableObject {
         cancelForgottenTasks()
     }
 
+    private func isComingIn(_ key: String) -> Bool {
+        DownloadIncoming.isPreparing(
+            anyOf: Set(DownloadTaskMap.entries().values.filter { $0.recordID == key }.map(\.attempt)))
+    }
+
     /// Stops the session's tasks that the app has forgotten.
     private func cancelForgottenTasks() {
         backgroundSession.getAllTasks { tasks in
@@ -1157,6 +1183,7 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
+        OfflineProgressRefusals.forget(recordID: key)
         goneThisLaunch.remove(key)
         requeuedForToken.removeValue(forKey: key)
     }
@@ -1197,7 +1224,11 @@ final class DownloadManager: NSObject, ObservableObject {
     /// `unlessComplete`. False if the download is still there.
     @discardableResult
     func cancelDownload(itemId: String, serverID: String? = nil, unlessComplete: Bool = false) async -> Bool {
-        if unlessComplete { landIncoming() }
+        if unlessComplete {
+            // Its file is coming in at this very moment: as good as finished.
+            guard !isComingIn(downloadKey(itemId: itemId, serverID: serverID)) else { return false }
+            landIncoming()
+        }
         // Binds a legacy record to this server first, if that is what it is:
         // the bind moves its folder.
         let record = mainRecord(itemId: itemId, serverID: serverID)
@@ -1582,32 +1613,78 @@ final class DownloadManager: NSObject, ObservableObject {
         )
     }
 
-    /// Reports positions saved while offline. Runs at launch and whenever the
-    /// app comes back online; overlapping calls (a reconnect during the launch
-    /// sync) are dropped so no position is reported twice.
+    /// Reports the positions saved on this device. One pass at a time, so
+    /// that none is reported twice: a call during another's pass waits for it,
+    /// then sends what was saved since.
     func syncPendingProgress() async {
-        guard !isSyncingProgress else { return }
-        isSyncingProgress = true
-        defer { isSyncingProgress = false }
-        let pendingItems = persistence.fetchPendingSync()
-        for item in pendingItems {
+        while let running = progressSync { await running.value }
+        let sync = Task {
+            await sendPendingProgress()
+            progressSync = nil
+        }
+        progressSync = sync
+        await sync.value
+    }
+
+    /// The same, but returns after `limit` at the latest; a slow server then
+    /// gets the rest of the reports in the background.
+    func syncPendingProgress(waitingAtMost limit: Duration) async {
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await syncPendingProgress()
+            end.yield()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            end.yield()
+        }
+        for await _ in ended { break }
+        timer.cancel()
+    }
+
+    private func sendPendingProgress() async {
+        var unreachable: Set<String?> = []
+        for item in persistence.fetchPendingSync() where !unreachable.contains(item.serverID) {
+            // Its server is gone for good: there is no one to tell.
+            if isRemoved(item.serverID) {
+                clearSyncFlag(item)
+                continue
+            }
             do {
                 let client = try await client(for: item.serverID)
-                try await client.reportPlaybackStopped(
-                    itemId: item.itemID,
-                    positionTicks: item.positionTicks
-                )
-                // Compare-and-clear: a position saved during the report stays pending.
-                persistence.clearSyncFlag(
-                    itemId: item.itemID,
-                    serverID: item.serverID,
-                    reportedTicks: item.positionTicks,
-                    didSave: Self.noteOfflineProgressChanged
-                )
+                try await client.reportPlaybackStopped(itemId: item.itemID, positionTicks: item.positionTicks)
+                clearSyncFlag(item)
+            } catch JellyfinError.networkError(_) {
+                // Retried on the next pass; its other reports would fail alike.
+                unreachable.insert(item.serverID)
             } catch {
-                // Server unreachable — retried on the next launch or reconnect
+                let key = downloadKey(itemId: item.itemID, serverID: item.serverID)
+                guard OfflineProgressRefusals.isFinal(error, recordID: key, positionTicks: item.positionTicks) else { continue }
+                logger.error("Gave up reporting the position of \(item.itemID, privacy: .public): the server refuses it")
+                noteWatchedForGood(item)
+                clearSyncFlag(item)
             }
         }
+        persistence.flush()
+    }
+
+    /// Compare-and-clear: a position saved during the report stays pending.
+    private func clearSyncFlag(_ item: DownloadPersistence.PendingPlaybackSync) {
+        OfflineProgressRefusals.forget(recordID: downloadKey(itemId: item.itemID, serverID: item.serverID))
+        persistence.clearSyncFlag(
+            itemId: item.itemID,
+            serverID: item.serverID,
+            reportedTicks: item.positionTicks,
+            didSave: Self.noteOfflineProgressChanged
+        )
+    }
+
+    /// The server will never know that this episode was watched, so Keep Next
+    /// must not download it again after deleting it.
+    private func noteWatchedForGood(_ item: DownloadPersistence.PendingPlaybackSync) {
+        guard let runTime = mainRecord(itemId: item.itemID, serverID: item.serverID)?.runTimeTicks, runTime > 0,
+              Double(item.positionTicks) / Double(runTime) >= DownloadWatchPolicy.playedFraction else { return }
+        noteDeliberateRemoval(itemId: item.itemID, serverID: item.serverID)
     }
 
     /// A saved or synced offline position changes what the offline screens
@@ -1660,6 +1737,7 @@ final class DownloadManager: NSObject, ObservableObject {
         DownloadSubtitleCompletion.clearAll()
         DownloadSubtitlesOnServer.clearAll()
         DownloadArtworkCompletion.clearAll()
+        OfflineProgressRefusals.clearAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
         requeuedForToken.removeAll()
@@ -1878,7 +1956,7 @@ final class DownloadManager: NSObject, ObservableObject {
     }
 
     private func reconcile(with tasks: [URLSessionTask]) {
-        settleAtLaunch()
+        settleAtLaunch(tasks: tasks)
         guard let context = mainContext,
               let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else {
             // No store yet (setModelContainer runs at app start): try again
@@ -2225,8 +2303,6 @@ final class DownloadManager: NSObject, ObservableObject {
         token: String,
         skipping: Set<Int>
     ) async -> Bool {
-        try? DownloadFileManager.createSubtitlesDirectory(for: itemId, serverID: server.id)
-
         var complete = true
         let fetcher = await DownloadAssetFetcher.live()
         for stream in Self.subtitleStreamsToFetch(source.subtitleStreams, skipping: skipping) {
@@ -2240,8 +2316,8 @@ final class DownloadManager: NSObject, ObservableObject {
                   let request = assetRequest(url, token: token) else {
                 continue
             }
-            // Wi-Fi may have gone since the last track.
-            guard mayFetchAssets else {
+            // Wi-Fi may have gone since the last track, or the download.
+            guard mayFetchAssets, !Task.isCancelled else {
                 complete = false
                 break
             }

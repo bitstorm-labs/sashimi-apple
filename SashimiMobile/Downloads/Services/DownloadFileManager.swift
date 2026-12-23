@@ -112,11 +112,6 @@ enum DownloadFileManager {
         try mutableDir.setResourceValues(resourceValues)
     }
 
-    static func createSubtitlesDirectory(for itemId: String, serverID: String? = nil) throws {
-        let dir = subtitlesDirectory(for: itemId, serverID: serverID)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    }
-
     static func deleteItemDirectory(for itemId: String, serverID: String? = nil) throws {
         let dir = itemDirectory(for: itemId, serverID: serverID)
         if FileManager.default.fileExists(atPath: dir.path) {

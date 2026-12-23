@@ -31,6 +31,7 @@ final class DownloadRemovalRaceTests: XCTestCase {
     private let itemID = "ep"
     private let taskMaps = ["downloadTaskMap", "downloadTaskServerMap", "downloadTaskAttemptMap"]
     private let serversKey = "servers"
+    private let undeliveredKey = "downloadUndeliveredAttempts"
     private var savedDefaults: [String: Any] = [:]
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
@@ -40,7 +41,7 @@ final class DownloadRemovalRaceTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        savedDefaults = UserDefaults.standard.dictionaryWithValues(forKeys: taskMaps + [serversKey])
+        savedDefaults = UserDefaults.standard.dictionaryWithValues(forKeys: taskMaps + [serversKey, undeliveredKey])
         sandbox = FileManager.default.temporaryDirectory
             .appendingPathComponent("removal-race-\(UUID().uuidString)", isDirectory: true)
         DownloadFileManager.rootOverrideForTests = sandbox
@@ -92,17 +93,6 @@ final class DownloadRemovalRaceTests: XCTestCase {
         XCTAssertNil(taskMap(0)[String(task.taskIdentifier)])
     }
 
-    func testCancellingWhileAVideoIsOnItsWayInLeavesNothing() async throws {
-        try insert(.downloading)
-        try finish(trackedTask())
-
-        await manager.cancelDownload(itemId: itemID, serverID: serverID)
-        await settle()
-
-        XCTAssertEqual(try items().count, 0)
-        assertNoFiles()
-    }
-
     /// Retry starts from nothing: the video of the task before it is not its.
     func testRetryingIgnoresTheTaskBefore() async throws {
         let item = try insert(.failed)
@@ -129,17 +119,6 @@ final class DownloadRemovalRaceTests: XCTestCase {
         assertNoFiles()
     }
 
-    func testDeletingAllWhileAVideoIsOnItsWayInLeavesNothing() async throws {
-        try insert(.downloading)
-        try finish(trackedTask())
-
-        await manager.deleteAllDownloads()
-        await settle()
-
-        XCTAssertEqual(try items().count, 0)
-        assertNoFiles()
-    }
-
     /// Its files would take up space with nothing to delete them by.
     func testADownloadWhoseFilesCannotBeDeletedStaysInTheList() async throws {
         let item = try insert(.downloading)
@@ -160,29 +139,43 @@ final class DownloadRemovalRaceTests: XCTestCase {
 
     // MARK: - Finished
 
-    func testRemovingAServerSparesAVideoOnItsWayIn() async throws {
+    /// The video is in, and the app's session thread is still working on it,
+    /// when the clean-up after a removed server gets to the download. It used
+    /// to look unfinished then, and was deleted.
+    func testRemovingAServerSparesAVideoThatIsJustComingIn() async throws {
         let item = try insert(.downloading)
-        try finish(trackedTask())
+        let task = try trackedTask()
+        let file = try slowVideo()
+        let manager = self.manager
+        let session = self.session
+        let handedOver = Task.detached { manager.urlSession(session, downloadTask: task, didFinishDownloadingTo: file) }
+        // Under either name, so that this also shows what the old code did.
+        try await wait("the file is in", every: .milliseconds(1)) {
+            self.exists("video.mp4") || !self.incoming.isEmpty
+        }
 
         await manager.cancelDownload(itemId: itemID, serverID: serverID, unlessComplete: true)
+        await handedOver.value
         await settle()
 
+        XCTAssertEqual(try items().count, 1)
         try assertFinished(item)
     }
 
-    /// The app may be suspended as soon as this handler has run.
-    func testIOSHearsOfItOnlyOnceTheVideoIsInPlace() async throws {
-        let item = try insert(.downloading)
+    /// Two tasks for one download: the first video stays, and nothing is left
+    /// of the second.
+    func testASecondVideoLeavesNoTrace() async throws {
+        let item = try insert(.completed)
+        item.videoFileName = "video.mp4"
+        try save()
+        try write("video.mp4")
         let task = try trackedTask()
-        var statusWhenDone: DownloadStatus?
-        manager.setBackgroundCompletionHandler { statusWhenDone = item.status }
 
         try finish(task)
-        manager.urlSessionDidFinishEvents(forBackgroundURLSession: session)
-        try await wait("the handler runs") { statusWhenDone != nil }
+        await settle()
 
-        XCTAssertEqual(statusWhenDone, .completed)
         try assertFinished(item)
+        XCTAssertNil(taskMap(0)[String(task.taskIdentifier)])
     }
 
     /// A proxy's sign-in page, with a 200: it used to count as the video.
@@ -231,6 +224,55 @@ final class DownloadRemovalRaceTests: XCTestCase {
         try assertFinished(item)
     }
 
+    // MARK: - Held before #1141 too
+
+    func testRemovingAServerSparesAVideoThatIsIn() async throws {
+        let item = try insert(.downloading)
+        try finish(trackedTask())
+
+        await manager.cancelDownload(itemId: itemID, serverID: serverID, unlessComplete: true)
+        await settle()
+
+        try assertFinished(item)
+    }
+
+    func testCancellingWhileAVideoIsOnItsWayInLeavesNothing() async throws {
+        try insert(.downloading)
+        try finish(trackedTask())
+
+        await manager.cancelDownload(itemId: itemID, serverID: serverID)
+        await settle()
+
+        XCTAssertEqual(try items().count, 0)
+        assertNoFiles()
+    }
+
+    func testDeletingAllWhileAVideoIsOnItsWayInLeavesNothing() async throws {
+        try insert(.downloading)
+        try finish(trackedTask())
+
+        await manager.deleteAllDownloads()
+        await settle()
+
+        XCTAssertEqual(try items().count, 0)
+        assertNoFiles()
+    }
+
+    /// The app may be suspended as soon as this handler has run.
+    func testIOSHearsOfItOnlyOnceTheVideoIsInPlace() async throws {
+        let item = try insert(.downloading)
+        let task = try trackedTask()
+        var statusWhenDone: DownloadStatus?
+        manager.setBackgroundCompletionHandler { statusWhenDone = item.status }
+
+        try finish(task)
+        manager.urlSessionDidFinishEvents(forBackgroundURLSession: session)
+        try await wait("the handler runs") { statusWhenDone != nil }
+
+        XCTAssertEqual(statusWhenDone, .completed)
+        try assertFinished(item)
+    }
+
     // MARK: - At launch
 
     /// It said Finished and did not play.
@@ -254,7 +296,7 @@ final class DownloadRemovalRaceTests: XCTestCase {
         finished.videoFileName = "video.mp4"
         try save()
         try write("video.mp4", of: "finished")
-        saveServers(try JSONEncoder().encode([server(id: "another")]))
+        try await saveServers(JSONEncoder().encode([server(id: "another")]))
 
         manager.reconnectTasks()
         try await wait("it goes") { (try? self.items().count) == 1 }
@@ -264,6 +306,29 @@ final class DownloadRemovalRaceTests: XCTestCase {
         XCTAssertFalse(exists("poster.jpg"))
     }
 
+    /// Its task ended while the app was gone, and the launch is ahead of the
+    /// session, which has still to hand the file over: it gets one launch.
+    func testARemovedServersDownloadWaitsOneLaunchForItsVideo() async throws {
+        let item = try insert(.downloading)
+        let late = try insert(.downloading, id: "never-comes")
+        try await saveServers(JSONEncoder().encode([server(id: "another")]))
+        let task = try trackedTask()
+        let other = try trackedTask()
+        set(0, late.itemId, for: other)
+
+        let marker = try insert(.completed, id: "marker")
+        manager.reconnectTasks()
+        try await wait("the first launch is over") { marker.status == .failed }
+        XCTAssertEqual(try items().count, 3)
+        try finish(task)
+        await settle()
+        try assertFinished(item)
+
+        manager.reconnectTasks()
+        try await wait("the other one goes") { (try? self.items().count) == 2 }
+        XCTAssertFalse(try items().contains { $0.itemId == "never-comes" })
+    }
+
     /// None of these says that the server was removed.
     func testNothingGoesUnlessTheServerIsKnownToBeRemoved() async throws {
         let lists = [nil, Data("broken".utf8), try JSONEncoder().encode([server(id: serverID)])]
@@ -271,7 +336,7 @@ final class DownloadRemovalRaceTests: XCTestCase {
             let item = try insert(.queued, id: "queued-\(number)")
             // Dealt with in the same pass: says when the pass is over.
             let marker = try insert(.completed, id: "marker-\(number)")
-            saveServers(list)
+            try await saveServers(list)
 
             manager.reconnectTasks()
             try await wait("the pass is over") { marker.status == .failed }
@@ -353,12 +418,38 @@ final class DownloadRemovalRaceTests: XCTestCase {
         UserDefaults.standard.dictionary(forKey: taskMaps[map]) as? [String: String] ?? [:]
     }
 
-    private func wait(_ what: String, until done: () -> Bool) async throws {
-        for _ in 0..<1_200 where !done() { try await Task.sleep(for: .milliseconds(50)) }
+    private func wait(_ what: String, every pause: Duration = .milliseconds(50), until done: () -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(15)
+        while !done(), ContinuousClock.now < end { try await Task.sleep(for: pause) }
         XCTAssertTrue(done(), "never: \(what)")
     }
 
-    private func saveServers(_ list: Data?) { UserDefaults.standard.set(list, forKey: serversKey) }
+    /// The saved list, as the downloads find it before the session is
+    /// restored: with no server in memory, whatever an earlier test left.
+    private func saveServers(_ list: Data?) async throws {
+        let sessions = SessionManager.shared
+        for server in sessions.servers {
+            await sessions.removeServer(id: server.id)
+            await sessions.lastSessionRevocation?.value
+        }
+        XCTAssertEqual(sessions.servers, [])
+        UserDefaults.standard.set(list, forKey: serversKey)
+    }
+
+    /// An MP4 whose index takes a while to search for its HEVC label.
+    private func slowVideo() throws -> URL {
+        func box(_ type: String, size: Int) -> Data {
+            withUnsafeBytes(of: UInt32(size).bigEndian) { Data($0) } + Data(type.utf8)
+        }
+        let empty = box("free", size: 8)
+        let count = 1 << 18
+        var video = box("moov", size: 8 + count * empty.count)
+        video.reserveCapacity(video.count + count * empty.count)
+        for _ in 0..<count { video.append(empty) }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try video.write(to: file)
+        return file
+    }
 
     private func server(id: String) throws -> ServerConfig {
         let url = try XCTUnwrap(URL(string: "http://race.stub"))
@@ -416,8 +507,10 @@ final class DownloadRemovalRaceTests: XCTestCase {
     }
 
     private func assertNoIncoming(file: StaticString, line: UInt) {
-        let incoming = try? FileManager.default.contentsOfDirectory(
-            atPath: sandbox.appendingPathComponent(".incoming").path)
-        XCTAssertEqual(incoming ?? [], [], file: file, line: line)
+        XCTAssertEqual(incoming, [], file: file, line: line)
+    }
+
+    private var incoming: [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: sandbox.appendingPathComponent(".incoming").path)) ?? []
     }
 }

@@ -112,6 +112,11 @@ enum DownloadIncoming {
         try DownloadFileManager.moveFile(from: part, to: folder.appendingPathComponent("\(attempt).\(fileExtension)"))
     }
 
+    /// Whether a finished file is just coming in for one of these attempts.
+    static func isPreparing(anyOf attempts: Set<String>) -> Bool {
+        lock.withLock { !preparing.isDisjoint(with: attempts) }
+    }
+
     /// The files that are ready. Removes what an app killed while preparing
     /// one left behind.
     static func files() -> [File] {
