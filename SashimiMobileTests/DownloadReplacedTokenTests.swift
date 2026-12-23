@@ -6,6 +6,8 @@ import XCTest
 /// Refuses every video with a 401, as Jellyfin does for a revoked token.
 private final class RefusingServer: URLProtocol {
     private static let lock = NSLock()
+    /// What it answers for a video.
+    nonisolated(unsafe) static var videoStatus = 401
     /// What it answers when asked who a token's user is.
     nonisolated(unsafe) static var userStatus = 200
     /// Tokens it has revoked: asked with one of these, it answers 401.
@@ -17,7 +19,7 @@ private final class RefusingServer: URLProtocol {
     nonisolated(unsafe) private static var held: [() -> Void]?
 
     static func reset() {
-        lock.withLock { userStatus = 200; revoked = []; userRequests = 0; held = nil }
+        lock.withLock { videoStatus = 401; userStatus = 200; revoked = []; userRequests = 0; held = nil }
     }
     static var userRequestCount: Int { lock.withLock { userRequests } }
     static func holdUsers() { lock.withLock { held = [] } }
@@ -37,7 +39,7 @@ private final class RefusingServer: URLProtocol {
         guard let url = request.url else { return }
         switch url.path {
         case "/video":
-            answer(url, 401)
+            answer(url, Self.videoStatus)
         case "/Users/AuthenticateByName":
             let (user, token) = Self.nextSignIn
             answer(url, 200, #"{"User":{"Id":"\#(user)","Name":"\#(user)"},"AccessToken":"\#(token)","ServerId":"s"}"#)
@@ -79,6 +81,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
     private let defaultsKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName"]
     private let taskMap = "downloadTaskMap"
     private let taskServerMap = "downloadTaskServerMap"
+    /// How the user who queued a download is stored, by record.
+    private let owners = "downloadOwnerUserIDs"
+    private let othersRetry = "Retry to download this as the current user."
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
     private var container: ModelContainer?
@@ -116,7 +121,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
     override func tearDown() async throws {
         observation = nil
         RefusingServer.releaseUsers()
-        await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
+        for item in try XCTUnwrap(container).mainContext.fetch(FetchDescriptor<DownloadedItem>()) {
+            await manager.deleteDownload(itemId: item.itemId, serverID: item.serverID, userInitiated: false)
+        }
         session?.invalidateAndCancel()
         manager.signInForTesting = nil
         if let previousContainer { manager.setModelContainer(previousContainer) }
@@ -170,13 +177,28 @@ final class DownloadReplacedTokenTests: XCTestCase {
         XCTAssertFalse(handedOverAgain)
     }
 
-    /// Without its header there is no telling which token was refused, so the
-    /// server is asked. It used to go round and round, uncounted.
-    func testARefusalWithoutItsHeaderIsCheckedWithTheServer() async throws {
+    /// iOS may hand back a task without its header after a relaunch. Which
+    /// token was refused is unknown then: with a saved token the server takes,
+    /// it gets one more round, not an endless one.
+    func testARefusalWithoutItsHeaderGoesBackOnce() async throws {
         try signIn(token: "current")
-        try refuse(sentToken: nil)
+        let item = try refuse(sentToken: nil)
         try await wait("the refusal is handled") { self.refusalIsHandled }
+        XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+        XCTAssertTrue(handedOverAgain)
+
+        try refuse(sentToken: nil, item: item)
+        try await wait("the second refusal is handled") { self.refusalIsHandled }
         XCTAssertTrue(errors.contains("Server returned HTTP 401"))
+    }
+
+    /// Not a question of who is signed in.
+    func testAForbiddenDownloadStillFails() async throws {
+        RefusingServer.videoStatus = 403
+        try signIn(token: "new")
+        let item = try refuse(sentToken: "old")
+        try await wait("it fails") { item.status == .failed }
+        XCTAssertEqual(item.errorMessage, "Server returned HTTP 403")
         XCTAssertFalse(handedOverAgain)
     }
 
@@ -209,6 +231,104 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try refuse(sentToken: "old")
         try await wait("the refusal is handled") { self.refusalIsHandled }
         XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+    }
+
+    func testADownloadStartedOverMayGoBackAgain() async throws {
+        try signIn(token: "new")
+        let item = try refuse(sentToken: "old")
+        try await wait("the first refusal is handled") { self.refusalIsHandled }
+        await manager.retryDownload(itemId: "ep", serverID: serverID)
+
+        errors = []
+        try refuse(sentToken: "old", item: item)
+        try await wait("the refusal is handled") { self.refusalIsHandled }
+        XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+    }
+
+    // MARK: - Whose download it is
+
+    /// Edit Server can sign the same entry in as someone else.
+    func testARefusedDownloadDoesNotGoOnAsAnotherUser() async throws {
+        let server = try await reallySignIn(user: "u1", token: "old")
+        serverID = server.id
+        RefusingServer.nextSignIn = ("u2", "theirs")
+        try await SessionManager.shared.updateServer(
+            id: server.id, nameOverride: nil, serverURL: server.url, username: "u2", password: "pw")
+
+        let item = try refuse(sentToken: "old")
+        try await assertLeftToTheViewer(item)
+
+        // Retry makes it theirs.
+        await manager.retryDownload(itemId: "ep", serverID: serverID)
+        try await wait("it starts") { self.handedOverAgain }
+    }
+
+    func testAWaitingDownloadDoesNotGoOnAsAnotherUser() async throws {
+        manager.signInForTesting = { _ in nil }
+        let item = try refuse(sentToken: "old")
+        try await assertWaits(item)
+
+        try signIn(token: "theirs", user: "u2")
+        await sessionChanges()
+        try await assertLeftToTheViewer(item)
+    }
+
+    /// Queued before the user was noted.
+    func testADownloadOfAnUnknownUserIsLeftToTheViewer() async throws {
+        try signIn(token: "new")
+        let item = try refuse(sentToken: "old", owner: nil)
+        try await assertLeftToTheViewer(item)
+    }
+
+    /// Unless it was sent with the token that is still saved.
+    func testTheSavedTokenTellsWhoseAnOldDownloadIs() async throws {
+        try signIn(token: "current")
+        try refuse(sentToken: "current", owner: nil)
+        try await wait("the refusal is handled") { self.refusalIsHandled }
+        XCTAssertEqual(ownerMap["\(serverID):ep"], "u1")
+    }
+
+    // MARK: - The queue
+
+    /// Its server is gone, so no sign-in will ever answer the check.
+    func testAnOriginalOfARemovedServerFails() async throws {
+        manager.enqueueDownload(item: try episode("ep"), quality: .original, serverID: "removed-server")
+        let item = try XCTUnwrap(manager.downloadStatus(for: "ep", serverID: "removed-server"))
+        try await wait("it fails") { item.status == .failed }
+    }
+
+    /// The saved token is read from the Keychain, on the main thread.
+    func testTheTokenIsReadOncePerServerNotPerDownload() async throws {
+        var reads = 0
+        manager.signInForTesting = { _ in reads += 1; return nil }
+        manager.enqueueDownload(item: try episode("ep"), quality: .high, serverID: serverID)
+        reads = 0
+        await sessionChanges()
+        let forOne = reads
+        XCTAssertGreaterThan(forOne, 0)
+
+        for number in 2...6 { manager.enqueueDownload(item: try episode("ep\(number)"), quality: .high, serverID: serverID) }
+        reads = 0
+        await sessionChanges()
+        XCTAssertEqual(reads, forOne)
+    }
+
+    /// Cancelling waits for the list of tasks: one started meanwhile isn't on
+    /// it, and used to go on without a record.
+    func testCancellingAlsoStopsATaskStartedMeanwhile() async throws {
+        manager.signInForTesting = { _ in nil }
+        manager.enqueueDownload(item: try episode("ep"), quality: .high, serverID: serverID)
+        setOwner("u1")
+
+        let cancel = Task { await manager.cancelDownload(itemId: "ep", serverID: serverID) }
+        await Task.yield()
+        try signIn(token: "new")
+        // Hands over whatever waits, in this same turn.
+        manager.enqueueDownload(item: try episode("other"), quality: .high, serverID: serverID)
+        await cancel.value
+
+        XCTAssertEqual(tasks, [])
+        XCTAssertNil(manager.downloadStatus(for: "ep", serverID: serverID))
     }
 
     // MARK: - The active account (signed in for real)
@@ -264,9 +384,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func signIn(token: String) throws {
+    private func signIn(token: String, user: String = "u1") throws {
         let url = try XCTUnwrap(URL(string: "http://refused.stub"))
-        let server = ServerConfig(id: serverID, name: "Stub", url: url, username: "me", userId: "u1")
+        let server = ServerConfig(id: serverID, name: "Stub", url: url, username: "me", userId: user)
         manager.signInForTesting = { _ in (server, token) }
     }
 
@@ -309,7 +429,10 @@ final class DownloadReplacedTokenTests: XCTestCase {
 
     /// A download under way whose task, sent with `sentToken`, gets a 401.
     @discardableResult
-    private func refuse(sentToken: String?, item existing: DownloadedItem? = nil) throws -> DownloadedItem {
+    private func refuse(
+        sentToken: String?, item existing: DownloadedItem? = nil, owner: String? = "u1"
+    ) throws -> DownloadedItem {
+        if existing == nil { setOwner(owner) }
         let context = try XCTUnwrap(container).mainContext
         let item = existing
             ?? DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID)
@@ -339,6 +462,28 @@ final class DownloadReplacedTokenTests: XCTestCase {
         }
         task.resume()
         return item
+    }
+
+    private var ownerMap: [String: String] {
+        UserDefaults.standard.dictionary(forKey: owners) as? [String: String] ?? [:]
+    }
+
+    private func setOwner(_ user: String?) {
+        var map = ownerMap
+        map["\(serverID):ep"] = user
+        UserDefaults.standard.set(map, forKey: owners)
+    }
+
+    private func episode(_ id: String) throws -> BaseItemDto {
+        try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"\#(id)","Name":"\#(id)","Type":"Episode"}"#.utf8))
+    }
+
+    /// Failed, saying what to do about it, and never sent.
+    private func assertLeftToTheViewer(_ item: DownloadedItem) async throws {
+        try await wait("it stops") { item.status == .failed || self.handedOverAgain }
+        XCTAssertFalse(handedOverAgain)
+        XCTAssertEqual(item.errorMessage, othersRetry)
+        XCTAssertNil(manager.retryStore.entry(itemId: "ep", serverID: serverID), "it would be retried by itself")
     }
 
     /// The download's tasks, by number.
