@@ -238,7 +238,9 @@ jobs:
             branch="release-dry-run/$GITHUB_RUN_ID"
             push_with_token "HEAD:refs/heads/$branch"
             echo "dry_run_branch=$branch" >> "$GITHUB_OUTPUT"
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            # Rehearse what a bump whose CI failed gets, with the real token.
+            scripts/refresh-bump.sh "$VERSION" "$branch" "$(git rev-parse HEAD)" "$GITHUB_REF_NAME"
+            echo "sha=$(git rev-parse "refs/remotes/origin/$branch")" >> "$GITHUB_OUTPUT"
             echo "Dry run: bump committed to $branch (no PR)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -263,8 +265,10 @@ jobs:
           # Queues the PR (merge queue) / enables auto-merge; merges on green.
           gh pr merge "$url" --auto --squash
 
-          # Up to 345 minutes; sooner if the PR is closed or can't merge.
-          ruby scripts/wait-for-merge.rb "$url" >> "$GITHUB_OUTPUT"
+          # Up to 345 minutes; sooner if the PR is closed or can't merge. A PR
+          # whose CI failed, now or in an earlier run, gets one fresh CI run on
+          # current main.
+          ruby scripts/wait-for-merge.rb "$url" "$VERSION" >> "$GITHUB_OUTPUT"
 
   tag:
     name: Tag
