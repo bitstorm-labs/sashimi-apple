@@ -210,15 +210,7 @@ struct ServerConnectionView: View {
     private var signInForm: some View {
     VStack(spacing: 28) {
         if sessionManager.logoutReason == .sessionExpired {
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.yellow)
-                Text("Your session has expired. Please log in again.")
-                    .foregroundStyle(.secondary)
-            }
-            .padding()
-            .background(Color.yellow.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            SessionExpiredBanner()
         }
 
         VStack(spacing: 16) {

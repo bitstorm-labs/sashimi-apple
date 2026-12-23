@@ -19,3 +19,24 @@ struct SignInMessage: View {
             .padding(.horizontal, -Self.overhang)
     }
 }
+
+/// Why the form is showing at all. On one line in every language: a second
+/// one is lost when an error fills the form too (#1136), so like the error it
+/// may be wider than the form.
+struct SessionExpiredBanner: View {
+    var text = String(localized: "Your session has expired. Please log in again.")
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.yellow)
+            Text(text)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding()
+        .background(Color.yellow.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, -SignInMessage.overhang)
+    }
+}
