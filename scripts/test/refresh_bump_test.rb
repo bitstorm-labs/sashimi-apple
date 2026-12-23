@@ -77,7 +77,7 @@ class RefreshBumpTest < Minitest::Test
   def test_nothing_is_pushed_once_main_has_the_version_or_a_later_one
     %w[1.6.2 1.6.10].each do |version|
       project version
-      commit "chore: #{version}", "main"
+      commit "main at #{version}", "main" # not the bump's message: made in the same second it would be the same commit
       assert_left_alone(/already at #{version}/)
     end
   end
