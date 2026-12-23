@@ -225,6 +225,8 @@ targets:
           - "**/.DS_Store"
       # The scriptable server client, shared with SashimiTests.
       - path: SashimiTests/Plex/FakeMediaServerClient.swift
+      # The title pages' logo, one view for both apps.
+      - path: SashimiTests/DetailLogoWaitTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

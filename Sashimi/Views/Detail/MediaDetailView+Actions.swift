@@ -104,6 +104,7 @@ extension MediaDetailView {
             try await Task.sleep(for: .seconds(2))
 
             // Reload content to pick up new metadata/images
+            DetailLogo.forgetMissing()
             await loadContent()
 
             // Force image views to reload by changing the refresh ID
