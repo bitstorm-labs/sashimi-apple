@@ -211,6 +211,13 @@ extension PlayerViewModel {
         }
 
         activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)
+        activeStreamShape = StreamShape(
+            // No width was asked for: the source's own says the same, and
+            // keeps the client from deriving one when the cap is spelled out.
+            maxWidth: lastCaps.maxWidth
+                ?? playbackInfo.mediaSources?.first?.mediaStreams?.first { $0.type == "Video" }?.width,
+            forceTranscode: forceTranscode, allowVideoStreamCopy: allowVideoStreamCopy
+        )
         activeCapIsUnmeasuredDefault = autoCapApplies && effectiveBitrate == nil && !bandwidth.isMeasured
 
         guard let mediaSource = playbackInfo.mediaSources?.first else {

@@ -244,11 +244,10 @@ final class PlayerViewModel: ObservableObject {
     /// Filled by `loadSeasonEpisodes()` (in `+EpisodeNavigation`, which is
     /// why the setter is not private).
     @Published var seasonEpisodes: [BaseItemDto] = []
-    /// The speed picked in the mpv Speed menu or the iPhone/iPad Speed pill
-    /// (both through `setPlaybackSpeed`), for the rest of this player: a
-    /// rebuilt stream, a retry, a fallback or the next episode starts at it
-    /// (as a view-mode pick does). The Apple TV menus set AVPlayer directly
-    /// and leave it at 1.
+    /// The speed picked in any player's Speed menu (all of them go through
+    /// `setPlaybackSpeed`), for the rest of this player: a rebuilt stream, a
+    /// retry, a fallback or the next episode starts at it (as a view-mode
+    /// pick does).
     var sessionPlaybackSpeed: Float = 1
     /// Items that played to their end in this presentation, in order, each
     /// once. Downloads act on it (Delete after watching) once the player goes.
@@ -324,6 +323,16 @@ final class PlayerViewModel: ObservableObject {
     /// before a stream follows it. Injectable for tests.
     var networkPollInterval: Duration = .seconds(2)
     var networkSettleTime: Duration = .seconds(10)
+    /// What the server was asked for to get the current stream, besides its
+    /// cap (`activeBitrateCap`).
+    var activeStreamShape = StreamShape()
+    /// A stream change the viewer didn't ask for, and how to undo it. Reset
+    /// per item in loadMedia.
+    var automaticSwitch = AutomaticSwitch()
+    /// The audio option on AVPlayer that this app knows about: the one the
+    /// item started on, or the last one selected. Another one means a pick in
+    /// Apple's own Audio tab (`notePlayerAudioSelection`).
+    var knownAudioOption: Int?
     /// When the last stall/error recovery began. An upward rebuild waits out
     /// a quiet period after it.
     var lastRecoveryAt: Date?

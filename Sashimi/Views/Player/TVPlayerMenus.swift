@@ -20,9 +20,9 @@ extension TVPlayerView {
             UIAction(
                 title: title,
                 state: currentRate == rate ? .on : .off
-            ) { [weak player = self.player] _ in
-                guard let player else { return }
-                PlaybackSpeed.apply(rate, to: player)
+            ) { [weak viewModel = self.viewModel] _ in
+                // Not on the player: the next stream has to start at it too.
+                viewModel?.setPlaybackSpeed(rate)
             }
         }
         let speedMenu = UIMenu(

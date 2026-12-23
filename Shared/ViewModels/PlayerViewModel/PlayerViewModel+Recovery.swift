@@ -125,7 +125,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("reason", PlayerDiagnostics.TeardownReason.recovery.rawValue),
             PlayerDiagnostics.field("item", item.id)
         ])
-        pausePlayback()
+        silencePlayer()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         cleanupSegmentTracking()
@@ -184,6 +184,7 @@ extension PlayerViewModel {
             scheduleStreamInfoRefresh(for: recoveryGeneration)
         } catch {
             guard isCurrentPlaybackGeneration(recoveryGeneration), !Task.isCancelled else { return }
+            if await replaceFailedLowering(of: item, error: error) { return }
             clearPlaybackNotice()
             diagFailure(.loadFailed, [
                 PlayerDiagnostics.field("phase", "recovery"),
@@ -343,6 +344,7 @@ extension PlayerViewModel {
                     guard let self, self.isCurrentPlaybackGeneration(generation),
                           self.resumeSeekIssued, self.pendingResumeTicks == ticks else { return }
                     self.pendingResumeTicks = 0
+                    if self.player?.timeControlStatus == .playing { self.noteStreamPlays() }
                 }
             }
             // The resume seek is the observed hang case: the segment request
@@ -351,6 +353,7 @@ extension PlayerViewModel {
             armStallWatchdog(for: generation, grace: 15)
         } else {
             pendingResumeTicks = 0
+            if player.timeControlStatus == .playing { noteStreamPlays() }
         }
     }
 }

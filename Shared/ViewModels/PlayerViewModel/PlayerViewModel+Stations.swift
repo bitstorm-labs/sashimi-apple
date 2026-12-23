@@ -73,8 +73,7 @@ extension PlayerViewModel {
     /// rejoins live, because both tune at the channel's current offset.
     func toggleStationPause() {
         guard isWatchingStation, hasActivePlayback else { return }
-        let isPaused = if let engine { engine.state.isPaused } else { player?.rate == 0 }
-        if isPaused {
+        if playbackIsPaused() == true {
             if let since = stationPausedAt { secondsBehindLive += Date().timeIntervalSince(since) }
             stationPausedAt = nil
             resumePlayback()
