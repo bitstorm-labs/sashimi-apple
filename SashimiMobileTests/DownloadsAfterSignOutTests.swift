@@ -1,0 +1,193 @@
+import SwiftData
+import XCTest
+@testable import SashimiMobile
+
+/// Signs anyone in and knows nothing else.
+private final class SignInServer: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) static var nextUser = "u1"
+    nonisolated(unsafe) private static var userRequests = 0
+    static var userRequestCount: Int { lock.withLock { userRequests } }
+
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "signout.stub" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        var status = 200
+        var body = ""
+        switch url.path {
+        case "/Users/AuthenticateByName":
+            let user = Self.nextUser
+            body = #"{"User":{"Id":"\#(user)","Name":"\#(user)"},"AccessToken":"\#(user)-token","ServerId":"s"}"#
+        case "/Users/u1", "/Users/u2":
+            Self.lock.withLock { Self.userRequests += 1 }
+            body = #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#
+        case "/Playback/BitrateTest":
+            // A complete sample, so the bandwidth probe doesn't come back for more.
+            body = String(repeating: "0", count: 1_100_000)
+        default:
+            status = 404
+        }
+        if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        }
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+/// #1116: signing in again makes a new server entry, so the unfinished
+/// downloads of a removed one could never go on. They go with it.
+@MainActor
+final class DownloadsAfterSignOutTests: XCTestCase {
+    private let defaultsKeys = ["servers", "activeServerId", "defaultServerId", "serverURL", "userId", "userName"]
+    private let unfinished: [DownloadStatus] = [.queued, .preparing, .downloading, .failed]
+    private var sandbox = FileManager.default.temporaryDirectory
+    private var previousContainer: ModelContainer?
+    private var container: ModelContainer?
+    private var signedIn = false
+    private var manager: DownloadManager { .shared }
+    private var sessions: SessionManager { .shared }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        JellyfinClient.testURLProtocolClasses = [SignInServer.self]
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [SignInServer.self]
+        DownloadAssetFetcher.sessionForTesting = URLSession(configuration: configuration)
+        sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("after-sign-out-\(UUID().uuidString)", isDirectory: true)
+        DownloadFileManager.rootOverrideForTests = sandbox
+        previousContainer = manager.modelContainer
+        let container = try ModelContainer(
+            for: DownloadedItem.self, DownloadedSubtitle.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        self.container = container
+        manager.setModelContainer(container)
+    }
+
+    override func tearDown() async throws {
+        for item in try items() {
+            await manager.deleteDownload(itemId: item.itemId, serverID: item.serverID, userInitiated: false)
+        }
+        if let previousContainer { manager.setModelContainer(previousContainer) }
+        DownloadFileManager.rootOverrideForTests = nil
+        DownloadAssetFetcher.sessionForTesting = nil
+        JellyfinClient.testURLProtocolClasses = []
+        try? FileManager.default.removeItem(at: sandbox)
+        try await super.tearDown()
+    }
+
+    func testSigningOutRemovesOnlyThatServersUnfinishedDownloads() async throws {
+        let other = try await signIn("u2")
+        let active = try await signIn("u1")
+        for status in unfinished { try add(status, to: active) }
+        try add(.completed, to: active)
+        try add(.queued, to: other)
+
+        sessions.logout()
+        await sessions.pendingTeardown?.value
+        try await assertLeft(["completed": active, "queued": other])
+    }
+
+    func testRemovingAServerRemovesItsUnfinishedDownloads() async throws {
+        let removed = try await signIn("u2")
+        let active = try await signIn("u1")
+        for status in unfinished { try add(status, to: removed) }
+        try add(.completed, to: removed)
+        try add(.failed, to: active)
+
+        await sessions.removeServer(id: removed.id)
+        try await assertLeft(["completed": removed, "failed": active])
+    }
+
+    /// The server is still saved: they wait for the next sign-in.
+    func testAnExpiredSessionKeepsThem() async throws {
+        let server = try await signIn("u1")
+        for status in unfinished { try add(status, to: server) }
+
+        sessions.logout(reason: .sessionExpired)
+        await sessions.pendingTeardown?.value
+        // The downloads hear of it on the main queue's next turn.
+        await withCheckedContinuation { done in DispatchQueue.main.async { done.resume() } }
+        XCTAssertEqual(try items().count, unfinished.count)
+        XCTAssertTrue(unfinished.allSatisfy { FileManager.default.fileExists(atPath: file(of: $0.rawValue, server).path) })
+    }
+
+    // MARK: - Helpers
+
+    /// Exactly these downloads, by item and server, with their files.
+    private func assertLeft(_ expected: [String: ServerConfig]) async throws {
+        for _ in 0..<400 where try items().count > expected.count {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let left = try items()
+        XCTAssertEqual(
+            left.map(\.recordID).sorted(),
+            expected.map { DownloadRecordKey.make(itemId: $0.key, serverID: $0.value.id) }.sorted()
+        )
+        for (itemId, server) in expected {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file(of: itemId, server).path), itemId)
+        }
+        for server in Set(expected.values.map(\.id)) {
+            for status in unfinished where expected[status.rawValue]?.id != server {
+                let folder = DownloadFileManager.videoPath(for: status.rawValue, container: "mp4", serverID: server)
+                    .deletingLastPathComponent()
+                XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "\(status) left files behind")
+            }
+        }
+    }
+
+    private func items() throws -> [DownloadedItem] {
+        try XCTUnwrap(container).mainContext.fetch(FetchDescriptor<DownloadedItem>())
+    }
+
+    private func file(of itemId: String, _ server: ServerConfig) -> URL {
+        DownloadFileManager.videoPath(for: itemId, container: "mp4", serverID: server.id)
+    }
+
+    /// A download named after its status, with a file on disk.
+    private func add(_ status: DownloadStatus, to server: ServerConfig) throws {
+        let context = try XCTUnwrap(container).mainContext
+        let item = DownloadedItem(
+            itemId: status.rawValue, name: "Pilot", itemType: .episode, quality: .high, serverID: server.id)
+        item.status = status
+        if status == .completed { item.videoFileName = "video.mp4" }
+        context.insert(item)
+        try context.save()
+        let url = file(of: status.rawValue, server)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("video".utf8).write(to: url)
+    }
+
+    /// Signs in through the app's own session manager; undone after the test.
+    private func signIn(_ user: String) async throws -> ServerConfig {
+        if !signedIn {
+            signedIn = true
+            let saved = UserDefaults.standard.dictionaryWithValues(forKeys: defaultsKeys)
+            await JellyfinClient.shared.remakeSessionsForTesting()
+            addTeardownBlock { @MainActor in
+                let sessions = SessionManager.shared
+                // The active one last, so that no other takes over from it.
+                for server in sessions.servers.sorted(by: { $1.id == sessions.activeServerId && $0.id != $1.id }) {
+                    await sessions.removeServer(id: server.id)
+                    await sessions.lastSessionRevocation?.value
+                }
+                JellyfinClient.testURLProtocolClasses = []
+                await JellyfinClient.shared.remakeSessionsForTesting()
+                for (key, value) in saved { UserDefaults.standard.set(value is NSNull ? nil : value, forKey: key) }
+            }
+        }
+        SignInServer.nextUser = user
+        let asked = SignInServer.userRequestCount
+        try await sessions.login(
+            serverURL: XCTUnwrap(URL(string: "http://signout.stub")), username: user, password: "pw")
+        for _ in 0..<400 where SignInServer.userRequestCount == asked {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return try XCTUnwrap(sessions.activeServer)
+    }
+}
