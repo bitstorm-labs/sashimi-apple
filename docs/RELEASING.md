@@ -35,7 +35,12 @@ What it does, in order:
 1. **Bump.** Runs `scripts/bump-version.sh X.Y.Z` (all three `MARKETING_VERSION`s),
    pushes `release/vX.Y.Z`, opens a PR and queues it (`gh pr merge --auto`). Waits
    for the merge — the PR goes through the same required checks and merge queue as
-   any other. Skipped when `main` is already at `X.Y.Z`.
+   any other. Skipped when `main` is already at `X.Y.Z`. The wait
+   (`scripts/wait-for-merge.rb`) lasts up to 345 minutes: the PR's own CI plus the
+   240 the merge queue may take, within GitHub's 6-hour job limit. It stops at once
+   if the PR is closed, and after 15 minutes if its CI failed or it left the queue.
+   Re-run the workflow to resume: it queues the same PR again, or releases the bump
+   if that has merged.
 2. **Tag** the merge commit for the selected platforms: `vX.Y.Z-betaN` (tvOS),
    `ios-vX.Y.Z-betaN`, `mac-vX.Y.Z-betaN`. Refuses tags that already exist.
 3. **Deploy** by *calling* `deploy.yml`, `deploy-ios.yml` and `deploy-mac.yml`
@@ -56,6 +61,12 @@ What it does, in order:
    platforms, generated notes) and `only_if_changed`: if that run queues behind a
    release already in progress, it checks again when it starts and stops quietly
    when the release ahead of it already shipped the change.
+
+Releases run one at a time and GitHub keeps only the newest waiting one. For
+automatic releases that loses nothing, since the run ships whatever is on `main`
+when it starts. A release **started by hand** while another is running can be
+replaced this way, along with its version, platforms and notes: check that it
+started.
 
 Both checks use `scripts/app-changed.sh`; only a `MARKETING_VERSION` change in
 `project.yml` doesn't count.

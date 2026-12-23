@@ -431,6 +431,9 @@ jobs:
       - name: Never-started job re-run tests
         run: ruby scripts/test/rerun_never_started_test.rb
 
+      - name: Release merge wait tests
+        run: ruby scripts/test/wait_for_merge_test.rb
+
       - name: Package download retry tests
         run: scripts/test/resolve_packages_test.sh
 
