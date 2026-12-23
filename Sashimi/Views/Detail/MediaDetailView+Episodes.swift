@@ -139,7 +139,10 @@ extension MediaDetailView {
                     .onAppear {
                         scrollToCurrentEpisode(proxy: proxy)
                     }
-                    .onChange(of: episodes) { _, _ in
+                    // By id: a refresh of the same episodes (one marked
+                    // watched, say) must not pull the strip back from where
+                    // the viewer moved it (#1129).
+                    .onChange(of: episodes.map(\.id)) { _, _ in
                         scrollToCurrentEpisode(proxy: proxy)
                     }
                 }
