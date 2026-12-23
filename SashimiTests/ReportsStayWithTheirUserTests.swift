@@ -247,55 +247,15 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
         XCTAssertEqual(store.reports.filter { $0.serverID == id && $0.kind == .stopped }.map(\.userID), ["anna"])
     }
 
-    // MARK: - Older positions
-
-    /// Anna's stop can't be sent, the server goes to Ben and back, and she
-    /// watches further: her old position must not come after the new one.
-    func testSwitchingBackAndWatchingFurtherDoesNotRewind() async throws {
-        ReportStub.answer(500)
-        store.enqueue(report("film", session: "first", ticks: 40))
-        try await edit(to: "ben")
-        try await edit(to: "anna")
-        try await waitUntil { ReportStub.tokens.last == "token-anna" }
-
-        ReportStub.answer(204)
-        try await watchFurther(user: "anna")
-        XCTAssertEqual(waiting, [])
-        await flush()
-        XCTAssertEqual(ReportStub.tokens, ["token-anna"], "the old position went out after the new one")
-    }
-
-    /// The same without an edit.
-    func testAnOldStopIsNotSentAfterANewerOne() async throws {
-        store.enqueue(report("film", user: "anna", session: "first", ticks: 40))
-        store.enqueue(report("other", user: "anna", ticks: 1))
-        try await watchFurther(user: "anna")
-        XCTAssertEqual(waiting, ["other"], "only that title's")
-    }
-
-    /// A finished play still has to be counted, whatever came after it.
-    func testAnOldCompletionIsKept() async throws {
-        store.enqueue(report("film", user: "anna", session: "first", kind: .completion, ticks: 90))
-        try await watchFurther(user: "anna")
-        XCTAssertEqual(store.reports.filter { $0.serverID == serverID }.map(\.kind), [.completion])
-    }
-
-    private func watchFurther(user: String) async throws {
-        let client = try XCTUnwrap(manager.makeClient(for: serverID))
-        let sent = await PlaybackReportDelivery(store: store, sessionManager: manager)
-            .sendStopped(report("film", user: user, session: "second", ticks: 70), client: client)
-        XCTAssertTrue(sent)
-    }
-
     // MARK: - Helpers
 
     private var waiting: [String] { store.reports.filter { $0.serverID == serverID }.map(\.itemID) }
 
     private func report(
-        _ item: String, user: String? = nil, session: String = "s", kind: PlaybackReportKind = .stopped, ticks: Int64 = 1
+        _ item: String, user: String? = nil, kind: PlaybackReportKind = .stopped, ticks: Int64 = 1
     ) -> PendingPlaybackReport {
         PendingPlaybackReport(
-            serverID: serverID, userID: user, itemID: item, playSessionID: session, kind: kind, positionTicks: ticks)
+            serverID: serverID, userID: user, itemID: item, playSessionID: "s", kind: kind, positionTicks: ticks)
     }
 
     private func edit(to user: String) async throws {

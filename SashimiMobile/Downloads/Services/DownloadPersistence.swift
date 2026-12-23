@@ -200,18 +200,6 @@ final class DownloadPersistence {
         }
     }
 
-    /// The position is not to be sent any more, whatever it is.
-    func dropUnsentPosition(itemId: String, serverID: String?, didSave: @escaping @Sendable () -> Void) {
-        queue.async { [weak self] in
-            guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context),
-                  record.needsProgressSync else { return }
-            record.needsProgressSync = false
-            try? context.save()
-            didSave()
-        }
-    }
-
     /// Waits for every write queued so far (tests, and callers that must
     /// read their own write back).
     func flush() {

@@ -1617,10 +1617,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             queueReport(itemID: itemId, serverID: record.serverID, userID: userID, positionTicks: positionTicks)
             return
         }
-        if let server = record.serverID ?? SessionManager.shared.activeServerId {
-            PlaybackReportStore.shared.dropOlderPositions(than: PendingPlaybackReport(
-                serverID: server, userID: currentUserID(of: server), itemID: itemId, playSessionID: nil,
-                kind: .stopped, positionTicks: positionTicks))
+        // Replaces what a previous user's edit could not clear. Kept, the note
+        // would take an equal new position for theirs.
+        if handedOver[record.recordID] != nil {
+            UserDefaults.standard.set(handedOver.filter { $0.key != record.recordID }, forKey: Self.handedOverKey)
         }
         persistence.savePlaybackPosition(
             itemId: itemId,
@@ -1721,14 +1721,6 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
         UserDefaults.standard.removeObject(forKey: Self.handedOverKey)
         Self.noteOfflineProgressChanged()
-    }
-
-    func dropPosition(itemID: String, serverID: String) {
-        // A record without a server is the active one's.
-        let servers: [String?] = SessionManager.shared.activeServerId == serverID ? [serverID, nil] : [serverID]
-        for serverID in servers {
-            persistence.dropUnsentPosition(itemId: itemID, serverID: serverID, didSave: Self.noteOfflineProgressChanged)
-        }
     }
 
     /// Keeps a position in the report queue, which sends it only as `userID`.

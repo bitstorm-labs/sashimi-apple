@@ -206,21 +206,6 @@ final class PlaybackReportStore {
         return reports.count != before
     }
 
-    /// The server has `report`'s position, or a newer one is saved elsewhere:
-    /// what is still queued from before it would move the user back. Not the
-    /// completions, nor the stops the server already took (their check
-    /// remains): those count plays.
-    func dropOlderPositions(than report: PendingPlaybackReport) {
-        let dropped = reports.filter {
-            $0.isSamePlay(as: report) && $0.createdAt < report.createdAt && $0.kind != .completion
-                && !$0.completionStoppedDelivered && $0.id != report.id
-        }.map(\.id)
-        guard !dropped.isEmpty else { return }
-        reports.removeAll { dropped.contains($0.id) }
-        volatileIDs.subtract(dropped)
-        persist()
-    }
-
     func remove(id: UUID) {
         reports.removeAll { $0.id == id }
         volatileIDs.remove(id)
@@ -432,17 +417,8 @@ final class PlaybackReportDelivery {
     @discardableResult
     func enqueue(_ report: PendingPlaybackReport) -> PendingPlaybackReport {
         guard !report.serverID.isEmpty else { return report }
-        noteNewestPosition(report)
         return store.enqueue(report)
     }
-
-    /// `report` is of a play going on now: a position still unsent from a
-    /// download would move the user back.
-    private func noteNewestPosition(_ report: PendingPlaybackReport) {
-        guard sessionManager.isSignedIn(as: report.userID, toServer: report.serverID) else { return }
-        sessionManager.offlinePositions?.dropPosition(itemID: report.itemID, serverID: report.serverID)
-    }
-
     func sendStart(
         _ report: PendingPlaybackReport,
         playMethod: String,
@@ -464,7 +440,7 @@ final class PlaybackReportDelivery {
         _ report: PendingPlaybackReport,
         client: any PlaybackReportingClient
     ) async {
-        let sent = await send(report, durable: false, client: client, action: { client in
+        await send(report, durable: false, client: client, action: { client in
             try await client.reportPlaybackProgress(
                 itemId: report.itemID,
                 positionTicks: report.positionTicks,
@@ -472,10 +448,6 @@ final class PlaybackReportDelivery {
                 playSessionId: report.playSessionID
             )
         })
-        if sent {
-            store.dropOlderPositions(than: report)
-            noteNewestPosition(report)
-        }
     }
 
     /// - Returns: whether the server accepted the stopped report. Its
@@ -488,7 +460,7 @@ final class PlaybackReportDelivery {
         guard !report.serverID.isEmpty else {
             return await sendStoppedWithoutServer(report, client: client)
         }
-        let stored = enqueue(report)
+        let stored = store.enqueue(report)
         guard inFlightReportIDs.insert(stored.id).inserted else { return false }
         defer { inFlightReportIDs.remove(stored.id) }
         return await deliverStopped(stored, using: client)
@@ -499,7 +471,7 @@ final class PlaybackReportDelivery {
         client: any PlaybackReportingClient
     ) async {
         if !report.serverID.isEmpty {
-            let stored = enqueue(report)
+            let stored = store.enqueue(report)
             _ = await deliver(stored, using: client)
         } else {
             do {
@@ -589,7 +561,6 @@ final class PlaybackReportDelivery {
             case .completion:
                 try await deliverCompletion(report, using: client)
             }
-            if report.kind != .start { store.dropOlderPositions(than: report) }
             if report.kind == .completion {
                 if let current = store.reports.first(where: { $0.id == report.id }) {
                     store.remove(current)

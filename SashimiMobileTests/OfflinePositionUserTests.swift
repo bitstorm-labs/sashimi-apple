@@ -75,28 +75,22 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertFalse(try isPending())
     }
 
-    /// A stop saved on this device, then the same title streamed further: the
-    /// old position must not be sent after the new one. No edit involved.
-    func testStreamingFurtherReplacesAnUnsentPosition() async throws {
+    /// The old user's position can't be cleared, and the new user plays the
+    /// download to its end too: that is theirs, though it is the same position.
+    func testTheNewUsersOwnEndIsNotTakenForTheOldOnes() async throws {
+        let saveForgotten = manager.persistence.saveForgotten
+        defer { manager.persistence.saveForgotten = saveForgotten }
+        manager.persistence.saveForgotten = { _ in throw CocoaError(.fileWriteUnknown) }
         try insertWatched()
-        let id = try serverID()
-        let client = try XCTUnwrap(sessions.makeClient(for: id))
-        await PlaybackReportDelivery.shared.sendStopped(PendingPlaybackReport(
-            serverID: id, userID: "u1", itemID: "ep", playSessionID: "s", kind: .stopped, positionTicks: 2_000), client: client)
-        try await sendEverything()
-        XCTAssertEqual(ReportServer.reports, 1)
-        XCTAssertFalse(try isPending())
-    }
+        ReportServer.answer(500)
+        try await edit(to: "u2")
+        manager.persistence.saveForgotten = saveForgotten
 
-    /// And the other way round: a queued stop, then the download played on.
-    func testPlayingTheDownloadFurtherReplacesAQueuedStop() async throws {
-        try insertWatched()
-        let id = try serverID()
-        PlaybackReportStore.shared.enqueue(PendingPlaybackReport(
-            serverID: id, userID: "u1", itemID: "ep", playSessionID: "s", kind: .stopped, positionTicks: 400))
-        manager.savePlaybackPosition(itemId: "ep", serverID: id, positionTicks: 700)
+        ReportServer.answer(204)
+        manager.savePlaybackPosition(itemId: "ep", serverID: try serverID(), userID: "u2", positionTicks: 1_000)
         try await sendEverything()
-        XCTAssertEqual(ReportServer.reports, 1)
+        XCTAssertEqual(ReportServer.reportTokens, ["token-u2"])
+        XCTAssertNotNil(manager.offlinePlaybackPosition(for: "ep", serverID: try serverID()))
     }
 
     /// Delete after watching, from a player opened before the edit: the play

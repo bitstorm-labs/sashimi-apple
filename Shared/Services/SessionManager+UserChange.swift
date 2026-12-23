@@ -9,9 +9,6 @@ protocol OfflinePositionKeeping: AnyObject {
     /// `server` is about to be signed in as someone else: its positions leave
     /// the downloads, and the unsent ones go to the report queue for its user.
     func handOverPositions(of server: ServerConfig)
-    /// A newer play of `itemID` by the current user is saved or sent: an
-    /// unsent position from before it is not to be sent any more.
-    func dropPosition(itemID: String, serverID: String)
 }
 
 /// Edit Server signs a saved server in as someone else (#1150).
