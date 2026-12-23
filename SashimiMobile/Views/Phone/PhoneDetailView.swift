@@ -728,7 +728,7 @@ struct PhoneDetailView: View {
                     .frame(height: 150)
             } else if !model.episodes.isEmpty {
                 VStack(alignment: .leading, spacing: MobileSpacing.sm) {
-                    Text("Episodes")
+                    Text(model.episodesHeading)
                         .font(MobileTypography.headline)
                         .foregroundStyle(MobileColors.textPrimary)
 

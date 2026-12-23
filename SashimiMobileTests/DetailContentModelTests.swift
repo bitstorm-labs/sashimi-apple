@@ -415,6 +415,12 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertNil(DetailText.endsAt(done, now: now))
     }
 
+    /// As on Apple TV: on an episode's page the list is of the others.
+    func testAnEpisodesPageHeadsItsListMoreEpisodes() throws {
+        XCTAssertEqual(try model(#"{"Id":"e2","Name":"Two","Type":"Episode","SeriesId":"show"}"#).episodesHeading, "More Episodes")
+        XCTAssertEqual(try seriesModel().episodesHeading, "Episodes")
+    }
+
     // MARK: - Helpers
 
     private func item(_ json: String) throws -> BaseItemDto {
