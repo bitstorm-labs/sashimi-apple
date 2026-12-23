@@ -33,13 +33,24 @@ struct DownloadAssetFetcher: Sendable {
 
     /// Downloads `request` and moves the body to `destination`. Throws on a
     /// transport failure or a non-2xx status; nothing is written then.
+    /// Moved on the main thread, where a download is cancelled and its folder
+    /// deleted: a picture that arrives later used to bring the folder back.
     func fetch(_ request: URLRequest, to destination: URL) async throws {
         let (tempURL, response) = try await session.download(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             try? FileManager.default.removeItem(at: tempURL)
             throw FetchError.badStatus(http.statusCode)
         }
-        try DownloadFileManager.moveFile(from: tempURL, to: destination)
+        try await Self.place(tempURL, at: destination)
+    }
+
+    @MainActor
+    static func place(_ file: URL, at destination: URL) throws {
+        guard !Task.isCancelled else {
+            try? FileManager.default.removeItem(at: file)
+            throw CancellationError()
+        }
+        try DownloadFileManager.moveFile(from: file, to: destination)
     }
 
     /// A log-safe description: a URLError's description carries the request

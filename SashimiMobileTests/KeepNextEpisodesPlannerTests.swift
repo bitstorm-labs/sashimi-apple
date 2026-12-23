@@ -131,6 +131,18 @@ final class KeepNextEpisodesPlannerTests: XCTestCase {
         Planner.Episode(id: id, isSpecial: special, isPlayed: played, lastPlayedDate: lastPlayed)
     }
 
+    /// #1148: deleting it would lose the position the server is still to get,
+    /// and the episode would come back.
+    func testAWatchedEpisodeStaysUntilTheServerHasItsPosition() {
+        let episodes = [Self.episode("e1"), Self.episode("e2")]
+        var watched = Self.download("e1", watchedLocally: true)
+        watched.hasUnsentProgress = true
+        XCTAssertEqual(Planner.plan(episodes: episodes, downloads: [watched], count: 1).delete, [])
+
+        watched.hasUnsentProgress = false
+        XCTAssertEqual(Planner.plan(episodes: episodes, downloads: [watched], count: 1).delete, ["e1"])
+    }
+
     private static func download(_ id: String, watchedLocally: Bool = false) -> Planner.Download {
         Planner.Download(itemId: id, dateAdded: downloadedAt, isWatchedLocally: watchedLocally)
     }

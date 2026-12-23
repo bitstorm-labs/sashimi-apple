@@ -30,6 +30,8 @@ final class KeepNextEpisodesService {
     private var started = false
 
     nonisolated private static let debounce: Duration = .seconds(3)
+    /// How long a sync waits for the server to take the watched positions.
+    nonisolated private static let reportLimit: Duration = .seconds(15)
 
     private init() {}
 
@@ -85,6 +87,10 @@ final class KeepNextEpisodesService {
                 scheduleSync()
             }
         }
+        guard !store.activeSettings.isEmpty, NetworkMonitor.shared.isConnected, !Self.isPlaybackActive else { return }
+        // A watched episode stays until the server has its position, so that
+        // goes first. Playing a download always leaves one to send.
+        await DownloadManager.shared.syncPendingProgress(waitingAtMost: Self.reportLimit)
         for setting in store.activeSettings {
             // Re-checked per show: playback or a lost connection mid-run stops it.
             guard NetworkMonitor.shared.isConnected, !Self.isPlaybackActive else { return }
@@ -125,7 +131,9 @@ final class KeepNextEpisodesService {
         }
         // Wi-Fi only and not on Wi-Fi: don't even queue; the network
         // subscription in start() runs the sync again once downloads may.
-        guard mayEnqueue else { return }
+        guard mayEnqueue,
+              // The server may have been removed, or the show turned off, since.
+              store.setting(serverID: setting.serverID, seriesId: setting.seriesId) != nil else { return }
         let byID = Dictionary(serverEpisodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for itemId in plan.enqueue {
             guard let episode = byID[itemId] else { continue }
@@ -149,7 +157,8 @@ final class KeepNextEpisodesService {
         return KeepNextEpisodesPlanner.Download(
             itemId: record.itemId,
             dateAdded: record.dateAdded,
-            isWatchedLocally: watchedLocally
+            isWatchedLocally: watchedLocally,
+            hasUnsentProgress: record.needsProgressSync
         )
     }
 }

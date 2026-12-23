@@ -239,6 +239,23 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
     }
 
+    /// #1141: the same while the player itself fetches them.
+    func testDeletingTheDownloadStopsThePlayersOwnFetch() async throws {
+        onWiFi()
+        try insert(.completed)
+        AssetStub.playbackInfoDelay = 1
+        let player = Task { await manager.backfillSubtitles(itemId: "ep", serverID: serverID) }
+        try await wait("the fetch is under way") { AssetStub.requests.contains { $0.hasSuffix("/PlaybackInfo") } }
+
+        await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
+        let subtitles = await player.value
+
+        XCTAssertNil(subtitles)
+        XCTAssertEqual(onDisk, [])
+        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: serverID)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+    }
+
     /// Rows an earlier build stored twice show once in the player's menu.
     func testATrackStoredTwiceIsListedOnce() async throws {
         onWiFi()
