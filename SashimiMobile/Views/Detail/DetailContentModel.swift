@@ -419,6 +419,9 @@ extension DetailContentModel {
         Self.imageURL(DetailHero.Image(itemId: itemId, type: imageType), of: item, maxWidth: maxWidth, serverID: serverID, client: client)
     }
 
+    /// Whether the item says there is a logo; only the full item can.
+    func reportsLogo(for itemId: String) -> Bool { item.imageTag(for: "Logo", itemId: itemId) != nil }
+
     /// The logo of this title, or of its show; nil when it is known to have none.
     func logoURL(for itemId: String) -> URL? {
         if isFullItem, client.kind == .jellyfin, item.saysNoLogo { return nil }

@@ -36,7 +36,8 @@ extension MediaDetailView {
                 // the page, so it stands in for a logo that doesn't come.
                 if let seriesId = item.seriesId {
                     DetailLogo(
-                        id: seriesId, url: showLogoURL(seriesId), serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
+                        id: seriesId, url: showLogoURL(seriesId), isReported: item.imageTag(for: "Logo", itemId: seriesId) != nil,
+                        serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
                         title: item.seriesName ?? "", font: .system(size: 36, weight: .bold), color: SashimiTheme.textSecondary
                     )
                 } else if let seriesName = item.seriesName {
