@@ -223,6 +223,8 @@ targets:
       - path: SashimiMobileTests
         excludes:
           - "**/.DS_Store"
+      # Both apps' detail pages depend on it.
+      - path: SashimiTests/FullItemRedrawTests.swift
       # The scriptable server client, shared with SashimiTests.
       - path: SashimiTests/Plex/FakeMediaServerClient.swift
       # The title pages' logo, one view for both apps.

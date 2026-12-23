@@ -3,7 +3,7 @@ import Foundation
 // DTO decoded from the Jellyfin API: a missing field stays nil (as in
 // JellyfinModels.swift).
 // swiftlint:disable discouraged_optional_boolean
-struct MediaStream: Codable {
+struct MediaStream: Codable, Equatable {
     let type: String?
     let codec: String?
     let language: String?
