@@ -34,6 +34,15 @@ struct ServerEditView: View {
             NavigationStack {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
+                        #if os(tvOS)
+                        // Scrolls with the form, as in the other Settings
+                        // pages. tvOS keeps a navigation title at the top of
+                        // the screen and the form scrolls through it (#1119).
+                        Text("Edit Server")
+                            .font(.largeTitle.bold())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        #endif
                         displayNameSection
                         connectionSection
                         defaultServerSection
@@ -57,7 +66,9 @@ struct ServerEditView: View {
                     .padding(24)
                     .frame(maxWidth: .infinity)
                 }
+                #if !os(tvOS)
                 .navigationTitle("Edit Server")
+                #endif
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel") {
