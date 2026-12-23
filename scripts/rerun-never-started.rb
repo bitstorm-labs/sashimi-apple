@@ -15,7 +15,9 @@ require "open3"
 
 module RerunNeverStarted
   MESSAGE = "was not acquired by Runner"
-  MAX_ATTEMPTS = 3
+  RELEASE = "Release"
+  # On a busy day 1.6.132 needed more than two restarts; CI would fill the queue.
+  MAX_ATTEMPTS = Hash.new(3).merge(RELEASE => 6).freeze
   # Release asks for this from its own last job, so it is still ending.
   PAUSE = 10
   MAX_PAUSES = 60
@@ -41,7 +43,7 @@ module RerunNeverStarted
     names = never.map { |j| j["name"] }.join(", ")
     # The queue has already moved on: its branch is gone or being rebuilt.
     return [:none, "merge queue run"] if run["event"] == "merge_group"
-    return [:manual, "#{names}: gave up after #{run['run_attempt']} attempts"] if run["run_attempt"] >= MAX_ATTEMPTS
+    return [:manual, "#{names}: gave up after #{run['run_attempt']} attempts"] if run["run_attempt"] >= MAX_ATTEMPTS[run["name"]]
     # CI cancels the older run of a branch and Release holds one waiting run, so
     # re-running an old run could knock out the newer one, or upload an old
     # version after a new one.
@@ -86,7 +88,7 @@ module RerunNeverStarted
     newer = lambda do |*filter|
       gh("--method", "GET", list, *filter, "-f", "per_page=30")["workflow_runs"].select { |r| r["run_number"] > run["run_number"] }
     end
-    return newer.call("-f", "branch=#{run['head_branch']}", "-f", "event=#{run['event']}").any? unless run["name"] == "Release"
+    return newer.call("-f", "branch=#{run['head_branch']}", "-f", "event=#{run['event']}").any? unless run["name"] == RELEASE
 
     # All releases share one line, whichever branch a dry run is started from.
     tagged = ->(r) { tagged?(gh("#{base}/actions/runs/#{r['id']}/jobs?per_page=100")["jobs"]) }

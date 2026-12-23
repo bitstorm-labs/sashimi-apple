@@ -13,8 +13,8 @@ class RerunNeverStartedTest < Minitest::Test
       "runner_id" => never ? 0 : 7, "steps" => never ? [] : [{ "name" => "Checkout" }] }
   end
 
-  def plan(jobs, event: "pull_request", attempt: 1, newer: false)
-    RerunNeverStarted.plan(run: { "event" => event, "run_attempt" => attempt }, jobs: jobs, newer_run: -> { newer }) { |j| [j["message"]] }
+  def plan(jobs, name: "CI", event: "pull_request", attempt: 1, newer: false)
+    RerunNeverStarted.plan(run: { "name" => name, "event" => event, "run_attempt" => attempt }, jobs: jobs, newer_run: -> { newer }) { |j| [j["message"]] }
   end
 
   def test_one_never_started_job_is_rerun_on_its_own
@@ -50,6 +50,24 @@ class RerunNeverStartedTest < Minitest::Test
     never = [job(1, "cancelled", never: true)]
     assert_equal :job, plan(never, attempt: 2).first
     assert_equal :manual, plan(never, attempt: 3).first
+  end
+
+  # 1.6.132 needed more than two restarts. CI keeps its limit: its queue would fill up.
+  def test_a_release_is_restarted_more_often_and_then_says_so
+    never = [job(1, "cancelled", never: true), job(2, "cancelled", never: true)]
+    assert_equal :failed, plan(never, name: "Release", attempt: 5).first
+    assert_equal [:manual, "job1, job2: gave up after 6 attempts"], plan(never, name: "Release", attempt: 6)
+    ["CI", "Deploy", "Deploy iOS", "Deploy Mac"].each { |name| assert_equal :manual, plan(never, name: name, attempt: 3).first, name }
+  end
+
+  # The name the script looks for; were it changed, releases would fall back to 3.
+  def test_the_release_workflow_is_named_release
+    assert_equal RerunNeverStarted::RELEASE, workflow("release")["name"]
+  end
+
+  def test_the_job_has_time_for_both_waits
+    waits = (RerunNeverStarted::MAX_PAUSES + RerunNeverStarted::NEWER_PAUSES) * RerunNeverStarted::PAUSE / 60
+    assert_operator workflow("rerun-never-started")["jobs"]["rerun"]["timeout-minutes"], :>=, waits + 5
   end
 
   def test_a_newer_run_is_never_disturbed
