@@ -38,6 +38,9 @@ extension PlayerViewModel {
         let allowVideoStreamCopy: Bool
         switch decision {
         case .giveUp:
+            // A smaller stream that never sent anything shows no error, only
+            // stalls: the one it replaced did play.
+            _ = await returnToEarlierStream(generation: sourceGeneration)
             return
         case .rebuild(let allowVideoCopy, let allowAudioCopy):
             recoveryAttempts += 1
