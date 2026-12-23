@@ -246,6 +246,10 @@ final class DetailLogoPageTests: XCTestCase {
         try await assertALogoThatIsBackShowsOnTheNextVisit(asksWithTag: true)
     }
 
+    func testAnOpenPageDoesNotKeepAskingForALogoThatIsNotFoundOnTVOS() async throws {
+        try await assertAnOpenPageDoesNotKeepAsking()
+    }
+
     private func page(_ item: BaseItemDto) -> some View { MediaDetailView(item: item) }
     private let size = CGSize(width: 1920, height: 1080)
     #else
@@ -272,6 +276,16 @@ final class DetailLogoPageTests: XCTestCase {
     func testALogoThatIsBackShowsOnTheNextVisitOnIPad() async throws {
         idiom = .pad
         try await assertALogoThatIsBackShowsOnTheNextVisit(asksWithTag: false)
+    }
+
+    func testAnOpenPageDoesNotKeepAskingForALogoThatIsNotFoundOnIPhone() async throws {
+        idiom = .phone
+        try await assertAnOpenPageDoesNotKeepAsking()
+    }
+
+    func testAnOpenPageDoesNotKeepAskingForALogoThatIsNotFoundOnIPad() async throws {
+        idiom = .pad
+        try await assertAnOpenPageDoesNotKeepAsking()
     }
 
     private var idiom = UIUserInterfaceIdiom.phone
@@ -332,6 +346,21 @@ final class DetailLogoPageTests: XCTestCase {
         try await waitUntil("the logo is asked for again") { asked() > before }
         stage.loader.finish(with: try XCTUnwrap(LogoStage.logoData))
         try await waitUntil("the logo shows") { self.stage.showsLogo }
+    }
+
+    /// The item reports a logo and the server answers 404 every time: asked for
+    /// once with the row's item and once with the full one, at most.
+    private func assertAnOpenPageDoesNotKeepAsking() async throws {
+        PageStubServer.hold(json(#","UserData":{"PlaybackPositionTicks":5},"ImageTags":{},"ParentLogoItemId":"show-\#(path)","ParentLogoImageTag":"logotag""#), for: path)
+        PageStubServer.release()
+        try open()
+        try await waitUntil("the logo is asked for") { self.stage.loader.isAsked }
+        for _ in 0..<50 {
+            stage.loader.fail(status: 404)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertLessThanOrEqual(stage.loader.asked.count, 2)
+        XCTAssertTrue(stage.showsTitle)
     }
 
     /// "No logo" is read from the item's tags, so they have to be asked for.
