@@ -801,7 +801,7 @@ struct MobileDetailView: View {
                     .frame(height: 150)
             } else if !model.episodes.isEmpty {
                 VStack(alignment: .leading, spacing: MobileSpacing.sm) {
-                    Text(model.isEpisode ? LocalizedStringKey("More Episodes") : LocalizedStringKey("Episodes"))
+                    Text(model.episodesHeading)
                         .font(MobileTypography.headline)
                         .foregroundStyle(MobileColors.textPrimary)
                         .padding(.horizontal, MobileSpacing.md)

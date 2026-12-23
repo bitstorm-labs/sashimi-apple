@@ -360,15 +360,10 @@ struct PhoneDetailView: View {
     private var titleSection: some View {
         if model.isEpisode {
             if !isYouTubeChannelEpisode, let seriesId = item.seriesId, let logoURL = model.logoURL(for: seriesId) {
-                LazyImage(request: imageRequest(for: logoURL)) { state in
-                    if let image = state.image {
-                        image.resizable().scaledToFit().frame(maxHeight: 56)
-                    } else if state.error != nil, let seriesName = item.seriesName {
-                        Text(seriesName)
-                            .font(MobileTypography.caption)
-                            .foregroundStyle(MobileColors.textSecondary)
-                    }
-                }
+                DetailLogo(
+                    url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 56),
+                    title: item.seriesName ?? "", font: MobileTypography.caption, color: MobileColors.textSecondary
+                )
             } else if isYouTubeChannelEpisode, let seriesId = item.seriesId, let seriesName = item.seriesName {
                 // YouTube channels have no Logo image — show the circular
                 // channel avatar (series Primary) + name instead, matching the
@@ -397,26 +392,10 @@ struct PhoneDetailView: View {
         if model.isEpisode {
             episodeTitleText
         } else if model.isSeries, !isYouTubeSeriesStyle, let logoURL = model.logoURL(for: item.id) {
-            // Bounded container + overlay: LazyImage under a height-only cap
-            // reports its IDEAL size (the raw logo pixels) when the ScrollView
-            // proposes unbounded height — a wide logo PNG then dictates the
-            // whole detail column's width, shoving every section past the
-            // screen edges (the "expanding, edges cut off" bug; same physics
-            // as the missing-backdrop movie fix). The overlay keeps the
-            // image's size out of layout entirely.
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: 70)
-                .overlay(alignment: .leading) {
-                    LazyImage(request: imageRequest(for: logoURL)) { state in
-                        if let image = state.image {
-                            image.resizable().scaledToFit()
-                        } else if state.error != nil {
-                            seriesTitleText
-                        }
-                    }
-                }
-                .clipped()
+            DetailLogo(
+                url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 70),
+                title: item.name, font: MobileTypography.scaled(22, weight: .bold), color: MobileColors.textPrimary
+            )
         } else {
             seriesTitleText
         }

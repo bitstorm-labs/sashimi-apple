@@ -8,6 +8,7 @@ final class DetailLogoTests: XCTestCase {
     func testTheTitleTakesTheLogosPlaceWhenItDoesNotLoad() async throws {
         let height = try await fallbackHeight(title: "Movie", size: .large)
         XCTAssertGreaterThan(height, 20)
+        XCTAssertLessThan(height, 100, "no gap where the logo would have been")
     }
 
     /// The logo's 100 points don't hold a long name at the largest text size:
@@ -51,7 +52,8 @@ final class DetailLogoTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
 
-        for _ in 0..<100 where height < 20 { try await Task.sleep(for: .milliseconds(100)) }
+        // 100 points are held while the logo may still come.
+        for _ in 0..<100 where height == 0 || height == 100 { try await Task.sleep(for: .milliseconds(100)) }
         return height
     }
 }

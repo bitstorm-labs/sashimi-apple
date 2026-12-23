@@ -67,8 +67,8 @@ final class DetailContentModel: ObservableObject {
     var isSeries: Bool { item.type == .series }
     var isEpisode: Bool { item.type == .episode }
     var isMovie: Bool { item.type == .movie }
-    /// Over the episode list.
-    var episodesHeading: LocalizedStringKey { "Episodes" }
+    /// Over the episode list; an episode's page lists the others, as on tvOS.
+    var episodesHeading: LocalizedStringKey { isEpisode ? "More Episodes" : "Episodes" }
     var communityRating: Double? { item.communityRating ?? series?.communityRating }
     var criticRating: Int? { item.criticRating ?? series?.criticRating }
     var seriesStatus: String? { series?.status }

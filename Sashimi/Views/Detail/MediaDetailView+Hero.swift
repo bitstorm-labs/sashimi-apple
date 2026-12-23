@@ -32,20 +32,15 @@ extension MediaDetailView {
                     }
                 }
             } else {
-                // Regular TV: series logo
-                if let seriesId = item.seriesId {
-                    AsyncItemImage(
-                        itemId: seriesId,
-                        imageType: "Logo",
-                        maxWidth: 1400,
-                        contentMode: .fit,
-                        fallbackImageTypes: [],
-                        serverID: serverID,
-                        tagSource: item
+                // Regular TV: series logo. The show's name is nowhere else on
+                // the page, so it stands in for a logo that doesn't come.
+                if let seriesId = item.seriesId, let logoURL = AsyncItemImage.url(
+                    itemId: seriesId, imageType: "Logo", maxWidth: 1400, serverID: serverID, tagSource: item
+                ) {
+                    DetailLogo(
+                        url: logoURL, serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
+                        title: item.seriesName ?? "", font: .system(size: 36, weight: .bold), color: SashimiTheme.textSecondary
                     )
-                    .frame(maxHeight: 160, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipped()
                 } else if let seriesName = item.seriesName {
                     // Fallback: show series name as text if no logo
                     Text(seriesName)
