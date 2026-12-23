@@ -138,6 +138,32 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
         XCTAssertEqual(play.vm.activeBitrateCap, 100_000_000)
     }
 
+    /// The server accepts the smaller stream and never sends any of it: no
+    /// error, only stalls. Lower tiers get their chance first (the link may
+    /// be slow); the earlier stream comes back when they are used up.
+    func testALowerStreamThatNeverSendsAnythingGivesWayToTheEarlierOneInTheEnd() async throws {
+        let silent = try SilentServer()
+        defer { silent.close() }
+        let play = try await playing()
+        let outgoing = play.vm.player
+        await breakLowerStream(play, url: silent.url)
+        try await goCellular(play, during: nil)
+        await wait { play.vm.player != nil && play.vm.player !== outgoing && !play.vm.transitionState.isTransitioning }
+
+        var caps: [Int] = []
+        while play.vm.playSessionId == "lower", caps.count < 12 {
+            caps.append(play.vm.activeBitrateCap ?? 0)
+            XCTAssertNil(play.vm.error)
+            // What the stall watchdog does after eight seconds of nothing.
+            await play.vm.attemptPlaybackRecovery(
+                reason: PlayerViewModel.stallRecoveryReason, itemID: "movie-1", attempt: play.vm.playbackAttempt
+            )
+        }
+        XCTAssertEqual(caps.first, 4_000_000)
+        XCTAssertLessThan(caps.last ?? .max, 4_000_000, "stepped down first: \(caps)")
+        try await assertIsBack(play)
+    }
+
     // MARK: - Pressed during the switch
 
     func testAPauseDuringTheSwitchIsKept() async throws {
@@ -285,13 +311,13 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
         await play.client.release("getPlaybackInfo")
     }
 
-    private func breakLowerStream(_ play: Play) async {
+    private func breakLowerStream(_ play: Play, url: URL = URL(fileURLWithPath: "/nonexistent/lower.mov")) async {
         let direct = play.direct
         guard let lower = try? info(transcoding: true) else { return XCTFail("fixture") }
         await play.client.configure {
             $0.playbackInfoForBitrate = { $0 == 100_000_000 ? direct : lower }
             $0.hlsResolution = JellyfinClient.HLSStreamResolution(
-                url: URL(fileURLWithPath: "/nonexistent/lower.mov"), pinnedVariant: false, pinnedMultivariantPlaylist: nil
+                url: url, pinnedVariant: false, pinnedMultivariantPlaylist: nil
             )
         }
     }
@@ -306,6 +332,11 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
             play.vm.error != nil || (play.vm.player !== outgoing && play.vm.isPlayerReady
                 && !play.vm.isLoading && play.vm.playSessionId == "direct")
         }
+        try await assertIsBack(play, line: line)
+    }
+
+    private func assertIsBack(_ play: Play, line: UInt = #line) async throws {
+        await wait { play.vm.error != nil || play.vm.isPlayerReady }
         XCTAssertNil(play.vm.error, line: line)
         XCTAssertNil(play.vm.errorMessage, line: line)
         XCTAssertFalse(play.vm.isLoading, line: line)
@@ -335,6 +366,35 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
     }
+}
+
+/// Accepts connections on this machine and never answers.
+private final class SilentServer {
+    struct Failed: Error {}
+    let url: URL
+    private let descriptor: Int32
+
+    init() throws {
+        descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        // Port 0: any free one. The system completes the handshakes itself.
+        let (socket, size) = (descriptor, length)
+        let isListening = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(socket, $0, size) == 0 && listen(socket, 64) == 0 && getsockname(socket, $0, &length) == 0
+            }
+        }
+        guard isListening, let url = URL(string: "http://localhost:\(UInt16(bigEndian: address.sin_port))/master.m3u8") else {
+            Darwin.close(socket)
+            throw Failed()
+        }
+        self.url = url
+    }
+
+    func close() { Darwin.close(descriptor) }
 }
 
 /// Silence with one alternate audio track per language, uncompressed so no
