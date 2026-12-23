@@ -36522,6 +36522,40 @@
         }
       }
     },
+    "Retry to download this as the current user." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen, um dies als aktueller Benutzer herunterzuladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintenta para descargarlo como el usuario actual."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayez pour télécharger ceci avec l’utilisateur actuel."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のユーザーとしてダウンロードするには、再試行してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tente novamente para baixar com o usuário atual."
+          }
+        }
+      }
+    },
     "Retrying in %lld min" : {
       "localizations" : {
         "de" : {
@@ -46310,6 +46344,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "este canal"
+          }
+        }
+      }
+    },
+    "This download's server was removed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server dieses Downloads wurde entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se quitó el servidor de esta descarga."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur de ce téléchargement a été retiré."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このダウンロードのサーバは削除されました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor deste download foi removido."
           }
         }
       }

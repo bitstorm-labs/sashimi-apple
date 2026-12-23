@@ -167,6 +167,7 @@ final class DownloadForegroundRetryTests: XCTestCase {
         item.errorMessage = message
         context.insert(item)
         try context.save()
+        DownloadOwner.set("u", recordID: item.recordID)
         return item
     }
 }

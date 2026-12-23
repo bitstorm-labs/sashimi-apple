@@ -482,7 +482,7 @@ struct FailedDownloadRow: View {
                 Text(item.errorMessage ?? String(localized: "Download failed"))
                     .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.error)
-                    .lineLimit(1)
+                    .lineLimit(2)
 
                 if let retryNote {
                     HStack(spacing: 4) {
