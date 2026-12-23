@@ -48,7 +48,7 @@ final class DownloadsAfterSignOutTests: XCTestCase {
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
     private var container: ModelContainer?
-    private var signedIn = false
+    private var prepared = false
     private var manager: DownloadManager { .shared }
     private var sessions: SessionManager { .shared }
 
@@ -125,6 +125,28 @@ final class DownloadsAfterSignOutTests: XCTestCase {
         try add(.completed, to: server)
         await manager.cancelDownload(itemId: "completed", serverID: server.id, unlessComplete: true)
         try await assertLeft(["completed": server])
+    }
+
+    /// A saved list that can't be read is left alone at launch, but it must not
+    /// keep the next sign-in from being saved.
+    func testSigningInOverAnUnreadableServerListLasts() async throws {
+        await prepareSessions()
+        UserDefaults.standard.set(Data("broken".utf8), forKey: "servers")
+        UserDefaults.standard.set("gone", forKey: "activeServerId")
+        let launched = SessionManager()
+        await launched.restoreSession()
+        XCTAssertFalse(launched.isAuthenticated)
+        let server = try await signIn("u1", to: launched)
+
+        let relaunched = SessionManager()
+        addTeardownBlock { @MainActor in
+            await relaunched.removeServer(id: server.id)
+            await relaunched.lastSessionRevocation?.value
+        }
+        await relaunched.restoreSession()
+        XCTAssertEqual(relaunched.servers.map(\.id), [server.id])
+        XCTAssertEqual(relaunched.activeServerId, server.id)
+        XCTAssertTrue(relaunched.isAuthenticated)
     }
 
     /// The question is only asked when there is something to lose.
@@ -237,24 +259,29 @@ final class DownloadsAfterSignOutTests: XCTestCase {
         try Data("video".utf8).write(to: url)
     }
 
-    /// Signs in through the app's own session manager; undone after the test.
-    private func signIn(_ user: String) async throws -> ServerConfig {
-        if !signedIn {
-            signedIn = true
-            let saved = UserDefaults.standard.dictionaryWithValues(forKeys: defaultsKeys)
-            await JellyfinClient.shared.remakeSessionsForTesting()
-            addTeardownBlock { @MainActor in
-                let sessions = SessionManager.shared
-                // The active one last, so that no other takes over from it.
-                for server in sessions.servers.sorted(by: { $1.id == sessions.activeServerId && $0.id != $1.id }) {
-                    await sessions.removeServer(id: server.id)
-                    await sessions.lastSessionRevocation?.value
-                }
-                JellyfinClient.testURLProtocolClasses = []
-                await JellyfinClient.shared.remakeSessionsForTesting()
-                for (key, value) in saved { UserDefaults.standard.set(value is NSNull ? nil : value, forKey: key) }
+    /// The saved session and its settings are put back after the test.
+    private func prepareSessions() async {
+        guard !prepared else { return }
+        prepared = true
+        let saved = UserDefaults.standard.dictionaryWithValues(forKeys: defaultsKeys)
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        addTeardownBlock { @MainActor in
+            let sessions = SessionManager.shared
+            // The active one last, so that no other takes over from it.
+            for server in sessions.servers.sorted(by: { $1.id == sessions.activeServerId && $0.id != $1.id }) {
+                await sessions.removeServer(id: server.id)
+                await sessions.lastSessionRevocation?.value
             }
+            JellyfinClient.testURLProtocolClasses = []
+            await JellyfinClient.shared.remakeSessionsForTesting()
+            for (key, value) in saved { UserDefaults.standard.set(value is NSNull ? nil : value, forKey: key) }
         }
+    }
+
+    /// Signs in through the app's own session manager; undone after the test.
+    private func signIn(_ user: String, to manager: SessionManager? = nil) async throws -> ServerConfig {
+        await prepareSessions()
+        let sessions = manager ?? self.sessions
         SignInServer.nextUser = user
         let asked = SignInServer.userRequestCount
         try await sessions.login(
