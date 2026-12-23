@@ -399,6 +399,28 @@ final class SignInTokenReplacementTests: XCTestCase {
         try await assertLive(manager, server, token: "new")
     }
 
+    /// Left just after the approval: nobody asks about the code any more, and
+    /// the old token is dead all the same. Many requests, one look at the code.
+    func testLeavingTheCodeScreenAfterTheApprovalKeepsTheNewToken() async throws {
+        let manager = SessionManager.shared
+        let (_, server) = try await signedIn(token: "old", manager: manager)
+        let (model, _) = try await showCode()
+        HeldStub.answer(quickConnectState, code(approved: true))
+        HeldStub.answer(quickConnectSignIn, session("new"))
+        model.cancel()
+        HeldStub.answer(probe, (401, ""))
+        HeldStub.hold(probe)
+        let refused = (0..<3).map { _ in Task { try await JellyfinClient.shared.getUser(userId: "late") } }
+        try await wait("the requests are out") { HeldStub.requests(self.probe).count == 3 }
+        HeldStub.release(probe)
+        for request in refused { _ = await request.result }
+
+        await manager.pendingTeardown?.value
+        try await assertLive(manager, server, token: "new")
+        XCTAssertEqual(HeldStub.requests(quickConnectState).count, 1)
+        XCTAssertEqual(HeldStub.requests(quickConnectSignIn).count, 1)
+    }
+
     /// A code nobody approved explains no 401: the session has ended.
     func testA401WhileTheCodeIsNotApprovedStillSignsOut() async throws {
         let manager = SessionManager.shared
