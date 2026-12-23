@@ -27,6 +27,7 @@ final class AutoQualityNetworkChangeTests: XCTestCase {
         players.forEach { $0.beginStop() }
         players = []
         monitor.setMeteredForTesting(nil)
+        setNetwork(up: true)
         settings.maxBitrate = saved.maxBitrate
         settings.forceDirectPlay = saved.forceDirectPlay
         UserDefaults().removePersistentDomain(forName: suite)
@@ -197,7 +198,138 @@ final class AutoQualityNetworkChangeTests: XCTestCase {
         XCTAssertGreaterThan(play.vm.activeBitrateCap ?? 0, 4_000_000)
     }
 
+    /// No network at all between cellular and Wi-Fi (a lift, a car park): the
+    /// one look for a better stream was used up while there was nothing to
+    /// measure.
+    func testTheLookForABetterStreamWaitsForANetwork() async throws {
+        let play = try await playing(transcoding: true, metered: true)
+        await play.vm.bandwidthUpgradeTask?.value
+        setNetwork(up: false)
+        monitor.setMeteredForTesting(false)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(play.engines.all.count, 1)
+
+        setNetwork(up: true)
+        await returnToWiFi(play)
+        await wait(3) { play.engines.all.count == 2 }
+        XCTAssertGreaterThan(play.vm.activeBitrateCap ?? 0, 4_000_000)
+    }
+
+    // MARK: - The switch itself goes wrong
+
+    /// The server answers for the item and refuses the smaller stream.
+    func testARefusedLowerStreamDoesNotEndPlayback() async throws {
+        for kind in [ServerKind.jellyfin, .plex] {
+            let play = try await playing(kind: kind)
+            play.engines.last.emit { $0.time = 3000 }
+            let asked = await refuseAuto(play)
+            await goCellular(play)
+            await wait(3) { play.vm.error != nil || play.engines.all.count == 2 }
+
+            XCTAssertNil(play.vm.error, "\(kind)")
+            XCTAssertNotNil(play.vm.engine, "\(kind): still playing")
+            XCTAssertFalse(play.vm.isLoading, "\(kind)")
+            XCTAssertEqual(play.vm.activeBitrateCap, 100_000_000, "\(kind): the earlier stream")
+            XCTAssertEqual(play.vm.livePositionTicks(), 30_000_000_000, "\(kind): where the viewer was")
+
+            // Not again for this title.
+            start(play.engines.last, at: 3000)
+            let engines = play.engines.all.count
+            let requests = asked.count
+            XCTAssertGreaterThan(requests, 0, "\(kind): the smaller stream was asked for")
+            try await Task.sleep(for: .milliseconds(800))
+            XCTAssertEqual(play.engines.all.count, engines, "\(kind)")
+            XCTAssertEqual(asked.count, requests, "\(kind)")
+            monitor.setMeteredForTesting(false)
+        }
+    }
+
+    /// The server hands out a URL and mpv can't open it. mpv's own retry
+    /// would only ask for the same stream again.
+    func testALowerStreamThatFailsToLoadGivesWayToTheEarlierOne() async throws {
+        let play = try await playing()
+        play.engines.last.emit { $0.time = 3000 }
+        await goCellular(play)
+        await wait { play.engines.all.count == 2 && play.engines.last.loads.count == 1 }
+        XCTAssertEqual(play.vm.activeBitrateCap, 4_000_000)
+        play.engines.last.emit { $0.failure = .loadFailed("no data") }
+        await wait { play.engines.all.count == 3 && play.engines.last.loads.count == 1 }
+
+        XCTAssertEqual(play.vm.activeBitrateCap, 100_000_000, "the earlier stream")
+        XCTAssertEqual(play.engines.last.loads.first?.start, 3000)
+        XCTAssertNil(play.vm.error)
+        XCTAssertNil(play.vm.lastEngineFallbackReason)
+        start(play.engines.last, at: 3000)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(play.engines.all.count, 3, "not again for this title")
+    }
+
+    /// Nothing plays any more: the usual error, once.
+    func testWhenTheEarlierStreamFailsTooTheErrorIsShownOnce() async throws {
+        let play = try await playing(kind: .plex)
+        var messages = 0
+        let watch = play.vm.$errorMessage.sink { if $0 != nil { messages += 1 } }
+        defer { watch.cancel() }
+        await play.client.configure { $0.playbackInfoError = FakeMediaServerClient.Failure() }
+        await goCellular(play)
+        await wait { play.vm.error != nil }
+        XCTAssertNotNil(play.vm.error)
+        XCTAssertFalse(play.vm.isLoading)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(messages, 1)
+    }
+
+    /// The viewer pressed Pause while there was no player to pause.
+    func testAPauseDuringTheSwitchIsKept() async throws {
+        let play = try await playing(kind: .plex)
+        await play.client.configure { $0.holds = ["getPlaybackInfo"] }
+        await goCellular(play)
+        await waitUntilHeld(play)
+        play.vm.pausePlayback()
+        await play.client.release("getPlaybackInfo")
+        await wait { play.engines.all.count == 2 && play.engines.last.loads.count == 1 }
+
+        XCTAssertEqual(play.engines.last.playCount, 0)
+        XCTAssertEqual(play.engines.last.pauseCount, 1)
+        play.vm.resumePlayback()
+        XCTAssertEqual(play.engines.last.playCount, 1)
+    }
+
     // MARK: - Helpers
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        var count: Int { lock.withLock { value } }
+        func add() { lock.withLock { value += 1 } }
+    }
+
+    /// Auto is refused from now on, any other request answered. Counts the
+    /// refusals.
+    private func refuseAuto(_ play: Play) async -> Counter {
+        let counter = Counter()
+        await play.client.configure {
+            let answer = $0.playbackInfo
+            $0.playbackInfoForBitrate = { bitrate in
+                guard bitrate == nil else { return answer }
+                counter.add()
+                throw FakeMediaServerClient.Failure()
+            }
+        }
+        return counter
+    }
+
+    private func setNetwork(up: Bool) {
+        let network = NetworkMonitor.shared
+        network.pathDidChange(satisfied: up, expensive: network.isExpensive, constrained: network.isConstrained)
+    }
+
+    private func waitUntilHeld(_ play: Play) async {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while await !play.client.isHolding("getPlaybackInfo"), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
 
     @MainActor
     private final class Engines {
@@ -303,8 +435,8 @@ final class AutoQualityNetworkChangeTests: XCTestCase {
         XCTAssertEqual(play.engines.all.count, 1, "the stream was rebuilt", line: line)
     }
 
-    private func wait(for condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
+    private func wait(_ seconds: Int = 10, for condition: () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(seconds)
         while !condition(), ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(10))
         }

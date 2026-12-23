@@ -225,6 +225,8 @@ targets:
           - "**/.DS_Store"
       # The scriptable server client, shared with SashimiTests.
       - path: SashimiTests/Plex/FakeMediaServerClient.swift
+      # The AVPlayer path, which is all iPhone, iPad and Mac ever use.
+      - path: SashimiTests/AutoQualityNetworkChangeAVPlayerTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

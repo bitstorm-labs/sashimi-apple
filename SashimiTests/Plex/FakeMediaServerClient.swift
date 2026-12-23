@@ -26,6 +26,9 @@ actor FakeMediaServerClient: MediaServerClient {
     var error: Error?
     /// Thrown by `getPlaybackInfo` alone when set.
     var playbackInfoError: Error?
+    /// Answers `getPlaybackInfo` by the bitrate asked for (nil = Auto), before
+    /// `playbackInfo`: a server that sends one stream and not another.
+    var playbackInfoForBitrate: (@Sendable (Int?) throws -> PlaybackInfoResponse)?
     /// The `tracks` of the last `getPlaybackInfo`.
     private(set) var lastTracks: StreamTrackRequest?
 
@@ -293,7 +296,7 @@ actor FakeMediaServerClient: MediaServerClient {
         try record("getPlaybackInfo(\(args.joined(separator: " ")))")
         lastTracks = tracks
         if let playbackInfoError { throw playbackInfoError }
-        return playbackInfo
+        return try playbackInfoForBitrate?(maxBitrate) ?? playbackInfo
     }
 
     func resolveHLSStreamURL(transcodingPath: String) async -> JellyfinClient.HLSStreamResolution? {
