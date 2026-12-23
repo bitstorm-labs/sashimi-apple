@@ -44,6 +44,67 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    /// #1127: put in a name's place, these could only be right for some of the
+    /// sentences: German said "deinen Server konnte nicht geprüft werden".
+    func testNoFragmentStandsInForAName() throws {
+        let fragments = [
+            "your server", "the server", "this server", "This server", "this channel", "this series",
+            "their screen", "this stream", "It", "this", "you"
+        ]
+        for language in languages {
+            for fragment in fragments {
+                XCTAssertNil(try translation(of: fragment, in: language), "\(language): \(fragment)")
+            }
+        }
+    }
+
+    func testEachUnnamedSentenceIsTranslatedWhole() throws {
+        let german = [
+            "Checking your server…": "Dein Server wird geprüft…",
+            "Couldn't check your server": "Dein Server konnte nicht geprüft werden",
+            "Couldn't reach your server": "Dein Server ist nicht erreichbar",
+            "Couldn't search your server": "Dein Server konnte nicht durchsucht werden",
+            "%lld of %lld found on your server": "%1$lld von %2$lld auf deinem Server gefunden",
+            "%lld of %lld detected on your server": "%1$lld von %2$lld auf deinem Server erkannt",
+            "Signs the TV in as %@ on this server.": "Meldet den Fernseher als %@ auf diesem Server an.",
+            "Signs the TV in on %@.": "Meldet den Fernseher auf %@ an.",
+            "Signs the TV in on this server.": "Meldet den Fernseher auf diesem Server an.",
+            "This server is no longer shared with you.": "Dieser Server wird nicht mehr mit dir geteilt.",
+            "Take this channel off air?": "Diesen Sender aus dem Programm nehmen?",
+            "Delete this channel?": "Diesen Sender löschen?",
+            "%@ is the last title on this channel and nothing else feeds it, so the channel will go off air.":
+                "%@ ist der letzte Titel auf diesem Sender. Nichts anderes speist ihn, deshalb geht er vom Netz.",
+            "You've watched the latest from this channel.": "Du hast das Neueste von diesem Kanal gesehen.",
+            "You've finished this series.": "Du hast diese Serie abgeschlossen.",
+            "Stop this stream?": "Diesen Stream beenden?",
+            "%@ stops playing.": "%@ wird beendet.",
+            "This stream stops playing on %@.": "Dieser Stream wird auf %@ beendet.",
+            "This stream stops playing.": "Dieser Stream wird beendet.",
+            "This stream": "Dieser Stream",
+            "Shown on their screen for ten seconds.": "Wird zehn Sekunden lang auf dem Bildschirm angezeigt.",
+            "Message sent.": "Nachricht gesendet.",
+            "This app doesn't take remote commands, so it can't be stopped or messaged from here.":
+                "Diese App nimmt keine Fernbefehle an und kann von hier aus nicht beendet oder angeschrieben werden."
+        ]
+        for (key, value) in german {
+            XCTAssertEqual(try translation(of: key, in: "de"), value)
+            for language in languages {
+                let text = try translation(of: key, in: language)
+                XCTAssertNotNil(text, "\(language): \(key)")
+                XCTAssertNotEqual(text, key, language)
+                if let first = text?.first { XCTAssertFalse(first.isLowercase, "\(language): \(text ?? "")") }
+            }
+        }
+    }
+
+    /// Nil if the language has none.
+    private func translation(of key: String, in language: String) throws -> String? {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+        let missing = "\u{0}missing"
+        let text = try XCTUnwrap(Bundle(path: path)).localizedString(forKey: key, value: missing, table: nil)
+        return text == missing ? nil : text
+    }
+
     func testCodeBuiltTextIsLocalized() {
         // ItemType.displayName goes through String(localized:), so it follows the app language.
         XCTAssertEqual(ItemType.movie.displayName, String(localized: "Movie"))
