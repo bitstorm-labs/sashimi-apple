@@ -8,6 +8,9 @@ private final class ReportStub: URLProtocol {
     static var tokens: [String] { state.withLock { $0.tokens } }
     static func answer(_ status: Int) { state.withLock { $0 = (status, []) } }
     static func answerFromNowOn(_ status: Int) { state.withLock { $0.status = status } }
+    /// Who signs in with a password, and the watched marks made.
+    static let account = OSAllocatedUnfairLock(initialState: (user: "anna", token: "token-old"))
+    static let marks = OSAllocatedUnfairLock(initialState: [String]())
 
     /// The answer to one report, waiting for `release`.
     private static let held = OSAllocatedUnfairLock(initialState: (holdsNext: false, answer: (@Sendable () -> Void)?.none))
@@ -31,7 +34,12 @@ private final class ReportStub: URLProtocol {
         var body = ""
         if url.path == "/Users/AuthenticateByName" {
             status = 200
-            body = #"{"User":{"Id":"anna","Name":"anna"},"AccessToken":"token-old","ServerId":"s"}"#
+            let (user, token) = Self.account.withLock { $0 }
+            body = #"{"User":{"Id":"\#(user)","Name":"\#(user)"},"AccessToken":"\#(token)","ServerId":"s"}"#
+        }
+        if url.path.contains("/PlayedItems/") {
+            status = 200
+            Self.marks.withLock { $0.append(url.path) }
         }
         if url.path == "/Sessions/Playing/Stopped" {
             let token = (request.value(forHTTPHeaderField: "Authorization") ?? "")
@@ -74,6 +82,8 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
         try await super.setUp()
         savedDefaults = UserDefaults.standard.dictionaryWithValues(forKeys: defaultsKeys)
         ReportStub.answer(204)
+        ReportStub.account.withLock { $0 = ("anna", "token-old") }
+        ReportStub.marks.withLock { $0 = [] }
         JellyfinClient.testURLProtocolClasses = [ReportStub.self]
         serverID = "report-user-\(UUID().uuidString)"
         let url = try XCTUnwrap(URL(string: "http://reports.example"))
@@ -245,6 +255,35 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
         await player.playbackReporter.start(itemID: "film", positionTicks: 0, playSessionID: "s", playMethod: "DirectStream")
         player.playbackReporter.prepareStopped(itemID: "film", positionTicks: 5, playSessionID: "s")
         XCTAssertEqual(store.reports.filter { $0.serverID == id && $0.kind == .stopped }.map(\.userID), ["anna"])
+    }
+
+    /// #1181: Anna marks a title, which waits for a report on its way, and
+    /// the app is switched to Ben meanwhile.
+    func testAMarkThatWaitsStaysWithItsUser() async throws {
+        let (shared, anna) = try await signInForReal()
+        ReportStub.account.withLock { $0 = ("ben", "token-ben") }
+        try await shared.login(serverURL: XCTUnwrap(URL(string: "http://reports.example")), username: "ben", password: "pw")
+        let ben = try XCTUnwrap(shared.activeServerId)
+        XCTAssertNotEqual(ben, anna)
+        addTeardownBlock { @MainActor in await shared.removeServer(id: ben) }
+        await shared.switchServer(to: anna)
+
+        let delivery = PlaybackReportDelivery(store: store, sessionManager: shared)
+        let film = store.enqueue(PendingPlaybackReport(
+            serverID: anna, userID: "anna", itemID: "film", playSessionID: "s", kind: .stopped, positionTicks: 1))
+        ReportStub.holdNext()
+        let sending = Task { await delivery.deliver(film, using: JellyfinClient.shared) }
+        try await waitUntil { ReportStub.isHolding }
+        let marking = Task {
+            try await delivery.mark("film", played: true, hasEpisodes: false, on: anna, through: JellyfinClient.shared)
+        }
+        // Long enough for the mark to have begun.
+        try await Task.sleep(for: .milliseconds(100))
+        await shared.switchServer(to: ben)
+        ReportStub.release()
+        _ = await sending.value
+        try await marking.value
+        XCTAssertEqual(ReportStub.marks.withLock { $0 }, ["/Users/anna/PlayedItems/film"])
     }
 
     // MARK: - Helpers

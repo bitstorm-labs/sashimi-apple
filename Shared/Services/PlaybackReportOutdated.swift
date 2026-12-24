@@ -19,12 +19,17 @@ extension PlaybackReportDelivery {
     /// Asks the server where the title stands, once and before anything is
     /// sent: this device's reports move its last played date too.
     func settleOutdated(in line: PlaybackReportLine, using client: ClientProvider, now: Date = Date()) async -> Settlement {
-        let waiting = store.reports.filter { $0.line == line && now.timeIntervalSince($0.createdAt) > Self.waitingTime }
+        var waiting = store.reports.filter {
+            $0.line == line && ($0.undecidedMarks != nil || now.timeIntervalSince($0.createdAt) > Self.waitingTime)
+        }
         guard !waiting.isEmpty, let client = client() else { return .settled(kept: [], unanswered: false) }
         var failures = Failures()
         do {
-            guard var state = try await client.playState(of: line.itemID), let lastPlayed = state.lastPlayed else {
-                return .settled(kept: [], unanswered: false)
+            guard var state = try await client.playState(of: line.itemID) else { return .settled(kept: [], unanswered: false) }
+            settleMarks(in: line, state: state)
+            guard let lastPlayed = state.lastPlayed else { return .settled(kept: [], unanswered: false) }
+            waiting = waiting.filter { report in
+                store.reports.contains { $0.id == report.id } && now.timeIntervalSince(report.createdAt) > Self.waitingTime
             }
             for report in waiting where isOutdated(report, lastPlayed: lastPlayed) {
                 do {

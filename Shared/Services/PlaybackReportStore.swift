@@ -65,6 +65,10 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     /// How often the server refused it, counted once a day (`countRefusal`).
     var refusals: Int?
     var lastRefusal: Date?
+    /// Seasons and series the user marked watched or unwatched after this was
+    /// made, while the server didn't say whether the title belongs to them:
+    /// it is only sent once that is known (`settleMarks`).
+    var undecidedMarks: [String]?
     /// How often it was sent without an answer.
     var unansweredTries: Int?
 
@@ -218,6 +222,8 @@ final class PlaybackReportStore {
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
             stored.completionStopRefused = existing.completionStopRefused
             stored.superseded = existing.superseded
+            // Only the same report: a newer one was made after the mark.
+            stored.undecidedMarks = stored.number == existing.number ? existing.undecidedMarks : nil
             reports[index] = stored
             replacedDurable = !volatileIDs.contains(existing.id)
             if durable { volatileIDs.remove(existing.id) }
@@ -303,6 +309,12 @@ final class PlaybackReportStore {
         guard let index = reports.firstIndex(where: { $0.id == id }) else { return }
         change(&reports[index])
         persist()
+    }
+
+    /// See `undecidedMarks`. Not for one that replaced `report` meanwhile.
+    func noteMark(on container: String, for report: PendingPlaybackReport) {
+        guard reports.contains(where: { $0.id == report.id && $0.number == report.number }) else { return }
+        update(id: report.id) { $0.undecidedMarks = ($0.undecidedMarks ?? []) + [container] }
     }
 
     /// `report` starts on its way, and may move the server's last played date
@@ -519,6 +531,8 @@ struct ServerPlayState: Equatable, Sendable {
     var isPlayed: Bool
     var lastPlayed: Date?
     var runTimeTicks: Int64?
+    var seriesID: String?
+    var seasonID: String?
 }
 
 extension ServerPlayState {
@@ -527,6 +541,8 @@ extension ServerPlayState {
         isPlayed = item.userData?.played ?? false
         lastPlayed = DateFormatting.parseDate(item.userData?.lastPlayedDate)
         runTimeTicks = item.runTimeTicks
+        seriesID = item.seriesId
+        seasonID = item.seasonId
     }
 }
 
