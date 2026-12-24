@@ -17,6 +17,7 @@ struct PhoneDetailView: View {
 
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
+    @State private var playPress = PlayPress()
     @State private var showingEpisodeDetail: BaseItemDto?
     @State private var showingPersonDetail: PersonInfo?
     @State private var pendingServerMedia: ServerMediaResult?
@@ -67,6 +68,13 @@ struct PhoneDetailView: View {
         model.isEpisode && isYouTubeStyle
     }
 
+    /// Something is open over the page.
+    private var isCovered: Bool {
+        playingItem != nil || startOverItem != nil || showingEpisodeDetail != nil || showingPersonDetail != nil
+            || selectedServerMedia != nil || channelTarget != nil || seasonWatchRequest != nil
+            || showingAddToList || showingFileInfo || showingDeleteConfirm || missingSeasons.presented != nil
+    }
+
     // MARK: - Body
 
     var body: some View {
@@ -105,6 +113,7 @@ struct PhoneDetailView: View {
         .holdsDismiss(in: dismiss)
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
+        .finishesPlayPress($playPress, when: model.nextPlay, hasMovedOn: isCovered, perform: finishPlayPress)
         .navigationDestination(isPresented: $showSeriesDetail) {
             if let seriesItem = model.series {
                 PhoneDetailView(item: seriesItem, libraryName: libraryName, serverID: serverID)
@@ -557,7 +566,8 @@ struct PhoneDetailView: View {
             hasTrailer: (item.localTrailerCount ?? 0) > 0,
             supportsDownloads: NetworkMonitor.shared.isOnline && capabilities.downloads,
             // Lists live on the active server only.
-            supportsLists: capabilities.lists && NetworkMonitor.shared.isOnline && (serverID == nil || serverID == SessionManager.shared.activeServerId)
+            supportsLists: capabilities.lists && NetworkMonitor.shared.isOnline && (serverID == nil || serverID == SessionManager.shared.activeServerId),
+            offersPlay: !model.isSeries || model.nextPlay.offersPlay
         ).filter { $0 != .more || NetworkMonitor.shared.isOnline }
     }
 
@@ -565,18 +575,11 @@ struct PhoneDetailView: View {
     private func actionButton(_ action: DetailRowAction) -> some View {
         switch action {
         case .play:
-            if let playItem {
-                Button {
-                    DetailAmbience.stopForPlayback()
-                    playingItem = playItem
-                } label: {
-                    Label(playLabel(for: playItem), systemImage: "play.fill")
-                        .font(MobileTypography.scaled(14, weight: .semibold))
-                        .fixedSize()
-                        .onServerTint()
-                }
-                .buttonStyle(.borderedProminent)
-                .layoutPriority(1)
+            MobilePlayButton(
+                title: MobilePlayButton.title(for: playItem, isSeries: model.isSeries, hasProgress: playHasProgress),
+                expectedTitle: model.isSeries && model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
+            ) {
+                finishPlayPress(model.isSeries ? playPress.press(model.nextPlay) : .play(item))
             }
         case .startOver:
             iconButton("arrow.counterclockwise", label: String(localized: "Start Over")) {
@@ -622,12 +625,19 @@ struct PhoneDetailView: View {
         }
     }
 
-    private func playLabel(for playItem: BaseItemDto) -> String {
-        if model.isSeries, let sNum = playItem.parentIndexNumber, let eNum = playItem.indexNumber {
-            return playHasProgress ? String(localized: "Resume S\(String(sNum)):E\(String(eNum))")
-                : String(localized: "Play S\(String(sNum)):E\(String(eNum))")
+    private func finishPlayPress(_ outcome: PlayPress.Outcome<BaseItemDto>) {
+        switch outcome {
+        case .wait: break
+        case .tell(let message): model.errorMessage = message
+        case .lookAgain:
+            Task {
+                await model.lookForNextEpisodeAgain()
+                finishPlayPress(playPress.settle(model.nextPlay))
+            }
+        case .play(let episode):
+            DetailAmbience.stopForPlayback()
+            playingItem = episode
         }
-        return playHasProgress ? String(localized: "Resume") : String(localized: "Play")
     }
 
     private func iconButton(_ systemImage: String, label: String, action: @escaping () -> Void) -> some View {

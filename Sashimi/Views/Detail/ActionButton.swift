@@ -5,6 +5,8 @@ struct ActionButton: View {
     let icon: String
     var isPrimary: Bool = false
     var isActive: Bool = false
+    /// A longer title to come, whose width is held so the row doesn't move.
+    var expectedTitle: String?
     let action: () -> Void
 
     @FocusState private var isFocused: Bool
@@ -13,7 +15,10 @@ struct ActionButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: icon)
-                Text(title)
+                ZStack {
+                    if let expectedTitle { Text(expectedTitle).hidden() }
+                    Text(title)
+                }
             }
             .font(.subheadline)
             .fontWeight(.semibold)

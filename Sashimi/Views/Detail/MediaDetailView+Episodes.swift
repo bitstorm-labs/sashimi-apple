@@ -191,9 +191,6 @@ extension MediaDetailView {
             seasons = reloaded
             selectedSeason = reloaded.first { $0.id == selectedSeason?.id } ?? selectedSeason
         }
-        // findNextEpisodeToPlay only ever assigns, so a fully watched series
-        // would otherwise keep pointing Play at the old Next Up.
-        nextEpisodeToPlay = nil
         await findNextEpisodeToPlay()
         if let season = selectedSeason {
             await loadEpisodesForSeason(seriesId: item.id, season: season)

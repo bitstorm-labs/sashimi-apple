@@ -34,6 +34,11 @@ struct SeasonPlayTarget: Equatable {
     }
 }
 
+extension PlayChoice where Target == SeasonPlayTarget {
+    /// "Play" while the episodes load.
+    var title: String { target?.title ?? String(localized: "Play") }
+}
+
 /// Text on the season page's header.
 enum SeasonPageText {
     /// "Season 2 · 8 episodes · 5 of 8 watched".

@@ -54,6 +54,47 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertEqual(calls.filter { $0 == "getItem(show)" }.count, 1, "the show is asked for once")
     }
 
+    /// Start Over beside Play from the start: arriving with the full item, it
+    /// pushed the buttons after it along under a finger (#1166).
+    func testAPageOpensWithItsRowsProgress() throws {
+        let model = try model(#"{"Id":"m","Name":"M","Type":"Movie","RunTimeTicks":100,"UserData":{"PlaybackPositionTicks":50}}"#)
+        XCTAssertTrue(model.hasProgress)
+    }
+
+    /// Play keeps its place while the next episode is looked for.
+    func testASeriesOffersPlayWhileItLooksForTheEpisode() async throws {
+        try await scriptSeries(nextUp: [])
+        await fake.configure { $0.holds = ["getEpisodes(s1)"] }
+        let model = try seriesModel()
+        XCTAssertEqual(model.nextPlay, .finding)
+
+        let load = Task { await model.load() }
+        for _ in 0..<200 where !(await fake.isHolding("getEpisodes(s1)")) { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.nextPlay, .finding)
+        await fake.release("getEpisodes(s1)")
+        await load.value
+        XCTAssertEqual(model.nextEpisodeToPlay?.id, "a2")
+    }
+
+    func testPlayLooksAgainAfterAFailedLoad() async throws {
+        try await scriptSeries(nextUp: [])
+        await fake.configure { $0.error = FakeMediaServerClient.Failure() }
+        let model = try seriesModel()
+        await model.load()
+        XCTAssertEqual(model.nextPlay, .failed)
+
+        await fake.configure { $0.error = nil }
+        await model.lookForNextEpisodeAgain()
+        XCTAssertEqual(model.nextEpisodeToPlay?.id, "a2")
+    }
+
+    func testOfflineASeriesHasNoPlay() async throws {
+        online = false
+        let model = try seriesModel()
+        await model.load()
+        XCTAssertFalse(model.nextPlay.offersPlay)
+    }
+
     func testASeriesOpensOnTheSeasonOfItsNextEpisode() async throws {
         let next = try episode("n", season: "s2")
         let other = try item(#"{"Id":"x","Name":"x","Type":"Episode","SeriesId":"another","SeasonId":"s9"}"#)

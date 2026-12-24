@@ -1,0 +1,183 @@
+import SwiftUI
+import XCTest
+@testable import Sashimi
+
+/// A series' and a season's page open with the focus on Play, before the
+/// server has said which episode that is (#1166).
+@MainActor
+final class PlayFirstFocusTests: XCTestCase {
+    private var window: UIWindow?
+    private var savedServer: String?
+
+    override func setUp() async throws {
+        savedServer = UserDefaults.standard.string(forKey: "serverURL")
+        UserDefaults.standard.set("http://play.stub", forKey: "serverURL")
+        PlayServer.reset()
+        JellyfinClient.testURLProtocolClasses = [PlayServer.self]
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        await JellyfinClient.shared.configure(
+            serverURL: try XCTUnwrap(URL(string: "http://play.stub")), accessToken: "t", userId: "u1"
+        )
+    }
+
+    override func tearDown() async throws {
+        window?.isHidden = true
+        window?.rootViewController = nil
+        window = nil
+        PlayServer.answer()
+        JellyfinClient.testURLProtocolClasses = []
+        await JellyfinClient.shared.clearCredentials()
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        UserDefaults.standard.set(savedServer, forKey: "serverURL")
+    }
+
+    func testASeriesOpensOnPlayAndStaysThere() async throws {
+        let window = try open("Series")
+        try await waitUntil("Play has the focus before the episode is known") { self.focus(in: window) == .play }
+        PlayServer.answer()
+        try await waitUntil("the episodes are asked for") { PlayServer.episodesAnswered }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(focus(in: window), .play)
+    }
+
+    func testASeasonOpensOnPlayAndStaysThere() async throws {
+        let window = try open("Season")
+        try await waitUntil("Play has the focus before the episode is known") { self.focus(in: window) == .play }
+        PlayServer.answer()
+        try await waitUntil("the episodes are asked for") { PlayServer.episodesAnswered }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(focus(in: window), .play)
+    }
+
+    func testWithNothingToPlayTheNextButtonHasTheFocus() async throws {
+        PlayServer.isEmpty = true
+        let window = try open("Series")
+        try await waitUntil("Play has the focus before the episode is known") { self.focus(in: window) == .play }
+        PlayServer.answer()
+        try await waitUntil("the next button has the focus, in Play's place") {
+            self.focus(in: window) == .other(isFirst: true)
+        }
+    }
+
+    // MARK: Support
+
+    private enum Focus: Equatable {
+        /// The row's one white button, in first place.
+        case play
+        case other(isFirst: Bool)
+    }
+
+    private func open(_ type: String) throws -> UIWindow {
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(PlayServer.item(type).utf8))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        window.rootViewController = UIHostingController(rootView: MediaDetailView(item: item))
+        window.makeKeyAndVisible()
+        self.window = window
+        return window
+    }
+
+    private func focus(in window: UIWindow) -> Focus? {
+        window.setNeedsFocusUpdate()
+        window.updateFocusIfNeeded()
+        guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem,
+              let container = (item as UIFocusEnvironment).parentFocusEnvironment?.focusItemContainer ?? window.focusItemContainer
+        else { return nil }
+        let frame = container.coordinateSpace.convert(item.frame, to: window)
+        // Inside the pill's leading end, before its icon.
+        let isWhite = isWhite(CGPoint(x: frame.minX + 14, y: frame.midY), in: window)
+        let isFirst = frame.minX < 100
+        return isWhite && isFirst ? .play : .other(isFirst: isFirst)
+    }
+
+    private func isWhite(_ point: CGPoint, in window: UIWindow) -> Bool {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let shot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
+            window.drawHierarchy(in: window.bounds.offsetBy(dx: -point.x, dy: -point.y), afterScreenUpdates: true)
+        }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let image = shot.cgImage, let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel[0] > 230 && pixel[1] > 230 && pixel[2] > 230
+    }
+
+    private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
+        for _ in 0..<50 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTFail("5 seconds passed before: \(what). Focus: \(window.map { "\(String(describing: focus(in: $0)))" } ?? "no window")")
+    }
+}
+
+/// A show of one season, whose answers wait until the test lets them go.
+private final class PlayServer: URLProtocol {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false, episodesAnswered: false)
+    private var isStopped = false
+
+    static var isEmpty: Bool {
+        get { lock.withLock { state.isEmpty } }
+        set { lock.withLock { state.isEmpty = newValue } }
+    }
+    static var episodesAnswered: Bool { lock.withLock { state.episodesAnswered } }
+
+    static func reset() { lock.withLock { state = (false, false, false) } }
+    static func answer() { lock.withLock { state.isOpen = true } }
+
+    static func item(_ type: String) -> String {
+        type == "Season"
+            ? #"{"Id":"season1","Name":"Season 1","Type":"Season","SeriesId":"s1","SeriesName":"Show","IndexNumber":1}"#
+            : #"{"Id":"s1","Name":"Show","Type":"Series"}"#
+    }
+
+    private static func list(_ items: [String]) -> String {
+        #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":\#(items.count)}"#
+    }
+
+    private static func body(for path: String) -> String? {
+        switch path {
+        case "/Users/u1/Items/s1": return item("Series")
+        case "/Users/u1/Items/season1": return item("Season")
+        case "/Shows/NextUp": return list([])
+        case "/Shows/s1/Seasons": return list(isEmpty ? [] : [item("Season")])
+        case "/Shows/s1/Episodes":
+            lock.withLock { state.episodesAnswered = true }
+            return list(isEmpty ? [] : (1...3).map {
+                #"{"Id":"e\#($0)","Name":"Episode \#($0)","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":\#($0),"ParentIndexNumber":1}"#
+            })
+        default: return nil
+        }
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "play.stub" }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() { answerWhenOpen() }
+
+    private func answerWhenOpen() {
+        guard !Self.lock.withLock({ isStopped }) else { return }
+        guard Self.lock.withLock({ Self.state.isOpen }) else {
+            // On the loading thread, whose run loop URLSession keeps going.
+            perform(#selector(retry), with: nil, afterDelay: 0.05)
+            return
+        }
+        guard let url = request.url else { return }
+        let body = Self.body(for: url.path)
+        guard let response = HTTPURLResponse(
+            url: url, statusCode: body == nil ? 404 : 200, httpVersion: "HTTP/1.1", headerFields: nil
+        ) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data((body ?? "").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    @objc private func retry() { answerWhenOpen() }
+
+    override func stopLoading() { Self.lock.withLock { isStopped = true } }
+}

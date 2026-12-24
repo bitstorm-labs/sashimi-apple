@@ -18,15 +18,16 @@ enum DetailRowAction: Equatable {
     /// series, the progress of the episode Play resumes), Shuffle (series),
     /// Trailer (a local trailer, not on episodes), Watched, Download (where
     /// the platform has downloads), Add to List (movies, shows, episodes),
-    /// More.
+    /// More. `offersPlay` is false for a series with nothing to play.
     static func mainRow(
         for itemType: ItemType?,
         hasProgress: Bool,
         hasTrailer: Bool,
         supportsDownloads: Bool,
-        supportsLists: Bool = false
+        supportsLists: Bool = false,
+        offersPlay: Bool = true
     ) -> [DetailRowAction] {
-        var row: [DetailRowAction] = [.play]
+        var row: [DetailRowAction] = offersPlay ? [.play] : []
         if hasProgress { row.append(.startOver) }
         if itemType == .series { row.append(.shuffle) }
         if hasTrailer, itemType != .episode { row.append(.trailer) }

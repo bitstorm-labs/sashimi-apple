@@ -13,6 +13,7 @@ struct MobileDetailView: View {
     var serverID: String?
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
+    @State private var playPress = PlayPress()
     @State private var overviewExpanded = false
     @State private var showingEpisodeDetail: BaseItemDto?
     /// An episode card on the Mac and iPad pushes the episode's page (#781).
@@ -73,6 +74,13 @@ struct MobileDetailView: View {
         model.isEpisode && isYouTubeStyle
     }
 
+    /// Something is open over the page.
+    private var isCovered: Bool {
+        playingItem != nil || startOverItem != nil || showingEpisodeDetail != nil || showingPersonDetail != nil
+            || selectedServerMedia != nil || channelTarget != nil || seasonWatchRequest != nil
+            || showingAddToList || showingFileInfo || showingDeleteConfirm || missingSeasons.presented != nil
+    }
+
     var body: some View {
         ScrollView {
             // Rhythm: xxl between sections (info, episodes, cast), each
@@ -126,6 +134,7 @@ struct MobileDetailView: View {
         .holdsDismiss(in: dismiss)
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
+        .finishesPlayPress($playPress, when: model.nextPlay, hasMovedOn: isCovered, perform: finishPlayPress)
         .playerSheet(item: $showingEpisodeDetail) { episode in
             NavigationStack {
                 AdaptiveDetailView(item: episode, libraryName: libraryName, serverID: serverID)
@@ -526,46 +535,29 @@ struct MobileDetailView: View {
 
     private var seriesActionButtons: some View {
         HStack(spacing: MobileSpacing.md) {
-            if let nextEp = model.nextEpisodeToPlay {
-                let epHasProgress = (nextEp.userData?.playbackPositionTicks ?? 0) > 0
-                // Build the String first. Passing an interpolated literal to
-                // Label picks the LocalizedStringKey overload, which formats
-                // Int with grouping separators -- YouTube items use the year as
-                // the season number, so it rendered as "S2,024:E1,234".
-                // PhoneDetailView already does it this way.
-                let epLabel: String = {
-                    if let sNum = nextEp.parentIndexNumber, let eNum = nextEp.indexNumber {
-                        return epHasProgress ? String(localized: "Resume S\(String(sNum)):E\(String(eNum))")
-                            : String(localized: "Play S\(String(sNum)):E\(String(eNum))")
-                    }
-                    return epHasProgress ? String(localized: "Resume") : String(localized: "Play")
-                }()
+            let next = model.nextEpisodeToPlay
+            let hasProgress = (next?.userData?.playbackPositionTicks ?? 0) > 0
+            if model.nextPlay.offersPlay {
+                MobilePlayButton(
+                    title: MobilePlayButton.title(for: next, isSeries: true, hasProgress: hasProgress),
+                    expectedTitle: model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
+                ) {
+                    finishPlayPress(playPress.press(model.nextPlay))
+                }
+            }
 
+            if hasProgress, let next {
                 Button {
                     DetailAmbience.stopForPlayback()
-                    playingItem = nextEp
+                    startOverItem = next
                 } label: {
-                    Label(epLabel, systemImage: "play.fill")
-                        .font(MobileTypography.scaled(14, weight: .semibold))
-                        .fixedSize()
-                        .onServerTint()
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(MobileTypography.scaled(20))
+                        .foregroundStyle(MobileColors.textSecondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .layoutPriority(1)
-
-                if epHasProgress {
-                    Button {
-                        DetailAmbience.stopForPlayback()
-                        startOverItem = nextEp
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
-                            .font(MobileTypography.scaled(20))
-                            .foregroundStyle(MobileColors.textSecondary)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel("Start Over")
-                    .tint(.white)
-                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Start Over")
+                .tint(.white)
             }
 
             Button {
@@ -606,6 +598,21 @@ struct MobileDetailView: View {
             }
 
             Spacer()
+        }
+    }
+
+    private func finishPlayPress(_ outcome: PlayPress.Outcome<BaseItemDto>) {
+        switch outcome {
+        case .wait: break
+        case .tell(let message): model.errorMessage = message
+        case .lookAgain:
+            Task {
+                await model.lookForNextEpisodeAgain()
+                finishPlayPress(playPress.settle(model.nextPlay))
+            }
+        case .play(let episode):
+            DetailAmbience.stopForPlayback()
+            playingItem = episode
         }
     }
 

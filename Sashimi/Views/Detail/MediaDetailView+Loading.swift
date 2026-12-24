@@ -47,29 +47,17 @@ extension MediaDetailView {
                 await loadEpisodesForSeason(seriesId: item.id, season: firstSeason)
             }
         } catch {
+            // Back before it was loaded: no news on the page behind.
+            guard !Task.isCancelled else { return }
+            if nextPlay == .finding { nextPlay = .failed }
             ToastManager.shared.show(String(localized: "Failed to load series content"))
         }
     }
 
+    /// A failed look keeps what an earlier one found.
     func findNextEpisodeToPlay() async {
-        do {
-            let nextUpItems = try await client.getNextUp(limit: 50)
-            // Find next up for this series
-            if let next = nextUpItems.first(where: { $0.seriesId == item.id }) {
-                nextEpisodeToPlay = next
-                return
-            }
-            // If no next up, find first unwatched episode
-            for season in seasons.specialsLast {
-                let eps = try await client.getEpisodes(seriesId: item.id, seasonId: season.id)
-                if let firstUnwatched = eps.first(where: { !($0.userData?.played ?? false) }) {
-                    nextEpisodeToPlay = firstUnwatched
-                    return
-                }
-            }
-        } catch {
-            // Silently fail - button just won't show
-        }
+        let choice = await PlayChoice.nextEpisode(of: item.id, seasons: seasons, client: client)
+        if choice != .failed || nextPlay == .finding { nextPlay = choice }
     }
 
     private func loadEpisodeContent() async {
