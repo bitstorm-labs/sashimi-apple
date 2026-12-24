@@ -108,10 +108,10 @@ class ReportOrderTestCase: XCTestCase {
     }
 
     func report(
-        _ ticks: Int64, _ kind: PlaybackReportKind = .stopped, session: String, minutesAgo: Double = 0
+        _ ticks: Int64, _ kind: PlaybackReportKind = .stopped, session: String, user: String? = nil, minutesAgo: Double = 0
     ) -> PendingPlaybackReport {
         PendingPlaybackReport(
-            serverID: "s", itemID: "film", playSessionID: session, kind: kind, positionTicks: ticks,
+            serverID: "s", userID: user, itemID: "film", playSessionID: session, kind: kind, positionTicks: ticks,
             createdAt: Date().addingTimeInterval(-minutesAgo * 60))
     }
 
@@ -425,14 +425,15 @@ final class UserMarkTests: ReportOrderTestCase {
 
     func testTheMarkComesAfterAReportOnItsWay() async throws {
         await server.hold()
-        let stop = Task { await delivery.sendStopped(report(950, session: "a"), client: server) }
+        // With its user, as a player's always is.
+        let stop = Task { await delivery.sendStopped(report(950, session: "a", user: "u"), client: server) }
         try await waitFor("the stop is on its way") { await !server.tried.isEmpty }
-        let mark = Task { try await mark(played: false) }
+        let marking = Task { try await mark(played: false) }
         // Long enough for a mark that doesn't wait to get there first.
         try await Task.sleep(for: .milliseconds(100))
         await server.release()
         _ = await stop.value
-        try await mark.value
+        try await marking.value
         await assertServer(at: 0, played: false)
     }
 
