@@ -38,7 +38,7 @@ struct MobileContainerView: View {
 
     var body: some View {
         MobileListSpotlightPage(
-            eyebrow: ContainerPage.eyebrow(name: item.name, count: grid.totalCount),
+            eyebrow: ContainerPage.eyebrow(name: item.name, count: grid.knownCount),
             spotlight: spotlightItem.map(ListSpotlight.init(item:)),
             selectionCount: selectionCount,
             serverID: serverID,

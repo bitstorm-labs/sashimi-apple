@@ -104,7 +104,9 @@ final class ContainerPageTests: XCTestCase {
         let client = FakeMediaServerClient(kind: .jellyfin)
         await client.configure { $0.contents = ["c": []] }
         let grid = loader(client)
+        XCTAssertEqual(ContainerPage.eyebrow(name: "Trips", count: grid.knownCount), "Trips", "not \"0 items\" while loading")
         await grid.loadItems(.contents)
+        XCTAssertEqual(ContainerPage.eyebrow(name: "Trips", count: grid.knownCount), "Trips · 0 items")
         XCTAssertTrue(grid.items.isEmpty)
         XCTAssertFalse(grid.isLoading)
         XCTAssertFalse(grid.loadFailed)
@@ -142,6 +144,7 @@ final class ContainerPageTests: XCTestCase {
         let grid = loader(client)
         await grid.loadItems(.contents)
         XCTAssertTrue(grid.loadFailed)
+        XCTAssertNil(grid.knownCount)
         XCTAssertFalse(grid.isGone, "it's still there")
 
         await client.configure { $0.contents = ["c": [movie]] }

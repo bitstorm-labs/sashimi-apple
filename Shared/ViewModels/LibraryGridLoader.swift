@@ -87,6 +87,9 @@ final class LibraryGridLoader: ObservableObject {
         self.showError = showError
     }
 
+    /// `totalCount` once the server has answered.
+    var knownCount: Int? { isLoading || loadFailed ? nil : totalCount }
+
     var hasMore: Bool { nextIndex < totalCount && !reachedEnd }
 
     /// Whether `id` is close enough to the end that the next page should load.

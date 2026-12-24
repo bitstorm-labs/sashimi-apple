@@ -35,9 +35,10 @@ enum ContainerPage: Equatable {
         items.first { $0.id == pickedId } ?? items.first { $0.type?.opensItsContents != true } ?? items.first
     }
 
-    /// Over the Spotlight: "Holidays · 12 items".
-    static func eyebrow(name: String, count: Int) -> String {
-        [name, count == 1 ? String(localized: "1 item") : String(localized: "\(count) items")]
+    /// Over the Spotlight: "Holidays · 12 items". The name alone while
+    /// `count` isn't known: loading, or the load failed.
+    static func eyebrow(name: String, count: Int?) -> String {
+        [name, count.map { $0 == 1 ? String(localized: "1 item") : String(localized: "\($0) items") } ?? ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
