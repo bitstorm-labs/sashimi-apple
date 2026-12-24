@@ -138,7 +138,7 @@ struct ContentView: View {
                 // forget that the sign-in is still going away (#987).
                 .serverPrompts(isCovering: $promptIsCovering)
                 .onChange(of: promptIsCovering) { _, isCovering in
-                    if !isCovering { deepLinkDismissals += 1 }
+                    if !isCovering { coverHasClosed() }
                 }
             } else {
                 SignedOutRootView()
@@ -160,9 +160,15 @@ struct ContentView: View {
         }
         .fullScreenCover(
             item: $deepLinkDestination,
-            onDismiss: { deepLinkDismissals += 1 },
+            onDismiss: coverHasClosed,
             content: { TVDeepLinkDestinationView(destination: $0) }
         )
+    }
+
+    /// Home is told once nothing is over it: a prompt can close over a deep
+    /// link, and the other way round.
+    private func coverHasClosed() {
+        if deepLinkDestination == nil, !promptIsCovering { deepLinkDismissals += 1 }
     }
 
     @MainActor
