@@ -117,8 +117,8 @@ struct LibraryDetailView: View {
     init(library: LibraryView_Model) {
         self.library = library
         _grid = StateObject(wrappedValue: LibraryGridLoader(
-            parentId: library.id,
-            includeTypes: Self.includeTypes(for: library.collectionType),
+            libraryId: library.id,
+            collectionType: library.collectionType,
             showError: { ToastManager.shared.show($0) }
         ))
     }
@@ -433,28 +433,12 @@ struct LibraryDetailView: View {
         return items.first { sortKey($0).uppercased().hasPrefix(letter) }
     }
 
-    /// The item types a library grid asks for. A show library asks for
-    /// series, which Plex maps to `type=2`: its Watched filter
-    /// (`unwatchedLeaves=0`) only works with that type.
-    static func includeTypes(for collectionType: String?) -> [ItemType]? {
-        switch collectionType {
-        case "tvshows": [.series]
-        case "movies": [.movie]
-        default: nil
-        }
-    }
-
     /// Shuffle: play one random item from this library — a random movie for a
     /// movie library; for a TV library, what the TV Shuffle setting picks.
     private func shufflePlay() async {
-        let types: [ItemType] = switch library.collectionType {
-        case "tvshows": [.episode]
-        case "movies": [.movie]
-        default: [.movie, .episode]
-        }
         if let item = try? await TVShuffle.pick(
             libraryId: library.id,
-            itemTypes: types,
+            itemTypes: TVShuffle.itemTypes(for: library.collectionType),
             mode: PlaybackSettings.shared.tvShuffleMode,
             source: SessionManager.shared.currentClient
         ) {

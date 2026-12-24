@@ -559,7 +559,7 @@ extension PlexClientBrowseTests {
     func testLibraryViewShowLibraryWatchedFilterSendsShowType() async throws {
         try route("GET /library/sections/2/all", fixture: "section-movies-all")
         _ = try await makeClient().getItems(
-            parentId: "plex-section-2", includeTypes: LibraryDetailView.includeTypes(for: "tvshows"), isPlayed: true
+            parentId: "plex-section-2", includeTypes: LibraryGridLoader.includeTypes(for: "tvshows"), isPlayed: true
         )
         let request = try only("/library/sections/2/all")
         XCTAssertEqual(request.query["type"], "2")

@@ -156,10 +156,10 @@ final class TVSeamAuditTests: XCTestCase {
     /// LibraryView keeps asking a show library for series: Plex's Watched
     /// filter for shows (`type=2`, `unwatchedLeaves=0`) needs that type.
     func testLibraryGridAsksShowLibrariesForSeries() {
-        XCTAssertEqual(LibraryDetailView.includeTypes(for: "tvshows"), [.series])
-        XCTAssertEqual(LibraryDetailView.includeTypes(for: "movies"), [.movie])
-        XCTAssertNil(LibraryDetailView.includeTypes(for: "homevideos"))
-        XCTAssertNil(LibraryDetailView.includeTypes(for: nil))
+        XCTAssertEqual(LibraryGridLoader.includeTypes(for: "tvshows"), [.series])
+        XCTAssertEqual(LibraryGridLoader.includeTypes(for: "movies"), [.movie])
+        XCTAssertNil(LibraryGridLoader.includeTypes(for: "homevideos"))
+        XCTAssertNil(LibraryGridLoader.includeTypes(for: nil))
     }
 
     // MARK: - Scanner

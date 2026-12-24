@@ -91,8 +91,8 @@ struct MobileLibraryBrowseView: View {
         self.collectionType = collectionType
         // Failures show in the page (Retry), not as a toast.
         _grid = StateObject(wrappedValue: LibraryGridLoader(
-            parentId: libraryId,
-            includeTypes: Self.includeTypes(for: collectionType),
+            libraryId: libraryId,
+            collectionType: collectionType,
             pageSize: 100,
             showError: { _ in }
         ))
@@ -111,21 +111,12 @@ struct MobileLibraryBrowseView: View {
         )
     }
 
-    private static func includeTypes(for collectionType: String?) -> [ItemType]? {
-        switch collectionType {
-        case "movies": return [.movie]
-        case "tvshows": return [.series]
-        default: return nil
-        }
-    }
-
     /// Shuffle: play one random item — a random movie for a movie library;
     /// for a TV library, what the TV Shuffle setting picks.
     private func shufflePlay() async {
-        let types: [ItemType] = collectionType == "tvshows" ? [.episode] : [.movie]
         if let item = try? await TVShuffle.pick(
             libraryId: libraryId,
-            itemTypes: types,
+            itemTypes: TVShuffle.itemTypes(for: collectionType),
             mode: PlaybackSettings.shared.tvShuffleMode,
             source: SessionManager.shared.currentClient
         ) {
