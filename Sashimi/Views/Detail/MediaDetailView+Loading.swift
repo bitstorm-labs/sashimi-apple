@@ -87,7 +87,7 @@ extension MediaDetailView {
                 await loadEpisodesForEpisodeView(seriesId: seriesId, seasonId: firstSeason.id)
             }
         } catch {
-            ToastManager.shared.show(String(localized: "Failed to load episode content"))
+            if !Task.isCancelled { ToastManager.shared.show(String(localized: "Failed to load episode content")) }
         }
     }
 
@@ -96,7 +96,7 @@ extension MediaDetailView {
         do {
             episodes = try await client.getEpisodes(seriesId: seriesId, seasonId: seasonId)
         } catch {
-            ToastManager.shared.show(String(localized: "Failed to load episodes"))
+            if !Task.isCancelled { ToastManager.shared.show(String(localized: "Failed to load episodes")) }
         }
         isLoadingEpisodes = false
     }

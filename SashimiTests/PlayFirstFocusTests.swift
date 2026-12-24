@@ -71,7 +71,26 @@ final class PlayFirstFocusTests: XCTestCase {
     func testLeavingBeforeTheLoadFailsShowsNoMessage() async throws {
         ToastManager.shared.dismiss()
         let window = try open("Series")
-        try await waitUntil("the page asks for the show") { PlayServer.wasAsked }
+        try await waitUntil("the page asks for the show") { PlayServer.wasAsked("/Users/u1/Items/s1") }
+        window.rootViewController = UIViewController()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(ToastManager.shared.currentToast)
+    }
+
+    func testLeavingWhileTheEpisodesLoadShowsNoMessage() async throws {
+        try await assertLeavingShowsNoMessage(from: "Series", whileLoading: "/Shows/s1/Episodes")
+    }
+
+    func testLeavingAnEpisodeWhileItLoadsShowsNoMessage() async throws {
+        try await assertLeavingShowsNoMessage(from: "Episode", whileLoading: "/Shows/s1/Seasons")
+    }
+
+    private func assertLeavingShowsNoMessage(from type: String, whileLoading path: String) async throws {
+        ToastManager.shared.dismiss()
+        PlayServer.held = path
+        PlayServer.answer()
+        let window = try open(type)
+        try await waitUntil("the page asks for \(path)") { PlayServer.wasAsked(path) }
         window.rootViewController = UIViewController()
         try await Task.sleep(for: .seconds(1))
         XCTAssertNil(ToastManager.shared.currentToast)
@@ -168,7 +187,7 @@ final class PlayFirstFocusTests: XCTestCase {
 /// A show of one season, whose answers wait until the test lets them go.
 private final class PlayServer: URLProtocol {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false, isWatched: false, wasAsked: false, episodesAnswered: false)
+    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false, isWatched: false, held: "", asked: Set<String>(), episodesAnswered: false)
     private var isStopped = false
 
     static var isEmpty: Bool {
@@ -179,14 +198,22 @@ private final class PlayServer: URLProtocol {
         get { lock.withLock { state.isWatched } }
         set { lock.withLock { state.isWatched = newValue } }
     }
-    static var wasAsked: Bool { lock.withLock { state.wasAsked } }
+    /// A path that gets no answer.
+    static var held: String {
+        get { lock.withLock { state.held } }
+        set { lock.withLock { state.held = newValue } }
+    }
+    static func wasAsked(_ path: String) -> Bool { lock.withLock { state.asked.contains(path) } }
     static var episodesAnswered: Bool { lock.withLock { state.episodesAnswered } }
 
-    static func reset() { lock.withLock { state = (false, false, false, false, false) } }
+    static func reset() { lock.withLock { state = (false, false, false, "", [], false) } }
     static func answer() { lock.withLock { state.isOpen = true } }
 
     static func item(_ type: String) -> String {
-        type == "Season"
+        if type == "Episode" {
+            return #"{"Id":"e1","Name":"Episode 1","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":1,"ParentIndexNumber":1}"#
+        }
+        return type == "Season"
             ? #"{"Id":"season1","Name":"Season 1","Type":"Season","SeriesId":"s1","SeriesName":"Show","IndexNumber":1}"#
             : #"{"Id":"s1","Name":"Show","Type":"Series"}"#
     }
@@ -198,8 +225,9 @@ private final class PlayServer: URLProtocol {
     private static func body(for path: String) -> String? {
         switch path {
         case "/Users/u1/Items/s1": return item("Series")
+        case "/Users/u1/Items/e1": return item("Episode")
         case "/Users/u1/Items/season1": return item("Season")
-        case "/Shows/NextUp": return list([])
+        case "/Shows/NextUp": return list(isEmpty || isWatched || held.isEmpty ? [] : [item("Episode")])
         case "/Shows/s1/Seasons": return list(isEmpty ? [] : [item("Season")])
         case "/Shows/s1/Episodes":
             lock.withLock { state.episodesAnswered = true }
@@ -215,13 +243,13 @@ private final class PlayServer: URLProtocol {
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        Self.lock.withLock { Self.state.wasAsked = true }
+        Self.lock.withLock { _ = Self.state.asked.insert(request.url?.path ?? "") }
         answerWhenOpen()
     }
 
     private func answerWhenOpen() {
         guard !Self.lock.withLock({ isStopped }) else { return }
-        guard Self.lock.withLock({ Self.state.isOpen }) else {
+        guard Self.lock.withLock({ Self.state.isOpen && Self.state.held != request.url?.path }) else {
             // On the loading thread, whose run loop URLSession keeps going.
             perform(#selector(retry), with: nil, afterDelay: 0.05)
             return
