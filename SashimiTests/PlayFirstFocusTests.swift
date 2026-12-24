@@ -11,6 +11,8 @@ final class PlayFirstFocusTests: XCTestCase {
     private var focusObserver: (any NSObjectProtocol)?
     /// Where each item was, from the left, as it got the focus.
     private var focusMoves: [CGFloat] = []
+    /// What the last look at the focus saw, for a failure's message.
+    private var lastSeen = "no look yet"
 
     override func setUp() async throws {
         savedServer = UserDefaults.standard.string(forKey: "serverURL")
@@ -147,10 +149,16 @@ final class PlayFirstFocusTests: XCTestCase {
     private func focus(in window: UIWindow) -> Focus? {
         window.setNeedsFocusUpdate()
         window.updateFocusIfNeeded()
-        guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem, let frame = frame(of: item, in: window)
-        else { return nil }
-        // Inside the pill's leading end, before its icon.
-        let isWhite = isWhite(CGPoint(x: frame.minX + 14, y: frame.midY), in: window)
+        guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem, let frame = frame(of: item, in: window) else {
+            lastSeen = "nothing"
+            return nil
+        }
+        // Inside the pill's leading end, before its icon. The frame is in the
+        // page's scroll view, which leaves out the TV's side safe area.
+        let leading = frame.minX + window.safeAreaInsets.left
+        let color = color(at: CGPoint(x: leading + 14, y: frame.midY), in: window)
+        let isWhite = color.allSatisfy { $0 > 230 }
+        lastSeen = "\(type(of: item)) at \(frame), color \(color)"
         let isFirst = frame.minX < 100
         return isWhite && isFirst ? .play : .other(isFirst: isFirst)
     }
@@ -160,19 +168,21 @@ final class PlayFirstFocusTests: XCTestCase {
         return container?.coordinateSpace.convert(item.frame, to: window)
     }
 
-    private func isWhite(_ point: CGPoint, in window: UIWindow) -> Bool {
+    /// Red, green and blue of one point of the whole window's picture.
+    private func color(at point: CGPoint, in window: UIWindow) -> [UInt8] {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let shot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in
-            window.drawHierarchy(in: window.bounds.offsetBy(dx: -point.x, dy: -point.y), afterScreenUpdates: true)
+        let shot = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         var pixel = [UInt8](repeating: 0, count: 4)
-        guard let image = shot.cgImage, let context = CGContext(
-            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return false }
+        guard let image = shot.cgImage?.cropping(to: CGRect(x: point.x.rounded(), y: point.y.rounded(), width: 1, height: 1)),
+              let context = CGContext(
+                data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return [0, 0, 0] }
         context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        return pixel[0] > 230 && pixel[1] > 230 && pixel[2] > 230
+        return Array(pixel[0..<3])
     }
 
     private func waitUntil(_ what: String, _ condition: () -> Bool) async throws {
@@ -180,7 +190,7 @@ final class PlayFirstFocusTests: XCTestCase {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
-        XCTFail("5 seconds passed before: \(what). Focus: \(window.map { "\(String(describing: focus(in: $0)))" } ?? "no window")")
+        XCTFail("5 seconds passed before: \(what). Focus: \(lastSeen)")
     }
 }
 
