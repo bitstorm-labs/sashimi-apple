@@ -17,3 +17,17 @@ extension ItemType {
         }
     }
 }
+
+extension BaseItemDto {
+    /// Drawn where the picture is missing. A folder without one looked like a
+    /// video whose picture had failed, so nobody could tell that it opens.
+    var placeholderSymbol: String {
+        type?.opensItsContents == true ? "folder" : "photo"
+    }
+
+    /// A card's title as VoiceOver reads it: what opens says what it is.
+    func spokenTitle(_ title: String) -> String {
+        guard let type, type.opensItsContents else { return title }
+        return "\(title), \(type.displayName)"
+    }
+}

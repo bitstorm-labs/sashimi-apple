@@ -29,6 +29,19 @@ final class ContainerPageTests: XCTestCase {
     }
 
     /// The list page only knows the active Jellyfin server.
+    func testWhatOpensLooksAndSoundsLikeAFolder() throws {
+        for type in ["Folder", "PhotoAlbum", "BoxSet"] {
+            let container = try item(type)
+            XCTAssertEqual(container.placeholderSymbol, "folder", type)
+            XCTAssertEqual(container.spokenTitle("Trips"), "Trips, \(try XCTUnwrap(container.type).displayName)", type)
+        }
+        for type in ["Movie", "Video", "Episode", "Series"] {
+            let title = try item(type)
+            XCTAssertEqual(title.placeholderSymbol, "photo", type)
+            XCTAssertEqual(title.spokenTitle("Trips"), "Trips", type)
+        }
+    }
+
     func testAPlaylistOpensItsListOnTheActiveServerOnly() throws {
         let playlist = try item("Playlist")
         guard case .list(let list) = ContainerPage.page(for: playlist, isActiveServer: true, capabilities: .jellyfin) else {

@@ -46,6 +46,7 @@ struct LibraryItemRow: View {
                     .font(titleFont)
                     .foregroundStyle(titleColor)
                     .lineLimit(1)
+                    .accessibilityLabel(item.spokenTitle(item.name))
                 if mode == .infoList {
                     let metadata = Self.metadata(for: item)
                     if !metadata.isEmpty {
