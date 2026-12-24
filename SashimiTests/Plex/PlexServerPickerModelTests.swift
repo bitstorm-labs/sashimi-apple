@@ -495,10 +495,10 @@ extension PlexServerPickerModelTests {
             await probeGate?.pass()
             return alive
         }
-        manager.saveCredential = { [weak self] value, key in
+        manager.saveCredential = { [weak self] value, server in
             guard keychainWorks else { return false }
-            self?.savedCredentialKeys.append(key)
-            return KeychainHelper.save(value, forKey: key)
+            self?.savedCredentialKeys.append("accessToken.\(server.id)")
+            return ServerToken.save(value, for: server)
         }
         manager.plexAccountStore = PlexAccountStore.testStore(token: "REDACTED")
         managers.append(manager)

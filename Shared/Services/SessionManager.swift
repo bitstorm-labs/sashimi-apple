@@ -47,8 +47,8 @@ enum SessionError: LocalizedError {
     }
 }
 
-/// A saved Jellyfin or Plex server + account. Tokens live in the Keychain under
-/// "accessToken.<id>"; everything else persists as JSON in UserDefaults.
+/// A saved Jellyfin or Plex server + account. Tokens live in the Keychain
+/// (`ServerToken`); everything else persists as JSON in UserDefaults.
 struct ServerConfig: Codable, Identifiable, Equatable {
     let id: String
     var name: String
@@ -383,8 +383,8 @@ final class SessionManager: ObservableObject {
     }
     /// Clock for the failure debounce; tests move it.
     var plexNow: () -> Date = Date.init
-    /// Saves a credential (value, Keychain key); tests make it fail.
-    var saveCredential: (String, String) -> Bool = { KeychainHelper.save($0, forKey: $1) }
+    /// Saves a server's token; tests make it fail.
+    var saveCredential: (String, ServerConfig) -> Bool = { ServerToken.save($0, for: $1) }
     /// The launch re-resolve running behind the activation; tests await or
     /// cancel it.
     private(set) var plexLaunchResolveTask: Task<Void, Never>?
@@ -538,17 +538,15 @@ final class SessionManager: ObservableObject {
         return false
     }
 
-    private func tokenKey(_ id: String) -> String { "accessToken.\(id)" }
-
     /// Rebuild active content after a successful URL or credential change.
     /// Alias-only edits intentionally leave this untouched.
     func markActiveConnectionChanged() {
         serverConnectionRevision += 1
     }
 
-    /// The saved server's own token, from its server-scoped Keychain key.
+    /// The saved server's own token (`ServerToken`).
     func token(for server: ServerConfig) -> String? {
-        KeychainHelper.get(forKey: tokenKey(server.id))
+        ServerToken.get(for: server)
     }
 
     /// The client whose URL, token, and user ID are permanently tied to one
@@ -579,12 +577,14 @@ final class SessionManager: ObservableObject {
     /// failures the simulator's Keychain cannot produce.
     struct LegacySlotKeychain {
         var lookup: (String) -> KeychainHelper.Lookup
-        var save: (String, String) -> Bool
+        var lookupToken: (ServerConfig) -> ServerToken.Lookup
+        var save: (String, ServerConfig) -> Bool
         var delete: (String) -> Bool
 
         static let live = LegacySlotKeychain(
             lookup: { KeychainHelper.lookup(forKey: $0) },
-            save: { KeychainHelper.save($0, forKey: $1) },
+            lookupToken: { ServerToken.lookup(for: $0) },
+            save: { ServerToken.save($0, for: $1) },
             delete: { KeychainHelper.delete(forKey: $0) }
         )
     }
@@ -620,11 +620,11 @@ final class SessionManager: ObservableObject {
             return
         }
         if let owner = legacyTokenOwner() {
-            switch keychain.lookup(tokenKey(owner.id)) {
-            case .found:
+            switch keychain.lookupToken(owner) {
+            case .found, .forAnother:
                 break
             case .notFound:
-                guard keychain.save(legacyToken, tokenKey(owner.id)) else {
+                guard keychain.save(legacyToken, owner) else {
                     logger.error("Could not move the legacy credential to its server; will retry next launch")
                     return
                 }
@@ -889,7 +889,7 @@ final class SessionManager: ObservableObject {
             username: UserDefaults.standard.string(forKey: "userName") ?? "User",
             userId: userId
         )
-        guard KeychainHelper.save(token, forKey: tokenKey(config.id)) else {
+        guard ServerToken.save(token, for: config) else {
             logger.error("Keychain save failed while migrating legacy session; will retry next launch")
             return
         }
@@ -1028,7 +1028,7 @@ final class SessionManager: ObservableObject {
                 ($0.url == serverURL || $0.id == editing?.id) && $0.userId == result.user.id && token(for: $0) != nil
             }
             for server in replaced {
-                guard saveCredential(result.accessToken, tokenKey(server.id)) else {
+                guard saveCredential(result.accessToken, server) else {
                     // The old token is dead all the same: the next request with
                     // it gets a 401, which asks the user to sign in.
                     logger.error("Could not save the token that replaced a server's old one")
@@ -1126,9 +1126,9 @@ final class SessionManager: ObservableObject {
             // stranding them on "already connected to that one".
             let hasLiveSession = isAuthenticated
                 && activeServerId == existing.id
-                && KeychainHelper.get(forKey: tokenKey(existing.id)) != nil
+                && token(for: existing) != nil
             if hasLiveSession { throw SessionError.duplicateServer }
-            guard saveCredential(result.accessToken, tokenKey(existing.id)) else {
+            guard saveCredential(result.accessToken, existing) else {
                 throw SessionError.credentialStorageFailed
             }
             await activate(existing, token: result.accessToken)
@@ -1152,7 +1152,7 @@ final class SessionManager: ObservableObject {
 
         // Persist the token first: if the Keychain rejects it, fail the login
         // visibly rather than leaving a session that vanishes on next launch.
-        guard saveCredential(result.accessToken, tokenKey(config.id)) else {
+        guard saveCredential(result.accessToken, config) else {
             logger.error("Keychain save for access token failed during login")
             throw SessionError.credentialStorageFailed
         }
@@ -1225,7 +1225,7 @@ final class SessionManager: ObservableObject {
     func switchServer(to id: String) async {
         await noteUserChoseServer()
         guard id != activeServerId, let server = servers.first(where: { $0.id == id }) else { return }
-        guard let token = KeychainHelper.get(forKey: tokenKey(server.id)) else {
+        guard let token = token(for: server) else {
             // Token was dropped by a past session expiry (the entry was kept so
             // the user could re-authenticate). Prompt a prefilled re-auth
             // instead of silently doing nothing when they tap this server.
@@ -1310,7 +1310,7 @@ final class SessionManager: ObservableObject {
         guard let idx = servers.firstIndex(where: { $0.id == id }) else { return }
         let removedDefault = defaultServerId == id
         revokeServerSession(id)
-        KeychainHelper.delete(forKey: tokenKey(id))
+        ServerToken.delete(serverID: id)
         ServerDeviceID.forget(id)
         let removed = servers.remove(at: idx)
         forgetPlexServerState(id)
@@ -1322,7 +1322,7 @@ final class SessionManager: ObservableObject {
             // session expired (kept on purpose for re-auth) must not turn
             // "remove this server" into a sign-out while others are usable.
             if let (next, token) = servers.lazy
-                .compactMap({ server in KeychainHelper.get(forKey: self.tokenKey(server.id)).map { (server, $0) } })
+                .compactMap({ server in self.token(for: server).map { (server, $0) } })
                 .first {
                 // Client first, then the id the authenticated root is keyed
                 // on (as in switchServer, apple#422).
@@ -1446,7 +1446,7 @@ final class SessionManager: ObservableObject {
                 // Keep the entry so the user can re-authenticate; just drop
                 // the dead token and session state. Its queued playback
                 // reports stay: they go out after the re-sign-in.
-                KeychainHelper.delete(forKey: tokenKey(active))
+                ServerToken.delete(serverID: active)
                 ScopedJellyfinClients.remove(serverID: active)
             } else {
                 // Drop the entry WITHOUT removeServer's successor-activation.
@@ -1454,7 +1454,7 @@ final class SessionManager: ObservableObject {
                 // but signing out should sign out, not hop to another account.
                 if let idx = servers.firstIndex(where: { $0.id == active }) {
                     revokeServerSession(active)
-                    KeychainHelper.delete(forKey: tokenKey(active))
+                    ServerToken.delete(serverID: active)
                     ServerDeviceID.forget(active)
                     let removed = servers.remove(at: idx)
                     forgetPlexServerState(active)
@@ -1505,7 +1505,7 @@ extension SessionManager {
         // already carries the name of the user it belongs to.
         keepUnsentReports(of: servers[index], nowSignedInAs: prepared.server.userId)
         if let newToken = prepared.accessToken {
-            guard saveCredential(newToken, tokenKey(id)) else {
+            guard saveCredential(newToken, prepared.server) else {
                 throw SessionError.credentialStorageFailed
             }
         }
@@ -1516,10 +1516,10 @@ extension SessionManager {
             // persisted after a successful credential write.
             servers[index] = current
             if let previousToken {
-                if !KeychainHelper.save(previousToken, forKey: tokenKey(id)) {
+                if !ServerToken.save(previousToken, for: current) {
                     logger.error("Could not restore the previous credential after server edit rollback")
                 }
-            } else if !KeychainHelper.delete(forKey: tokenKey(id)) {
+            } else if !ServerToken.delete(serverID: id) {
                 logger.error("Could not remove the replacement credential after server edit rollback")
             }
             throw SessionError.credentialStorageFailed
@@ -1686,8 +1686,8 @@ extension SessionManager {
 
         var savedIDs: [String] = []
         for entry in pending {
-            guard saveCredential(entry.token, tokenKey(entry.config.id)) else {
-                for id in savedIDs { KeychainHelper.delete(forKey: tokenKey(id)) }
+            guard saveCredential(entry.token, entry.config) else {
+                for id in savedIDs { ServerToken.delete(serverID: id) }
                 logger.error("Keychain save for a Plex server token failed")
                 throw SessionError.credentialStorageFailed
             }
@@ -1721,7 +1721,7 @@ extension SessionManager {
         await noteUserChoseServer()
         guard let index = servers.firstIndex(where: { $0.id == id }), servers[index].kind == .plex,
               let match = choices.first(where: { $0.id == servers[index].plex?.machineIdentifier }) else { return false }
-        guard saveCredential(match.accessToken, tokenKey(id)) else {
+        guard saveCredential(match.accessToken, servers[index]) else {
             logger.error("Keychain save for a re-authorized Plex server token failed")
             return false
         }
@@ -1917,7 +1917,7 @@ extension SessionManager {
         guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
         // The refreshed token is saved even if the user switched away: it is
         // this server's credential for its next activation.
-        guard KeychainHelper.save(match.accessToken, forKey: tokenKey(server.id)) else {
+        guard ServerToken.save(match.accessToken, for: servers[index]) else {
             logger.error("Keychain save for a refreshed Plex server token failed")
             return
         }

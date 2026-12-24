@@ -206,6 +206,8 @@ final class LegacyTokenSlotMigrationTests: XCTestCase {
         var live = SessionManager.LegacySlotKeychain.live
         let liveLookup = live.lookup
         live.lookup = { key in unavailable.contains(key) ? .unavailable(errSecInteractionNotAllowed) : liveLookup(key) }
+        let liveToken = live.lookupToken
+        live.lookupToken = { unavailable.contains("accessToken.\($0.id)") ? .unavailable : liveToken($0) }
         if failSave { live.save = { _, _ in false } }
         if failDelete { live.delete = { _ in false } }
         return live

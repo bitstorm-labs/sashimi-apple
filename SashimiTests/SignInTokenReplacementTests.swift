@@ -532,9 +532,9 @@ final class SignInTokenReplacementTests: XCTestCase {
         let save = manager.saveCredential
         defer { manager.saveCredential = save }
         var saved: [String] = []
-        manager.saveCredential = { token, key in
+        manager.saveCredential = { token, server in
             saved.append(token)
-            return save(token, key)
+            return save(token, server)
         }
         HeldStub.answer(probe, (401, ""))
         _ = try? await JellyfinClient.shared.getUser(userId: "late")
