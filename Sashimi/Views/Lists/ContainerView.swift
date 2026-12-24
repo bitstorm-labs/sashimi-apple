@@ -81,6 +81,17 @@ struct ContainerView: View {
         }
     }
 
+    private func notice(_ text: Text) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            text
+                .font(Typography.body)
+                .foregroundStyle(SashimiTheme.textTertiary)
+            ActionButton(title: String(localized: "Retry"), icon: "arrow.clockwise", isPrimary: true) {
+                Task { await grid.reload(.contents) }
+            }
+        }
+    }
+
     /// What was open may be watched now, or deleted.
     private func refresh(closed: BaseItemDto?, opened: BaseItemDto?) {
         guard let closed, opened == nil else { return }
@@ -90,23 +101,15 @@ struct ContainerView: View {
     @ViewBuilder
     private var content: some View {
         if grid.loadFailed {
-            VStack(alignment: .leading, spacing: 24) {
-                Text("Failed to load")
-                    .font(Typography.body)
-                    .foregroundStyle(SashimiTheme.textTertiary)
-                ActionButton(title: String(localized: "Retry"), icon: "arrow.clockwise", isPrimary: true) {
-                    Task { await grid.reload(.contents) }
-                }
-            }
+            notice(Text("Failed to load"))
         } else if grid.isLoading {
             ProgressView()
                 .focusable()
                 .focusEffectDisabled()
         } else if grid.items.isEmpty {
-            Text("No items")
-                .font(Typography.body)
-                .foregroundStyle(SashimiTheme.textTertiary)
-                .focusable()
+            // Retry here too: a server still filling a new collection
+            // answers with nothing.
+            notice(Text("No items"))
         } else {
             ForEach(grid.items) { item in
                 MediaPosterButton(

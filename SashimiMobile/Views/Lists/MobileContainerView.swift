@@ -98,7 +98,13 @@ struct MobileContainerView: View {
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 200)
         } else if grid.items.isEmpty {
-            ContentUnavailableView("No Items", systemImage: "rectangle.stack")
+            // Retry here too: a server still filling a new collection
+            // answers with nothing.
+            ContentUnavailableView {
+                Label("No Items", systemImage: "rectangle.stack")
+            } actions: {
+                Button("Retry") { Task { await grid.reload(.contents) } }
+            }
         } else {
             LazyVGrid(columns: columns, alignment: .leading, spacing: MobileSpacing.md) {
                 ForEach(grid.items) { item in

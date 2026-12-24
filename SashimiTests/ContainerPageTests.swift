@@ -111,6 +111,20 @@ final class ContainerPageTests: XCTestCase {
         XCTAssertFalse(grid.isGone)
     }
 
+    /// Seen once on a test server: a new collection answered with nothing.
+    func testAnEmptyPageCanBeAskedForAgain() async throws {
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let movie = try item("Movie", id: "m")
+        await client.configure { $0.contents = ["c": []] }
+        let grid = loader(client)
+        await grid.loadItems(.contents)
+        XCTAssertTrue(grid.items.isEmpty)
+
+        await client.configure { $0.contents = ["c": [movie]] }
+        await grid.reload(.contents)
+        XCTAssertEqual(grid.items.map(\.id), ["m"])
+    }
+
     /// Jellyfin answers a deleted collection's contents with 400 and the
     /// collection itself with 404.
     func testADeletedCollectionIsGone() async throws {
