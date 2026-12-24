@@ -8,22 +8,23 @@ final class ReportServer: URLProtocol {
     nonisolated(unsafe) private static var status = 204
     nonisolated(unsafe) private static var reported = 0
     nonisolated(unsafe) private static var userRequests = 0
-    nonisolated(unsafe) private static var episodeRequests = 0
     nonisolated(unsafe) private static var senders: [String] = []
     /// Answers to reports that wait for `release`, while not nil.
     nonisolated(unsafe) private static var held: [() -> Void]?
     /// The token whose user has watched the episode, on the server.
     nonisolated(unsafe) private static var watcher: String?
     nonisolated(unsafe) private static var heldEpisodes: [() -> Void]?
-    nonisolated(unsafe) private static var askers: [String] = []
+    nonisolated(unsafe) private static var episodeAskers: [String] = []
+    nonisolated(unsafe) private static var markAskers: [String] = []
 
     static var reports: Int { lock.withLock { reported } }
     /// The tokens the reports came with, in order.
     static var reportTokens: [String] { lock.withLock { senders } }
-    static var episodeRequestCount: Int { lock.withLock { episodeRequests } }
     static var userRequestCount: Int { lock.withLock { userRequests } }
-    /// The tokens the episodes were asked for with, in order.
-    static var episodeTokens: [String] { lock.withLock { askers } }
+    /// The tokens Keep Next asked for the show's episodes with, in order.
+    static var episodeTokens: [String] { lock.withLock { episodeAskers } }
+    /// The same for the Downloads screen's watched marks.
+    static var markTokens: [String] { lock.withLock { markAskers } }
     static func markWatched(by token: String?) { lock.withLock { watcher = token } }
     static func holdEpisodes() { lock.withLock { heldEpisodes = [] } }
     static func releaseEpisodes() {
@@ -33,7 +34,7 @@ final class ReportServer: URLProtocol {
         }
         waiting.forEach { $0() }
     }
-    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0; senders = []; episodeRequests = 0; askers = [] } }
+    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0; senders = []; episodeAskers = []; markAskers = [] } }
     static func hold() { lock.withLock { held = [] } }
     static func release() {
         let waiting = lock.withLock { () -> [() -> Void] in
@@ -59,11 +60,17 @@ final class ReportServer: URLProtocol {
             answer(url, 200, #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#)
         case "/Shows/show/Episodes", "/Users/u1/Items", "/Users/u2/Items":
             let played = Self.lock.withLock { Self.watcher == token }
-            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)}}"#
+            // Watched after it was downloaded: Keep Next may delete it.
+            let date = played ? #","LastPlayedDate":"2099-01-01T00:00:00Z""# : ""
+            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)\#(date)}}"#
             let send = { [self] in answer(url, 200, #"{"Items":[\#(item)],"TotalRecordCount":1}"#) }
+            let isKeepNext = url.path.hasPrefix("/Shows/")
+            // The app itself runs too: its Home asks at the same address for
+            // what was played last, whenever it gets to it. The marks are
+            // asked for by id.
+            guard isKeepNext || url.query?.contains("Ids=") == true else { return send() }
             let isHeld = Self.lock.withLock { () -> Bool in
-                Self.episodeRequests += 1
-                Self.askers.append(token)
+                if isKeepNext { Self.episodeAskers.append(token) } else { Self.markAskers.append(token) }
                 Self.heldEpisodes?.append(send)
                 return Self.heldEpisodes != nil
             }
