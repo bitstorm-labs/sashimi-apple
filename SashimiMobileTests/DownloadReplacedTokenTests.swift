@@ -38,7 +38,7 @@ private final class RefusingServer: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return }
         switch url.path {
-        case "/video":
+        case "/video", "/Videos/ep/stream.mp4":
             answer(url, Self.videoStatus, "video")
         case "/Users/AuthenticateByName":
             let (user, token) = Self.nextSignIn
@@ -93,6 +93,8 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// The refused task, so a new one for the same download can be told apart.
     private var refusedTask = 0
     private var handedOverAgain = false
+    /// What the app's own session was given for "ep", by task.
+    private var handedOver: [Int: URLRequest] = [:]
     private var signedInForReal = false
     private var errors: Set<String> = []
     private var manager: DownloadManager { .shared }
@@ -244,6 +246,58 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try refuse(sentToken: "old", item: item)
         try await wait("the refusal is handled") { self.refusalIsHandled }
         XCTAssertFalse(errors.contains("Server returned HTTP 401"))
+    }
+
+    // MARK: - Queued by an earlier version
+
+    /// The link and header an earlier version made, written out: refused after
+    /// a new sign-in, the download goes on with the same link and the new token.
+    func testADownloadOfAnEarlierVersionGoesOnWithTheSameLink() async throws {
+        try signIn(token: "new")
+        let earlier = try earlierRequest(token: "old")
+        try refuse(sentToken: "old", request: earlier)
+        try await wait("it is handed over again") { !self.handedOver.isEmpty }
+
+        let requests = Array(handedOver.values)
+        XCTAssertEqual(requests.map(\.url), [earlier.url])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="new""#])
+    }
+
+    /// Its header still says which token was refused: the current one here,
+    /// so there is no better one to go on with.
+    func testARefusedDownloadOfAnEarlierVersionIsNotMistakenForAReplacedToken() async throws {
+        try signIn(token: "current")
+        let item = try refuse(sentToken: "current", request: try earlierRequest(token: "current"))
+        try await wait("it fails") { item.status == .failed }
+        XCTAssertFalse(handedOverAgain)
+    }
+
+    /// Waiting without a task when the app was updated.
+    func testAWaitingDownloadOfAnEarlierVersionGetsTheSameLink() async throws {
+        serverID = try await reallySignIn(user: "u1", token: "mine").id
+        watch(try insertUnowned())
+        try launch(updated: true)
+        manager.reconnectTasks()
+        try await wait("it is handed over") { !self.handedOver.isEmpty }
+
+        let requests = Array(handedOver.values)
+        XCTAssertEqual(requests.map(\.url), [try earlierRequest(token: "mine").url])
+        XCTAssertEqual(requests.map { $0.value(forHTTPHeaderField: "Authorization") }, [#"MediaBrowser Token="mine""#])
+    }
+
+    func testADownloadUsesItsServersOwnDeviceID() async throws {
+        let url = try XCTUnwrap(URL(string: "http://refused.stub"))
+        let server = ServerConfig(id: serverID, name: "Stub", url: url, username: "me", userId: "u1")
+        let key = ServerDeviceID.keyPrefix + serverID
+        XCTAssertTrue(KeychainHelper.save("own-id", forKey: key))
+        addTeardownBlock { KeychainHelper.delete(forKey: key) }
+        manager.signInForTesting = { _ in (server, "tok") }
+        manager.enqueueDownload(item: try episode("ep"), quality: .high, serverID: serverID)
+
+        noteHandOvers()
+        let installID = try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId"))
+        let link = try XCTUnwrap(try earlierRequest(token: "tok").url?.absoluteString)
+        XCTAssertEqual(handedOver.values.map { $0.url?.absoluteString }, [link.replacingOccurrences(of: installID, with: "own-id")])
     }
 
     // MARK: - Whose download it is
@@ -556,7 +610,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// A download under way whose task, sent with `sentToken`, gets a 401.
     @discardableResult
     private func refuse(
-        sentToken: String?, item existing: DownloadedItem? = nil, owner: String? = "u1"
+        sentToken: String?, item existing: DownloadedItem? = nil, owner: String? = "u1", request sent: URLRequest? = nil
     ) throws -> DownloadedItem {
         if existing == nil { setOwner(owner) }
         let context = try XCTUnwrap(container).mainContext
@@ -567,7 +621,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
         try context.save()
 
         let url = try XCTUnwrap(URL(string: "http://refused.stub/video"))
-        let request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: sentToken) ?? URLRequest(url: url)
+        let request = sent ?? DownloadURLBuilder.authorizedRequest(for: url, accessToken: sentToken) ?? URLRequest(url: url)
         let session = try XCTUnwrap(session)
         // Well past the background session's own task numbers.
         let task = try XCTUnwrap((0..<500).map { _ in session.downloadTask(with: request) }.last)
@@ -584,6 +638,27 @@ final class DownloadReplacedTokenTests: XCTestCase {
         return item
     }
 
+    /// As the versions before #1109 asked for "ep" in High quality.
+    private func earlierRequest(token: String) throws -> URLRequest {
+        let installID = try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId"))
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "http://refused.stub/Videos/ep/stream.mp4"
+            + "?MediaSourceId=ep&VideoCodec=h264&AudioCodec=aac&Container=mp4&VideoBitRate=19616000&AudioBitRate=384000"
+            + "&DeviceId=\(installID)&MaxWidth=1920&MaxHeight=1080&AudioChannels=6&MaxAudioChannels=6")))
+        request.setValue("MediaBrowser Token=\"\(token)\"", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    /// Asked at each change of state and not later: a task that finds no
+    /// server is soon gone, and its request with it.
+    private func noteHandOvers() {
+        guard let scheduled = Mirror(reflecting: manager).descendant("scheduledTasks") else { return }
+        for (_, entry) in Mirror(reflecting: scheduled).children {
+            guard let task = Mirror(reflecting: entry).descendant("value", "task") as? URLSessionTask,
+                  task.taskIdentifier != refusedTask, tasks.contains(String(task.taskIdentifier)) else { continue }
+            handedOver[task.taskIdentifier] = task.originalRequest
+        }
+    }
+
     /// Every change of the download's state: the new task finds no server
     /// and may fail (for that) before a poll would see it.
     private func watch(_ item: DownloadedItem) {
@@ -591,6 +666,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
             guard let self else { return }
             if let message = item.errorMessage { errors.insert(message) }
             if tasks.contains(where: { $0 != String(self.refusedTask) }) { handedOverAgain = true }
+            noteHandOvers()
         }
     }
 

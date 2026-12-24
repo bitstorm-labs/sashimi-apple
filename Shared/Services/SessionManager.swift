@@ -100,6 +100,9 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         plex = try container.decodeIfPresent(PlexServerInfo.self, forKey: .plex)
     }
 
+    /// The id every request for this entry carries (`ServerDeviceID`).
+    var sentDeviceId: String { ServerDeviceID.sent(to: id) }
+
     /// The address for showing on screen: never any user name or password
     /// saved inside it (`https://user:pass@host`).
     var displayAddress: String {
@@ -277,6 +280,10 @@ final class SessionManager: ObservableObject {
     /// Changes only when the active server's connection identity changes, so
     /// the app can rebuild content view models without refreshing for aliases.
     @Published private(set) var serverConnectionRevision = 0
+    /// Changes when a sign-in gives the active server a new token while its
+    /// session goes on. For the remote-control socket alone: the content on
+    /// screen stays as it is.
+    @Published private(set) var activeTokenRevision = 0
     @Published var logoutReason: LogoutReason?
     /// Set when the user picks a saved server whose token was dropped by a past
     /// session expiry — the UI presents a prefilled re-auth for it. Cleared on
@@ -431,9 +438,14 @@ final class SessionManager: ObservableObject {
     /// (#723). A new value means the old socket speaks for the wrong session.
     /// Nil too on a server without remote control (Plex): no socket.
     var remoteControlIdentity: String? {
-        Self.remoteControlIdentity(isAuthenticated: isAuthenticated, session: activeSessionIdentity,
+        Self.remoteControlIdentity(isAuthenticated: isAuthenticated,
+                                   session: "\(activeSessionIdentity):\(activeTokenRevision)",
                                    capabilities: activeCapabilities)
     }
+
+    /// The active server's own client: `JellyfinClient.shared` may be on
+    /// another server just now, for a title page (`beginServerScope`).
+    var remoteControlClient: JellyfinClient? { activeServerId.flatMap(makeClient) }
 
     static func remoteControlIdentity(isAuthenticated: Bool, session: String,
                                       capabilities: ServerCapabilities) -> String? {
@@ -558,7 +570,8 @@ final class SessionManager: ObservableObject {
             serverID: server.id,
             url: server.url,
             token: token,
-            userId: server.userId
+            userId: server.userId,
+            deviceId: server.sentDeviceId
         )
     }
 
@@ -980,7 +993,7 @@ final class SessionManager: ObservableObject {
         await noteUserChoseServer()
         let candidate = JellyfinClient()
         defer { Task { await candidate.close() } }
-        await candidate.configure(serverURL: serverURL)
+        await candidate.configure(serverURL: serverURL, deviceId: JellyfinClient.installDeviceId())
         let result = try await authenticateInTurn(at: serverURL, with: candidate, authenticate)
         try await saveSignIn(result, serverURL: serverURL, candidate: candidate)
     }
@@ -1039,6 +1052,8 @@ final class SessionManager: ObservableObject {
             await configureClient(for: server, token: token, mirrorDefaults: false)
         }
         await clientConfigurationMutex.unlock()
+        // The open socket belongs to the token that was replaced.
+        if isAuthenticated, activeServerId == server.id { activeTokenRevision += 1 }
     }
 
     /// A request sent with `token` got a 401. That ends the session only if it
@@ -1080,7 +1095,7 @@ final class SessionManager: ObservableObject {
         quickConnectCode = nil
         let check = Task { @MainActor in
             let client = JellyfinClient()
-            await client.configure(serverURL: serverURL)
+            await client.configure(serverURL: serverURL, deviceId: JellyfinClient.installDeviceId())
             if (try? await client.quickConnectState(secret: code.secret))?.authenticated == true {
                 _ = try? await authenticateInTurn(at: serverURL, with: client) {
                     try await $0.authenticateWithQuickConnect(secret: code.secret)
@@ -1273,7 +1288,8 @@ final class SessionManager: ObservableObject {
         if mirrorDefaults {
             mirrorServerDefaults(server)
         }
-        await JellyfinClient.shared.configure(serverURL: server.url, accessToken: token, userId: server.userId)
+        await JellyfinClient.shared.configure(
+            serverURL: server.url, accessToken: token, userId: server.userId, deviceId: server.sentDeviceId)
         configuredServerID = server.id
     }
 
@@ -1295,6 +1311,7 @@ final class SessionManager: ObservableObject {
         let removedDefault = defaultServerId == id
         revokeServerSession(id)
         KeychainHelper.delete(forKey: tokenKey(id))
+        ServerDeviceID.forget(id)
         let removed = servers.remove(at: idx)
         forgetPlexServerState(id)
         forgetLocalTraces(of: removed)
@@ -1438,6 +1455,7 @@ final class SessionManager: ObservableObject {
                 if let idx = servers.firstIndex(where: { $0.id == active }) {
                     revokeServerSession(active)
                     KeychainHelper.delete(forKey: tokenKey(active))
+                    ServerDeviceID.forget(active)
                     let removed = servers.remove(at: idx)
                     forgetPlexServerState(active)
                     forgetLocalTraces(of: removed)
@@ -1465,7 +1483,7 @@ extension SessionManager {
             let client = JellyfinClient()
             // A one-off client: its sessions go when the check is done.
             defer { Task { await client.close() } }
-            await client.configure(serverURL: url)
+            await client.configure(serverURL: url, deviceId: JellyfinClient.installDeviceId())
             let result = try await self.authenticateInTurn(at: url, editing: server, with: client) {
                 try await $0.authenticate(username: username, password: password)
             }

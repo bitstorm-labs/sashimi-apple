@@ -300,7 +300,7 @@ enum MobileServerCheck {
     /// this is Add Server's first step too, with a session live.
     static func verify(_ url: URL, client: JellyfinClient = JellyfinClient()) async throws {
         defer { Task { await client.close() } }
-        await client.configure(serverURL: url)
+        await client.configure(serverURL: url, deviceId: JellyfinClient.installDeviceId())
         do {
             _ = try await client.getPublicSystemInfo()
         } catch is DecodingError {

@@ -28,7 +28,7 @@ extension RemoteControlSession: RemoteControlConnection {}
 /// fresh one straight away rather than waiting out a reconnect backoff.
 @MainActor
 final class RemoteControlCoordinator {
-    static let shared = RemoteControlCoordinator(makeConnection: RemoteControlCoordinator.liveConnection)
+    static let shared = RemoteControlCoordinator { liveConnection(of: .shared) }
 
     private let makeConnection: @MainActor () -> any RemoteControlConnection
     private var connection: (any RemoteControlConnection)?
@@ -89,11 +89,11 @@ final class RemoteControlCoordinator {
 
     // MARK: - Production wiring
 
-    static func liveConnection() -> any RemoteControlConnection {
+    static func liveConnection(of session: SessionManager) -> any RemoteControlConnection {
         RemoteControlSession(
             connect: {
-                let client = JellyfinClient.shared
-                guard let request = await client.remoteControlSocketRequest(),
+                guard let client = session.remoteControlClient,
+                      let request = await client.remoteControlSocketRequest(),
                       let task = await client.makeRemoteControlSocket(request) else {
                     throw JellyfinError.notConfigured
                 }
@@ -101,7 +101,7 @@ final class RemoteControlCoordinator {
             },
             registerCapabilities: {
                 do {
-                    try await JellyfinClient.shared.registerRemoteControlCapabilities()
+                    try await session.remoteControlClient?.registerRemoteControlCapabilities()
                 } catch {
                     logger.error("Registering remote-control capabilities failed: \(error.localizedDescription, privacy: .public)")
                 }

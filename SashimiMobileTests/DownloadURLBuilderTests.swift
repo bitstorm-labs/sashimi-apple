@@ -24,6 +24,15 @@ final class DownloadURLBuilderTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(request.url).absoluteString.contains("secret"))
     }
 
+    /// Recorded before #1109; High is in `DownloadReplacedTokenTests`.
+    func testTheOriginalsLinkIsTheRecordedOne() throws {
+        let installID = try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId"))
+        let url = DownloadURLBuilder.downloadURL(itemId: "item1", quality: .original, serverURL: server)
+        XCTAssertEqual(url?.absoluteString, "https://jellyfin.example.test:8920/Videos/item1/stream.mp4"
+            + "?MediaSourceId=item1&VideoCodec=h264,hevc&AudioCodec=aac,ac3,eac3&Container=mp4"
+            + "&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true&DeviceId=\(installID)")
+    }
+
     func testTranscodedTiersSendAnExplicitVideoAndAudioBitrate() throws {
         let expected: [(DownloadQuality, video: String, audio: String, width: String, height: String, channels: String)] = [
             (.high, "19616000", "384000", "1920", "1080", "6"),

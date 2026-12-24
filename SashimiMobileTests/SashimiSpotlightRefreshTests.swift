@@ -25,7 +25,7 @@ private final class RefreshRecorder: @unchecked Sendable {
 @MainActor
 final class SashimiSpotlightRefreshTests: XCTestCase {
     private func connection(_ id: String) -> SashimiMediaSpotlightIndexer.ServerConnection {
-        .init(id: id, name: id, url: URL(fileURLWithPath: "/"), accessToken: "t", userID: "u")
+        .init(id: id, name: id, url: URL(fileURLWithPath: "/"), accessToken: "t", userID: "u", deviceID: "device")
     }
 
     private func indexer(

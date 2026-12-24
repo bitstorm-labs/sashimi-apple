@@ -236,6 +236,9 @@ targets:
       - path: SashimiTests/AutoQualityNetworkChangeAVPlayerTests.swift
       # The title pages' logo, one view for both apps.
       - path: SashimiTests/DetailLogoWaitTests.swift
+      # What each app sends for a saved server.
+      - path: SashimiTests/RecordedRequestsTests.swift
+      - path: SashimiTests/InstallDeviceID.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

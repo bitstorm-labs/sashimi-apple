@@ -1001,7 +1001,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         guard let downloadURL = DownloadURLBuilder.downloadURL(
                   itemId: itemId,
                   quality: job.quality,
-                  serverURL: context.server.url
+                  serverURL: context.server.url,
+                  deviceId: context.server.sentDeviceId
               ),
               var downloadRequest = DownloadURLBuilder.authorizedRequest(
                   for: downloadURL,
@@ -2011,7 +2012,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             serverID: context.server.id,
             url: context.server.url,
             token: context.token,
-            userId: context.server.userId
+            userId: context.server.userId,
+            deviceId: context.server.sentDeviceId
         )
     }
 

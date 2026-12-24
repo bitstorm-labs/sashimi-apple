@@ -56,7 +56,7 @@ actor LiveQuickConnectService: QuickConnectService {
     private func client(for serverURL: URL) async -> JellyfinClient {
         if let current, current.url == serverURL { return current.client }
         let client = JellyfinClient()
-        await client.configure(serverURL: serverURL)
+        await client.configure(serverURL: serverURL, deviceId: JellyfinClient.installDeviceId())
         let replaced = current?.client
         current = (serverURL, client)
         await replaced?.close()

@@ -24,7 +24,7 @@ enum KeychainHelper {
     }
 #endif
 
-    /// Writes `value`. A token change also drops the image pipeline's
+    /// Writes `value`. A change of a token or device id also drops the image pipeline's
     /// cached credentials (`SashimiImagePipeline.credentialsChanged`).
     static func save(_ value: String, forKey key: String) -> Bool {
         defer { noteChange(forKey: key) }
@@ -32,7 +32,7 @@ enum KeychainHelper {
     }
 
     private static func noteChange(forKey key: String) {
-        guard key.hasPrefix("accessToken") else { return }
+        guard key.hasPrefix("accessToken") || key.hasPrefix(ServerDeviceID.keyPrefix) else { return }
         SashimiImagePipeline.credentialsChanged()
     }
 
