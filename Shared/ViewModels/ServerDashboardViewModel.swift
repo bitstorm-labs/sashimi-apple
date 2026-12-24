@@ -89,7 +89,7 @@ final class ServerDashboardViewModel: ObservableObject {
 
     /// "JellyPal · Jellyfin 12.2.0"
     var serverLine: String {
-        [systemInfo?.serverName, systemInfo?.version.map { "Jellyfin \($0)" }]
+        [NamedSentence.named(systemInfo?.serverName), systemInfo?.version.map { "Jellyfin \($0)" }]
             .compactMap { $0 }
             .joined(separator: " · ")
     }

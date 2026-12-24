@@ -65,8 +65,8 @@ struct MobileSettingsView: View {
                         NavigationLink {
                             MobileQuickConnectApprovalView(
                                 model: quickConnectApproval,
-                                userName: sessionManager.currentUser?.name ?? String(localized: "you"),
-                                serverName: sessionManager.activeServer?.displayName ?? String(localized: "this server")
+                                userName: sessionManager.currentUser?.name,
+                                serverName: sessionManager.activeServer?.displayName
                             )
                         } label: {
                             Label("Sign In a TV", systemImage: "tv")

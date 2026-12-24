@@ -284,9 +284,9 @@ struct EpisodeUpNext: Equatable {
             return overview?.isEmpty == false ? overview : nil
         case .finalEpisode:
             if isYouTube {
-                return String(localized: "You've watched the latest from \(finishedItem.seriesName ?? String(localized: "this channel")).")
+                return NamedSentence.watchedLatest(channel: finishedItem.seriesName)
             }
-            return String(localized: "You've finished \(finishedItem.seriesName ?? String(localized: "this series")).")
+            return NamedSentence.finished(series: finishedItem.seriesName)
         case .lookupFailed:
             if isYouTube {
                 return String(localized: "The next video couldn't be loaded. Try again later or replay this video.")

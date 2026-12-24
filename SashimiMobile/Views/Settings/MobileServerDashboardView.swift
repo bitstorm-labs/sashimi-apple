@@ -25,7 +25,7 @@ struct MobileServerDashboardView: View {
                 model.setSceneActive(phase == .active)
             }
             .confirmationDialog(
-                "Stop \(stopping?.userName ?? String(localized: "this"))'s stream?",
+                NamedSentence.stopStream(user: stopping?.userName),
                 isPresented: isPresent($stopping),
                 titleVisibility: .visible,
                 presenting: stopping
@@ -34,7 +34,7 @@ struct MobileServerDashboardView: View {
                     Task { await model.stop(session) }
                 }
             } message: { session in
-                Text("\(session.nowPlayingItem?.displayTitle ?? String(localized: "It")) stops playing on \(session.deviceName ?? String(localized: "their screen")).")
+                Text(NamedSentence.stopsPlaying(title: session.nowPlayingItem?.displayTitle, device: session.deviceName))
             }
             .alert("Send a message", isPresented: isPresent($messaging), presenting: messaging) { session in
                 TextField("Message", text: $messageText)
@@ -45,7 +45,7 @@ struct MobileServerDashboardView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { session in
-                Text("Shown on \(session.deviceName ?? String(localized: "their screen")) for ten seconds.")
+                Text(NamedSentence.shownForTenSeconds(device: session.deviceName))
             }
             .sheet(item: $details) { session in
                 NavigationStack { MobileStreamDetailsView(session: session) }
@@ -164,7 +164,7 @@ private struct MobileSessionRow: View {
                 }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(title.title)
+                Text(NamedSentence.stream(title: title.title))
                     .font(.subheadline.weight(.bold))
                     .lineLimit(1)
                 HStack(spacing: 6) {

@@ -128,7 +128,7 @@ struct MobileChannelDetailView: View {
         // Leaving with an edited name that was never submitted still saves it.
         .onDisappear(perform: commitName)
         .confirmationDialog(
-            "Take \(channel?.name ?? String(localized: "this channel")) off air?",
+            NamedSentence.takeOffAir(channel: channel?.name),
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
             titleVisibility: .visible,
             presenting: pendingRemoval
@@ -136,9 +136,9 @@ struct MobileChannelDetailView: View {
             Button("Remove", role: .destructive) { remove(removal) }
             Button("Cancel", role: .cancel) {}
         } message: { removal in
-            Text("\(removal.item.name) is the last title on \(channel?.name ?? "the channel") and nothing else feeds it, so the channel will go off air.")
+            Text(NamedSentence.lastTitle(removal.item.name, channel: channel?.name))
         }
-        .confirmationDialog("Delete \(channel?.name ?? String(localized: "this channel"))?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+        .confirmationDialog(NamedSentence.delete(channel: channel?.name), isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete Channel", role: .destructive) {
                 Task {
                     if await model.deleteChannel(channelId: channelId) { dismiss() }

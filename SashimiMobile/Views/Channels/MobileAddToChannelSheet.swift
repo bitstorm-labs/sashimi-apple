@@ -179,9 +179,9 @@ extension View {
         model: ChannelManagementViewModel,
         perform: @escaping (ChannelMenuOption) -> Void
     ) -> some View {
-        let channelName = pending.wrappedValue.flatMap { model.channel(id: $0.channelId)?.name } ?? String(localized: "this channel")
+        let channelName = pending.wrappedValue.flatMap { model.channel(id: $0.channelId)?.name }
         return confirmationDialog(
-            "Take \(channelName) off air?",
+            NamedSentence.takeOffAir(channel: channelName),
             isPresented: Binding(get: { pending.wrappedValue != nil }, set: { if !$0 { pending.wrappedValue = nil } }),
             titleVisibility: .visible,
             presenting: pending.wrappedValue
@@ -189,7 +189,7 @@ extension View {
             Button("Remove", role: .destructive) { perform(option) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("\(itemTitle) is the last title on \(channelName) and nothing else feeds it, so the channel will go off air.")
+            Text(NamedSentence.lastTitle(itemTitle, channel: channelName))
         }
     }
 

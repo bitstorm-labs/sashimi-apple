@@ -33,7 +33,7 @@ struct MobileSeerrPosterCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(([title, tag?.label, subtitle.map { "requested by \($0)" }] as [String?]).compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(([title, tag?.label, NamedSentence.requested(by: subtitle)] as [String?]).compactMap { $0 }.joined(separator: ", "))
     }
 }
 

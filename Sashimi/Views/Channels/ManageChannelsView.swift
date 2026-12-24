@@ -81,7 +81,7 @@ struct ManageChannelsView: View {
             if let removal = pendingRemoval { remove(removal) }
         }
         .destructiveConfirmation(
-            String(localized: "Delete \(currentChannel?.name ?? String(localized: "this channel"))?"),
+            NamedSentence.delete(channel: currentChannel?.name),
             isPresented: $confirmingDelete,
             message: String(localized: "The channel and its guide are removed from every device. The titles stay in your library."),
             confirmTitle: String(localized: "Delete Channel"),
@@ -198,12 +198,12 @@ struct ManageChannelsView: View {
     }
 
     private var removalTitle: String {
-        String(localized: "Take \(pendingRemoval?.channel.name ?? String(localized: "this channel")) off air?")
+        NamedSentence.takeOffAir(channel: pendingRemoval?.channel.name)
     }
 
     private var removalMessage: String {
         guard let removal = pendingRemoval else { return "" }
-        return String(localized: "\(removal.item.name) is the last title on \(removal.channel.name) and nothing else feeds it, so the channel will go off air.")
+        return NamedSentence.lastTitle(removal.item.name, channel: removal.channel.name)
     }
 
     private var errorBinding: Binding<Bool> {
