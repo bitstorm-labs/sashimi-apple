@@ -172,8 +172,6 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     // Toast notification
     @Published var toastMessage: String?
-    /// Offline progress being reported (see `syncPendingProgress`).
-    private var progressSync: Task<Void, Never>?
 
     /// Automatic retries of failed downloads (see DownloadRetryPolicy).
     let retryStore = DownloadRetryStore()
@@ -1186,7 +1184,6 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
-        OfflineProgressRefusals.forget(recordID: key)
         goneThisLaunch.remove(key)
         requeuedForToken.removeValue(forKey: key)
     }
@@ -1293,48 +1290,58 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     }
 
     /// Called once the player is gone, for each downloaded item it played:
-    /// `stoppedAtTicks` is nil for one that played to its end, otherwise where
-    /// it stopped (passed in: the saved position is written asynchronously). With "Delete downloads after watching" on and
-    /// the item past the server's watched line, the completion is handed to
-    /// the durable report queue (so the server still learns it was watched
-    /// after the local record is gone, offline included) and the download is
-    /// deleted.
+    /// `stopped` is nil for one that played to its end, otherwise where it
+    /// stopped (passed in: the saved position is written asynchronously).
+    /// What the server is to know is in the report queue already, except that
+    /// one stopped past its watched line counts as watched. It then goes out.
+    /// With "Delete downloads after watching" on, one that was watched is
+    /// deleted; an unreachable server never holds that up.
     func handleOfflinePlaybackFinished(
-        itemId: String, serverID: String?, userID: String? = nil, stoppedAtTicks: Int64? = nil
+        itemId: String, serverID: String?, userID: String? = nil, stopped: StoppedDownload? = nil
     ) async {
         let record = downloadStatus(for: itemId, serverID: serverID)
+        let resolvedServerID = record?.serverID ?? serverID ?? SessionManager.shared.activeServerId
+        let line = resolvedServerID.map {
+            PlaybackReportLine(serverID: $0, userID: userID ?? currentUserID(of: $0), itemID: itemId)
+        }
+        // After the report below, and beside the delete.
+        defer { if let line { Task { await sendReports(in: line) } } }
+
         let enabled = UserDefaults.standard.bool(forKey: DownloadWatchPolicy.deleteAfterWatchingKey)
         guard DownloadWatchPolicy.shouldAutoDelete(
             settingEnabled: enabled,
             isCompletedDownload: record?.isComplete == true,
-            positionTicks: stoppedAtTicks ?? 0,
+            positionTicks: stopped?.positionTicks ?? 0,
             runTimeTicks: record?.runTimeTicks,
-            reachedEnd: stoppedAtTicks == nil
+            reachedEnd: stopped == nil
         ), let record else { return }
 
         let recordServerID = record.serverID
-        let resolvedServerID = recordServerID ?? serverID ?? SessionManager.shared.activeServerId
         let name = record.displayTitle
-        // Persisted before the delete; sent after it, so an unreachable server
-        // never holds the delete up. The queue retries on the next launch.
-        let report = resolvedServerID.map {
+        // Persisted before the delete, so the server still learns it was
+        // watched after the record is gone.
+        if let stopped, let line {
             PlaybackReportDelivery.shared.enqueue(PendingPlaybackReport(
-                serverID: $0,
-                userID: userID ?? currentUserID(of: $0),
+                serverID: line.serverID,
+                userID: line.userID,
                 itemID: itemId,
                 playSessionID: nil,
+                playID: stopped.playID,
                 kind: .completion,
-                positionTicks: record.runTimeTicks ?? record.lastPlaybackPositionTicks
+                positionTicks: record.runTimeTicks ?? stopped.positionTicks
             ))
         }
 
         let deleted = await cancelDownload(itemId: itemId, serverID: recordServerID)
         stateVersion += 1
         if deleted { toastMessage = String(localized: "Deleted \(name) after watching") }
+    }
 
-        if let report, SessionManager.shared.isSignedIn(as: report.userID, toServer: report.serverID),
-           let client = SessionManager.shared.makeClient(for: report.serverID) {
-            Task { await PlaybackReportDelivery.shared.deliver(report, using: client) }
+    /// Only as the user they belong to.
+    private func sendReports(in line: PlaybackReportLine) async {
+        await PlaybackReportDelivery.shared.send(line) {
+            guard SessionManager.shared.isSignedIn(as: line.userID, toServer: line.serverID) else { return nil }
+            return SessionManager.shared.makeClient(for: line.serverID)
         }
     }
 
@@ -1603,8 +1610,14 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     // MARK: - Offline Progress Tracking
 
-    /// `userID`: who is watching, if the player knows.
-    func savePlaybackPosition(itemId: String, serverID: String? = nil, userID: String? = nil, positionTicks: Int64) {
+    /// Saves where a download was left, to go on from there, and queues it for
+    /// the server. `userID`: who is watching, if the player knows. `playID`:
+    /// this play of it; saved again, it replaces what was queued. `finished`:
+    /// it played to its end, so it was watched whatever its runtime says.
+    func savePlaybackPosition(
+        itemId: String, serverID: String? = nil, userID: String? = nil, playID: String,
+        positionTicks: Int64, finished: Bool
+    ) {
         // The persistence context matches the server exactly, so resolve a
         // screen's nil (the active server) to the record's own server first:
         // the active server's record, else a legacy one. Never a rebind,
@@ -1613,11 +1626,24 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
               let record = DownloadPersistence.record(
                   itemId: itemId, serverID: serverID ?? SessionManager.shared.activeServerId, in: context
               ) ?? DownloadPersistence.record(itemId: itemId, serverID: nil, in: context) else { return }
-        // The server was signed in as someone else under a running player.
-        if let userID, let current = currentUserID(of: record.serverID), userID != current {
-            queueReport(itemID: itemId, serverID: record.serverID, userID: userID, positionTicks: positionTicks)
-            return
+        // Older than this one.
+        queueNotedPositions()
+        let current = currentUserID(of: record.serverID)
+        let queueServerID = record.serverID ?? SessionManager.shared.activeServerId
+        // Its server is gone for good: there is no one to tell.
+        if let queueServerID, !isRemoved(queueServerID) {
+            PlaybackReportStore.shared.enqueue(PendingPlaybackReport(
+                serverID: queueServerID,
+                userID: userID ?? current,
+                itemID: itemId,
+                playSessionID: nil,
+                playID: playID,
+                kind: finished ? .completion : .stopped,
+                positionTicks: positionTicks
+            ))
         }
+        // The server was signed in as someone else under a running player.
+        if let userID, let current, userID != current { return }
         // Replaces what a previous user's edit could not clear. Kept, the note
         // would take an equal new position for theirs.
         if handedOver[record.recordID] != nil {
@@ -1627,21 +1653,25 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             itemId: itemId,
             serverID: record.serverID,
             positionTicks: positionTicks,
+            isUnsent: queueServerID == nil,
             didSave: Self.noteOfflineProgressChanged
         )
     }
 
-    /// Reports the positions saved on this device. One pass at a time, so
-    /// that none is reported twice: a call during another's pass waits for it,
-    /// then sends what was saved since.
+    /// Whether the server is still to be told where this download was left.
+    func hasUnsentPosition(_ record: DownloadedItem) -> Bool {
+        if record.needsProgressSync { return true }
+        guard let serverID = record.serverID ?? SessionManager.shared.activeServerId else { return false }
+        let users = PlaybackReportStore.shared.usersOfUnsentDownload(itemID: record.itemId, serverID: serverID)
+        // Asked for every row of a list, and the user takes a look-up.
+        return !users.isEmpty && users.contains(currentUserID(of: serverID))
+    }
+
+    /// Sends what is queued, the downloads' positions with it.
     func syncPendingProgress() async {
-        while let running = progressSync { await running.value }
-        let sync = Task {
-            await sendPendingProgress()
-            progressSync = nil
-        }
-        progressSync = sync
-        await sync.value
+        queueNotedPositions()
+        await PlaybackReportDelivery.shared.flush()
+        persistence.flush()
     }
 
     /// The same, but returns after `limit` at the latest; a slow server then
@@ -1650,36 +1680,34 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         await waitAtMost(limit) { await self.syncPendingProgress() }
     }
 
-    private func sendPendingProgress() async {
-        var unreachable: Set<String?> = []
-        // Every position is its server's current user's (`handOverPositions`).
-        let pending = unsentPositions().map { (item: $0, userID: currentUserID(of: $0.serverID)) }
-        for (item, userID) in pending where !unreachable.contains(item.serverID) {
-            // Handed over since: the server was signed in as someone else.
-            guard currentUserID(of: item.serverID) == userID else { continue }
+    func queueNotedPositions() { queueNotedPositions(handingOver: nil) }
+
+    /// An earlier version noted an unsent position on its download; so does
+    /// this one while there is no server. The queue first, the note second:
+    /// killed in between, it is queued once more, as the same report.
+    /// `server`: about to be signed in as someone else, and still its user's.
+    private func queueNotedPositions(handingOver server: ServerConfig?) {
+        forgetHandedOver()
+        let previous = handedOver
+        var queued = Set<String>()
+        for item in persistence.notedPositions() {
+            // A previous user's that could not be cleared: queued for them.
+            if previous[downloadKey(itemId: item.itemID, serverID: item.serverID)] == item.positionTicks { continue }
             // Its server is gone for good: there is no one to tell.
-            if isRemoved(item.serverID) {
-                clearSyncFlag(item)
-                continue
+            if !isRemoved(item.serverID) {
+                guard let serverID = item.serverID ?? SessionManager.shared.activeServerId,
+                      let userID = serverID == server?.id ? server?.userId : currentUserID(of: serverID) else { continue }
+                PlaybackReportStore.shared.enqueue(PendingPlaybackReport(
+                    serverID: serverID, userID: userID, itemID: item.itemID, playSessionID: nil, playID: "noted",
+                    kind: .stopped, positionTicks: item.positionTicks))
             }
-            do {
-                let client = try await client(for: item.serverID)
-                try await client.reportPlaybackStopped(itemId: item.itemID, positionTicks: item.positionTicks)
-                clearSyncFlag(item)
-                if currentUserID(of: item.serverID) != userID { dropQueuedReport(of: item, userID: userID) }
-            } catch JellyfinError.networkError(_) {
-                // Retried on the next pass; its other reports would fail alike.
-                unreachable.insert(item.serverID)
-            } catch {
-                let key = downloadKey(itemId: item.itemID, serverID: item.serverID)
-                guard currentUserID(of: item.serverID) == userID,
-                      OfflineProgressRefusals.isFinal(error, recordID: key, positionTicks: item.positionTicks) else { continue }
-                logger.error("Gave up reporting the position of \(item.itemID, privacy: .public): the server refuses it")
-                noteWatchedForGood(item)
-                clearSyncFlag(item)
-            }
+            queued.insert(item.recordID)
         }
-        persistence.flush()
+        // Refusals are counted on the reports now.
+        UserDefaults.standard.removeObject(forKey: "offlineProgressRefusals")
+        guard !queued.isEmpty else { return }
+        persistence.forgetNotes(of: queued)
+        Self.noteOfflineProgressChanged()
     }
 
     func handOverPositions(of server: ServerConfig) {
@@ -1687,31 +1715,31 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         /// One without a server belongs to the active one.
         func isTheirs(_ serverID: String?) -> Bool { serverID.map { $0 == server.id } ?? isActive }
 
-        for item in unsentPositions() where isTheirs(item.serverID) {
-            queueReport(itemID: item.itemID, serverID: server.id, userID: server.userId, positionTicks: item.positionTicks)
-            OfflineProgressRefusals.forget(recordID: downloadKey(itemId: item.itemID, serverID: item.serverID))
-        }
-        // The sent ones too: they would be the new user's resume points, and
-        // Keep Next would take the episodes for watched.
+        queueNotedPositions(handingOver: server)
+        // They would be the new user's resume points, and Keep Next would
+        // take the episodes for watched.
         let positions = persistence.positions { isTheirs($0.serverID) }
         UserDefaults.standard.set(handedOver.merging(positions) { $1 }, forKey: Self.handedOverKey)
         forgetHandedOver()
         DownloadWatchStateStore.shared.forget(serverID: server.id, isActive: isActive)
     }
 
+    func unsentPositionsChanged() { Self.noteOfflineProgressChanged() }
+
+    /// The server will never know that this episode was watched, so Keep Next
+    /// must not download it again after deleting it.
+    func gaveUp(on report: PendingPlaybackReport) {
+        guard let record = mainRecord(itemId: report.itemID, serverID: report.serverID) else { return }
+        let isWatched = report.kind == .completion
+            || OfflinePlaybackRules.isPlayed(positionTicks: report.positionTicks, runTimeTicks: record.runTimeTicks)
+        guard isWatched else { return }
+        noteDeliberateRemoval(itemId: report.itemID, serverID: record.serverID)
+    }
+
     /// Positions handed over but maybe still on their downloads, by record ID:
     /// if they can't be cleared now, they are before the next send.
     private var handedOver: [String: Int64] {
         UserDefaults.standard.dictionary(forKey: Self.handedOverKey) as? [String: Int64] ?? [:]
-    }
-
-    /// Without those of a previous user that could not be cleared.
-    private func unsentPositions() -> [DownloadPersistence.PendingPlaybackSync] {
-        forgetHandedOver()
-        let previous = handedOver
-        return persistence.fetchPendingSync().filter {
-            previous[downloadKey(itemId: $0.itemID, serverID: $0.serverID)] != $0.positionTicks
-        }
     }
 
     private func forgetHandedOver() {
@@ -1722,42 +1750,6 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
         UserDefaults.standard.removeObject(forKey: Self.handedOverKey)
         Self.noteOfflineProgressChanged()
-    }
-
-    /// Keeps a position in the report queue, which sends it only as `userID`.
-    private func queueReport(itemID: String, serverID: String?, userID: String, positionTicks: Int64) {
-        guard let serverID = serverID ?? SessionManager.shared.activeServerId else { return }
-        PlaybackReportStore.shared.enqueue(PendingPlaybackReport(
-            serverID: serverID, userID: userID, itemID: itemID, playSessionID: nil, kind: .stopped, positionTicks: positionTicks))
-    }
-
-    /// The server took the position just after it was handed over.
-    private func dropQueuedReport(of item: DownloadPersistence.PendingPlaybackSync, userID: String?) {
-        let store = PlaybackReportStore.shared
-        let serverID = item.serverID ?? SessionManager.shared.activeServerId
-        store.reports.filter {
-            $0.kind == .stopped && $0.playSessionID == nil && $0.userID == userID && $0.itemID == item.itemID
-                && $0.serverID == serverID && $0.positionTicks == item.positionTicks
-        }.forEach { store.remove($0) }
-    }
-
-    /// Compare-and-clear: a position saved during the report stays pending.
-    private func clearSyncFlag(_ item: DownloadPersistence.PendingPlaybackSync) {
-        OfflineProgressRefusals.forget(recordID: downloadKey(itemId: item.itemID, serverID: item.serverID))
-        persistence.clearSyncFlag(
-            itemId: item.itemID,
-            serverID: item.serverID,
-            reportedTicks: item.positionTicks,
-            didSave: Self.noteOfflineProgressChanged
-        )
-    }
-
-    /// The server will never know that this episode was watched, so Keep Next
-    /// must not download it again after deleting it.
-    private func noteWatchedForGood(_ item: DownloadPersistence.PendingPlaybackSync) {
-        guard let runTime = mainRecord(itemId: item.itemID, serverID: item.serverID)?.runTimeTicks, runTime > 0,
-              Double(item.positionTicks) / Double(runTime) >= DownloadWatchPolicy.playedFraction else { return }
-        noteDeliberateRemoval(itemId: item.itemID, serverID: item.serverID)
     }
 
     /// A saved or synced offline position changes what the offline screens
@@ -1810,7 +1802,6 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadSubtitleCompletion.clearAll()
         DownloadSubtitlesOnServer.clearAll()
         DownloadArtworkCompletion.clearAll()
-        OfflineProgressRefusals.clearAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
         requeuedForToken.removeAll()

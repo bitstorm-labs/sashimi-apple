@@ -26,12 +26,12 @@ final class OfflineProgressReportTests: ProgressReportTestCase {
         XCTAssertTrue(try isPending())
 
         // As if the first refusals had been on the days before.
-        let key = DownloadRecordKey.make(itemId: "ep", serverID: try serverID())
-        OfflineProgressRefusals.forget(recordID: key)
-        for daysAgo in [2.0, 1.0] {
-            XCTAssertFalse(OfflineProgressRefusals.isFinal(
-                JellyfinError.httpError(statusCode: 404), recordID: key, positionTicks: 1_000,
-                now: Date().addingTimeInterval(-daysAgo * OfflineProgressRefusals.interval)))
+        let store = PlaybackReportStore.shared
+        let id = try serverID()
+        let report = try XCTUnwrap(store.reports.first { $0.serverID == id })
+        store.update(id: report.id) {
+            $0.refusals = 2
+            $0.lastRefusal = Date().addingTimeInterval(-86_400)
         }
         await manager.syncPendingProgress()
         XCTAssertFalse(try isPending())
@@ -54,26 +54,105 @@ final class OfflineProgressReportTests: ProgressReportTestCase {
         XCTAssertEqual(try items().count, 1, "the finished download stays")
     }
 
-    /// Three refusals, at least a day apart: the account may only be shut out
-    /// for now.
-    func testARefusedPositionIsGivenUpAfterThreeDays() {
-        let id = "refusal-test"
-        let start = Date(timeIntervalSince1970: 1_000_000)
-        defer { OfflineProgressRefusals.forget(recordID: id) }
-        func isFinal(_ status: Int, hours: Double, ticks: Int64 = 1) -> Bool {
-            OfflineProgressRefusals.isFinal(
-                JellyfinError.httpError(statusCode: status), recordID: id, positionTicks: ticks,
-                now: start.addingTimeInterval(hours * 3_600))
-        }
-        XCTAssertFalse(isFinal(403, hours: 0))
-        for hours in [1.0, 8, 23] { XCTAssertFalse(isFinal(403, hours: hours), "the same day") }
-        XCTAssertFalse(isFinal(404, hours: 24))
-        XCTAssertTrue(isFinal(403, hours: 48))
-        XCTAssertFalse(isFinal(403, hours: 72, ticks: 2), "another position starts over")
+    // MARK: - The order they were watched in (#1152)
 
-        for status in [401, 408, 429, 500, 503] { XCTAssertFalse(isFinal(status, hours: 200), "\(status)") }
-        XCTAssertFalse(OfflineProgressRefusals.isFinal(
-            JellyfinError.networkError(URLError(.timedOut)), recordID: id, positionTicks: 1))
-        XCTAssertFalse(OfflineProgressRefusals.isFinal(JellyfinError.sessionExpired, recordID: id, positionTicks: 1))
+    /// Offline: to the end, then from the start again. Both have to arrive.
+    func testTwoPlaysOfOneDownloadBothCount() async throws {
+        try insertDownload()
+        try play("first", to: 950)
+        try play("second", to: 100)
+        await manager.syncPendingProgress()
+        XCTAssertTrue(ReportServer.isPlayed)
+        XCTAssertEqual(ReportServer.position, 100)
+        XCTAssertFalse(try isPending())
+    }
+
+    /// The other way round: a stream's stop still waits as the download plays.
+    func testAStreamBeforeTheDownloadIsSentFirst() async throws {
+        try insertDownload()
+        PlaybackReportDelivery.shared.enqueue(PendingPlaybackReport(
+            serverID: try serverID(), userID: "u1", itemID: "ep", playSessionID: "s", kind: .stopped, positionTicks: 950))
+        try play("first", to: 100)
+        await manager.syncPendingProgress()
+        XCTAssertTrue(ReportServer.isPlayed)
+        XCTAssertEqual(ReportServer.position, 100)
+    }
+
+    /// Finished, then streamed on another day. The file may run shorter than
+    /// the title: its end is the end all the same.
+    func testAFinishedDownloadIsWatchedWhateverItsLength() async throws {
+        try insertDownload()
+        manager.savePlaybackPosition(
+            itemId: "ep", serverID: try serverID(), playID: "first", positionTicks: 600, finished: true)
+        PlaybackReportDelivery.shared.enqueue(PendingPlaybackReport(
+            serverID: try serverID(), userID: "u1", itemID: "ep", playSessionID: "s", kind: .stopped, positionTicks: 200))
+        await manager.syncPendingProgress()
+        XCTAssertTrue(ReportServer.isPlayed)
+        XCTAssertEqual(ReportServer.position, 200)
+    }
+
+    /// The close button saves, then the player's end does.
+    func testOnePlaySavedTwiceIsOneReport() async throws {
+        try insertDownload()
+        try play("first", to: 400)
+        try play("first", to: 410)
+        await manager.syncPendingProgress()
+        XCTAssertEqual(ReportServer.reports, 1)
+        XCTAssertEqual(ReportServer.position, 410)
+    }
+
+    /// Without waiting for the app to be opened again.
+    func testThePositionGoesOutAsThePlayerCloses() async throws {
+        try insertDownload()
+        try play("first", to: 400)
+        await manager.handleOfflinePlaybackFinished(
+            itemId: "ep", serverID: try serverID(), userID: "u1",
+            stopped: StoppedDownload(itemID: "ep", playID: "first", positionTicks: 400))
+        try await wait("the server knows") { ReportServer.position == 400 }
+        XCTAssertEqual(try items().count, 1)
+    }
+
+    // MARK: - From an earlier version
+
+    /// It noted what is unsent on the download itself.
+    func testANotedPositionIsSentOnce() async throws {
+        try insertDownload(noted: true)
+        XCTAssertTrue(try isPending())
+        await manager.syncPendingProgress()
+        await manager.syncPendingProgress()
+        XCTAssertEqual(ReportServer.reports, 1)
+        XCTAssertTrue(ReportServer.isPlayed)
+        XCTAssertFalse(try isPending())
+    }
+
+    func testANotedPositionComesBeforeTheNextPlay() async throws {
+        try insertDownload(noted: true)
+        try play("first", to: 100)
+        await manager.syncPendingProgress()
+        XCTAssertTrue(ReportServer.isPlayed)
+        XCTAssertEqual(ReportServer.position, 100)
+    }
+
+    /// Killed after it was queued, before the note was cleared.
+    func testANotedPositionQueuedTwiceIsOneReport() async throws {
+        try insertDownload(noted: true)
+        manager.queueNotedPositions()
+        XCTAssertTrue(manager.persistence.notedPositions().isEmpty)
+        try noteAgain()
+        XCTAssertEqual(manager.persistence.notedPositions().count, 1)
+        manager.queueNotedPositions()
+        let id = try serverID()
+        XCTAssertEqual(PlaybackReportStore.shared.reports.filter { $0.serverID == id }.count, 1)
+        await manager.syncPendingProgress()
+        XCTAssertEqual(ReportServer.reports, 1)
+    }
+
+    /// The server is signed in as someone else before anything was sent.
+    func testANotedPositionIsItsUsers() async throws {
+        try insertDownload(noted: true)
+        let server = try XCTUnwrap(sessions.servers.first)
+        manager.handOverPositions(of: server)
+        let id = server.id
+        XCTAssertEqual(PlaybackReportStore.shared.reports.filter { $0.serverID == id }.map(\.userID), ["u1"])
     }
 }

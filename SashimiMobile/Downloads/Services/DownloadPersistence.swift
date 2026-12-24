@@ -5,7 +5,8 @@ import SwiftData
 /// Owns a dedicated serial DispatchQueue and ModelContext to keep
 /// all database work off the main actor.
 final class DownloadPersistence {
-    struct PendingPlaybackSync {
+    struct NotedPosition {
+        let recordID: String
         let itemID: String
         let positionTicks: Int64
         let serverID: String?
@@ -121,28 +122,33 @@ final class DownloadPersistence {
 
     /// `didSave` runs on the persistence queue once the position is stored,
     /// so the offline screens can re-read it (they fetch on their own context).
+    /// `isUnsent`: no server to queue it for yet, so the download keeps note.
     func savePlaybackPosition(
         itemId: String,
         serverID: String? = nil,
         positionTicks: Int64,
+        isUnsent: Bool,
         didSave: (@Sendable () -> Void)? = nil
     ) {
         queue.async { [weak self] in
             guard let self, let context = self.modelContext,
                   let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
             record.lastPlaybackPositionTicks = positionTicks
-            record.needsProgressSync = true
+            record.needsProgressSync = isUnsent
             try? context.save()
             didSave?()
         }
     }
 
-    func fetchPendingSync() -> [PendingPlaybackSync] {
+    /// The positions noted as unsent on the downloads.
+    func notedPositions() -> [NotedPosition] {
         queue.sync {
             guard let context = modelContext,
-                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return [] }
-            return items.filter(\.needsProgressSync).map {
-                PendingPlaybackSync(
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.needsProgressSync }))
+            else { return [] }
+            return items.map {
+                NotedPosition(
+                    recordID: $0.recordID,
                     itemID: $0.itemId,
                     positionTicks: $0.lastPlaybackPositionTicks,
                     serverID: $0.serverID
@@ -151,22 +157,14 @@ final class DownloadPersistence {
         }
     }
 
-    /// Clears the flag only if the stored position is still the one that was
-    /// reported: a position saved while the report was in flight stays
-    /// pending and is reported next time, instead of being lost.
-    func clearSyncFlag(
-        itemId: String,
-        serverID: String? = nil,
-        reportedTicks: Int64,
-        didSave: (@Sendable () -> Void)? = nil
-    ) {
-        queue.async { [weak self] in
-            guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context),
-                  record.lastPlaybackPositionTicks == reportedTicks else { return }
-            record.needsProgressSync = false
+    /// The queue has these: they are no longer noted on the downloads.
+    func forgetNotes(of recordIDs: Set<String>) {
+        queue.sync {
+            guard let context = modelContext,
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.needsProgressSync }))
+            else { return }
+            for item in items where recordIDs.contains(item.recordID) { item.needsProgressSync = false }
             try? context.save()
-            didSave?()
         }
     }
 

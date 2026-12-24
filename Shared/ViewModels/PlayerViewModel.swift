@@ -460,6 +460,9 @@ final class PlayerViewModel: ObservableObject {
     /// Injected by the iOS player (the download store lives in the app
     /// target); nil keeps local playback without episode navigation.
     var offlineEpisodeSource: (any OfflineEpisodeSource)?
+    /// This play of the loaded item, on this device only: tells two plays of
+    /// a download apart.
+    var playID = UUID().uuidString
 
     // Media source info for subtitle/audio selection
     var currentMediaSource: MediaSourceInfo?

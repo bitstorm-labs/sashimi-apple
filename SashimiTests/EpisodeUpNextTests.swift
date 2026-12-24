@@ -556,5 +556,5 @@ private final class UpNextOfflineSource: OfflineEpisodeSource {
     }
 
     func media(for item: BaseItemDto) -> OfflinePlaybackMedia? { nil }
-    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto) {}
+    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto, playID: String, finished: Bool) {}
 }

@@ -176,7 +176,7 @@ final class KeepNextEpisodesService {
             itemId: record.itemId,
             dateAdded: record.dateAdded,
             isWatchedLocally: watchedLocally,
-            hasUnsentProgress: record.needsProgressSync
+            hasUnsentProgress: DownloadManager.shared.hasUnsentPosition(record)
         )
     }
 }

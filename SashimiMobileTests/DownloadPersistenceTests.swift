@@ -58,32 +58,22 @@ final class DownloadPersistenceTests: XCTestCase {
 
     // MARK: - Offline position sync
 
-    func testASavedPositionIsPendingUntilItsFlagIsCleared() throws {
+    /// Noted on the download only while there is no server to queue it for.
+    func testAPositionIsNotedUntilItIsQueued() throws {
         try insert("movie", serverID: "srv")
-        persistence.savePlaybackPosition(itemId: "movie", serverID: "srv", positionTicks: 100)
-        let pending = persistence.fetchPendingSync()
-        XCTAssertEqual(pending.map(\.itemID), ["movie"])
-        XCTAssertEqual(pending.map(\.positionTicks), [100])
-        XCTAssertEqual(pending.map(\.serverID), ["srv"])
+        persistence.savePlaybackPosition(itemId: "movie", serverID: "srv", positionTicks: 100, isUnsent: false)
+        XCTAssertTrue(persistence.notedPositions().isEmpty)
 
-        persistence.clearSyncFlag(itemId: "movie", serverID: "srv", reportedTicks: 100)
-        XCTAssertTrue(persistence.fetchPendingSync().isEmpty)
-    }
+        persistence.savePlaybackPosition(itemId: "movie", serverID: "srv", positionTicks: 200, isUnsent: true)
+        let noted = persistence.notedPositions()
+        XCTAssertEqual(noted.map(\.itemID), ["movie"])
+        XCTAssertEqual(noted.map(\.positionTicks), [200])
+        XCTAssertEqual(noted.map(\.serverID), ["srv"])
 
-    /// The sync reports position 100, and while that request is in flight the
-    /// player saves 200. Clearing unconditionally would drop the flag and the
-    /// newer position would never reach the server.
-    func testAPositionSavedDuringASyncStaysPending() throws {
-        try insert("movie", serverID: "srv")
-        persistence.savePlaybackPosition(itemId: "movie", serverID: "srv", positionTicks: 100)
-        let reported = persistence.fetchPendingSync()
-        XCTAssertEqual(reported.first?.positionTicks, 100)
-
-        persistence.savePlaybackPosition(itemId: "movie", serverID: "srv", positionTicks: 200)
-        persistence.clearSyncFlag(itemId: "movie", serverID: "srv", reportedTicks: reported.first?.positionTicks ?? -1)
-
-        let stillPending = persistence.fetchPendingSync()
-        XCTAssertEqual(stillPending.map(\.positionTicks), [200])
+        persistence.forgetNotes(of: ["another"])
+        XCTAssertEqual(persistence.notedPositions().count, 1)
+        persistence.forgetNotes(of: Set(noted.map(\.recordID)))
+        XCTAssertTrue(persistence.notedPositions().isEmpty)
     }
 }
 

@@ -63,7 +63,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.answer(204)
         try await sendEverything()
         XCTAssertEqual(ReportServer.reportTokens, [])
-        XCTAssertTrue(try isPending())
+        XCTAssertNotNil(manager.offlinePlaybackPosition(for: "ep", serverID: try serverID()))
         // Another edit must not take it for the second user's.
         try await edit(to: "u3")
         let id = try serverID()
@@ -72,7 +72,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         manager.persistence.saveForgotten = saveForgotten
         try await sendEverything()
         XCTAssertEqual(ReportServer.reportTokens, [])
-        XCTAssertFalse(try isPending())
+        try await waitForNoPosition()
     }
 
     /// The old user's position can't be cleared, and the new user plays the
@@ -87,7 +87,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         manager.persistence.saveForgotten = saveForgotten
 
         ReportServer.answer(204)
-        manager.savePlaybackPosition(itemId: "ep", serverID: try serverID(), userID: "u2", positionTicks: 1_000)
+        try play("second", to: 1_000, as: "u2")
         try await sendEverything()
         XCTAssertEqual(ReportServer.reportTokens, ["token-u2"])
         XCTAssertNotNil(manager.offlinePlaybackPosition(for: "ep", serverID: try serverID()))
@@ -105,10 +105,14 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.answer(204)
         try await edit(to: "u2")
 
+        manager.savePlaybackPosition(
+            itemId: "ep", serverID: try serverID(), userID: "u1", playID: "second", positionTicks: 1_000, finished: true)
         await manager.handleOfflinePlaybackFinished(itemId: "ep", serverID: try serverID(), userID: "u1")
         try await sendEverything()
         let id = try serverID()
-        XCTAssertEqual(PlaybackReportStore.shared.reports.filter { $0.serverID == id }.map(\.userID), ["u1"])
+        let waiting = PlaybackReportStore.shared.reports.filter { $0.serverID == id }
+        XCTAssertEqual(waiting.map(\.userID), ["u1"])
+        XCTAssertEqual(waiting.map(\.kind), [.completion])
         XCTAssertEqual(ReportServer.reports, 0)
         XCTAssertTrue(try items().isEmpty)
     }
@@ -154,7 +158,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertEqual(ReportServer.reportTokens, [], "sent as the new user")
         XCTAssertEqual(try items().count, 1)
 
-        manager.savePlaybackPosition(itemId: "ep", serverID: try serverID(), positionTicks: 1_000)
+        try play("second", to: 1_000)
         KeepNextEpisodesService.shared.scheduleSync(after: .zero)
         try await wait("the watched episode goes") { (try? self.items().isEmpty) == true }
         XCTAssertEqual(ReportServer.reportTokens, ["token-u2"])
@@ -189,10 +193,10 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertEqual(sessions.activeServer?.userId, "u2")
 
         ReportServer.release()
+        let id = try serverID()
+        try await wait("its answer counts") { !PlaybackReportStore.shared.reports.contains { $0.serverID == id } }
         await manager.syncPendingProgress()
         XCTAssertEqual(ReportServer.reportTokens, ["token"])
-        let id = try serverID()
-        XCTAssertFalse(PlaybackReportStore.shared.reports.contains { $0.serverID == id }, "it would be sent again")
     }
 
     /// Picture in Picture may outlive the edit.
@@ -202,7 +206,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.answer(204)
         try await edit(to: "u2")
 
-        manager.savePlaybackPosition(itemId: "ep", serverID: try serverID(), userID: "u1", positionTicks: 500)
+        try play("second", to: 500, as: "u1")
         try await sendEverything()
         XCTAssertEqual(ReportServer.reports, 0)
         XCTAssertFalse(try isPending())
