@@ -199,10 +199,13 @@ final class HomeScreenSettings: ObservableObject {
     /// Follows the subscribed lists: a new one's row goes after Continue
     /// Watching, an unsubscribed one's row goes, and the rest stay where the
     /// user put them. Saves only when something changed.
-    func updateWithLists(_ lists: [SharedList], titles: [String: String]) {
+    /// `keeping`: lists that haven't loaded; a row there is for one stays as
+    /// it is.
+    func updateWithLists(_ lists: [SharedList], titles: [String: String], keeping: Set<String> = []) {
+        let kept = rowConfigs.map(\.id).filter { key in keeping.contains { HomeRowConfig.listRowKey($0) == key } }
         let keys = SharedLists.syncedRowKeys(
             current: rowConfigs.map(\.id),
-            listKeys: lists.map { HomeRowConfig.listRowKey($0.id) },
+            listKeys: lists.map { HomeRowConfig.listRowKey($0.id) } + kept,
             isListKey: { $0.hasPrefix("list_") },
             continueWatchingKey: HomeRowType.continueWatching.rawValue,
             heroKey: HomeRowType.hero.rawValue

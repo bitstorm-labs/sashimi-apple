@@ -79,6 +79,7 @@ final class SharedListsServiceTests: XCTestCase {
         JellyfinRouteStub.routes["GET /DisplayPreferences/sashimi-lists"] = (200, preferences(#"[{"id":"gone","seen":[]},{"id":"kept","seen":["m1"]}]"#))
         // The private list is simply absent from what this user may read.
         JellyfinRouteStub.routes["GET /Users/\(user)/Items"] = (200, items([playlist("kept")]))
+        JellyfinRouteStub.routes["GET /Items"] = (200, items([playlist("kept")]))
         JellyfinRouteStub.routes["GET /Playlists/kept"] = (200, #"{"OpenAccess":true,"Shares":[]}"#)
         JellyfinRouteStub.routes["GET /Playlists/kept/Items"] = (200, items([movie("m1")]))
         JellyfinRouteStub.routes["POST /DisplayPreferences/sashimi-lists"] = (204, "")
@@ -99,6 +100,7 @@ final class SharedListsServiceTests: XCTestCase {
     func testAListWhoseSharingAnswers404IsPrunedToo() async throws {
         JellyfinRouteStub.routes["GET /DisplayPreferences/sashimi-lists"] = (200, preferences(#"[{"id":"gone","seen":[]}]"#))
         JellyfinRouteStub.routes["GET /Users/\(user)/Items"] = (200, items([playlist("gone")]))
+        JellyfinRouteStub.routes["GET /Items"] = (200, items([]))
         JellyfinRouteStub.routes["POST /DisplayPreferences/sashimi-lists"] = (204, "")
 
         let store = SharedListsStore(service: try service())

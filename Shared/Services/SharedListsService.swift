@@ -89,19 +89,40 @@ struct SharedListsService {
     /// the listing and its sharing lookup is left out.
     func lists() async throws -> [SharedList] {
         let playlists = try await client.getPlaylists()
-        return try await resolve(playlists)
+        return try await resolve(playlists).found
     }
 
-    /// The lists with these ids that this user can still see. A missing one
-    /// is gone (deleted, or made private by its owner).
+    /// The lists with these ids that this user can still see. A `missing` one
+    /// isn't in the server's answer or was not found by itself; `reallyGone`
+    /// tells whether it is gone. One whose lookup went wrong (timeout, 500) is
+    /// in neither.
     func lists(ids: [String]) async throws -> (found: [SharedList], missing: [String]) {
         guard !ids.isEmpty else { return ([], []) }
         let playlists = try await client.getItemsForCards(itemIds: ids)
         // In the order asked for (the order subscribed), not the server's.
         let ordered = ids.compactMap { id in playlists.first { $0.id == id } }
-        let found = try await resolve(ordered)
-        let foundIds = Set(found.map(\.id))
-        return (found, ids.filter { !foundIds.contains($0) })
+        let (found, failed) = try await resolve(ordered)
+        let there = failed.union(found.map(\.id))
+        return (found, ids.filter { !there.contains($0) })
+    }
+
+    /// Those of `ids` that the server, asked again, doesn't have for this
+    /// user: its lists load, this one isn't among them, and it is still not
+    /// found by itself. A 404 alone can come from a proxy in front of the
+    /// server. None when that can't be told.
+    func reallyGone(_ ids: [String]) async -> Set<String> {
+        guard !ids.isEmpty, let there = try? await client.getPlaylists() else { return [] }
+        var gone: Set<String> = []
+        for id in ids where !there.contains(where: { $0.id == id }) {
+            do {
+                _ = try await client.getItem(itemId: id)
+            } catch where Self.isGone(error) {
+                gone.insert(id)
+            } catch {
+                continue
+            }
+        }
+        return gone
     }
 
     /// One list as the server has it now: owner (plugin's single call, else
@@ -115,11 +136,11 @@ struct SharedListsService {
     /// Owners come from one batch call to the SashimiLists plugin. Without
     /// the plugin (404 on the route, or any failure) each list falls back to
     /// its self-share, then to the owner self-check.
-    private func resolve(_ playlists: [BaseItemDto]) async throws -> [SharedList] {
+    private func resolve(_ playlists: [BaseItemDto]) async throws -> (found: [SharedList], failed: Set<String>) {
         let me = await client.currentUserId
         let owners = (try? await client.getListOwners(playlistIds: playlists.map(\.id))) ?? [:]
-        // One list whose lookup fails (timeout, 500) is left out rather than
-        // failing the whole page; only when every lookup failed is it an error.
+        // One list whose lookup fails (timeout, 500) doesn't fail the whole
+        // page; only when every lookup failed is it an error.
         return try await withThrowingTaskGroup(of: (Int, SharedList?, Error?).self) { group in
             for (index, playlist) in playlists.enumerated() {
                 group.addTask {
@@ -139,13 +160,17 @@ struct SharedListsService {
                 }
             }
             var found: [(Int, SharedList)] = []
+            var failed: Set<String> = []
             var firstFailure: Error?
             for try await (index, list, failure) in group {
                 if let list { found.append((index, list)) }
-                if let failure, firstFailure == nil { firstFailure = failure }
+                if let failure {
+                    firstFailure = firstFailure ?? failure
+                    failed.insert(playlists[index].id)
+                }
             }
             if found.isEmpty, let firstFailure { throw firstFailure }
-            return found.sorted { $0.0 < $1.0 }.map(\.1)
+            return (found.sorted { $0.0 < $1.0 }.map(\.1), failed)
         }
     }
 
