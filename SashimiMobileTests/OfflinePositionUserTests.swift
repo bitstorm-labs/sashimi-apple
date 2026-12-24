@@ -113,6 +113,27 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertTrue(try items().isEmpty)
     }
 
+    /// Signed in as whoever watched it, the play goes out with the delete, not
+    /// when the app next opens or the network returns (#1070).
+    func testAWatchedDownloadIsReportedRightAway() async throws {
+        let key = DownloadWatchPolicy.deleteAfterWatchingKey
+        let saved = UserDefaults.standard.object(forKey: key)
+        defer { UserDefaults.standard.set(saved, forKey: key) }
+        UserDefaults.standard.set(true, forKey: key)
+        try insertWatched()
+        await manager.syncPendingProgress()
+        ReportServer.answer(204)
+
+        await manager.handleOfflinePlaybackFinished(itemId: "ep", serverID: try serverID(), userID: "u1")
+
+        XCTAssertTrue(try items().isEmpty)
+        try await wait("the play goes out") { ReportServer.reportTokens == ["token"] }
+        let id = try serverID()
+        try await wait("and is done with") { !PlaybackReportStore.shared.reports.contains { $0.serverID == id } }
+        try await sendEverything()
+        XCTAssertEqual(ReportServer.reports, 1, "sent twice")
+    }
+
     /// The watched marks kept for the Downloads screen, and an answer about
     /// them still on its way.
     func testTheOldUsersWatchedMarksGo() async throws {

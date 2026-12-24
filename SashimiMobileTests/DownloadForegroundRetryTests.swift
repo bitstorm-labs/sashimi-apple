@@ -34,7 +34,7 @@ final class DownloadForegroundRetryTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for id in ["exhausted", "waiting", "refused", "signed-out", "due", "interrupted"] {
+        for id in ["exhausted", "waiting", "refused", "signed-out", "due", "interrupted", "backing-off"] {
             await DownloadManager.shared.deleteDownload(itemId: id, serverID: serverID, userInitiated: false)
         }
         DownloadManager.shared.signInForTesting = nil
@@ -102,6 +102,25 @@ final class DownloadForegroundRetryTests: XCTestCase {
         XCTAssertNotEqual(item.errorMessage, message, "the interrupted download was never queued again")
         let recovered = UserDefaults.standard.stringArray(forKey: DownloadManager.recoveredKey) ?? []
         XCTAssertTrue(recovered.contains(item.recordID))
+    }
+
+    /// The same message on a download with a retry coming: its back-off
+    /// decides, not that recovery. Both are looked at in one go, so once the
+    /// first is queued again the second has been passed over.
+    func testAnInterruptedDownloadWithARetryComingWaitsForIt() async throws {
+        let message = try XCTUnwrap(DownloadRelaunchReconciler.interruptionMessages.first)
+        let interrupted = try insertFailed("interrupted", message: message)
+        let backingOff = try insertFailed("backing-off", message: message)
+        fail("backing-off", times: 2, at: Date())
+        try signIn()
+
+        returnToForeground()
+
+        for _ in 0..<50 where interrupted.errorMessage == message { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNotEqual(interrupted.errorMessage, message)
+        XCTAssertEqual(backingOff.status, .failed)
+        XCTAssertEqual(backingOff.errorMessage, message)
+        XCTAssertEqual(entry("backing-off")?.failures, 2)
     }
 
     func testARetryStillWaitingForItsBackOffIsLeftAlone() async throws {
