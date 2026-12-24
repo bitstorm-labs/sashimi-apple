@@ -16,6 +16,8 @@ struct TVDeepLinkDestinationView: View {
             LibraryDetailView(library: LibraryView_Model(from: library))
                 .background(SashimiTheme.background.ignoresSafeArea())
                 .toastOverlay()
+        case .notice:
+            EmptyView()
         }
     }
 }

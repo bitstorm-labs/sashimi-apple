@@ -46,6 +46,11 @@ struct HomeRowConfig: Codable, Identifiable, Equatable {
         }
     }
 
+    var isLibrary: Bool {
+        if case .library = type { return true }
+        return false
+    }
+
     static func listRowKey(_ listId: String) -> String { "list_\(listId)" }
 }
 
@@ -79,6 +84,11 @@ final class HomeRowSettings: ObservableObject {
         serverID.map { "\(legacyKey).\($0)" } ?? legacyKey
     }
 
+    /// Library rows saved for this server that it doesn't list now, by id:
+    /// Music, hidden since #1163, or one the account lost. They stay saved in
+    /// their places but aren't in `rows`, so nothing draws or lists them.
+    private var unlistedDefaultsKey: String { "\(userDefaultsKey).unlisted" }
+
     static let sideMenuOrderKey = "sideMenuOrder"
 
     private var sideMenuOrderDefaultsKey: String {
@@ -102,7 +112,8 @@ final class HomeRowSettings: ObservableObject {
         sideMenuOrder = defaults.stringArray(forKey: sideMenuOrderDefaultsKey)
         if let data = defaults.data(forKey: userDefaultsKey) ?? defaults.data(forKey: legacyKey),
            let savedRows = decodeSavedRows(data) {
-            rows = savedRows
+            let unlisted = Set(defaults.stringArray(forKey: unlistedDefaultsKey) ?? [])
+            rows = savedRows.filter { !unlisted.contains($0.id) }
             // A config saved before a built-in row existed has no entry for it.
             // Insert ahead of the library rows rather than appending: built-ins
             // lead on tvOS too, and a new row appended behind every library is
@@ -157,17 +168,30 @@ final class HomeRowSettings: ObservableObject {
         }
     }
 
+    /// Saves `rows`, and the saved library rows they lack where they were.
     func saveRows() {
+        let defaults = UserDefaults.standard
         do {
-            let data = try JSONEncoder().encode(rows)
-            UserDefaults.standard.set(data, forKey: userDefaultsKey)
+            let all = SettingsSync.writeOrder(local: rows, remote: savedRows(), id: \.id) { $0.isLibrary }
+            defaults.set(try JSONEncoder().encode(all), forKey: userDefaultsKey)
+            defaults.set(all.map(\.id).filter { id in !rows.contains { $0.id == id } }, forKey: unlistedDefaultsKey)
         } catch {
             // The user's row layout is dropped if this throws.
             logger.error("Failed to encode home row config: \(error.localizedDescription, privacy: .public)")
         }
     }
 
+    private func savedRows() -> [HomeRowConfig]? {
+        UserDefaults.standard.data(forKey: userDefaultsKey).flatMap(decodeSavedRows)
+    }
+
     func updateLibraries(_ libraries: [JellyfinLibrary]) {
+        let before = rows
+        // One listed again comes back where it was, as it was.
+        rows = SettingsSync.writeOrder(local: rows, remote: savedRows(), id: \.id) { row in
+            libraries.contains { $0.id == row.id }
+        }
+
         // Add any new libraries that aren't in the list
         for library in libraries where !rows.contains(where: {
             if case .library(let id, _) = $0.type {
@@ -187,7 +211,7 @@ final class HomeRowSettings: ObservableObject {
             return false
         }
 
-        saveRows()
+        if rows != before { saveRows() }
     }
 
     /// Follows the subscribed lists: a new one's row goes after Continue

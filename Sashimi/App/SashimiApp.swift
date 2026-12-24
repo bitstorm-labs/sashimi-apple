@@ -196,7 +196,11 @@ struct ContentView: View {
                     try await client.getLibraryViews()
                 }
                 guard !Task.isCancelled else { return }
-                deepLinkDestination = destination
+                if case .notice(let message) = destination {
+                    ToastManager.shared.show(message)
+                } else {
+                    deepLinkDestination = destination
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 // The user explicitly tapped this item, so a silent failure

@@ -37,7 +37,7 @@ final class LibraryLevelsTests: XCTestCase {
     }
 
     private func assertFlat(_ query: Query, asksFor types: String, _ filter: String, line: UInt = #line) async throws {
-        for collectionType in [nil, "homevideos"] {
+        for collectionType in [nil, "homevideos", "mixed", "HomeVideos"] {
             let client = try await makeClient()
             let grid = makeGrid(client, collectionType)
             await grid.loadItems(Query(sortBy: "SortName", sortOrder: "Ascending"))

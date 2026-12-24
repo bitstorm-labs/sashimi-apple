@@ -323,6 +323,8 @@ struct ContentView: View {
                     .navigationTitle(library.name)
                     .navigationBarTitleDisplayMode(.inline)
                 }
+            case .notice:
+                EmptyView()
             }
         }
         .fullScreenCover(
@@ -431,7 +433,11 @@ struct ContentView: View {
                 try await client.getLibraryViews()
             }
             guard !Task.isCancelled else { return }
-            deepLinkDestination = destination
+            if case .notice(let message) = destination {
+                itemActions.failureMessage = message
+            } else {
+                deepLinkDestination = destination
+            }
         }
     }
 }

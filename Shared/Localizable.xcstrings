@@ -38253,6 +38253,40 @@
         }
       }
     },
+    "Sashimi doesn't play music." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi spielt keine Musik ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi no reproduce música."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi ne lit pas la musique."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimiでは音楽を再生できません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sashimi não reproduz música."
+          }
+        }
+      }
+    },
     "Sashimi found %lld titles for %@." : {
       "localizations" : {
         "en" : {
