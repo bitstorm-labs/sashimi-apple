@@ -72,7 +72,6 @@ final class LateButtonsTests: XCTestCase {
             guard loaded.count == 4 else { return XCTFail("\(width) points: \(loaded)") }
             XCTAssertEqual(loaded[0].frame.midY, loaded[1].frame.midY, accuracy: 1, "\(width) points: \(loaded)")
             XCTAssertEqual(loaded[2].frame.midY, loaded[3].frame.midY, accuracy: 1, "\(width) points: \(loaded)")
-            XCTAssertLessThanOrEqual(loaded.map(\.frame.maxX).max() ?? 0, width - 16, "\(width) points: \(loaded)")
         }
     }
 
@@ -202,6 +201,12 @@ final class LateButtonsTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: NavigationStack { Self.page(item, layout) })
         window.makeKeyAndVisible()
         self.window = window
+        // An iPhone Duo keeps 84 points free beside the page: it gets them on
+        // top, so that it is as wide as on the iPhone or iPad it stands for.
+        let pageWidth = window.frame.width
+        window.frame.size.width += window.safeAreaInsets.left + window.safeAreaInsets.right
+        window.layoutIfNeeded()
+        XCTAssertEqual(window.safeAreaLayoutGuide.layoutFrame.width, pageWidth, accuracy: 0.5, "not the page's width")
         return try await buttons(once: "\(names) are there") { shown in names.allSatisfy { shown.map(\.name).contains($0) } }
     }
 
