@@ -22,7 +22,7 @@ struct DashboardDetailRow: Identifiable, Equatable {
 extension ServerDashboardLogic {
     /// "mom · Living Room Roku"
     static func viewerLine(_ session: DashboardSession) -> String {
-        [session.userName, session.deviceName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        joinNamed([session.userName, session.deviceName], separator: " · ")
     }
 
     /// Everything Details shows. No addresses, paths or ids by construction.
@@ -33,7 +33,7 @@ extension ServerDashboardLogic {
         var rows: [(String, String?)] = [
             (String(localized: "Viewer", comment: "stream details label"), session.userName),
             (String(localized: "Device", comment: "stream details label"), session.deviceName),
-            (String(localized: "App", comment: "stream details label"), [session.client, session.applicationVersion].compactMap { $0 }.joined(separator: " ")),
+            (String(localized: "App", comment: "stream details label"), joinNamed([session.client, session.applicationVersion], separator: " ")),
             (String(localized: "Playing", comment: "stream details label"), item?.displayTitle),
             (String(localized: "Progress", comment: "stream details label"), progressText(positionTicks: session.playState?.positionTicks, runTimeTicks: item?.runTimeTicks)),
             (String(localized: "Play mode", comment: "stream details label"), playMode(info).title),
@@ -50,7 +50,7 @@ extension ServerDashboardLogic {
         }
         rows.append((String(localized: "Bitrate", comment: "stream details label"), bitrate(of: session).map(formatBitrate)))
         return rows.compactMap { label, value in
-            guard let value, !value.isEmpty else { return nil }
+            guard let value = NamedSentence.named(value) else { return nil }
             return DashboardDetailRow(label: label, value: redactIPs(value))
         }
     }

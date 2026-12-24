@@ -8,6 +8,7 @@ private actor FakeDashboardServer: ServerDashboardClient {
     var activity: [ActivityLogEntry] = []
     var tasks: [ScheduledTaskInfo] = []
     var storage: SystemStorageInfo?
+    var systemInfo = #"{"ServerName":"JellyPal","Version":"12.2.0"}"#
     var activityError: Error?
     var sessionsError: Error?
     private(set) var requests = 0
@@ -18,6 +19,7 @@ private actor FakeDashboardServer: ServerDashboardClient {
 
     func set(sessions: [DashboardSession]) { self.sessions = sessions }
     func set(activity: [ActivityLogEntry]) { self.activity = activity }
+    func set(systemInfo: String) { self.systemInfo = systemInfo }
     func set(storage: SystemStorageInfo?) { self.storage = storage }
     func set(activityError: Error?) { self.activityError = activityError }
     func set(sessionsError: Error?) { self.sessionsError = sessionsError }
@@ -43,7 +45,7 @@ private actor FakeDashboardServer: ServerDashboardClient {
 
     func getDashboardSystemInfo() async throws -> DashboardSystemInfo {
         requests += 1
-        return try JSONDecoder().decode(DashboardSystemInfo.self, from: Data(#"{"ServerName":"JellyPal","Version":"12.2.0"}"#.utf8))
+        return try JSONDecoder().decode(DashboardSystemInfo.self, from: Data(systemInfo.utf8))
     }
 
     func getStorageInfo() async throws -> SystemStorageInfo? {
@@ -124,6 +126,16 @@ final class ServerDashboardViewModelTests: XCTestCase {
         XCTAssertEqual(model.serverLine, "JellyPal · Jellyfin 12.2.0")
         XCTAssertEqual(model.health.map(\.title), ["Cache drive", "Hardware transcoding (QSV)"])
         XCTAssertEqual(model.attention.map(\.text), ["Cache drive 90% full"])
+    }
+
+    func testTheServerLineLeavesOutAnEmptyVersion() async {
+        let server = FakeDashboardServer()
+        await server.set(systemInfo: #"{"ServerName":"JellyPal","Version":""}"#)
+        let model = ServerDashboardViewModel(client: server, onDenied: {})
+
+        await model.refreshAll()
+
+        XCTAssertEqual(model.serverLine, "JellyPal")
     }
 
     func testAForbiddenAnswerClearsEverythingAndReportsTheDenial() async throws {

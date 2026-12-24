@@ -47074,36 +47074,240 @@
         }
       }
     },
-    "This %@ can't be played directly. Pick an episode to play." : {
+    "This can't be played directly. Pick a title to play." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen."
+            "value" : "Das kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este %@ no se puede reproducir directamente. Elige un episodio para reproducir."
+            "value" : "Esto no se puede reproducir directamente. Elige un título para reproducir."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lecture directe impossible pour %@. Choisissez un épisode à lire."
+            "value" : "Ceci ne peut pas être lu directement. Choisissez un titre à lire."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この%@は直接再生できません。再生するエピソードを選択してください。"
+            "value" : "これは直接再生できません。再生する作品を選択してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este(a) %@ não pode ser reproduzido(a) diretamente. Escolha um episódio para reproduzir."
+            "value" : "Isto não pode ser reproduzido diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This collection can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Kollektion kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta colección no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette collection ne peut pas être lue directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このコレクションは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta coleção não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This folder can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta carpeta no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce dossier ne peut pas être lu directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta pasta não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This library can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Mediathek kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette bibliothèque ne peut pas être lue directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このライブラリは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This playlist can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Playlist kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta lista de reproducción no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette playlist ne peut pas être lue directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta playlist não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This season can't be played directly. Pick an episode to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Staffel kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta temporada no se puede reproducir directamente. Elige un episodio para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette saison ne peut pas être lue directement. Choisissez un épisode à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシーズンは直接再生できません。再生するエピソードを選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta temporada não pode ser reproduzida diretamente. Escolha um episódio para reproduzir."
+          }
+        }
+      }
+    },
+    "This series can't be played directly. Pick an episode to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Serie kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta serie no se puede reproducir directamente. Elige un episodio para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette série ne peut pas être lue directement. Choisissez un épisode à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシリーズは直接再生できません。再生するエピソードを選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta série não pode ser reproduzida diretamente. Escolha um episódio para reproduzir."
           }
         }
       }

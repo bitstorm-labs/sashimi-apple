@@ -428,8 +428,9 @@ extension PlayerViewModel {
     /// server next-up first, then first unwatched episode, then first episode
     /// (fully-watched series). Playable items pass through untouched. Throws
     /// rather than letting a non-playable id reach PlaybackInfo, so the
-    /// failure is a visible "couldn't find an episode" instead of a silent
-    /// server 500 mid-startup.
+    /// failure is a visible "couldn't find an episode" (or, for a collection
+    /// or folder, "can't be played directly") instead of a silent server 500
+    /// mid-startup.
     func resolvePlayableItem(_ item: BaseItemDto) async throws -> BaseItemDto {
         guard let type = item.type, !type.isPlayableMediaType else {
             diag(.loadResolved, [
@@ -482,14 +483,16 @@ extension PlayerViewModel {
             }
         }
 
+        let hasEpisodes = type == .series || type == .season
         logger.error("Could not resolve \(type.rawValue, privacy: .public) \(item.id, privacy: .public) to a playable episode")
         diagFailure(.loadResolved, [
             PlayerDiagnostics.field("resolved", false),
             PlayerDiagnostics.field("item", item.id),
             PlayerDiagnostics.field("type", type.rawValue),
-            PlayerDiagnostics.field("outcome", "no-playable-episode")
+            PlayerDiagnostics.field("outcome", hasEpisodes ? "no-playable-episode" : "not-playable")
         ])
-        throw PlayerError.noPlayableEpisode(item.name)
+        if hasEpisodes { throw PlayerError.noPlayableEpisode(item.name) }
+        throw JellyfinError.nonPlayableItem(type)
     }
 
     private func logResolution(from container: BaseItemDto, to episode: BaseItemDto, via: String) {

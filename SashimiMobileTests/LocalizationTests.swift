@@ -83,6 +83,20 @@ final class LocalizationTests: XCTestCase {
             "This stream": "Dieser Stream",
             "Shown on their screen for ten seconds.": "Wird zehn Sekunden lang auf dem Bildschirm angezeigt.",
             "Message sent.": "Nachricht gesendet.",
+            "This series can't be played directly. Pick an episode to play.":
+                "Diese Serie kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen.",
+            "This season can't be played directly. Pick an episode to play.":
+                "Diese Staffel kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen.",
+            "This collection can't be played directly. Pick a title to play.":
+                "Diese Kollektion kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This folder can't be played directly. Pick a title to play.":
+                "Dieser Ordner kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This library can't be played directly. Pick a title to play.":
+                "Diese Mediathek kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This playlist can't be played directly. Pick a title to play.":
+                "Diese Playlist kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This can't be played directly. Pick a title to play.":
+                "Das kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
             "This app doesn't take remote commands, so it can't be stopped or messaged from here.":
                 "Diese App nimmt keine Fernbefehle an und kann von hier aus nicht beendet oder angeschrieben werden."
         ]
@@ -94,6 +108,27 @@ final class LocalizationTests: XCTestCase {
                 XCTAssertNotEqual(text, key, language)
                 if let first = text?.first { XCTAssertFalse(first.isLowercase, "\(language): \(text ?? "")") }
             }
+        }
+    }
+
+    /// #1158: the server's own word for the type was filled in: German said
+    /// "series kann nicht direkt abgespielt werden."
+    func testATypeThatCantBePlayedHasAWholeSentence() throws {
+        XCTAssertNil(try translation(of: "This %@ can't be played directly. Pick an episode to play.", in: "de"))
+        let sentences: [(ItemType, String)] = [
+            (.series, "This series can't be played directly. Pick an episode to play."),
+            (.season, "This season can't be played directly. Pick an episode to play."),
+            (.boxSet, "This collection can't be played directly. Pick a title to play."),
+            (.folder, "This folder can't be played directly. Pick a title to play."),
+            (.collectionFolder, "This library can't be played directly. Pick a title to play."),
+            (.playlist, "This playlist can't be played directly. Pick a title to play."),
+            (.musicAlbum, "This can't be played directly. Pick a title to play."),
+            (.person, "This can't be played directly. Pick a title to play."),
+            (.genre, "This can't be played directly. Pick a title to play.")
+        ]
+        for (type, sentence) in sentences {
+            XCTAssertFalse(type.isPlayableMediaType)
+            XCTAssertEqual(JellyfinError.nonPlayableItem(type).errorDescription, sentence)
         }
     }
 
