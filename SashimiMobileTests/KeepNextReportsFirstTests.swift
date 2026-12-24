@@ -23,8 +23,7 @@ final class ReportServer: URLProtocol {
     static var userRequestCount: Int { lock.withLock { userRequests } }
     /// The tokens Keep Next asked for the show's episodes with, in order.
     static var episodeTokens: [String] { lock.withLock { episodeAskers } }
-    /// The same for the Downloads screen's watched marks, which are asked for
-    /// by themselves too: they say nothing about Keep Next.
+    /// The same for the Downloads screen's watched marks.
     static var markTokens: [String] { lock.withLock { markAskers } }
     static func markWatched(by token: String?) { lock.withLock { watcher = token } }
     static func holdEpisodes() { lock.withLock { heldEpisodes = [] } }
@@ -65,8 +64,13 @@ final class ReportServer: URLProtocol {
             let date = played ? #","LastPlayedDate":"2099-01-01T00:00:00Z""# : ""
             let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)\#(date)}}"#
             let send = { [self] in answer(url, 200, #"{"Items":[\#(item)],"TotalRecordCount":1}"#) }
+            let isKeepNext = url.path.hasPrefix("/Shows/")
+            // The app itself runs too: its Home asks at the same address for
+            // what was played last, whenever it gets to it. The marks are
+            // asked for by id.
+            guard isKeepNext || url.query?.contains("Ids=") == true else { return send() }
             let isHeld = Self.lock.withLock { () -> Bool in
-                if url.path.hasPrefix("/Shows/") { Self.episodeAskers.append(token) } else { Self.markAskers.append(token) }
+                if isKeepNext { Self.episodeAskers.append(token) } else { Self.markAskers.append(token) }
                 Self.heldEpisodes?.append(send)
                 return Self.heldEpisodes != nil
             }

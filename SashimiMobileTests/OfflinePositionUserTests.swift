@@ -128,7 +128,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.answer(204)
         ReportServer.holdEpisodes()
         let refresh = Task { await store.refresh(refs) }
-        try await wait("the marks are asked for") { ReportServer.markTokens == ["token"] }
+        try await wait("the marks are asked for") { ReportServer.markTokens.contains("token") }
         try await edit(to: "u2")
         XCTAssertNil(store.serverStates[record.recordID])
         ReportServer.releaseEpisodes()
@@ -172,7 +172,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.markWatched(by: "token")
         ReportServer.holdEpisodes()
         KeepNextEpisodesService.shared.scheduleSync(after: .zero)
-        try await wait("Keep Next asks as the old user") { ReportServer.episodeTokens == ["token"] }
+        try await wait("Keep Next asks as the old user") { ReportServer.episodeTokens.contains("token") }
 
         try await edit(to: "u2")
         ReportServer.releaseEpisodes()
