@@ -27,6 +27,24 @@ final class ServerTokenTests: XCTestCase {
         try await super.tearDown()
     }
 
+    // MARK: - One client per server
+
+    /// It read the token before a new sign-in replaced it.
+    func testAnEarlierTokenDoesNotCloseTheCurrentClient() async throws {
+        let home = try server("https://home.example", user: "u")
+        func client(_ token: String) -> JellyfinClient {
+            ScopedJellyfinClients.client(serverID: id, url: home.url, token: token, userId: "u")
+        }
+        XCTAssertTrue(ServerToken.save("new", for: home))
+        let current = client("new")
+        XCTAssertTrue(client("old") === current)
+        XCTAssertTrue(ScopedJellyfinClients.cached(serverID: id) === current)
+
+        // A new sign-in still replaces it.
+        XCTAssertTrue(ServerToken.save("newer", for: home))
+        XCTAssertFalse(client("newer") === current)
+    }
+
     // MARK: - What counts as the same
 
     func testTheSameAddressAndUserWrittenDifferently() throws {

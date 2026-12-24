@@ -2,10 +2,9 @@ import Foundation
 
 /// Sends a title's reports through a saved server's shared client, and goes
 /// on with the next one if that is closed first. A server has one client at a
-/// time (`ScopedJellyfinClients`): whoever still holds an earlier token of it,
-/// such as a Spotlight refresh from before an edit, takes the place of the
-/// client a report was about to use. Nothing would send that report again
-/// until the next flush.
+/// time (`ScopedJellyfinClients`): a new sign-in or an edit closes the one a
+/// report was about to use. Nothing would send that report again until the
+/// next flush.
 struct PlaybackReportJellyfinClient: PlaybackReportingClient {
     let client: JellyfinClient
     /// The server's client now, while it is signed in as the reports' user.
