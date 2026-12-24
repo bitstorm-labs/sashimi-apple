@@ -311,6 +311,7 @@ struct MobileRecentlyAddedCard: View {
                 .foregroundStyle(MobileColors.textPrimary)
                 .lineLimit(1)
                 .frame(width: width, height: titleFontSize + 5, alignment: isCircular ? .center : .leading)
+                .accessibilityLabel(item.spokenTitle(displayTitle))
         }
         .macHoverHighlight()
     }
@@ -342,7 +343,8 @@ struct MobileRecentlyAddedCard: View {
         Rectangle()
             .fill(MobileColors.cardBackground)
             .overlay {
-                Image(systemName: "photo")
+                Image(systemName: item.placeholderSymbol)
+                    .accessibilityHidden(true)
                     .font(.title)
                     .foregroundStyle(MobileColors.textTertiary)
             }

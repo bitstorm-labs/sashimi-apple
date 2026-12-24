@@ -818,6 +818,7 @@ struct AdaptiveDetailView: View {
     }
 
     private var detailContent: AdaptiveDetailContent {
+        if let containerContent { return containerContent }
         // A season has its own page (#760) on every device.
         if item.type == .season {
             return .season(MobileSeasonView(season: item, libraryName: libraryName, serverID: serverID, layout: layout))
@@ -847,14 +848,25 @@ struct AdaptiveDetailView: View {
     var body: some View {
         detailContent
     }
+
+    private var containerContent: AdaptiveDetailContent? {
+        switch ContainerPage.page(for: item, serverID: serverID) {
+        case .title: return nil
+        case .list(let list): return .list(MobileListDetailView(list: list))
+        case .contents: return .contents(MobileContainerView(item: item, serverID: serverID))
+        }
+    }
 }
 
 enum AdaptiveDetailContent: View {
     case phone(PhoneDetailView)
     case pad(MobileDetailView)
     case season(MobileSeasonView)
+    case list(MobileListDetailView)
+    case contents(MobileContainerView)
 
-    var layout: AdaptiveDetailLayout {
+    /// Nil: the page is the same on every device.
+    var layout: AdaptiveDetailLayout? {
         switch self {
         case .phone:
             return .phone
@@ -862,6 +874,8 @@ enum AdaptiveDetailContent: View {
             return .pad
         case .season(let view):
             return view.layout
+        case .list, .contents:
+            return nil
         }
     }
 
@@ -873,6 +887,10 @@ enum AdaptiveDetailContent: View {
         case .pad(let view):
             view
         case .season(let view):
+            view
+        case .list(let view):
+            view
+        case .contents(let view):
             view
         }
     }

@@ -335,7 +335,7 @@ struct MediaPosterButton: View {
             }
 
             // Refresh metadata: administrators of a Jellyfin server only
-            if SessionManager.shared.itemServerActions(for: item, serverID: nil).refreshMetadata {
+            if SessionManager.shared.itemServerActions(for: item, serverID: serverID).refreshMetadata {
                 Button {
                     Task {
                         await refreshMetadata()
@@ -354,7 +354,7 @@ extension MediaPosterButton {
     @MainActor
     private func toggleWatched() async {
         let played = !isPlayed
-        if await Self.setPlayed(played, itemId: item.id, client: SessionManager.shared.currentClient) {
+        if await Self.setPlayed(played, itemId: item.id, client: SessionManager.shared.screenClient(forServerID: serverID)) {
             localMark = PlayedStateChange(itemId: item.id, played: played)
         }
     }

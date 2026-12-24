@@ -6,6 +6,22 @@ import Foundation
 // JellyfinClient's full parameter lists (protocol requirements cannot take
 // defaults, so SwiftLint counts every parameter).
 
+/// The order `getContents` is asked for, in Jellyfin's words.
+struct ContentsSort: Equatable, Sendable {
+    let by: String
+    let order: String
+
+    /// What is inside `type`: nil for a collection and a playlist, which have
+    /// an order of their own. A folder has none: a test server listed it by
+    /// name without being asked, but nothing promises that, so ask for it.
+    static func inside(_ type: ItemType?) -> ContentsSort? {
+        switch type {
+        case .boxSet, .playlist: nil
+        default: ContentsSort(by: "SortName", order: "Ascending")
+        }
+    }
+}
+
 /// Everything the v1 tvOS browse, detail and home screens call. Requirements
 /// are `async` so actor-isolated `JellyfinClient` methods satisfy them as they
 /// are. Requirements cannot carry default arguments; the extension below
@@ -21,6 +37,10 @@ protocol MediaLibraryClient: Sendable {
         limit: Int, startIndex: Int, isPlayed: Bool?, isFavorite: Bool?, isResumable: Bool?,
         personId: String?, searchTerm: String?
     ) async throws -> ItemsResponse
+    /// What is directly inside a library, collection, folder or playlist;
+    /// without a `sort`, in the server's own order for it. Photos are
+    /// left out: nothing here shows them.
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse
     func getItem(itemId: String) async throws -> BaseItemDto
     func getSeasons(seriesId: String) async throws -> [BaseItemDto]
     func getEpisodes(seriesId: String, seasonId: String?) async throws -> [BaseItemDto]

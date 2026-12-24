@@ -142,7 +142,7 @@ enum NamedSentence {
         case .series: return String(localized: "This series can't be played directly. Pick an episode to play.")
         case .season: return String(localized: "This season can't be played directly. Pick an episode to play.")
         case .boxSet: return String(localized: "This collection can't be played directly. Pick a title to play.")
-        case .folder: return String(localized: "This folder can't be played directly. Pick a title to play.")
+        case .folder, .photoAlbum: return String(localized: "This folder can't be played directly. Pick a title to play.")
         case .collectionFolder: return String(localized: "This library can't be played directly. Pick a title to play.")
         case .playlist: return String(localized: "This playlist can't be played directly. Pick a title to play.")
         case .musicAlbum, .person, .genre, .movie, .episode, .video, .audio, .trailer, .tvChannel, .unknown:

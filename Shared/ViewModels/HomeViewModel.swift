@@ -440,7 +440,7 @@ private extension BaseItemDto {
     /// unknown type the server may add later — is given the benefit of the doubt.
     var isPlayable: Bool {
         switch type {
-        case .season, .series, .boxSet, .folder, .collectionFolder: return false
+        case .season, .series, .boxSet, .folder, .photoAlbum, .collectionFolder: return false
         default: return true
         }
     }
