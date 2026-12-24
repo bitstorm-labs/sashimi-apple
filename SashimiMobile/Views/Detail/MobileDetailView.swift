@@ -336,7 +336,7 @@ struct MobileDetailView: View {
 
             // Metadata + ratings row. Wraps rather than clipping in a narrow
             // split-view column.
-            WrappingHStack(spacing: MobileSpacing.sm) {
+            DetailBadgeLine {
                 let metaParts = seriesMetadataParts
                 if !metaParts.isEmpty {
                     Text(metaParts.joined(separator: " • "))
@@ -432,7 +432,7 @@ struct MobileDetailView: View {
             .foregroundStyle(MobileColors.textSecondary)
 
             // Ratings + media info (wraps in a narrow split-view column)
-            WrappingHStack(spacing: MobileSpacing.sm) {
+            DetailBadgeLine {
                 DetailRatingsRow(community: model.communityRating, critic: model.criticRating)
                 DetailMediaBadges(info: model.mediaInfo)
                 if let status = SeriesStatus(item: item, seriesStatus: model.seriesStatus) {
@@ -478,7 +478,7 @@ struct MobileDetailView: View {
             .font(MobileTypography.caption)
             .foregroundStyle(MobileColors.textSecondary)
 
-            WrappingHStack(spacing: MobileSpacing.sm) {
+            DetailBadgeLine {
                 DetailRatingsRow(community: model.communityRating, critic: model.criticRating)
                 DetailMediaBadges(info: model.mediaInfo)
             }
@@ -594,19 +594,7 @@ struct MobileDetailView: View {
 
     private var episodeActionButtons: some View {
         HStack(spacing: MobileSpacing.md) {
-            Button {
-                DetailAmbience.stopForPlayback()
-                playingItem = item
-            } label: {
-                Label(model.hasProgress ? "Resume" : "Play", systemImage: "play.fill")
-                    .font(MobileTypography.scaled(14, weight: .semibold))
-                    .fixedSize()
-                    .onServerTint()
-            }
-            .buttonStyle(.borderedProminent)
-            .layoutPriority(1)
-
-            if model.hasProgress { startOverButton(item) }
+            itemPlayButton
 
             watchedButton
 
@@ -618,23 +606,16 @@ struct MobileDetailView: View {
                 moreMenu
             }
 
+            // Last: a row can be behind on what was watched (#1168).
+            if model.offersStartOver { startOverButton(item) }
+
             Spacer()
         }
     }
 
     private var movieActionButtons: some View {
         HStack(spacing: MobileSpacing.md) {
-            Button {
-                DetailAmbience.stopForPlayback()
-                playingItem = item
-            } label: {
-                Label(model.hasProgress ? "Resume" : "Play", systemImage: "play.fill")
-                    .font(MobileTypography.scaled(14, weight: .semibold))
-                    .fixedSize()
-                    .onServerTint()
-            }
-            .buttonStyle(.borderedProminent)
-            .layoutPriority(1)
+            itemPlayButton
 
             watchedButton
 
@@ -646,11 +627,22 @@ struct MobileDetailView: View {
                 moreMenu
             }
 
-            // Last: the trailer comes with the full item, and pushes nothing (#1168).
-            if model.hasProgress { startOverButton(item) }
+            // Last: they come with the full item, and push nothing (#1168).
             if hasTrailer { trailerButton }
+            if model.offersStartOver { startOverButton(item) }
 
             Spacer()
+        }
+    }
+
+    /// Play of a movie or an episode.
+    private var itemPlayButton: some View {
+        MobilePlayButton(
+            title: MobilePlayButton.title(for: item, isSeries: false, hasProgress: model.hasProgress),
+            possibleTitles: MobilePlayButton.possibleItemTitles
+        ) {
+            DetailAmbience.stopForPlayback()
+            playingItem = item
         }
     }
 

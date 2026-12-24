@@ -156,7 +156,7 @@ struct MobileSeasonView: View {
     }
 
     private var infoRow: some View {
-        WrappingHStack(spacing: MobileSpacing.sm) {
+        DetailBadgeLine {
             if let year = model.season.productionYear {
                 Text(String(year))
                     .font(MobileTypography.caption)
@@ -182,11 +182,15 @@ struct MobileSeasonView: View {
     /// Every button is there from the start and stays: one that can't be used
     /// yet, or at all, is disabled in its place, so none moves under a finger
     /// (#1168).
+    ///
+    /// Tighter on a phone, so that Play and Mark Season Watched share a line
+    /// from 390 points up, in English at the normal text size.
     private var actionRow: some View {
-        WrappingHStack(spacing: MobileSpacing.sm) {
+        WrappingHStack(spacing: layout == .phone ? MobileSpacing.xs : MobileSpacing.sm) {
             MobilePlayButton(
                 title: model.playChoice.title,
-                possibleTitles: MobilePlayButton.possibleSeasonTitles(number: model.season.indexNumber)
+                possibleTitles: MobilePlayButton.possibleSeasonTitles(number: model.season.indexNumber),
+                isTight: layout == .phone
             ) {
                 finishPlayPress(playPress.press(model.playChoice))
             }
@@ -199,11 +203,13 @@ struct MobileSeasonView: View {
                 Label(action.title, systemImage: action == .markWatched ? "checkmark.circle" : "checkmark.circle.fill")
                     .font(MobileTypography.scaled(14, weight: .semibold))
                     .fixedSize()
+                    .padding(.horizontal, layout == .phone ? -MobilePlayButton.tightening : 0)
             }
             .buttonStyle(.bordered)
             .tint(.white)
+            // It needs only the season, not its episodes: a failed load leaves it usable.
             .disabled(
-                model.episodes.isEmpty
+                !model.hasLoaded || (model.episodes.isEmpty && !model.loadFailed)
                     || !SeasonWatchAction.canApply(to: model.season, isConnected: NetworkMonitor.shared.isConnected)
             )
 

@@ -33,7 +33,7 @@ final class SeasonDetailViewModel: ObservableObject {
 
     /// The season's name alone until its episodes are known: "0 episodes" would be wrong.
     var subtitle: String {
-        hasLoaded ? SeasonPageText.subtitle(seasonName: season.name, episodes: episodes) : season.name
+        hasLoaded && !loadFailed ? SeasonPageText.subtitle(seasonName: season.name, episodes: episodes) : season.name
     }
 
     var playTarget: SeasonPlayTarget? { SeasonPlayTarget.choose(from: episodes) }

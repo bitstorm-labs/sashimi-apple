@@ -5,6 +5,9 @@ import SwiftUI
 struct MobilePlayButton: View {
     let title: String
     var possibleTitles: [String] = []
+    /// Never wider than `possibleTitles`, with less room at its sides: a
+    /// longer title is drawn a little smaller.
+    var isTight = false
     let action: () -> Void
 
     var body: some View {
@@ -12,7 +15,10 @@ struct MobilePlayButton: View {
             Label {
                 ZStack {
                     ForEach(possibleTitles, id: \.self) { Text($0).hidden() }
-                    Text(title)
+                    if !isTight { Text(title) }
+                }
+                .overlay {
+                    if isTight { Text(title).lineLimit(1).minimumScaleFactor(0.7) }
                 }
                 // Or "E4" would be wider than "E1".
                 .monospacedDigit()
@@ -21,11 +27,18 @@ struct MobilePlayButton: View {
             }
             .font(MobileTypography.scaled(14, weight: .semibold))
             .fixedSize()
+            .padding(.horizontal, isTight ? -Self.tightening : 0)
             .onServerTint()
         }
         .buttonStyle(.borderedProminent)
         .layoutPriority(1)
     }
+
+    /// Points taken off each side of a tight button.
+    static let tightening: CGFloat = 3
+
+    /// A movie's or an episode's: a row can be behind on what was watched.
+    static var possibleItemTitles: [String] { [String(localized: "Play"), String(localized: "Resume")] }
 
     /// Most series' titles are no wider than these.
     static var possibleSeriesTitles: [String] {

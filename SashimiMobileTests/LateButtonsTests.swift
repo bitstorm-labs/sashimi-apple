@@ -51,10 +51,28 @@ final class LateButtonsTests: XCTestCase {
             XCTAssertEqual(opening.filter(\.isAvailable).map(\.name), ["Play"], "\(layout), opening")
 
             LateServer.answer()
-            let loaded = try await buttons(once: "every button can be used") {
+            let loaded = try await buttons(once: "every button can be used", showing: "Status") {
                 $0.first?.label == "Resume S1·E4" && $0.allSatisfy(\.isAvailable)
             }
             assertSamePlaces(opening, loaded, "\(layout)")
+        }
+    }
+
+    /// Two lines on an iPhone, also when Play has more to say than it had room for.
+    func testASeasonsButtonsShareTwoLinesOnAnIPhone() async throws {
+        for width in [390, 402] as [CGFloat] {
+            LateServer.reset()
+            LateServer.isLongSeason = true
+            let opening = try await open("Season", .phone, phoneWidth: width, until: Self.seasonButtons)
+            LateServer.answer()
+            let loaded = try await buttons(once: "every button can be used", showing: "Status") {
+                $0.first?.label == "Resume S1·E12" && $0.allSatisfy(\.isAvailable)
+            }
+            assertSamePlaces(opening, loaded, "\(width) points")
+            guard loaded.count == 4 else { return XCTFail("\(width) points: \(loaded)") }
+            XCTAssertEqual(loaded[0].frame.midY, loaded[1].frame.midY, accuracy: 1, "\(width) points: \(loaded)")
+            XCTAssertEqual(loaded[2].frame.midY, loaded[3].frame.midY, accuracy: 1, "\(width) points: \(loaded)")
+            XCTAssertLessThanOrEqual(loaded.map(\.frame.maxX).max() ?? 0, width - 16, "\(width) points: \(loaded)")
         }
     }
 
@@ -72,14 +90,29 @@ final class LateButtonsTests: XCTestCase {
         }
     }
 
-    // MARK: Series and movie pages
+    /// The mark needs only the season, so it works again once the server does.
+    func testASeasonWhoseEpisodesDidNotLoadCanStillBeMarkedWatched() async throws {
+        for layout in Self.layouts {
+            LateServer.reset()
+            LateServer.hasNoEpisodeList = true
+            let opening = try await open("Season", layout, until: Self.seasonButtons)
+            LateServer.answer()
+            let loaded = try await buttons(once: "the season can be marked") {
+                $0.contains { $0.name == "Mark Season Watched" && $0.isAvailable }
+            }
+            XCTAssertEqual(loaded.first { $0.name == "Download Season" }?.isAvailable, false, "\(layout)")
+            assertSamePlaces(opening, loaded, "\(layout)")
+        }
+    }
+
+    // MARK: Series, movie and episode pages
 
     func testAShowsTrailerAndStartOverComeInAfterTheOthers() async throws {
         for layout in Self.layouts {
             LateServer.reset()
             let opening = try await open("Series", layout, until: ["Play", "Shuffle", "Mark Watched", "Download", "More"])
             LateServer.answer()
-            let loaded = try await buttons(once: "Start Over is there") {
+            let loaded = try await buttons(once: "Start Over is there", showing: "Status") {
                 $0.contains { $0.name == "Start Over" } && $0.contains { $0.name == "Play Trailer" }
             }
             XCTAssertEqual(loaded.first?.label, "Resume S1:E4", "\(layout)")
@@ -93,8 +126,38 @@ final class LateButtonsTests: XCTestCase {
             LateServer.reset()
             let opening = try await open("Movie", layout, until: ["Play", "Mark Watched", "More"])
             LateServer.answer()
-            let loaded = try await buttons(once: "the trailer is there") { $0.contains { $0.name == "Play Trailer" } }
+            let loaded = try await buttons(once: "the trailer is there", showing: "4K") { $0.contains { $0.name == "Play Trailer" } }
             XCTAssertEqual(loaded.last?.name, "Play Trailer", "\(layout)")
+            assertSamePlaces(opening, loaded, "\(layout)")
+        }
+    }
+
+    /// Its progress is in the row it was opened from, the trailer isn't: Start
+    /// Over waits, or the trailer would push it along.
+    func testAHalfWatchedMoviesStartOverComesInAfterTheTrailer() async throws {
+        for layout in Self.layouts {
+            LateServer.reset()
+            let opening = try await open("HalfWatchedMovie", layout, until: ["Play", "Mark Watched", "More"])
+            XCTAssertEqual(opening.first?.label, "Resume", "\(layout), opening")
+            LateServer.answer()
+            let loaded = try await buttons(once: "the trailer and Start Over are there") {
+                $0.contains { $0.name == "Start Over" } && $0.contains { $0.name == "Play Trailer" }
+            }
+            XCTAssertEqual(loaded.suffix(2).map(\.name), ["Play Trailer", "Start Over"], "\(layout)")
+            assertSamePlaces(opening, loaded, "\(layout)")
+        }
+    }
+
+    /// Its row didn't know yet that it is half watched.
+    func testAnEpisodesStartOverComesInAfterTheOthers() async throws {
+        for layout in Self.layouts {
+            LateServer.reset()
+            let opening = try await open("Episode", layout, until: ["Play", "Mark Watched", "More"])
+            XCTAssertEqual(opening.first?.label, "Play", "\(layout), opening")
+            LateServer.answer()
+            let loaded = try await buttons(once: "Start Over is there", showing: "Status") { $0.contains { $0.name == "Start Over" } }
+            XCTAssertEqual(loaded.first?.label, "Resume", "\(layout)")
+            XCTAssertEqual(loaded.last?.name, "Start Over", "\(layout)")
             assertSamePlaces(opening, loaded, "\(layout)")
         }
     }
@@ -128,12 +191,14 @@ final class LateButtonsTests: XCTestCase {
         }
     }
 
-    private func open(_ type: String, _ layout: AdaptiveDetailLayout, until names: [String]) async throws -> [Button] {
+    private func open(
+        _ type: String, _ layout: AdaptiveDetailLayout, phoneWidth: CGFloat = 393, until names: [String]
+    ) async throws -> [Button] {
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(LateServer.item(type, isFull: false).utf8))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window?.isHidden = true
         let window = UIWindow(windowScene: scene)
-        window.frame = layout == .phone ? CGRect(x: 0, y: 0, width: 393, height: 852) : CGRect(x: 0, y: 0, width: 1024, height: 1366)
+        window.frame = layout == .phone ? CGRect(x: 0, y: 0, width: phoneWidth, height: 852) : CGRect(x: 0, y: 0, width: 1024, height: 1366)
         window.rootViewController = UIHostingController(rootView: NavigationStack { Self.page(item, layout) })
         window.makeKeyAndVisible()
         self.window = window
@@ -149,12 +214,13 @@ final class LateButtonsTests: XCTestCase {
         }
     }
 
-    /// The row's buttons from the left, line by line, once they are `ready`.
-    private func buttons(once what: String, _ ready: ([Button]) -> Bool) async throws -> [Button] {
+    /// The row's buttons from the left, line by line, once they are `ready`
+    /// and the badge that starts with `badge` is on screen.
+    private func buttons(once what: String, showing badge: String = "", _ ready: ([Button]) -> Bool) async throws -> [Button] {
         var shown: [Button] = []
         for _ in 0..<100 {
             shown = window.map(rowButtons(in:)) ?? []
-            if ready(shown) {
+            if ready(shown), badge.isEmpty || window.map({ labels(in: $0).contains { $0.hasPrefix(badge) } }) == true {
                 // Whatever still moves has come to rest.
                 try await Task.sleep(for: .milliseconds(500))
                 return window.map(rowButtons(in:)) ?? []
@@ -167,11 +233,23 @@ final class LateButtonsTests: XCTestCase {
 
     private func rowButtons(in window: UIWindow) -> [Button] {
         var found: [Button] = []
+        for element in elements(in: window) {
+            let isAvailable = !element.accessibilityTraits.contains(.notEnabled)
+            let button = Button(label: element.accessibilityLabel ?? "", frame: element.accessibilityFrame, isAvailable: isAvailable)
+            if Self.rowButtons.contains(button.name), !found.contains(button) { found.append(button) }
+        }
+        // The page's "Series" and "Download" words are in the row alone, so
+        // reading order is place order.
+        return found.sorted { abs($0.frame.midY - $1.frame.midY) > 10 ? $0.frame.midY < $1.frame.midY : $0.frame.minX < $1.frame.minX }
+    }
+
+    private func labels(in window: UIWindow) -> [String] { elements(in: window).compactMap(\.accessibilityLabel) }
+
+    private func elements(in window: UIWindow) -> [NSObject] {
+        var found: [NSObject] = []
         func look(at object: NSObject) {
-            if object.isAccessibilityElement, let label = object.accessibilityLabel {
-                let traits = object.accessibilityTraits
-                let button = Button(label: label, frame: object.accessibilityFrame, isAvailable: !traits.contains(.notEnabled))
-                if Self.rowButtons.contains(button.name), !found.contains(button) { found.append(button) }
+            if object.isAccessibilityElement, object.accessibilityLabel != nil {
+                found.append(object)
                 return
             }
             let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
@@ -180,9 +258,7 @@ final class LateButtonsTests: XCTestCase {
             for child in elements.isEmpty ? views : elements { (child as? NSObject).map(look) }
         }
         look(at: window)
-        // The page's "Series" and "Download" words are in the row alone, so
-        // reading order is place order.
-        return found.sorted { abs($0.frame.midY - $1.frame.midY) > 10 ? $0.frame.midY < $1.frame.midY : $0.frame.minX < $1.frame.minX }
+        return found
     }
 }
 
@@ -190,30 +266,47 @@ final class LateButtonsTests: XCTestCase {
 /// Its answers wait until the test lets them go.
 private final class LateServer: URLProtocol {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false)
+    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false, hasNoEpisodeList: false, isLongSeason: false)
     private var isStopped = false
 
     static var isEmpty: Bool {
         get { lock.withLock { state.isEmpty } }
         set { lock.withLock { state.isEmpty = newValue } }
     }
-    static func reset() { lock.withLock { state = (false, false) } }
+    static var hasNoEpisodeList: Bool {
+        get { lock.withLock { state.hasNoEpisodeList } }
+        set { lock.withLock { state.hasNoEpisodeList = newValue } }
+    }
+    /// Fourteen episodes, with the twelfth half watched instead of the fourth.
+    static var isLongSeason: Bool {
+        get { lock.withLock { state.isLongSeason } }
+        set { lock.withLock { state.isLongSeason = newValue } }
+    }
+    static func reset() { lock.withLock { state = (false, false, false, false) } }
     static func answer() { lock.withLock { state.isOpen = true } }
 
-    /// Lists don't say whether there is a trailer; the full item does.
+    /// Lists don't say whether there is a trailer, or a show's status here;
+    /// the full item does. What the media badges show comes last of all.
     static func item(_ type: String, isFull: Bool) -> String {
         let trailer = isFull ? #","LocalTrailerCount":1"# : ""
         switch type {
         case "Season": return #"{"Id":"season1","Name":"Season 1","Type":"Season","SeriesId":"s1","SeriesName":"Harbour","IndexNumber":1}"#
-        case "Series": return #"{"Id":"s1","Name":"Harbour","Type":"Series","ProductionYear":2024\#(trailer)}"#
+        case "Series": return #"{"Id":"s1","Name":"Harbour","Type":"Series","ProductionYear":2024\#(isFull ? #","Status":"Continuing","OfficialRating":"TV-14""# : "")\#(trailer)}"#
+        case "Episode": return isFull ? episode(4)
+            : #"{"Id":"e4","Name":"Part 4","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":4,"ParentIndexNumber":1,"RunTimeTicks":12000000000}"#
+        case "HalfWatchedMovie":
+            return #"{"Id":"m2","Name":"Lighthouse","Type":"Movie","RunTimeTicks":12000000000,"UserData":{"Played":false,"PlaybackPositionTicks":6000000000}\#(trailer)}"#
         default: return #"{"Id":"m1","Name":"Lighthouse","Type":"Movie","ProductionYear":2023\#(trailer)}"#
         }
     }
 
     private static func episode(_ number: Int) -> String {
-        let position = number == 4 ? 6_000_000_000 : 0
-        return #"{"Id":"e\#(number)","Name":"Part \#(number)","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":\#(number),"ParentIndexNumber":1,"RunTimeTicks":12000000000,"UserData":{"Played":\#(number < 4),"PlaybackPositionTicks":\#(position)}}"#
+        let current = isLongSeason ? 12 : 4
+        let position = number == current ? 6_000_000_000 : 0
+        return #"{"Id":"e\#(number)","Name":"Part \#(number)","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":\#(number),"ParentIndexNumber":1,"RunTimeTicks":12000000000,"UserData":{"Played":\#(number < current),"PlaybackPositionTicks":\#(position)}}"#
     }
+
+    private static let media = #"{"MediaSources":[{"Id":"f1","Name":"File","MediaStreams":[{"Type":"Video","Codec":"hevc","Index":0,"Width":3840,"Height":2160}]}]}"#
 
     private static func list(_ items: [String]) -> String {
         #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":\#(items.count)}"#
@@ -222,11 +315,15 @@ private final class LateServer: URLProtocol {
     private static func body(for path: String) -> String? {
         switch path {
         case "/Users/u1/Items/m1": return item("Movie", isFull: true)
+        case "/Users/u1/Items/m2": return item("HalfWatchedMovie", isFull: true)
+        case "/Users/u1/Items/e4": return item("Episode", isFull: true)
         case "/Users/u1/Items/s1": return item("Series", isFull: true)
         case "/Users/u1/Items/season1": return item("Season", isFull: true)
         case "/Shows/NextUp": return list(isEmpty ? [] : [episode(4)])
         case "/Shows/s1/Seasons": return list(isEmpty ? [] : [item("Season", isFull: true)])
-        case "/Shows/s1/Episodes": return list(isEmpty ? [] : (1...8).map(episode))
+        case "/Items/m1/PlaybackInfo", "/Items/m2/PlaybackInfo", "/Items/e4/PlaybackInfo": return media
+        case "/Shows/s1/Episodes" where hasNoEpisodeList: return nil
+        case "/Shows/s1/Episodes": return list(isEmpty ? [] : (1...(isLongSeason ? 14 : 8)).map(episode))
         default: return nil
         }
     }

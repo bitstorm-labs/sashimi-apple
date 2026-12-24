@@ -468,7 +468,7 @@ struct PhoneDetailView: View {
 
         // Ratings + media (quality) chips + status: one line when they fit,
         // wrapping on narrow phones (375pt) instead of clipping the badge.
-        WrappingHStack(spacing: MobileSpacing.sm) {
+        DetailBadgeLine {
             DetailRatingsRow(community: model.communityRating, critic: model.criticRating)
             if !model.isSeries {
                 DetailMediaBadges(info: model.mediaInfo)
@@ -562,7 +562,7 @@ struct PhoneDetailView: View {
     private var mainRowActions: [DetailRowAction] {
         DetailRowAction.mainRow(
             for: item.type,
-            hasProgress: playHasProgress,
+            hasProgress: model.isSeries ? playHasProgress : model.offersStartOver,
             hasTrailer: (item.localTrailerCount ?? 0) > 0,
             supportsDownloads: NetworkMonitor.shared.isOnline && capabilities.downloads,
             // Lists live on the active server only.
@@ -578,7 +578,7 @@ struct PhoneDetailView: View {
         case .play:
             MobilePlayButton(
                 title: MobilePlayButton.title(for: playItem, isSeries: model.isSeries, hasProgress: playHasProgress),
-                possibleTitles: model.isSeries ? MobilePlayButton.possibleSeriesTitles : []
+                possibleTitles: model.isSeries ? MobilePlayButton.possibleSeriesTitles : MobilePlayButton.possibleItemTitles
             ) {
                 finishPlayPress(model.isSeries ? model.playPress.press(model.nextPlay) : .play(item))
             }

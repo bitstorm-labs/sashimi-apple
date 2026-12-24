@@ -20,10 +20,9 @@ enum DetailRowAction: Equatable {
     /// the platform has downloads), Add to List (movies, shows, episodes),
     /// More. `offersPlay` is false for a series with nothing to play.
     ///
-    /// `lateButtonsLast` (iPhone, iPad, Mac): on movies and shows, Start Over
-    /// and Trailer go after More, in the order the page learns of them. They
-    /// can come in after the page has opened, and would push the rest along
-    /// under a finger (#1168).
+    /// `lateButtonsLast` (iPhone, iPad, Mac): Trailer and Start Over go after
+    /// More. They can come in after the page has opened, and would push the
+    /// rest along under a finger (#1168).
     static func mainRow(
         for itemType: ItemType?,
         hasProgress: Bool,
@@ -33,20 +32,17 @@ enum DetailRowAction: Equatable {
         offersPlay: Bool = true,
         lateButtonsLast: Bool = false
     ) -> [DetailRowAction] {
-        let lateLast = lateButtonsLast && itemType != .episode
         let startOver: [DetailRowAction] = hasProgress ? [.startOver] : []
         let trailer: [DetailRowAction] = hasTrailer && itemType != .episode ? [.trailer] : []
         var row: [DetailRowAction] = offersPlay ? [.play] : []
-        if !lateLast { row += startOver }
+        if !lateButtonsLast { row += startOver }
         if itemType == .series { row.append(.shuffle) }
-        if !lateLast { row += trailer }
+        if !lateButtonsLast { row += trailer }
         row.append(.watched)
         if supportsDownloads { row.append(.download) }
         if supportsLists, [.movie, .series, .episode].contains(itemType) { row.append(.addToList) }
         row.append(.more)
-        // A show's own progress is its next episode's, the last to be known;
-        // a movie's comes with the row it was opened from.
-        if lateLast { row += itemType == .series ? trailer + startOver : startOver + trailer }
+        if lateButtonsLast { row += trailer + startOver }
         return row
     }
 }
