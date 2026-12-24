@@ -66,6 +66,11 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         AssetStub.reset()
+        // Kept on disk: a run that crashed left them behind, and a settled
+        // download fetches nothing.
+        DownloadSubtitleCompletion.forget(recordID: key)
+        DownloadArtworkCompletion.forget(recordID: key)
+        DownloadSubtitlesOnServer.set(false, recordID: key)
         JellyfinClient.testURLProtocolClasses = [AssetStub.self]
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [AssetStub.self]
@@ -262,6 +267,10 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         let item = try insert(.completed)
         await manager.backfillAssets()
         XCTAssertEqual(onDisk, Self.everything)
+        // The fetched track's own row is written in the background, and drops
+        // extra rows of that track: writing after these, it deleted one the
+        // main context still held, and deleting the download then crashed.
+        manager.persistence.flush()
         let context = try XCTUnwrap(container).mainContext
         for _ in 0..<2 {
             item.subtitles.append(DownloadedSubtitle(language: "eng", displayTitle: "English", subtitleIndex: 2, fileName: "2_eng.vtt"))
