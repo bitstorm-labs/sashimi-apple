@@ -33,7 +33,7 @@ extension ServerDashboardLogic {
         var rows: [(String, String?)] = [
             (String(localized: "Viewer", comment: "stream details label"), session.userName),
             (String(localized: "Device", comment: "stream details label"), session.deviceName),
-            (String(localized: "App", comment: "stream details label"), [session.client, session.applicationVersion].compactMap { $0 }.joined(separator: " ")),
+            (String(localized: "App", comment: "stream details label"), joinNamed([session.client, session.applicationVersion], separator: " ")),
             (String(localized: "Playing", comment: "stream details label"), item?.displayTitle),
             (String(localized: "Progress", comment: "stream details label"), progressText(positionTicks: session.playState?.positionTicks, runTimeTicks: item?.runTimeTicks)),
             (String(localized: "Play mode", comment: "stream details label"), playMode(info).title),
