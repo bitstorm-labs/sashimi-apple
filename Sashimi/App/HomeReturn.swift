@@ -24,6 +24,8 @@ final class HomeReturn: ObservableObject {
     private(set) var card: Card?
     /// The card with focus now; nil while focus is anywhere else.
     private(set) var focusedCard: Card?
+    /// How often a card has got focus.
+    private(set) var cardFocuses = 0
     /// Home has a card to focus. A row that is still loading has none.
     var hasCards: Bool { cardsOnScreen > 0 }
     /// Sent when `hasCards` turns true.
@@ -50,6 +52,7 @@ final class HomeReturn: ObservableObject {
     /// ends it; the card the engine picks on the way in must not replace it.
     func focusMoved(to newCard: Card?) {
         focusedCard = newCard
+        if newCard != nil { cardFocuses += 1 }
         guard isPending else {
             if let newCard { card = newCard }
             return

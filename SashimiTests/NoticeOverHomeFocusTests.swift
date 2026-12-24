@@ -13,7 +13,7 @@ final class NoticeOverHomeFocusTests: XCTestCase {
     private var savedDefaults: [String: Any] = [:]
     private var savedRows: [HomeRowConfig] = []
     private var manager = SessionManager(restoreOnLaunch: false, suppressRestore: true)
-    private var window: UIWindow?
+    private var window: SteeredWindow?
     private let views = "GET /Users/u1/Views"
     /// What the library's row lists. Without an answer it offers Retry, and no cards.
     private let latest = "GET /Users/u1/Items"
@@ -104,9 +104,40 @@ final class NoticeOverHomeFocusTests: XCTestCase {
         JellyfinRouteStub.routes["GET /Users/u1/Items/Resume"] = (200, #"{"Items":[],"TotalRecordCount":0}"#)
         JellyfinRouteStub.delays[latest] = 4
         try showHome()
-        try await wait("the row asks for its films") { !JellyfinRouteStub.requests("GET", "/Users/u1/Items").isEmpty }
+        try await wait("the row asks for its films") { self.rowAsksForItsFilms }
         try await Task.sleep(for: .seconds(2))
         try await assertACardTakesFocus()
+    }
+
+    /// The viewer goes to another section while Home has its hero but no card
+    /// yet, without a move command. Home's first card must not take focus from there.
+    func testTheFirstCardLeavesAViewerInAnotherSectionAlone() async throws {
+        JellyfinRouteStub.routes["GET /Users/u1/Items/Resume"] = (200, #"{"Items":[],"TotalRecordCount":0}"#)
+        JellyfinRouteStub.delays[latest] = 5
+        try showHome()
+        try await wait("the row asks for its films") { self.rowAsksForItsFilms }
+        try await Task.sleep(for: .seconds(1))
+        let home = focusedFrame
+        XCTAssertLessThan(home.minX, 120, "the side menu has focus while Home loads")
+
+        let window = try XCTUnwrap(window)
+        let rows = focusItems(under: window).filter { $0.frame.minX < 120 && $0.frame.width > 20 }
+        let below = try XCTUnwrap(
+            rows.filter { $0.frame.minY > home.maxY }.min { $0.frame.minY < $1.frame.minY }?.item,
+            "the row under Home, at \(home), among \(rows.map(\.frame))")
+        window.target = below
+        window.setNeedsFocusUpdate()
+        window.updateFocusIfNeeded()
+        window.target = nil
+        try await wait("another section is chosen") { self.focusedFrame.minX < 120 && self.focusedFrame.minY > home.maxY }
+        let section = focusedFrame.minY
+
+        // Its films come within five seconds.
+        for _ in 0..<140 {
+            try await Task.sleep(for: .milliseconds(50))
+            let now = focusedFrame
+            guard now.minX < 120, abs(now.minY - section) < 60 else { return XCTFail("focus went to \(now)") }
+        }
     }
 
     // MARK: - Helpers
@@ -121,7 +152,7 @@ final class NoticeOverHomeFocusTests: XCTestCase {
 
     private func showHome() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
+        let window = SteeredWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         window.rootViewController = UIHostingController(rootView: ContentView().environmentObject(manager))
         window.makeKeyAndVisible()
@@ -141,6 +172,12 @@ final class NoticeOverHomeFocusTests: XCTestCase {
     /// Its rows get their settings from the libraries, once those are there.
     private var hasRows: Bool { !HomeScreenSettings.shared.rowConfigs.isEmpty }
 
+    /// By then the hero has its picture. The episodes played last, which Home
+    /// asks for first, come from the same address.
+    private var rowAsksForItsFilms: Bool {
+        JellyfinRouteStub.requests("GET", "/Users/u1/Items").contains { $0.query["IncludeItemTypes"] == "Movie" }
+    }
+
     /// Without a press. The rail is 120 points wide, and the strip beside it,
     /// which shows nothing when it has focus, is 6.
     private func assertACardTakesFocus(line: UInt = #line) async throws {
@@ -159,11 +196,39 @@ final class NoticeOverHomeFocusTests: XCTestCase {
         return space.convert(item.frame, to: window)
     }
 
+    /// Everything that can take focus, with where it is on screen.
+    private func focusItems(under window: UIWindow) -> [(item: any UIFocusItem, frame: CGRect)] {
+        var found: [(item: any UIFocusItem, frame: CGRect)] = []
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ environment: any UIFocusEnvironment) {
+            guard seen.insert(ObjectIdentifier(environment)).inserted else { return }
+            if let container = environment.focusItemContainer {
+                let space = container.coordinateSpace
+                for item in container.focusItems(in: space.convert(window.bounds, from: window)) {
+                    if item.canBecomeFocused { found.append((item, space.convert(item.frame, to: window))) }
+                    visit(item)
+                }
+            }
+            (environment as? UIView)?.subviews.forEach(visit)
+        }
+        visit(window)
+        return found
+    }
+
     private func wait(_ what: String, until condition: () -> Bool) async throws {
         for _ in 0..<400 {
             if condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail("Timed out: \(what)")
+    }
+}
+
+/// Moves focus without a remote: a focus update goes to `target`.
+private final class SteeredWindow: UIWindow {
+    weak var target: (any UIFocusItem)?
+
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        target.map { [$0] } ?? super.preferredFocusEnvironments
     }
 }

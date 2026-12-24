@@ -328,6 +328,7 @@ struct MainTabView: View {
                 didInitialHomeFocus = true
             }
         }
+        .onChange(of: showsHome) { _, shows in if !shows { endHeroHandoff() } }
         // The hero was there before any row had a card to focus.
         .onReceive(homeReturn.firstCardAppeared) { if heroFocusPending, !focusHandoff.isCovered { focusHero() } }
         .task { await loadLibraries() }
@@ -361,6 +362,9 @@ struct MainTabView: View {
                 if newValue != selection { focusedNav = selection }
                 return
             }
+            // Not the snap above, which goes to the selection. A swipe, say,
+            // that came without a move command.
+            if newValue != selection { viewerMovedInRail() }
             // Moving within the rail: focus is selection. The avatar is the
             // one row that is not a destination.
             if newValue != .avatar { selection = newValue }
@@ -415,21 +419,7 @@ struct MainTabView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 30) {
-            // Sushi mark is always visible; the "Sashimi" wordmark unfolds
-            // beside it only when the rail is pulled out.
-            HStack(spacing: 14) {
-                Image("SidebarLogoMark")
-                    .resizable().scaledToFit()
-                    .frame(width: expanded ? 76 : 56, height: expanded ? 76 : 56)
-                if expanded {
-                    Text("Sashimi")
-                        .font(.system(size: 32, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .fixedSize()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-            .frame(height: 76)
+            RailLogo(expanded: expanded)
 
             // Balanced spacers put the logo at the top, avatar at the foot,
             // and the nav group vertically centered between them.
@@ -664,12 +654,14 @@ extension MainTabView {
     private func focusHero() {
         heroFocusPending = true
         heroFocusTask?.cancel()
-        // Nothing to focus yet: again with the first card (`firstCardAppeared`).
-        guard homeReturn.hasCards else { return }
+        guard showsHome else { return endHeroHandoff() }
+        let earlier = homeReturn.cardFocuses
         heroFocusTask = Task {
             // A reset is lost while an alert over Home is still closing, and
             // nothing tells when that is over. Twelve seconds at most.
             for _ in 0..<20 {
+                // Nothing to focus (any more): again with the first card (`firstCardAppeared`).
+                guard homeReturn.hasCards else { return }
                 focusedNav = nil
                 // Clearing focusedNav drops the rail button but the engine keeps focus
                 // parked on the rail — it never re-evaluates the mainScope default. Kick
@@ -677,18 +669,23 @@ extension MainTabView {
                 // mainScope prefersDefaultFocus target, actually claims focus.
                 DispatchQueue.main.async { resetFocus(in: mainScope) }
                 try? await Task.sleep(for: .milliseconds(600))
+                if Task.isCancelled { return }
+                // It may have been opened since, which takes the focus away.
+                if homeReturn.focusedCard != nil || homeReturn.cardFocuses != earlier { break }
                 // A cover: `deepLinkDismissals` goes on from here.
-                if Task.isCancelled || focusHandoff.isCovered { return }
-                if homeReturn.focusedCard != nil { break }
+                if focusHandoff.isCovered { return }
             }
-            heroFocusPending = false
-            didInitialHomeFocus = true
+            endHeroHandoff()
         }
     }
 
     /// Focus is the viewer's from here: a card that loads later must not take it.
     private func viewerMovedInRail() {
         viewerNavigatedRail = true
+        endHeroHandoff()
+    }
+
+    private func endHeroHandoff() {
         guard heroFocusPending else { return }
         heroFocusTask?.cancel()
         heroFocusPending = false

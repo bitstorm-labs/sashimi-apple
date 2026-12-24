@@ -47,3 +47,25 @@ extension View {
         frame(height: height)
     }
 }
+
+/// Sushi mark is always visible; the "Sashimi" wordmark unfolds
+/// beside it only when the rail is pulled out.
+struct RailLogo: View {
+    let expanded: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image("SidebarLogoMark")
+                .resizable().scaledToFit()
+                .frame(width: expanded ? 76 : 56, height: expanded ? 76 : 56)
+            if expanded {
+                Text("Sashimi")
+                    .font(.system(size: 32, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+        .frame(height: 76)
+    }
+}
