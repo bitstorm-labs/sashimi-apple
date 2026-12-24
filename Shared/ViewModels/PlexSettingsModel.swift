@@ -149,7 +149,10 @@ final class PlexSettingsModel: ObservableObject {
 
 /// Copy for the shared Plex account (Task 18 owns the wording).
 enum PlexAccountText {
-    static func signedInAs(_ username: String) -> String { String(localized: "Signed in as \(username)") }
+    static func signedInAs(_ username: String) -> String {
+        let name = AccountName.shown(username)
+        return name.isEmpty ? String(localized: "Signed in to Plex") : String(localized: "Signed in as \(name)")
+    }
     static let signOut = String(localized: "Sign Out of Plex")
     static let footer = String(localized: "Signs you in to your Plex servers and Requests.")
     static let footerWithWatchlist =

@@ -75,7 +75,7 @@ final class SharedListsStore: ObservableObject {
 
     /// The plugin's name for the owner, else the user list's.
     func ownerName(of list: SharedList) -> String? {
-        list.ownerName ?? list.ownerId.flatMap { userNames[$0] }
+        (list.ownerName ?? list.ownerId.flatMap { userNames[$0] }).map(AccountName.shown)
     }
 
     /// A subscribed list's Home row title: "Your list: …" for your own.

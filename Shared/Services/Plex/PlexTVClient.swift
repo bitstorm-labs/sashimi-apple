@@ -42,10 +42,11 @@ struct PlexTVClient: Sendable {
     func user() async throws -> PlexAccount {
         let data = try await get(Self.userURL)
         guard let user = try? JSONDecoder().decode(PlexUser.self, from: data),
-              let uuid = user.uuid, let name = user.username ?? user.title else {
+              let uuid = user.uuid else {
             throw PlexError.decoding
         }
-        return PlexAccount(uuid: uuid, username: name, thumb: user.thumb.flatMap(URL.init(string:)))
+        // A managed user may have only a title.
+        return PlexAccount(uuid: uuid, username: AccountName.first(of: user.username, user.title), thumb: user.thumb.flatMap(URL.init(string:)))
     }
 
     func servers() async throws -> [PlexServerChoice] {

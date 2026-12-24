@@ -48,7 +48,7 @@ struct SeerrUser: Codable, Equatable, Sendable {
     var name: String {
         for candidate in [displayName, username, plexUsername, email] {
             if let candidate, !candidate.trimmingCharacters(in: .whitespaces).isEmpty {
-                return candidate
+                return AccountName.shown(candidate)
             }
         }
         return String(localized: "Seerr user")
@@ -114,7 +114,7 @@ struct SeerrRequestUser: Decodable, Equatable, Sendable {
 
     var name: String {
         for candidate in [displayName, username, plexUsername] {
-            if let candidate, !candidate.trimmingCharacters(in: .whitespaces).isEmpty { return candidate }
+            if let candidate, !candidate.trimmingCharacters(in: .whitespaces).isEmpty { return AccountName.shown(candidate) }
         }
         return String(localized: "User \(id)")
     }

@@ -95,6 +95,25 @@ final class PlexAccountStoreTests: XCTestCase {
         XCTAssertEqual(tokens.token, "t")
     }
 
+    /// A managed user may have only a title, or no name at all.
+    func testAnEmptyUsernameFallsBackToTheTitle() async throws {
+        for (body, name) in [(#"{"uuid":"u","username":"","title":"Kids"}"#, "Kids"), (#"{"uuid":"u","username":" "}"#, "")] {
+            JellyfinRouteStub.routes["GET /api/v2/user"] = (200, body)
+            let account = try await PlexTVClient(accountToken: "t", defaults: defaults).user()
+            XCTAssertEqual(account.username, name)
+        }
+    }
+
+    /// Cancelled while plex.tv answered: the account there was stays (#1151).
+    func testAdoptNoLongerWantedKeepsTheAccountThereWas() async throws {
+        try stubUser()
+        let store = PlexAccountStore.testStore(token: "old", username: "before")
+        let adopted = await store.adopt(token: "t", isWanted: { false })
+        XCTAssertEqual(adopted, .cancelled)
+        XCTAssertEqual(store.account?.username, "before")
+        XCTAssertEqual(store.token(), "old")
+    }
+
     func testAdoptRejectsRevokedToken() async {
         JellyfinRouteStub.routes["GET /api/v2/user"] = (401, "")
         let store = PlexAccountStore(defaults: defaults, keychain: MemoryTokenStore())

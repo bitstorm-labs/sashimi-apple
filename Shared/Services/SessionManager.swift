@@ -361,6 +361,9 @@ final class SessionManager: ObservableObject {
     /// A Plex server plex.tv no longer lists for this account ("no longer
     /// shared with you"). The UI shows it and calls `dismissPlexServerUnavailable()`.
     @Published private(set) var plexServerUnavailable: ServerConfig?
+    /// The name of a server that signing in again added as its own entry,
+    /// because it was with another Plex account. The UI says so once.
+    @Published var plexServerAddedSeparately: String?
     /// Seam for tests; the default builds a `PlexClient` for the saved server.
     var plexClientFactory: (ServerConfig, String) -> PlexClient = SessionManager.makePlexClient
     /// Seam for tests. Nil (the app) builds a picker per server whose probe is
@@ -947,7 +950,7 @@ final class SessionManager: ObservableObject {
         await JellyfinClient.shared.startBandwidthMeasurement()
 
         self.serverURL = server.url
-        self.currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        self.currentUser = UserDto(id: server.userId, name: AccountName.shown(server.username), serverID: nil, primaryImageTag: nil)
         self.isAuthenticated = true
         refreshAdministratorFlag(for: server)
     }
@@ -1982,7 +1985,9 @@ extension SessionManager {
     /// The server refused its token: ask plex.tv with the account token
     /// whether this account still reaches the server.
     private func refreshPlexServerAccess(_ server: ServerConfig) async {
-        guard plexAccountStore.token() != nil else {
+        // Another account's access says nothing about this entry's, and its
+        // token must not end up in it (#1151).
+        guard plexAccountStore.token() != nil, Self.isAccount(plexAccountStore.account, of: server) else {
             reauthServer = server
             return
         }
@@ -2057,7 +2062,7 @@ extension SessionManager {
         #endif
 
         serverURL = server.url
-        currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        currentUser = UserDto(id: server.userId, name: AccountName.shown(server.username), serverID: nil, primaryImageTag: nil)
         isAuthenticated = true
         clearAdministratorFlag()
     }
@@ -2149,6 +2154,7 @@ extension SessionManager {
     private func refreshPlexConnections(serverID: String) async {
         guard plexAccountStore.token() != nil,
               let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
+        let account = plexAccountStore.account
         let choices: [PlexServerChoice]
         do {
             guard let answered = try await plexTVServers(within: plexTVRefreshDeadline) else {
@@ -2159,7 +2165,7 @@ extension SessionManager {
         } catch PlexError.unauthorized {
             logger.info("plex.tv refused the Plex account token during a connection refresh; signed out of Plex")
             if !Task.isCancelled, activeServerId == serverID,
-               let server = servers.first(where: { $0.id == serverID }) {
+               let server = servers.first(where: { $0.id == serverID }), Self.isAccount(account, of: server) {
                 reauthServer = server
             }
             return
@@ -2171,6 +2177,8 @@ extension SessionManager {
               let match = choices.first(where: { $0.id == machineIdentifier }),
               !match.connections.isEmpty,
               let index = servers.firstIndex(where: { $0.id == serverID }),
+              // Another account's list isn't this entry's (#1151).
+              Self.isAccount(account, of: servers[index]),
               servers[index].plex?.connections != match.connections else { return }
         servers[index].plex?.connections = match.connections
         saveServers()

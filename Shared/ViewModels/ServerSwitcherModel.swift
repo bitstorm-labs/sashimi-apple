@@ -13,6 +13,12 @@ enum ServerSwitcherText {
         named(server.displayName, server.username)
     }
 
+    /// The server's name; "Server · account" when the same server is saved for
+    /// another account too.
+    static func name(of server: ServerConfig, among saved: [ServerConfig]) -> String {
+        saved.contains { $0.id != server.id && $0.isSameServer(as: server) } ? label(for: server) : server.displayName
+    }
+
     /// "Server · sharer" for a Plex server the account reaches but hasn't
     /// saved; "Server · Your server" when the account owns it; "(offline)"
     /// while plex.tv says it is.
@@ -27,13 +33,13 @@ enum ServerSwitcherText {
     static func detail(for server: ServerConfig) -> String {
         guard server.kind == .plex else { return server.url.absoluteString }
         if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
-            return String(localized: "Plex · Shared by \(owner)")
+            return String(localized: "Plex · Shared by \(AccountName.shown(owner))")
         }
         return String(localized: "Plex")
     }
 
     private static func named(_ name: String, _ account: String) -> String {
-        let account = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        let account = AccountName.shown(account)
         guard !account.isEmpty else { return name }
         return String(localized: "\(name) · \(account)")
     }

@@ -26,13 +26,23 @@ extension SessionManagerPlexTests {
     func testSidebarAvatarFollowsTheActiveServerKind() async throws {
         let (manager, jellyfin) = await jellyfinSession()
         let thumb = url("https://plex.example/users/owner/avatar")
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "TVSeamSessionTests.\(UUID().uuidString)"))
-        let saved = PlexAccount(uuid: "account-uuid", username: "owner", thumb: thumb)
-        defaults.set(try JSONEncoder().encode(saved), forKey: "plex.account")
-        manager.plexAccountStore = PlexAccountStore(defaults: defaults, keychain: InMemoryPlexTokenStore("account-token"))
+        func signedIn(as account: PlexAccount) throws -> PlexAccountStore {
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: "TVSeamSessionTests.\(UUID().uuidString)"))
+            defaults.set(try JSONEncoder().encode(account), forKey: "plex.account")
+            return PlexAccountStore(defaults: defaults, keychain: InMemoryPlexTokenStore("account-token"))
+        }
+        let owner = PlexAccount(uuid: "account-uuid", username: "owner", thumb: thumb)
+        manager.plexAccountStore = try signedIn(as: owner)
         _ = try await addPlex(manager)
 
         XCTAssertEqual(manager.avatarURL, thumb)
+
+        // The owner's server is still active: its name, so not the guest's picture (#1151).
+        let guest = PlexAccount(uuid: "other-uuid", username: "guest", thumb: url("https://plex.example/users/guest/avatar"))
+        manager.plexAccountStore = try signedIn(as: guest)
+        XCTAssertEqual(manager.plexAccountStore.account?.username, "guest")
+        XCTAssertNil(manager.avatarURL)
+
         await manager.switchServer(to: jellyfin.id)
         let userId = try XCTUnwrap(manager.currentUser?.id)
         let jellyfinImage = JellyfinClient.shared.userImageURL(userId: userId)
