@@ -472,20 +472,17 @@ struct AccountMenuItems: View {
     let onAddServer: () -> Void
     @ObservedObject private var sessionManager = SessionManager.shared
     @ObservedObject private var switcher = ServerSwitcherModel.shared
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
 
     var body: some View {
         // "Server · account", and the Plex account's servers not saved yet
         // under their own heading (#958). Asked for as the menu opens.
         Section {
-            ForEach(sessionManager.servers) { server in
-                Button {
-                    Task { await sessionManager.switchServer(to: server.id) }
-                } label: {
-                    if server.id == sessionManager.activeServerId {
-                        Label(ServerSwitcherText.label(for: server), systemImage: "checkmark")
-                    } else {
-                        Text(ServerSwitcherText.label(for: server))
-                    }
+            ForEach(ServerSwitcherText.entries(for: sessionManager.servers)) { entry in
+                ServerMenuItem(
+                    entry: entry, isActive: entry.id == sessionManager.activeServerId, readsInFull: isVoiceOverOn
+                ) {
+                    Task { await sessionManager.switchServer(to: entry.id) }
                 }
             }
         }
@@ -503,6 +500,26 @@ struct AccountMenuItems: View {
         Divider()
         Button(action: onAddServer) {
             Label("Add Server…", systemImage: "plus")
+        }
+    }
+}
+
+/// A saved server in the account menu, with its address underneath where
+/// another entry reads the same (#1177).
+struct ServerMenuItem: View {
+    let entry: ServerSwitcherEntry
+    let isActive: Bool
+    /// VoiceOver reads what the menu shows, whatever label the button has: it
+    /// gets the address uncut.
+    let readsInFull: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            // A second text is the item's small line underneath.
+            Text(entry.title)
+            if let address = readsInFull ? entry.address : entry.shownAddress { Text(address) }
+            if isActive { Image(systemName: "checkmark") }
         }
     }
 }

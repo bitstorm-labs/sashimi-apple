@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The rows of the rail's Switch Server dialog (#958): each saved server as
-/// "Server · account" (✓ on the active one), then the signed-in Plex
+/// "Server · account" (✓ on the active one), with its address where two would
+/// read the same (#1177), then the signed-in Plex
 /// account's servers that aren't saved yet under "More Plex servers".
 /// Picking one of those adds it and switches to it.
 struct ServerSwitcherActions: View {
@@ -10,10 +11,13 @@ struct ServerSwitcherActions: View {
     let onAddServer: () -> Void
 
     var body: some View {
-        ForEach(sessionManager.servers) { server in
-            let label = ServerSwitcherText.label(for: server)
-            Button(server.id == sessionManager.activeServerId ? "✓ \(label)" : label) {
-                Task { await sessionManager.switchServer(to: server.id) }
+        ForEach(ServerSwitcherText.entries(for: sessionManager.servers)) { entry in
+            // A dialog's button is one line: the whole address follows the
+            // name, and the system cuts it in the middle or scrolls it when
+            // focused.
+            let label = entry.oneLine
+            Button(entry.id == sessionManager.activeServerId ? "✓ \(label)" : label) {
+                Task { await sessionManager.switchServer(to: entry.id) }
             }
         }
         let shared = switcher.sharedPlexChoices
