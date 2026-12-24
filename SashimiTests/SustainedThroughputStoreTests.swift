@@ -6,7 +6,7 @@ import XCTest
 final class SustainedThroughputStoreTests: XCTestCase {
     private var defaults: UserDefaults!
     private var suite: String!
-    private let server = URL(string: "http://192.168.86.151:9096")!
+    private let server = URL(string: "http://192.168.1.151:9096")!
 
     override func setUp() {
         super.setUp()

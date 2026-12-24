@@ -370,7 +370,7 @@ final class PlaybackSelectionTests: XCTestCase {
     // MARK: - isLocalServer
 
     func testPrivateAddressesAreLocal() {
-        for host in ["192.168.86.151", "10.0.0.5", "172.16.4.2", "172.31.255.254", "127.0.0.1", "169.254.1.1"] {
+        for host in ["192.168.1.151", "10.0.0.5", "172.16.4.2", "172.31.255.254", "127.0.0.1", "169.254.1.1"] {
             XCTAssertTrue(
                 PlaybackSelection.isLocalServer(URL(string: "http://\(host):8096")),
                 "\(host) should be treated as local"
