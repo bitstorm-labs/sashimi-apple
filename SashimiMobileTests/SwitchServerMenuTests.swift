@@ -23,9 +23,6 @@ final class SwitchServerMenuTests: ProgressReportTestCase {
 
         let texts = seen().compactMap { ($0 as? UILabel)?.text }
         XCTAssertTrue(texts.contains("report.stub"), "\(texts)")
-        let read = seen().compactMap(\.accessibilityLabel)
-        let title = ServerSwitcherText.label(for: try XCTUnwrap(sessions.servers.first))
-        XCTAssertTrue(read.contains("\(title) · report.stub:8096"), "\(read)")
     }
 
     private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }

@@ -54,7 +54,7 @@ enum ServerSwitcherText {
 
     /// The start and the end are what tell two addresses apart.
     private static func cutInTheMiddle(_ address: String) -> String {
-        let limit = 40
+        let limit = 28
         guard address.count > limit else { return address }
         return address.prefix(limit / 2) + "…" + address.suffix(limit / 2 - 1)
     }

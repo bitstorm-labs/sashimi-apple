@@ -32,7 +32,7 @@ final class SwitchServerAddressTests: XCTestCase {
             try server("a", "https://home.example"), try server("b", "https://" + long),
         ])
 
-        XCTAssertEqual(entries[1].shownAddress, "media.library-of-lon…gs.example/jellyfin")
+        XCTAssertEqual(entries[1].shownAddress, "media.library-…mple/jellyfin")
         XCTAssertEqual(entries[1].oneLine, "House · maple · " + long)
     }
 
