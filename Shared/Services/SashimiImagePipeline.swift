@@ -236,7 +236,7 @@ enum SashimiImagePipeline {
         let decoded = data.flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) }
         var credentials: [String: Credential] = [:]
         for server in decoded ?? [] {
-            guard let token = KeychainHelper.get(forKey: "accessToken.\(server.id)") else { continue }
+            guard let token = ServerToken.get(for: server) else { continue }
             credentials[server.id] = server.kind == .plex
                 ? ("X-Plex-Token", token) : jellyfinCredential(token, serverID: server.id)
         }
@@ -346,7 +346,7 @@ enum SashimiImagePipeline {
         guard let server = snapshot.servers?.first(where: { $0.id == serverID }) else {
             // Not in the list (or no list): the rare legacy path, read directly.
             guard let host = url.host?.lowercased(), !isPlexHost(host),
-                  let token = KeychainHelper.get(forKey: "accessToken.\(serverID)") else { return nil }
+                  let token = ServerToken.get(unlistedID: serverID, for: url) else { return nil }
             return jellyfinCredential(token, serverID: serverID)
         }
         guard serverURLs(of: server).contains(where: { sameOrigin($0, url) }) else { return nil }

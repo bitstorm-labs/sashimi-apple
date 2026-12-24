@@ -128,6 +128,21 @@ final class LegacyTokenSlotMigrationTests: XCTestCase {
         assertSlotGone()
     }
 
+    /// The server's own item has a token issued for another address: the slot
+    /// is older than that, so it doesn't take its place.
+    func testATokenForAnotherAddressAlreadyThereStays() {
+        let saved = server("slot-moved")
+        XCTAssertTrue(ServerToken.save("moved-token", for: server("slot-moved", url: "https://moved.example")))
+        fillSlot("stale-copy", owner: saved.id)
+
+        let manager = manager([saved], active: saved.id)
+        manager.migrateLegacyTokenSlot()
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(saved.id)"), "moved-token")
+        XCTAssertNil(manager.token(for: saved), "it isn't this address's")
+        assertSlotGone()
+    }
+
     /// Before the owner marker: one saved server whose address and user agree
     /// with the old single-server keys is the slot's owner.
     func testAnUnmarkedSlotMovesToTheMatchingOnlyServer() {
@@ -206,6 +221,8 @@ final class LegacyTokenSlotMigrationTests: XCTestCase {
         var live = SessionManager.LegacySlotKeychain.live
         let liveLookup = live.lookup
         live.lookup = { key in unavailable.contains(key) ? .unavailable(errSecInteractionNotAllowed) : liveLookup(key) }
+        let liveToken = live.lookupToken
+        live.lookupToken = { unavailable.contains("accessToken.\($0.id)") ? .unavailable : liveToken($0) }
         if failSave { live.save = { _, _ in false } }
         if failDelete { live.delete = { _ in false } }
         return live

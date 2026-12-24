@@ -40,6 +40,7 @@ final class ServerEditTests: XCTestCase {
             await calls.increment()
             return ServerEditAuthentication(
                 accessToken: "unused",
+                deviceId: "edit-id",
                 username: current.username,
                 userId: current.userId,
                 serverName: current.name
@@ -70,6 +71,7 @@ final class ServerEditTests: XCTestCase {
             XCTFail("Authentication should not start for an alias-only edit")
             return ServerEditAuthentication(
                 accessToken: "unused",
+                deviceId: "edit-id",
                 username: current.username,
                 userId: current.userId,
                 serverName: current.name
@@ -99,6 +101,7 @@ final class ServerEditTests: XCTestCase {
             XCTAssertEqual(password, "new-password")
             return ServerEditAuthentication(
                 accessToken: "fresh-token",
+                deviceId: "edit-id",
                 username: "new-user",
                 userId: "new-user-id",
                 serverName: "New Finney"
@@ -133,6 +136,7 @@ final class ServerEditTests: XCTestCase {
                 XCTFail("Alias-only edits should not authenticate")
                 return ServerEditAuthentication(
                     accessToken: "unused",
+                    deviceId: "edit-id",
                     username: current.username,
                     userId: current.userId,
                     serverName: current.name
@@ -166,6 +170,7 @@ final class ServerEditTests: XCTestCase {
                 XCTAssertEqual(password, "new-password")
                 return ServerEditAuthentication(
                     accessToken: "fresh-token",
+                    deviceId: "edit-id",
                     username: "new-user",
                     userId: "new-user-id",
                     serverName: "New Finney"
@@ -227,6 +232,7 @@ final class ServerEditTests: XCTestCase {
                 XCTFail("Authentication should not start without a password")
                 return ServerEditAuthentication(
                     accessToken: "unused",
+                    deviceId: "edit-id",
                     username: current.username,
                     userId: current.userId,
                     serverName: current.name

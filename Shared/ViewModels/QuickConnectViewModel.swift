@@ -108,17 +108,21 @@ final class QuickConnectViewModel: ObservableObject {
     }
 
     private func run(serverURL: URL) async {
-        let secret: String
+        let request: QuickConnectResult
         do {
-            let request = try await service.initiate(serverURL: serverURL)
-            guard !Task.isCancelled else { return }
-            secret = request.secret
-            phase = .waiting(code: request.code)
+            request = try await service.initiate(serverURL: serverURL)
         } catch {
             fail(with: error)
             return
         }
+        if !Task.isCancelled {
+            phase = .waiting(code: request.code)
+            await poll(serverURL: serverURL, secret: request.secret)
+        }
+        await service.forget(secret: request.secret)
+    }
 
+    private func poll(serverURL: URL, secret: String) async {
         var failures = 0
         while !Task.isCancelled {
             do {

@@ -146,7 +146,7 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
         try await manager.updateServer(
             id: serverID, nameOverride: nil, serverURL: url, username: "anna", password: "pw"
         ) { _, _, _ in
-            ServerEditAuthentication(accessToken: "token-other", username: "anna", userId: "anna-2", serverName: "Other")
+            ServerEditAuthentication(accessToken: "token-other", deviceId: "edit-id", username: "anna", userId: "anna-2", serverName: "Other")
         }
         XCTAssertEqual(ReportStub.tokens, ["token-old"])
         XCTAssertEqual(waiting, [])
@@ -267,7 +267,7 @@ final class ReportsStayWithTheirUserTests: XCTestCase {
         try await manager.updateServer(
             id: id, nameOverride: nil, serverURL: server.url, username: user, password: "pw"
         ) { _, _, _ in
-            ServerEditAuthentication(accessToken: "token-\(user)", username: user, userId: user, serverName: "Home")
+            ServerEditAuthentication(accessToken: "token-\(user)", deviceId: "edit-id", username: user, userId: user, serverName: "Home")
         }
     }
 

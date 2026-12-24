@@ -275,6 +275,8 @@ final class DownloadReplacedTokenTests: XCTestCase {
     /// Waiting without a task when the app was updated.
     func testAWaitingDownloadOfAnEarlierVersionGetsTheSameLink() async throws {
         serverID = try await reallySignIn(user: "u1", token: "mine").id
+        // Signed in to by that version too.
+        ServerDeviceID.forget(serverID)
         watch(try insertUnowned())
         try launch(updated: true)
         manager.reconnectTasks()
