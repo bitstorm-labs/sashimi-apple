@@ -32,6 +32,41 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertEqual(ReportServer.reports, 1, "sent twice")
     }
 
+    /// Who still holds an earlier token of the server, as a Spotlight refresh
+    /// from before the edit does, closes the client a kept position was about
+    /// to go out with. Nothing would send it again before the next sync.
+    func testAKeptPositionGoesOutThoughItsClientWasReplaced() async throws {
+        try insertWatched()
+        ReportServer.answer(500)
+        await manager.syncPendingProgress()
+        ReportServer.answer(204)
+        let server = try XCTUnwrap(sessions.activeServer)
+        let client = try XCTUnwrap(sessions.makeClient(for: server.id))
+        _ = ScopedJellyfinClients.client(
+            serverID: server.id, url: server.url, token: "earlier", userId: server.userId, deviceId: server.sentDeviceId)
+        await client.close()
+
+        await PlaybackReportDelivery.shared.sendReports(of: server, using: client)
+        XCTAssertEqual(ReportServer.reportTokens, ["token"])
+        XCTAssertFalse(PlaybackReportStore.shared.reports.contains { $0.serverID == server.id })
+    }
+
+    /// The client of someone who isn't signed in any more has no successor:
+    /// their position waits for them.
+    func testAPositionDoesNotGoOutWithTheNextUsersClient() async throws {
+        try insertWatched()
+        ReportServer.answer(500)
+        let before = try XCTUnwrap(sessions.activeServer)
+        let client = try XCTUnwrap(sessions.makeClient(for: before.id))
+        try await edit(to: "u2")
+        await client.close()
+        ReportServer.answer(204)
+
+        await PlaybackReportDelivery.shared.sendReports(of: before, using: client)
+        XCTAssertEqual(ReportServer.reportTokens, [])
+        XCTAssertEqual(PlaybackReportStore.shared.reports.filter { $0.serverID == before.id }.map(\.userID), ["u1"])
+    }
+
     /// The new user neither resumes there nor has watched it.
     func testTheNewUserStartsWithoutThePosition() async throws {
         try insertWatched()

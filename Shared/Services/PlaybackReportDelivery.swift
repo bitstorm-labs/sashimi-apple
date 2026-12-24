@@ -84,7 +84,7 @@ final class PlaybackReportDelivery {
         }
         let olderWaits = stored.kind == .progress && store.hasOlderPosition(than: stored)
         do {
-            try await request(for: stored, client: client)
+            try await request(for: stored, client: reporting(through: client, for: stored.line))
             if olderWaits { store.markSentAhead(stored) } else { store.remove(stored) }
         } catch where Self.isPermanentRejection(error) {
             Self.logRefused(stored, error: error)
@@ -226,7 +226,7 @@ final class PlaybackReportDelivery {
         while let sender = senders[line] { _ = await sender.value }
         let sender = Task {
             defer { senders[line] = nil }
-            return await sendInOrder(line, using: client)
+            return await sendInOrder(line) { client().map { self.reporting(through: $0, for: line) } }
         }
         senders[line] = sender
         return await sender.value
