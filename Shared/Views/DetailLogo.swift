@@ -25,10 +25,9 @@ struct DetailLogo: View {
     let title: String?
     var font: Font = .title
     var color: Color = .primary
-
     /// How long a logo may take before the name shows. The image session waits
     /// up to two minutes for a server it can't reach.
-    private static let patience: Duration = .seconds(3)
+    var patience: Duration = .seconds(3)
 
     /// Asks for every logo again, on open pages too: a metadata refresh may
     /// have brought one.
@@ -117,7 +116,7 @@ struct DetailLogo: View {
     /// Ends early when the logo arrives or the page is covered.
     private func wait() async {
         heldID = id
-        guard (try? await Task.sleep(for: Self.patience)) != nil else { return }
+        guard (try? await Task.sleep(for: patience)) != nil else { return }
         lateID = id
     }
 

@@ -1,8 +1,8 @@
 import XCTest
 @testable import SashimiMobile
 
-/// Delete on a title's page, sent to the server (#1070). The page closes only
-/// when the title is really gone.
+/// Delete on a title's page, sent to the server (#1070). It reports success,
+/// which closes the page, only when the title is really gone.
 @MainActor
 final class ServerDeleteTests: XCTestCase {
     private var savedServer: String?
@@ -24,7 +24,7 @@ final class ServerDeleteTests: XCTestCase {
         UserDefaults.standard.set(savedServer, forKey: "serverURL")
     }
 
-    func testADeletedTitleClosesThePage() async throws {
+    func testDeleteReportsSuccessWhenTheTitleIsGone() async throws {
         DeleteStubServer.status = 204
         let model = try model()
 
@@ -35,7 +35,7 @@ final class ServerDeleteTests: XCTestCase {
         XCTAssertEqual(DeleteStubServer.deletes, ["/Items/movie"], "this title, once")
     }
 
-    func testARefusedDeleteKeepsThePageAndSaysSo() async throws {
+    func testARefusedDeleteReportsFailureAndSaysSo() async throws {
         DeleteStubServer.status = 403
         let model = try model()
 

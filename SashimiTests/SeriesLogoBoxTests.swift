@@ -74,10 +74,12 @@ final class SeriesLogoBoxTests: XCTestCase {
 
     // MARK: - Player
 
-    /// The series' name is nowhere else in the bar.
-    func testThePlayersBarNamesASeriesWhoseLogoIsSlow() async throws {
+    /// The series' name is nowhere else in the bar, which is up for seconds.
+    func testThePlayersBarSoonNamesASeriesWhoseLogoIsSlow() async throws {
         try showBar()
+        let shown = ContinuousClock.now
         try await waitUntil("the name shows") { self.stage.showsTitle }
+        XCTAssertLessThan(ContinuousClock.now - shown, .milliseconds(2500))
     }
 
     func testThePlayersBarNamesASeriesWithoutALogo() async throws {

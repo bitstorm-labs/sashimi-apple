@@ -496,7 +496,10 @@ struct TVPlayerTopInfoBar: View {
                     maxSize: CGSize(width: PlayerInfoBarMetrics.tv.logoMaxWidth, height: PlayerInfoBarMetrics.tv.logoMaxHeight),
                     title: item.seriesName,
                     font: .system(size: PlayerInfoBarMetrics.tv.seriesNameFont, weight: .semibold),
-                    color: .white.opacity(0.9)
+                    color: .white.opacity(0.9),
+                    // The bar is up for seconds, starts over each time, and
+                    // names the series nowhere else.
+                    patience: .milliseconds(300)
                 )
             }
         }
