@@ -192,12 +192,11 @@ struct ContentView: View {
                 let client = serverID.flatMap { sessionManager.makeMediaClient(for: $0) } ?? sessionManager.currentClient
                 let item = try await client.getItem(itemId: link.itemId)
                 guard !Task.isCancelled else { return }
-                switch link.action {
-                case .play:
-                    deepLinkDestination = .play(item, serverID: serverID)
-                case .item:
-                    deepLinkDestination = .detail(item)
+                let destination = await DeepLinkDestination.resolve(link.action, item: item, serverID: serverID) {
+                    try await client.getLibraryViews()
                 }
+                guard !Task.isCancelled else { return }
+                deepLinkDestination = destination
             } catch {
                 guard !Task.isCancelled else { return }
                 // The user explicitly tapped this item, so a silent failure

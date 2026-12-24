@@ -103,7 +103,7 @@ struct AsyncItemImage: View {
         Rectangle()
             .fill(.gray.opacity(0.3))
             .overlay {
-                Image(systemName: "photo")
+                Image(systemName: tagSource?.placeholderSymbol ?? "photo")
                     .font(.largeTitle)
                     .foregroundStyle(.gray)
             }

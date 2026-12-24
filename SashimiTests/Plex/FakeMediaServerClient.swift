@@ -43,6 +43,12 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Continue Watching row fails while the rest of Home loads.
     var continueWatchingError: Error?
     var items: [String: BaseItemDto] = [:]
+    /// What `getContents` pages through, by container id; one missing here
+    /// fails as `contentsError`, as a deleted container does on Jellyfin (400).
+    var contents: [String: [BaseItemDto]] = [:]
+    var contentsError: Error = JellyfinError.httpError(statusCode: 400)
+    /// Thrown by `getItem` for an id `items` doesn't have.
+    var missingItemError: Error = Failure()
     var seasons: [BaseItemDto] = []
     var episodes: [BaseItemDto] = []
     /// Per-season answers for `getEpisodes`; `episodes` otherwise.
@@ -82,7 +88,7 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Libraries whose `getLatestMedia` doesn't answer until the test
     /// removes them from this set: a slow library.
     var holdLatestFor: Set<String> = []
-    /// Calls named here ("getItem", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
+    /// Calls named here ("getItem", "getContents", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
     /// until `release(_:)`, so a test can act while one is in flight.
     var holds: Set<String> = []
     private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -103,6 +109,14 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Whether a call named in `holds` is waiting.
     func isHolding(_ call: String) -> Bool {
         !(held[call] ?? []).isEmpty
+    }
+
+    func waitingCount(_ call: String) -> Int { held[call]?.count ?? 0 }
+
+    /// Lets the longest waiting `call` go on; the others and new ones wait.
+    func releaseFirst(_ call: String) {
+        guard waitingCount(call) > 0 else { return }
+        held[call]?.removeFirst().resume()
     }
 
     /// Lets every waiting `call` go on, and stops holding new ones.
@@ -157,10 +171,19 @@ actor FakeMediaServerClient: MediaServerClient {
         return itemsResponse
     }
 
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        let order = sort.map { "sort:\($0.by) \($0.order) " } ?? ""
+        try record("getContents(\(containerId) \(order)limit:\(limit) startIndex:\(startIndex))")
+        await holdIfAsked("getContents")
+        try Task.checkCancellation()
+        guard let all = contents[containerId] else { throw contentsError }
+        return ItemsResponse(items: Array(all.dropFirst(startIndex).prefix(limit)), totalRecordCount: all.count)
+    }
+
     func getItem(itemId: String) async throws -> BaseItemDto {
         await holdIfAsked("getItem")
         try record("getItem(\(itemId))")
-        guard let item = items[itemId] else { throw Failure() }
+        guard let item = items[itemId] else { throw missingItemError }
         return item
     }
 

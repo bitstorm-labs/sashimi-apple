@@ -8,6 +8,8 @@ struct ListSpotlightPage<Actions: View, Notice: View, Posters: View>: View {
     let eyebrow: String
     /// Nil while loading or for an empty list.
     let spotlight: ListSpotlight?
+    /// The saved server the pictures come from; nil: the active one.
+    var serverID: String?
     @ViewBuilder let actions: () -> Actions
     /// A line under the actions: the Plex card, an edit-mode hint.
     @ViewBuilder let notice: () -> Notice
@@ -16,7 +18,7 @@ struct ListSpotlightPage<Actions: View, Notice: View, Posters: View>: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             SashimiTheme.background.ignoresSafeArea()
-            ListSpotlightBackdrop(spotlight: spotlight)
+            ListSpotlightBackdrop(spotlight: spotlight, serverID: serverID)
                 .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 0) {
@@ -100,6 +102,7 @@ struct ListSpotlightPage<Actions: View, Notice: View, Posters: View>: View {
 /// and bottom. A title the server doesn't have shows its poster, blurred and grey.
 struct ListSpotlightBackdrop: View {
     let spotlight: ListSpotlight?
+    var serverID: String?
 
     var body: some View {
         SpotlightBackdrop { frame in
@@ -120,7 +123,8 @@ struct ListSpotlightBackdrop: View {
                 imageType: imageType,
                 maxWidth: pixelWidth,
                 contentMode: .fill,
-                fallbackImageTypes: imageType == "Backdrop" ? ["Thumb", "Primary"] : []
+                fallbackImageTypes: imageType == "Backdrop" ? ["Thumb", "Primary"] : [],
+                serverID: serverID
             )
         case .remote(let url):
             if spotlight?.hasBackdropImage == true {

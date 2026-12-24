@@ -531,7 +531,6 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Home/MobileChannelsRow.swift:syncImageURL": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileGuideView.swift:getItem": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileReminderBanner.swift:getItem": "SashimiTV (capabilities.channels)",
-        "Views/Lists/MobileListSpotlight.swift:syncImageURL": "capabilities.lists",
         "Views/Lists/MobileListDetailView.swift:getRandomItem": "capabilities.lists",
         "Views/Lists/MobileWatchlistView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:syncImageURL": "capabilities.watchlist",

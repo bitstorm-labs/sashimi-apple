@@ -44,6 +44,16 @@ final class TVShuffleTests: XCTestCase {
         try await TVShuffle.pick(libraryId: "lib", itemTypes: types, mode: mode, source: source)
     }
 
+    /// Home Videos holds neither movies nor episodes: Shuffle found nothing.
+    func testShufflePicksAHomeVideo() async throws {
+        let source = FakeSource()
+        source.random = [.video: item("beach", type: .video)]
+        let picked = try await pick(.randomEpisode, source, types: TVShuffle.itemTypes(for: "homevideos"))
+        XCTAssertEqual(picked?.id, "beach")
+        XCTAssertEqual(TVShuffle.itemTypes(for: "movies"), [.movie])
+        XCTAssertEqual(TVShuffle.itemTypes(for: "tvshows"), [.episode])
+    }
+
     func testDefaultModeIsRandomEpisode() {
         XCTAssertEqual(PlaybackSettings.defaultTVShuffleMode, .randomEpisode)
     }

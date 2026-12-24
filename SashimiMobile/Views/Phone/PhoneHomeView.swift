@@ -166,13 +166,13 @@ struct PhoneHomeView: View {
                 collectionType: library?.collectionType,
                 cardWidth: PhoneSizing.posterWidth
             ) { item in
-                PhoneDetailView(item: item, libraryName: libraryName)
+                AdaptiveDetailView(item: item, libraryName: libraryName)
             }
 
         case .list(let listId, _):
             if SessionManager.shared.activeCapabilities.lists, let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
                 MobileSharedListRow(row: row, cardWidth: PhoneSizing.posterWidth) { item in
-                    PhoneDetailView(item: item, libraryName: item.libraryName)
+                    AdaptiveDetailView(item: item, libraryName: item.libraryName)
                 }
             }
         }

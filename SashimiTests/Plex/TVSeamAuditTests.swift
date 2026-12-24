@@ -120,7 +120,7 @@ final class TVSeamAuditTests: XCTestCase {
         let uses: [String: [String]] = [
             "Sashimi/Views/Detail/MediaDetailView+Actions.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
             "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
-            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: nil).refreshMetadata"]
+            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: serverID).refreshMetadata"]
         ]
         for (file, checks) in uses {
             let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(file), encoding: .utf8)
@@ -156,10 +156,10 @@ final class TVSeamAuditTests: XCTestCase {
     /// LibraryView keeps asking a show library for series: Plex's Watched
     /// filter for shows (`type=2`, `unwatchedLeaves=0`) needs that type.
     func testLibraryGridAsksShowLibrariesForSeries() {
-        XCTAssertEqual(LibraryDetailView.includeTypes(for: "tvshows"), [.series])
-        XCTAssertEqual(LibraryDetailView.includeTypes(for: "movies"), [.movie])
-        XCTAssertNil(LibraryDetailView.includeTypes(for: "homevideos"))
-        XCTAssertNil(LibraryDetailView.includeTypes(for: nil))
+        XCTAssertEqual(LibraryGridLoader.includeTypes(for: "tvshows"), [.series])
+        XCTAssertEqual(LibraryGridLoader.includeTypes(for: "movies"), [.movie])
+        XCTAssertNil(LibraryGridLoader.includeTypes(for: "homevideos"))
+        XCTAssertNil(LibraryGridLoader.includeTypes(for: nil))
     }
 
     // MARK: - Scanner

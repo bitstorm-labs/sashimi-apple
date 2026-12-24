@@ -36,7 +36,7 @@ extension MediaDetailView {
                 // the page, so it stands in for a logo that doesn't come.
                 if let seriesId = item.seriesId {
                     DetailLogo(
-                        id: seriesId, url: showLogoURL(seriesId), isReported: item.imageTag(for: "Logo", itemId: seriesId) != nil,
+                        id: seriesId, url: logoURL(seriesId), isReported: item.imageTag(for: "Logo", itemId: seriesId) != nil,
                         serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
                         title: item.seriesName ?? "", font: .system(size: 36, weight: .bold), color: SashimiTheme.textSecondary
                     )
@@ -52,8 +52,8 @@ extension MediaDetailView {
         }
     }
 
-    /// Nil when the show is known to have no logo.
-    private func showLogoURL(_ seriesId: String) -> URL? {
+    /// The page's logo, its own or its show's; nil when it is known to have none.
+    private func logoURL(_ seriesId: String) -> URL? {
         if hasFullItem, client.kind == .jellyfin, item.saysNoLogo { return nil }
         return AsyncItemImage.url(itemId: seriesId, imageType: "Logo", maxWidth: 1400, serverID: serverID, tagSource: item)
     }
@@ -65,19 +65,11 @@ extension MediaDetailView {
                 // YouTube channel: logo is shown inline with title in infoSection
                 EmptyView()
             } else {
-                // Regular series: logo
-                AsyncItemImage(
-                    itemId: item.id,
-                    imageType: "Logo",
-                    maxWidth: 1400,
-                    contentMode: .fit,
-                    fallbackImageTypes: [],
-                    serverID: serverID,
-                    tagSource: item
+                // Regular series: logo. The name is below it either way.
+                DetailLogo(
+                    id: item.id, url: logoURL(item.id), isReported: item.imageTag(for: "Logo", itemId: item.id) != nil,
+                    serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160), title: nil
                 )
-                .frame(maxHeight: 160, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .clipped()
             }
 
             infoSection

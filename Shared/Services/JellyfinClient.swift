@@ -1705,6 +1705,28 @@ actor JellyfinClient {
         return response.items
     }
 
+    /// What a grid of posters needs.
+    /// SortName: the library A-Z jump matches letters against it.
+    private static let gridFields = "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,"
+        + "ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams,SortName"
+
+    /// Neither `Recursive` nor `IncludeItemTypes`: with either one the server
+    /// answers with everything below, a show's every episode included. Without
+    /// a `sort` no `SortBy` either: a collection has its own order, by date or
+    /// by name (Jellyfin 12.4, checked on a test server for #1160).
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        guard let userId else { throw JellyfinError.notConfigured }
+        let data = try await request(path: "/Users/\(userId)/Items", queryItems: [
+            URLQueryItem(name: "ParentId", value: containerId),
+            URLQueryItem(name: "ExcludeItemTypes", value: "Photo"),
+            URLQueryItem(name: "Fields", value: Self.gridFields),
+            URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb"),
+            URLQueryItem(name: "Limit", value: "\(limit)"),
+            URLQueryItem(name: "StartIndex", value: "\(startIndex)")
+        ] + (sort.map { [URLQueryItem(name: "SortBy", value: $0.by), URLQueryItem(name: "SortOrder", value: $0.order)] } ?? []))
+        return try JSONDecoder().decode(ItemsResponse.self, from: data)
+    }
+
     func getItems(
         parentId: String? = nil,
         includeTypes: [ItemType]? = nil,
@@ -1723,14 +1745,11 @@ actor JellyfinClient {
     ) async throws -> ItemsResponse {
         guard let userId else { throw JellyfinError.notConfigured }
 
-        // SortName: the library A-Z jump matches letters against it.
-        let fields = "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,"
-            + "ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams,SortName"
         var queryItems = [
             URLQueryItem(name: "SortBy", value: sortBy),
             URLQueryItem(name: "SortOrder", value: sortOrder),
             URLQueryItem(name: "Recursive", value: "true"),
-            URLQueryItem(name: "Fields", value: fields),
+            URLQueryItem(name: "Fields", value: Self.gridFields),
             URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb"),
             URLQueryItem(name: "Limit", value: "\(limit)"),
             URLQueryItem(name: "StartIndex", value: "\(startIndex)")
