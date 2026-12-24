@@ -24,6 +24,9 @@ final class LibraryGridLoader: ObservableObject {
         /// Marking an item watched or a favorite can take it out of this list.
         var filtersByUserState: Bool { isPlayed != nil || isFavorite != nil }
 
+        /// Asks for part of the library rather than for all of it.
+        var isNarrowed: Bool { filtersByUserState || searchTerm != nil }
+
         /// For `init(contentsOf:type:)`, which has its own order.
         static let contents = Query(sortBy: "", sortOrder: "")
     }
@@ -54,13 +57,31 @@ final class LibraryGridLoader: ObservableObject {
     /// What is directly inside `parentId`, not everything below it.
     private let isContents: Bool
     private let contentsSort: ContentsSort?
+    /// The library shows its folders (`showsFolders(collectionType:)`).
+    private let showsFolders: Bool
     private let pageSize: Int
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private let showError: @MainActor (String) -> Void
 
+    /// A library's grid.
+    convenience init(
+        libraryId: String,
+        collectionType: String?,
+        pageSize: Int = 50,
+        clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
+        showError: @escaping @MainActor (String) -> Void
+    ) {
+        self.init(
+            parentId: libraryId, includeTypes: Self.includeTypes(for: collectionType),
+            showsFolders: Self.showsFolders(collectionType: collectionType),
+            pageSize: pageSize, clientProvider: clientProvider, showError: showError
+        )
+    }
+
     init(
         parentId: String,
         includeTypes: [ItemType]?,
+        showsFolders: Bool = false,
         pageSize: Int = 50,
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
         showError: @escaping @MainActor (String) -> Void
@@ -69,6 +90,7 @@ final class LibraryGridLoader: ObservableObject {
         self.includeTypes = includeTypes
         isContents = false
         contentsSort = nil
+        self.showsFolders = showsFolders
         self.pageSize = pageSize
         self.clientProvider = clientProvider
         self.showError = showError
@@ -86,6 +108,7 @@ final class LibraryGridLoader: ObservableObject {
         includeTypes = nil
         isContents = true
         contentsSort = .inside(type)
+        showsFolders = false
         self.pageSize = pageSize
         self.clientProvider = clientProvider
         self.showError = showError
@@ -93,6 +116,36 @@ final class LibraryGridLoader: ObservableObject {
 
     /// `totalCount` once the server has answered.
     var knownCount: Int? { isLoading || loadFailed ? nil : totalCount }
+
+    /// The item types a library grid asks for. A show library asks for
+    /// series, which Plex maps to `type=2`: its Watched filter
+    /// (`unwatchedLeaves=0`) only works with that type.
+    nonisolated static func includeTypes(for collectionType: String?) -> [ItemType]? {
+        switch collectionType {
+        case "tvshows": [.series]
+        case "movies": [.movie]
+        default: nil
+        }
+    }
+
+    /// Mixed libraries (Jellyfin gives those no type) and Home Videos open one
+    /// level at a time. Everything below at once put folders, their films, a
+    /// show and each of its episodes side by side (#1160).
+    nonisolated static func showsFolders(collectionType: String?) -> Bool {
+        collectionType == nil || collectionType == "homevideos"
+    }
+
+    /// What a library with folders is asked for while a filter or search is
+    /// on: a flat list of the whole library. On one level, Watched doesn't
+    /// list a watched film inside a folder but does list an empty folder, and
+    /// Favorites leaves out everything inside one (Jellyfin 12.4).
+    nonisolated private static func flatTypes(_ query: Query) -> [ItemType] {
+        let titles: [ItemType] = [.movie, .series, .video, .audio]
+        // A favorite or a search match can be a folder or an episode too.
+        // Watched and Unwatched would list every episode next to its show.
+        guard query.isPlayed == nil else { return titles }
+        return titles + [.season, .episode, .folder, .photoAlbum]
+    }
 
     var hasMore: Bool { nextIndex < totalCount && !reachedEnd }
 
@@ -107,9 +160,15 @@ final class LibraryGridLoader: ObservableObject {
                 of: parentId, sort: contentsSort, limit: limit, startIndex: startIndex
             )
         }
+        if showsFolders, !query.isNarrowed {
+            return try await clientProvider().getContents(
+                of: parentId, sort: ContentsSort(by: query.sortBy, order: query.sortOrder),
+                limit: limit, startIndex: startIndex
+            )
+        }
         return try await clientProvider().getItems(
             parentId: parentId,
-            includeTypes: includeTypes,
+            includeTypes: showsFolders ? Self.flatTypes(query) : includeTypes,
             sortBy: query.sortBy,
             sortOrder: query.sortOrder,
             limit: limit,

@@ -20,6 +20,16 @@ extension JellyfinClient: TVShuffleSource {
 
 /// Picks what a library's Shuffle button plays.
 enum TVShuffle {
+    /// What a library's Shuffle button picks from. Home Videos has neither
+    /// movies nor episodes, so without videos Shuffle did nothing there.
+    static func itemTypes(for collectionType: String?) -> [ItemType] {
+        switch collectionType {
+        case "tvshows": [.episode]
+        case "movies": [.movie]
+        default: [.movie, .episode, .video]
+        }
+    }
+
     /// `itemTypes` is what the library shuffles: `[.episode]` for a TV
     /// library, which is the only case `mode` applies to. Movies and mixed
     /// libraries always pick at random. A series' own Shuffle doesn't come
