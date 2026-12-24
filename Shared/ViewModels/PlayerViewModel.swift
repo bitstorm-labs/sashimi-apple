@@ -53,11 +53,25 @@ struct SubtitleTrackOption: Identifiable, Hashable {
     }
 }
 
+extension PlayerViewModel {
+    struct PendingPlaybackEnd {
+        let itemID: String
+        let attempt: Int
+    }
+    struct PlaybackGeneration {
+        let itemID: String
+        let attempt: Int
+    }
+}
+
 @MainActor
 final class PlayerViewModel: ObservableObject {
     typealias RecoverySetup = @MainActor (BaseItemDto, Int?, Int?, Bool) async throws -> Void
 
     let serverID: String?
+    /// Who the server was signed in as when this player opened: what is
+    /// watched here is theirs.
+    let userID: String?
     let playbackReporter: any PlayerPlaybackReporting
 
     /// Set when this player was opened by tuning to a channel rather than by
@@ -101,9 +115,10 @@ final class PlayerViewModel: ObservableObject {
         channelContext: ChannelPlaybackContext? = nil
     ) {
         self.serverID = serverID
+        let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
+        userID = SessionManager.shared.servers.first { $0.id == resolvedServerID }?.userId
         self.channelContext = channelContext
         keepsScreenAwake = channelContext != nil
-        let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         let resolvedClient: any MediaServerClient = client
             ?? resolvedServerID.flatMap { SessionManager.shared.makeMediaClient(for: $0) }
             // A known server must never fall back to the mutable shared client:
@@ -119,6 +134,7 @@ final class PlayerViewModel: ObservableObject {
                 ? ChannelPlaybackReporter()
                 : PlaybackSessionReporter(
                     serverID: resolvedServerID,
+                    userID: userID,
                     client: resolvedClient,
                     delivery: reportDelivery
                 ))
@@ -279,14 +295,6 @@ final class PlayerViewModel: ObservableObject {
     @Published var tracksVersion = 0
     /// Re-entrancy guard for end-of-playback handling (see handlePlaybackEnded).
     var isHandlingEnd = false
-    struct PendingPlaybackEnd {
-        let itemID: String
-        let attempt: Int
-    }
-    struct PlaybackGeneration {
-        let itemID: String
-        let attempt: Int
-    }
     var pendingPlaybackEnd: PendingPlaybackEnd?
     var isChangingQuality = false
     var playbackAttemptItemID: String?

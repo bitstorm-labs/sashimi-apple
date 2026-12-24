@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 final class PlaybackSessionReporter: PlayerPlaybackReporting {
     private let serverID: String?
+    private let userID: String?
     private let client: any PlaybackReportingClient
     private let delivery: PlaybackReportDelivery
     private var hasStarted = false
@@ -13,10 +14,12 @@ final class PlaybackSessionReporter: PlayerPlaybackReporting {
 
     init(
         serverID: String?,
+        userID: String? = nil,
         client: any PlaybackReportingClient,
         delivery: PlaybackReportDelivery? = nil
     ) {
         self.serverID = serverID
+        self.userID = userID
         self.client = client
         self.delivery = delivery ?? PlaybackReportDelivery.shared
     }
@@ -109,6 +112,7 @@ final class PlaybackSessionReporter: PlayerPlaybackReporting {
     ) -> PendingPlaybackReport {
         PendingPlaybackReport(
             serverID: serverID ?? "",
+            userID: userID,
             itemID: itemID,
             playSessionID: playSessionID,
             kind: kind,
