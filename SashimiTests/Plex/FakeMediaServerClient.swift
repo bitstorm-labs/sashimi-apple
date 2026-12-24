@@ -111,6 +111,14 @@ actor FakeMediaServerClient: MediaServerClient {
         !(held[call] ?? []).isEmpty
     }
 
+    func waitingCount(_ call: String) -> Int { held[call]?.count ?? 0 }
+
+    /// Lets the longest waiting `call` go on; the others and new ones wait.
+    func releaseFirst(_ call: String) {
+        guard waitingCount(call) > 0 else { return }
+        held[call]?.removeFirst().resume()
+    }
+
     /// Lets every waiting `call` go on, and stops holding new ones.
     func release(_ call: String) {
         holds.remove(call)

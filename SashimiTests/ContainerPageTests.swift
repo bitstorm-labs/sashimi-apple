@@ -178,8 +178,8 @@ final class ContainerPageTests: XCTestCase {
         }
     }
 
-    private func waitUntilAsked(_ client: FakeMediaServerClient) async {
-        while await !client.isHolding("getContents") { await Task.yield() }
+    private func waitUntilAsked(_ client: FakeMediaServerClient, times: Int = 1) async {
+        while await client.waitingCount("getContents") < times { await Task.yield() }
     }
 
     /// It showed "No Items · 0 items" for a full collection.
@@ -218,6 +218,33 @@ final class ContainerPageTests: XCTestCase {
         await refresh.value
         XCTAssertEqual(grid.items.map(\.id), ["new", "old"])
         XCTAssertEqual(grid.knownCount, 2)
+    }
+
+    /// A refresh answered before a next page asked for meanwhile: that page
+    /// starts where the old list ended, so it must not be added.
+    func testScrollingDuringARefreshLeavesNoGap() async throws {
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let all = try (1...8).map { try item("Movie", id: "\($0)") }
+        await client.configure { $0.contents = ["c": all] }
+        let grid = loader(client, pageSize: 2)
+        await grid.loadItems(.contents)
+        await grid.loadMoreItems(.contents)
+        XCTAssertEqual(grid.items.map(\.id), ["1", "2", "3", "4"])
+
+        await client.configure { $0.holds = ["getContents"] }
+        let refresh = Task { await grid.refresh(.contents) }
+        await waitUntilAsked(client)
+        let more = Task { await grid.loadMoreItems(.contents) }
+        await waitUntilAsked(client, times: 2)
+        await client.releaseFirst("getContents")
+        await refresh.value
+        await client.release("getContents")
+        await more.value
+        XCTAssertEqual(grid.items.map(\.id), ["1", "2"])
+        XCTAssertFalse(grid.isLoadingMore)
+
+        await grid.loadMoreItems(.contents)
+        XCTAssertEqual(grid.items.map(\.id), ["1", "2", "3", "4"])
     }
 
     func testAFailedRefreshKeepsThePage() async throws {

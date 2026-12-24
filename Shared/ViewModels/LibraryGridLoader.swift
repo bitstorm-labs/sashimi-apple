@@ -266,6 +266,10 @@ final class LibraryGridLoader: ObservableObject {
         do {
             let response = try await page(query, limit: pageSize, startIndex: 0)
             guard generation == loadGeneration else { return }
+            // Scrolling may have asked for the old list's next page meanwhile.
+            // Added after the new first page, it would leave a gap.
+            loadGeneration &+= 1
+            isLoadingMore = false
             showFirstPage(response)
         } catch {
             let gone = await isContainerGone()
