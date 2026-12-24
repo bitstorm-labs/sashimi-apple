@@ -5,7 +5,7 @@ import Foundation
 enum PlayChoice<Target: Equatable>: Equatable {
     case finding
     case found(Target)
-    /// Looked, and there is nothing: no episodes, or all of them watched.
+    /// Looked, and there are no episodes.
     case nothing
     /// The look didn't get through. Pressing Play looks again.
     case failed
@@ -25,7 +25,8 @@ enum PlayChoice<Target: Equatable>: Equatable {
 
 extension PlayChoice where Target == BaseItemDto {
     /// A series' next episode: Next Up's, otherwise the first unwatched one,
-    /// specials last. `seasonID` keeps it to one season.
+    /// specials last. Once all are watched it starts over at the first regular
+    /// one, as on Roku and Android. `seasonID` keeps it to one season.
     static func nextEpisode(
         of seriesID: String, seasons: [BaseItemDto], seasonID: String? = nil, client: any MediaLibraryClient
     ) async -> PlayChoice {
@@ -34,11 +35,14 @@ extension PlayChoice where Target == BaseItemDto {
             if let next = nextUp.first(where: { $0.seriesId == seriesID && (seasonID == nil || $0.seasonId == seasonID) }) {
                 return .found(next)
             }
+            var watched: [BaseItemDto] = []
             for season in seasons.filter({ seasonID == nil || $0.id == seasonID }).specialsLast {
                 let episodes = try await client.getEpisodes(seriesId: seriesID, seasonId: season.id)
                 if let unwatched = episodes.first(where: { !($0.userData?.played ?? false) }) { return .found(unwatched) }
+                watched += episodes
             }
-            return .nothing
+            guard let first = watched.first(where: { !$0.isSpecial }) ?? watched.first else { return .nothing }
+            return .found(first)
         } catch {
             return .failed
         }

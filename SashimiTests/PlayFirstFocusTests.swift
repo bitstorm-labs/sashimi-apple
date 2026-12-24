@@ -8,6 +8,9 @@ import XCTest
 final class PlayFirstFocusTests: XCTestCase {
     private var window: UIWindow?
     private var savedServer: String?
+    private var focusObserver: (any NSObjectProtocol)?
+    /// Where each item was, from the left, as it got the focus.
+    private var focusMoves: [CGFloat] = []
 
     override func setUp() async throws {
         savedServer = UserDefaults.standard.string(forKey: "serverURL")
@@ -21,6 +24,7 @@ final class PlayFirstFocusTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        if let focusObserver { NotificationCenter.default.removeObserver(focusObserver) }
         window?.isHidden = true
         window?.rootViewController = nil
         window = nil
@@ -49,14 +53,43 @@ final class PlayFirstFocusTests: XCTestCase {
         XCTAssertEqual(focus(in: window), .play)
     }
 
-    func testWithNothingToPlayTheNextButtonHasTheFocus() async throws {
+    /// Play used to go away here, and a second quick press then landed on
+    /// Shuffle.
+    func testAFullyWatchedSeriesKeepsPlayAndTheFocus() async throws {
+        PlayServer.isWatched = true
+        let window = try open("Series")
+        try await waitUntil("Play has the focus before the episode is known") { self.focus(in: window) == .play }
+        focusMoves = []
+        PlayServer.answer()
+        try await waitUntil("the episodes are asked for") { PlayServer.episodesAnswered }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(focus(in: window), .play)
+        XCTAssertEqual(focusMoves, [], "the focus never left Play")
+    }
+
+    /// Back before the page has loaded: no news about it on the page behind.
+    func testLeavingBeforeTheLoadFailsShowsNoMessage() async throws {
+        ToastManager.shared.dismiss()
+        let window = try open("Series")
+        try await waitUntil("the page asks for the show") { PlayServer.wasAsked }
+        window.rootViewController = UIViewController()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(ToastManager.shared.currentToast)
+    }
+
+    /// The page hands the focus on while Play is still there. Left to tvOS,
+    /// it would move after Play is gone, to a button already in Play's place.
+    func testWithNothingToPlayThePageHandsTheFocusOn() async throws {
         PlayServer.isEmpty = true
         let window = try open("Series")
         try await waitUntil("Play has the focus before the episode is known") { self.focus(in: window) == .play }
+        focusMoves = []
         PlayServer.answer()
         try await waitUntil("the next button has the focus, in Play's place") {
             self.focus(in: window) == .other(isFirst: true)
         }
+        XCTAssertEqual(focusMoves.count, 1, "one move, to the next button")
+        XCTAssertGreaterThan(try XCTUnwrap(focusMoves.last), 100, "Play was still in first place")
     }
 
     // MARK: Support
@@ -69,10 +102,24 @@ final class PlayFirstFocusTests: XCTestCase {
 
     private func open(_ type: String) throws -> UIWindow {
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(PlayServer.item(type).utf8))
+        return try show(MediaDetailView(item: item))
+    }
+
+    private func show(_ page: some View) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        window.rootViewController = UIHostingController(rootView: MediaDetailView(item: item))
+        window.rootViewController = UIHostingController(rootView: page)
+        focusObserver = NotificationCenter.default.addObserver(
+            forName: UIFocusSystem.didUpdateNotification, object: nil, queue: nil
+        ) { [weak self] note in
+            let key = UIFocusSystem.focusUpdateContextUserInfoKey
+            guard let context = note.userInfo?[key] as? UIFocusUpdateContext else { return }
+            MainActor.assumeIsolated {
+                guard let self, let item = context.nextFocusedItem, let frame = self.frame(of: item, in: window) else { return }
+                self.focusMoves.append(frame.minX)
+            }
+        }
         window.makeKeyAndVisible()
         self.window = window
         return window
@@ -81,14 +128,17 @@ final class PlayFirstFocusTests: XCTestCase {
     private func focus(in window: UIWindow) -> Focus? {
         window.setNeedsFocusUpdate()
         window.updateFocusIfNeeded()
-        guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem,
-              let container = (item as UIFocusEnvironment).parentFocusEnvironment?.focusItemContainer ?? window.focusItemContainer
+        guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem, let frame = frame(of: item, in: window)
         else { return nil }
-        let frame = container.coordinateSpace.convert(item.frame, to: window)
         // Inside the pill's leading end, before its icon.
         let isWhite = isWhite(CGPoint(x: frame.minX + 14, y: frame.midY), in: window)
         let isFirst = frame.minX < 100
         return isWhite && isFirst ? .play : .other(isFirst: isFirst)
+    }
+
+    private func frame(of item: any UIFocusItem, in window: UIWindow) -> CGRect? {
+        let container = (item as UIFocusEnvironment).parentFocusEnvironment?.focusItemContainer ?? window.focusItemContainer
+        return container?.coordinateSpace.convert(item.frame, to: window)
     }
 
     private func isWhite(_ point: CGPoint, in window: UIWindow) -> Bool {
@@ -118,16 +168,21 @@ final class PlayFirstFocusTests: XCTestCase {
 /// A show of one season, whose answers wait until the test lets them go.
 private final class PlayServer: URLProtocol {
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false, episodesAnswered: false)
+    nonisolated(unsafe) private static var state = (isOpen: false, isEmpty: false, isWatched: false, wasAsked: false, episodesAnswered: false)
     private var isStopped = false
 
     static var isEmpty: Bool {
         get { lock.withLock { state.isEmpty } }
         set { lock.withLock { state.isEmpty = newValue } }
     }
+    static var isWatched: Bool {
+        get { lock.withLock { state.isWatched } }
+        set { lock.withLock { state.isWatched = newValue } }
+    }
+    static var wasAsked: Bool { lock.withLock { state.wasAsked } }
     static var episodesAnswered: Bool { lock.withLock { state.episodesAnswered } }
 
-    static func reset() { lock.withLock { state = (false, false, false) } }
+    static func reset() { lock.withLock { state = (false, false, false, false, false) } }
     static func answer() { lock.withLock { state.isOpen = true } }
 
     static func item(_ type: String) -> String {
@@ -148,8 +203,9 @@ private final class PlayServer: URLProtocol {
         case "/Shows/s1/Seasons": return list(isEmpty ? [] : [item("Season")])
         case "/Shows/s1/Episodes":
             lock.withLock { state.episodesAnswered = true }
+            let isWatched = isWatched
             return list(isEmpty ? [] : (1...3).map {
-                #"{"Id":"e\#($0)","Name":"Episode \#($0)","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":\#($0),"ParentIndexNumber":1}"#
+                #"{"Id":"e\#($0)","Name":"Episode \#($0)","Type":"Episode","SeriesId":"s1","SeasonId":"season1","IndexNumber":\#($0),"ParentIndexNumber":1,"UserData":{"Played":\#(isWatched)}}"#
             })
         default: return nil
         }
@@ -158,7 +214,10 @@ private final class PlayServer: URLProtocol {
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "play.stub" }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
-    override func startLoading() { answerWhenOpen() }
+    override func startLoading() {
+        Self.lock.withLock { Self.state.wasAsked = true }
+        answerWhenOpen()
+    }
 
     private func answerWhenOpen() {
         guard !Self.lock.withLock({ isStopped }) else { return }

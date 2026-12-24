@@ -9,9 +9,9 @@ import XCTest
 /// What Play does before, and once, its episode is known (#1166).
 @MainActor
 final class PlayChoiceTests: XCTestCase {
-    private func item(_ id: String, _ type: String = "Episode", number: Int = 1, played: Bool = false) throws -> BaseItemDto {
+    private func item(_ id: String, _ type: String = "Episode", number: Int = 1, season: Int = 1, played: Bool = false) throws -> BaseItemDto {
         try JSONDecoder().decode(BaseItemDto.self, from: Data(
-            #"{"Id":"\#(id)","Name":"\#(id)","Type":"\#(type)","SeriesId":"show","IndexNumber":\#(number),"UserData":{"Played":\#(played)}}"#.utf8
+            #"{"Id":"\#(id)","Name":"\#(id)","Type":"\#(type)","SeriesId":"show","IndexNumber":\#(number),"ParentIndexNumber":\#(season),"UserData":{"Played":\#(played)}}"#.utf8
         ))
     }
 
@@ -105,16 +105,27 @@ final class PlayChoiceTests: XCTestCase {
 
     // MARK: Looking
 
-    func testAnEmptyOrFullyWatchedSeriesHasNothingToPlay() async throws {
+    func testASeriesWithoutEpisodesHasNothingToPlay() async throws {
         let client = FakeMediaServerClient(kind: .jellyfin)
         let season = try item("s1", "Season")
-        let watched = try item("e1", played: true)
-        let none = await PlayChoice.nextEpisode(of: "show", seasons: [], client: client)
-        await client.configure { $0.episodesBySeason = ["s1": [watched]] }
-        let allWatched = await PlayChoice.nextEpisode(of: "show", seasons: [season], client: client)
+        let noSeasons = await PlayChoice.nextEpisode(of: "show", seasons: [], client: client)
+        let emptySeason = await PlayChoice.nextEpisode(of: "show", seasons: [season], client: client)
         await client.configure { $0.error = FakeMediaServerClient.Failure() }
         let failed = await PlayChoice.nextEpisode(of: "show", seasons: [season], client: client)
-        XCTAssertEqual([none, allWatched, failed], [.nothing, .nothing, .failed])
+        XCTAssertEqual([noSeasons, emptySeason, failed], [.nothing, .nothing, .failed])
+    }
+
+    /// As on Roku and Android: from the first regular episode, not a special.
+    func testAFullyWatchedSeriesStartsOver() async throws {
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let seasons = [try item("s0", "Season", number: 0), try item("s1", "Season")]
+        let special = try item("special", season: 0, played: true)
+        let regular = [try item("e1", played: true), try item("e2", number: 2, played: true)]
+        await client.configure { $0.episodesBySeason = ["s0": [special], "s1": [special] + regular] }
+        let all = await PlayChoice.nextEpisode(of: "show", seasons: seasons, client: client)
+        XCTAssertEqual(all.target?.id, "e1")
+        let onlySpecials = await PlayChoice.nextEpisode(of: "show", seasons: [seasons[0]], client: client)
+        XCTAssertEqual(onlySpecials.target?.id, "special")
     }
 
     func testTheRowLeadsWithPlayUnlessThereIsNothingToPlay() {

@@ -33,6 +33,8 @@ struct MediaDetailView: View {
     /// What a series' Play button plays.
     @State var nextPlay: PlayChoice<BaseItemDto> = .finding
     @State var playPress = PlayPress()
+    /// Goes up when Play is pressed after a failed look: loads again.
+    @State var loadAttempt = 0
     /// The main row's button with the focus.
     @FocusState var rowFocus: DetailRowAction?
     @State var isLoadingEpisodes = false
@@ -209,8 +211,9 @@ struct MediaDetailView: View {
         .seasonWatchConfirmation($seasonWatchRequest) { request in
             Task { await applySeasonWatch(request) }
         }
-        .task {
+        .task(id: loadAttempt) {
             await loadContent()
+            finishPlayPress(playPress.settle(nextPlay))
         }
         // Whoever has moved off Play is no longer waiting for it.
         .finishesPlayPress($playPress, when: nextPlay, hasMovedOn: rowFocus != .play, perform: finishPlayPress)

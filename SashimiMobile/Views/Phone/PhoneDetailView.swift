@@ -17,7 +17,6 @@ struct PhoneDetailView: View {
 
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
-    @State private var playPress = PlayPress()
     @State private var showingEpisodeDetail: BaseItemDto?
     @State private var showingPersonDetail: PersonInfo?
     @State private var pendingServerMedia: ServerMediaResult?
@@ -113,7 +112,7 @@ struct PhoneDetailView: View {
         .holdsDismiss(in: dismiss)
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
-        .finishesPlayPress($playPress, when: model.nextPlay, hasMovedOn: isCovered, perform: finishPlayPress)
+        .finishesPlayPress($model.playPress, when: model.nextPlay, hasMovedOn: isCovered, perform: finishPlayPress)
         .navigationDestination(isPresented: $showSeriesDetail) {
             if let seriesItem = model.series {
                 PhoneDetailView(item: seriesItem, libraryName: libraryName, serverID: serverID)
@@ -579,7 +578,7 @@ struct PhoneDetailView: View {
                 title: MobilePlayButton.title(for: playItem, isSeries: model.isSeries, hasProgress: playHasProgress),
                 expectedTitle: model.isSeries && model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
             ) {
-                finishPlayPress(model.isSeries ? playPress.press(model.nextPlay) : .play(item))
+                finishPlayPress(model.isSeries ? model.playPress.press(model.nextPlay) : .play(item))
             }
         case .startOver:
             iconButton("arrow.counterclockwise", label: String(localized: "Start Over")) {
@@ -632,7 +631,7 @@ struct PhoneDetailView: View {
         case .lookAgain:
             Task {
                 await model.lookForNextEpisodeAgain()
-                finishPlayPress(playPress.settle(model.nextPlay))
+                finishPlayPress(model.playPress.settle(model.nextPlay))
             }
         case .play(let episode):
             DetailAmbience.stopForPlayback()

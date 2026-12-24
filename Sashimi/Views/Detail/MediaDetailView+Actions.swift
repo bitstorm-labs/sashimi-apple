@@ -250,11 +250,9 @@ extension MediaDetailView {
         case .wait: break
         case .tell(let message): ToastManager.shared.show(message)
         case .lookAgain:
-            Task {
-                nextPlay = .finding
-                await loadContent()
-                finishPlayPress(playPress.settle(nextPlay))
-            }
+            // By the page's own task, which Back ends.
+            nextPlay = .finding
+            loadAttempt += 1
         case .play(let episode):
             selectedEpisode = episode
             startFromBeginning = false

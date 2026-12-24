@@ -13,7 +13,6 @@ struct MobileDetailView: View {
     var serverID: String?
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
-    @State private var playPress = PlayPress()
     @State private var overviewExpanded = false
     @State private var showingEpisodeDetail: BaseItemDto?
     /// An episode card on the Mac and iPad pushes the episode's page (#781).
@@ -134,7 +133,7 @@ struct MobileDetailView: View {
         .holdsDismiss(in: dismiss)
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
-        .finishesPlayPress($playPress, when: model.nextPlay, hasMovedOn: isCovered, perform: finishPlayPress)
+        .finishesPlayPress($model.playPress, when: model.nextPlay, hasMovedOn: isCovered, perform: finishPlayPress)
         .playerSheet(item: $showingEpisodeDetail) { episode in
             NavigationStack {
                 AdaptiveDetailView(item: episode, libraryName: libraryName, serverID: serverID)
@@ -542,7 +541,7 @@ struct MobileDetailView: View {
                     title: MobilePlayButton.title(for: next, isSeries: true, hasProgress: hasProgress),
                     expectedTitle: model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
                 ) {
-                    finishPlayPress(playPress.press(model.nextPlay))
+                    finishPlayPress(model.playPress.press(model.nextPlay))
                 }
             }
 
@@ -608,7 +607,7 @@ struct MobileDetailView: View {
         case .lookAgain:
             Task {
                 await model.lookForNextEpisodeAgain()
-                finishPlayPress(playPress.settle(model.nextPlay))
+                finishPlayPress(model.playPress.settle(model.nextPlay))
             }
         case .play(let episode):
             DetailAmbience.stopForPlayback()

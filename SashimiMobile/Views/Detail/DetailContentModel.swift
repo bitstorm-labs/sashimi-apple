@@ -16,6 +16,8 @@ final class DetailContentModel: ObservableObject {
     @Published private(set) var selectedSeason: BaseItemDto?
     /// What a series' Play button plays.
     @Published private(set) var nextPlay: PlayChoice<BaseItemDto> = .finding
+    /// A press on it. Shuffle and Trailer end its wait, or two would start.
+    @Published var playPress = PlayPress()
     @Published private(set) var isLoadingEpisodes = false
     @Published private(set) var isWatched = false
     @Published private(set) var hasProgress = false
@@ -347,6 +349,7 @@ extension DetailContentModel {
 extension DetailContentModel {
     /// The item's local trailer (Trailarr), to play inline.
     func trailerToPlay() async -> BaseItemDto? {
+        playPress.cancel()
         // Stopped before the network round-trip, not after: otherwise the
         // theme keeps playing through the fetch, and never stops if it fails.
         DetailAmbience.stopForPlayback()
@@ -355,6 +358,7 @@ extension DetailContentModel {
 
     /// Shuffle: a random episode of this series.
     func randomEpisodeToPlay() async -> BaseItemDto? {
+        playPress.cancel()
         guard let episode = try? await client.getRandomItem(parentId: contentSeriesId, itemTypes: [.episode]) else { return nil }
         DetailAmbience.stopForPlayback()
         return episode

@@ -372,6 +372,18 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertEqual(calls, ["getRandomItem(parentId:show itemTypes:[Episode])", "getRandomItem(parentId:parent itemTypes:[Episode])"])
     }
 
+    /// Play pressed before its episode is known, then something else: only
+    /// that may start (#1166).
+    func testShuffleAndTrailerEndTheWaitOfAnEarlyPlay() async throws {
+        let model = try seriesModel()
+        XCTAssertEqual(model.playPress.press(model.nextPlay), .wait)
+        _ = await model.randomEpisodeToPlay()
+        XCTAssertFalse(model.playPress.isWaiting)
+        XCTAssertEqual(model.playPress.press(model.nextPlay), .wait)
+        _ = await model.trailerToPlay()
+        XCTAssertFalse(model.playPress.isWaiting)
+    }
+
     /// More opened before the page had fetched its series.
     func testGoToSeriesFetchesTheSeriesOnce() async throws {
         let show = try item(#"{"Id":"show","Name":"Show","Type":"Series"}"#)
