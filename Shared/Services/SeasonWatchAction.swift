@@ -70,17 +70,17 @@ enum SeasonWatchAction: Equatable {
     ///   - client: the client to write through; nil uses the active server's
     ///     (`sessionManager.currentClient`, which is `JellyfinClient.shared` on
     ///     Jellyfin).
+    ///   - serverID: the season's server; nil means the active one.
     ///   - sessionManager: nil means `SessionManager.shared`.
     func apply(
         seasonId: String,
+        on serverID: String? = nil,
         using client: (any PlayedStateMarking)? = nil,
         sessionManager: SessionManager? = nil
     ) async throws {
         let client = if let client { client } else { await Self.currentClient(sessionManager) }
-        switch self {
-        case .markWatched: try await client.markPlayed(itemId: seasonId)
-        case .markUnwatched: try await client.markUnplayed(itemId: seasonId)
-        }
+        try await PlaybackReportDelivery.shared.mark(
+            seasonId, played: self == .markWatched, hasEpisodes: true, on: serverID, through: client)
     }
 
     @MainActor

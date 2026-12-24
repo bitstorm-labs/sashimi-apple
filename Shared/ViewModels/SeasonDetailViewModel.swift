@@ -70,7 +70,7 @@ final class SeasonDetailViewModel: ObservableObject {
     /// false when the server refused it.
     func applySeasonWatch(_ action: SeasonWatchAction) async -> Bool {
         do {
-            try await action.apply(seasonId: season.id, using: client)
+            try await action.apply(seasonId: season.id, on: serverID, using: client)
         } catch {
             return false
         }

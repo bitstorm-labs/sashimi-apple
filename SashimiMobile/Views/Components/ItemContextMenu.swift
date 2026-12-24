@@ -103,13 +103,13 @@ struct ItemContextMenu: View {
 
         if overrides.isPlayed(item) {
             Button {
-                mark(.played(false)) { try await $0.markUnplayed(itemId: item.id) }
+                markPlayed(false)
             } label: {
                 Label("Mark as Unwatched", systemImage: "eye.slash")
             }
         } else {
             Button {
-                mark(.played(true)) { try await $0.markPlayed(itemId: item.id) }
+                markPlayed(true)
             } label: {
                 Label("Mark as Watched", systemImage: "eye")
             }
@@ -213,6 +213,14 @@ struct ItemContextMenu: View {
 
     /// Sends a mark; the card follows once the server accepts it, and a
     /// refusal is shown rather than dropped (it used to be `try?`).
+    private func markPlayed(_ played: Bool) {
+        let item = item
+        mark(.played(played)) { client in
+            try await PlaybackReportDelivery.shared.mark(
+                item.id, played: played, hasEpisodes: item.hasEpisodes, on: nil, through: client)
+        }
+    }
+
     private func mark(_ mark: ItemStateOverrides.Mark, call: @escaping (any MediaServerClient) async throws -> Void) {
         let client = SessionManager.shared.currentClient
         let itemId = item.id

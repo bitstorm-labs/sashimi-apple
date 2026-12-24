@@ -60,7 +60,7 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     /// later one tells of another device.
     var comparedFrom: Date?
     /// The server's own position, to be written back once the title is marked
-    /// watched for this report (that clears it).
+    /// watched for this report (that clears it). From before `comparedFrom`.
     var positionToRestore: Int64?
     /// How often the server refused it, counted once a day (`countRefusal`).
     var refusals: Int?
@@ -212,7 +212,9 @@ final class PlaybackReportStore {
         if let index = reports.firstIndex(where: { $0.deduplicationKey == report.deduplicationKey }) {
             let existing = reports[index]
             stored.id = existing.id
+            // The server took a stop at its own position, not at this one.
             stored.completionStoppedDelivered = existing.completionStoppedDelivered
+                && (stored.kind != .stopped || stored.positionTicks == existing.positionTicks)
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
             stored.completionStopRefused = existing.completionStopRefused
             stored.superseded = existing.superseded
@@ -404,12 +406,26 @@ final class PlaybackReportStore {
         persist()
     }
 
-    /// A decode failure drops every queued report, so it must not be silent:
-    /// the server would simply never learn about those sessions.
+    /// Nil for an entry that can't be read, so that only that one is lost.
+    private struct Entry: Decodable {
+        let report: PendingPlaybackReport?
+
+        init(from decoder: Decoder) {
+            do {
+                report = try PendingPlaybackReport(from: decoder)
+            } catch {
+                playbackReportLogger.error("Discarding an unreadable playback report: \(error.localizedDescription, privacy: .public)")
+                report = nil
+            }
+        }
+    }
+
+    /// What can't be read is dropped, so it must not be silent: the server
+    /// would simply never learn about those sessions.
     private static func loadReports(from defaults: UserDefaults) -> [PendingPlaybackReport] {
         guard let data = defaults.data(forKey: storageKey) else { return [] }
         do {
-            return try JSONDecoder().decode([PendingPlaybackReport].self, from: data)
+            return try JSONDecoder().decode([Entry].self, from: data).compactMap(\.report)
                 .sorted {
                     guard let first = $0.number, let second = $1.number else { return $0.createdAt < $1.createdAt }
                     return first < second

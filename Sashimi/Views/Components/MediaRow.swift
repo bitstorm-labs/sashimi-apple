@@ -354,7 +354,8 @@ extension MediaPosterButton {
     @MainActor
     private func toggleWatched() async {
         let played = !isPlayed
-        if await Self.setPlayed(played, itemId: item.id, client: SessionManager.shared.screenClient(forServerID: serverID)) {
+        let client = SessionManager.shared.screenClient(forServerID: serverID)
+        if await Self.setPlayed(played, itemId: item.id, hasEpisodes: item.hasEpisodes, serverID: serverID, client: client) {
             localMark = PlayedStateChange(itemId: item.id, played: played)
         }
     }
@@ -370,15 +371,14 @@ extension MediaPosterButton {
     /// the server refused it.
     @MainActor
     @discardableResult
-    static func setPlayed(_ played: Bool, itemId: String, client: any MediaLibraryClient) async -> Bool {
+    static func setPlayed(
+        _ played: Bool, itemId: String, hasEpisodes: Bool = false, serverID: String? = nil, client: any MediaServerClient
+    ) async -> Bool {
         do {
-            if played {
-                try await client.markPlayed(itemId: itemId)
-                ToastManager.shared.show(String(localized: "Marked as watched"), type: .success)
-            } else {
-                try await client.markUnplayed(itemId: itemId)
-                ToastManager.shared.show(String(localized: "Marked as unwatched"), type: .success)
-            }
+            try await PlaybackReportDelivery.shared.mark(
+                itemId, played: played, hasEpisodes: hasEpisodes, on: serverID, through: client)
+            ToastManager.shared.show(
+                played ? String(localized: "Marked as watched") : String(localized: "Marked as unwatched"), type: .success)
             // Home, the library grid and any detail page follow this.
             PlayedStateChange(itemId: itemId, played: played).post()
             return true

@@ -54,6 +54,31 @@ final class OfflineProgressReportTests: ProgressReportTestCase {
         XCTAssertEqual(try items().count, 1, "the finished download stays")
     }
 
+    /// Watched offline to the end, then marked by hand before the server heard
+    /// of it, also when an earlier version of the app left it (#1181).
+    func testAMarkByHandWinsOverADownloadsUnsentPosition() async throws {
+        try insertDownload(noted: true)
+        try await markUnwatched()
+        XCTAssertFalse(try isPending())
+
+        ReportServer.answer(500)
+        try play("second", to: 1_000)
+        await manager.syncPendingProgress()
+        XCTAssertTrue(try isPending())
+        ReportServer.answer(204)
+        try await markUnwatched()
+        await PlaybackReportDelivery.shared.flush()
+        await manager.syncPendingProgress()
+        XCTAssertFalse(ReportServer.isPlayed)
+        XCTAssertEqual(ReportServer.reports, 0)
+        XCTAssertFalse(try isPending())
+    }
+
+    private func markUnwatched() async throws {
+        try await PlaybackReportDelivery.shared.mark(
+            "ep", played: false, hasEpisodes: false, on: nil, through: sessions.currentClient)
+    }
+
     // MARK: - The order they were watched in (#1152)
 
     /// Offline: to the end, then from the start again. Both have to arrive.

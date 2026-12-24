@@ -28,7 +28,7 @@ extension PlaybackReportDelivery {
             }
             for report in waiting where isOutdated(report, lastPlayed: lastPlayed) {
                 do {
-                    try await settle(report, state: &state, using: client)
+                    try await settle(report, state: &state, lastPlayed: lastPlayed, using: client)
                 } catch {
                     failures.add(report, settleFailed(report, error: error))
                     if failures.isUnreachable { return .unreachable }
@@ -56,7 +56,10 @@ extension PlaybackReportDelivery {
 
     private func isOutdated(_ report: PendingPlaybackReport, lastPlayed: Date) -> Bool {
         // Half settled before: finish it.
-        if report.positionToRestore != nil { return true }
+        report.positionToRestore != nil || isPlayedSince(report, lastPlayed: lastPlayed)
+    }
+
+    private func isPlayedSince(_ report: PendingPlaybackReport, lastPlayed: Date) -> Bool {
         let known = max(report.createdAt, report.comparedFrom ?? .distantPast)
         return lastPlayed > known.addingTimeInterval(Self.clockMargin)
     }
@@ -64,11 +67,18 @@ extension PlaybackReportDelivery {
     /// Marks the title watched if `report` says so and the server doesn't
     /// know. That clears the resume point, so the server's own is put back.
     private func settle(
-        _ report: PendingPlaybackReport, state: inout ServerPlayState, using client: any PlaybackReportingClient
+        _ report: PendingPlaybackReport, state: inout ServerPlayState, lastPlayed: Date, using client: any PlaybackReportingClient
     ) async throws {
+        // Watched elsewhere since: the title stands where that left it.
+        if report.positionToRestore != nil, state.isPlayed, isPlayedSince(report, lastPlayed: lastPlayed) { return drop(report) }
         let position = state.positionTicks > 0 ? state.positionTicks : report.positionToRestore ?? 0
         if Self.isWatched(report, runTimeTicks: state.runTimeTicks), !state.isPlayed || report.positionToRestore != nil {
-            if position > 0 { store.update(id: report.id) { $0.positionToRestore = position } }
+            if position > 0 {
+                store.update(id: report.id) {
+                    $0.positionToRestore = position
+                    $0.comparedFrom = Date()
+                }
+            }
             store.noteChange(after: report)
             if !state.isPlayed { try await client.markPlayed(itemId: report.itemID) }
             state.isPlayed = true
