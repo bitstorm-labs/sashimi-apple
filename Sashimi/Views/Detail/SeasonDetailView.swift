@@ -14,8 +14,10 @@ struct SeasonDetailView: View {
     @State private var showingEpisode: BaseItemDto?
     @State private var showingSeries: BaseItemDto?
     @State private var seasonWatchRequest: SeasonWatchRequest?
-    @Namespace private var focusScope
-    @Environment(\.resetFocus) private var resetFocus
+    @State private var playPress = PlayPress()
+    @FocusState private var rowFocus: RowButton?
+
+    private enum RowButton { case play, watched, series }
 
     init(season: BaseItemDto, serverID: String?, forceYouTubeStyle: Bool = false) {
         self.serverID = serverID
@@ -34,7 +36,6 @@ struct SeasonDetailView: View {
             }
             .padding(.vertical, 60)
         }
-        .focusScope(focusScope)
         // The series' backdrop and hero trailer, exactly as on the series
         // page: seasons have neither of their own (#764).
         .background {
@@ -68,10 +69,13 @@ struct SeasonDetailView: View {
             }
         }
         .task { await model.load() }
-        // Play only exists once the episodes are in, and a scope's preferred
-        // focus is honoured only on first focus or a reset: hand it over then.
-        .onChange(of: model.hasLoaded) { _, loaded in
-            if loaded { resetFocus(in: focusScope) }
+        // Whoever has moved off Play is no longer waiting for it.
+        .finishesPlayPress($playPress, when: model.playChoice, hasMovedOn: rowFocus != .play, perform: finishPlayPress)
+        .onChange(of: model.playChoice) { _, choice in
+            // Nothing to play: Play goes once the focus is on the next button.
+            if !choice.offersPlay, rowFocus == .play {
+                rowFocus = showsWatched ? .watched : .series
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidEnd)) { _ in
             Task { await model.load() }
@@ -133,17 +137,19 @@ struct SeasonDetailView: View {
 
     private var actionRow: some View {
         HStack(spacing: 30) {
-            if let target = model.playTarget {
-                ActionButton(title: target.title, icon: "play.fill", isPrimary: true) {
-                    startFromBeginning = target.startsOver
-                    DetailAmbience.stopForPlayback()
-                    playingItem = target.episode
+            if model.playChoice.offersPlay || rowFocus == .play {
+                ActionButton(
+                    title: model.playChoice.title,
+                    icon: "play.fill",
+                    isPrimary: true,
+                    expectedTitle: model.playChoice == .finding ? String(localized: "Play S\(1)\u{00B7}E\(1)") : nil
+                ) {
+                    finishPlayPress(playPress.press(model.playChoice))
                 }
-                .prefersDefaultFocus(in: focusScope)
+                .focused($rowFocus, equals: .play)
             }
 
-            if model.hasLoaded,
-               SeasonWatchAction.canApply(to: model.season, isConnected: NetworkMonitor.shared.isConnected) {
+            if showsWatched {
                 let action = model.watchAction
                 ActionButton(
                     title: action.title,
@@ -152,15 +158,37 @@ struct SeasonDetailView: View {
                 ) {
                     seasonWatchRequest = SeasonWatchRequest(season: model.season, action: action)
                 }
+                .focused($rowFocus, equals: .watched)
             }
 
             if let series = model.series {
                 ActionButton(title: String(localized: "Series"), icon: "tv", isPrimary: false) {
                     showingSeries = series
                 }
+                .focused($rowFocus, equals: .series)
             }
 
             Spacer()
+        }
+    }
+
+    private var showsWatched: Bool {
+        model.hasLoaded && SeasonWatchAction.canApply(to: model.season, isConnected: NetworkMonitor.shared.isConnected)
+    }
+
+    private func finishPlayPress(_ outcome: PlayPress.Outcome<SeasonPlayTarget>) {
+        switch outcome {
+        case .wait: break
+        case .tell(let message): ToastManager.shared.show(message)
+        case .lookAgain:
+            Task {
+                await model.load()
+                finishPlayPress(playPress.settle(model.playChoice))
+            }
+        case .play(let target):
+            startFromBeginning = target.startsOver
+            DetailAmbience.stopForPlayback()
+            playingItem = target.episode
         }
     }
 

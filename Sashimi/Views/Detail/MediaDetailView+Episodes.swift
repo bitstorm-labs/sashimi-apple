@@ -191,9 +191,6 @@ extension MediaDetailView {
             seasons = reloaded
             selectedSeason = reloaded.first { $0.id == selectedSeason?.id } ?? selectedSeason
         }
-        // findNextEpisodeToPlay only ever assigns, so a fully watched series
-        // would otherwise keep pointing Play at the old Next Up.
-        nextEpisodeToPlay = nil
         await findNextEpisodeToPlay()
         if let season = selectedSeason {
             await loadEpisodesForSeason(seriesId: item.id, season: season)
@@ -205,7 +202,9 @@ extension MediaDetailView {
         isLoadingEpisodes = true
         switch await SeasonLoad.run(seriesId: seriesId, season: season, client: client, selectedSeasonID: { selectedSeason?.id }) {
         case .loaded(let loaded): episodes = loaded
-        case .failed: ToastManager.shared.show(String(localized: "Failed to load episodes"))
+        case .failed:
+            // Cancelled by Back, or by Play loading again: no news.
+            if !Task.isCancelled { ToastManager.shared.show(String(localized: "Failed to load episodes")) }
         case .superseded: return // Leave the spinner up for the request still in flight.
         }
         isLoadingEpisodes = false

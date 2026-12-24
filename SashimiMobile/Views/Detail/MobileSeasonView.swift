@@ -13,6 +13,7 @@ struct MobileSeasonView: View {
     @StateObject private var model: SeasonDetailViewModel
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
+    @State private var playPress = PlayPress()
     @State private var showingEpisode: BaseItemDto?
     /// An episode card on the Mac and iPad pushes the episode's page (#781).
     @State private var episodePage: BaseItemDto?
@@ -69,6 +70,12 @@ struct MobileSeasonView: View {
         .themeSong(for: model.season)
         .fullScreenPlayer(item: $playingItem, serverID: serverID)
         .fullScreenPlayer(item: $startOverItem, serverID: serverID, startFromBeginning: true)
+        .finishesPlayPress(
+            $playPress,
+            when: model.playChoice,
+            hasMovedOn: playingItem != nil || startOverItem != nil || showingEpisode != nil || seasonWatchRequest != nil,
+            perform: finishPlayPress
+        )
         .playerSheet(item: $showingEpisode) { episode in
             NavigationStack {
                 AdaptiveDetailView(item: episode, libraryName: libraryName, serverID: serverID)
@@ -173,21 +180,13 @@ struct MobileSeasonView: View {
     /// hiding Download Season and Series off the edge.
     private var actionRow: some View {
         WrappingHStack(spacing: MobileSpacing.sm) {
-            if let target = model.playTarget {
-                Button {
-                    DetailAmbience.stopForPlayback()
-                    if target.startsOver {
-                        startOverItem = target.episode
-                    } else {
-                        playingItem = target.episode
-                    }
-                } label: {
-                    Label(target.title, systemImage: "play.fill")
-                        .font(MobileTypography.scaled(14, weight: .semibold))
-                        .fixedSize()
-                        .onServerTint()
+            if model.playChoice.offersPlay {
+                MobilePlayButton(
+                    title: model.playChoice.title,
+                    expectedTitle: model.playChoice == .finding ? String(localized: "Play S\(1)\u{00B7}E\(1)") : nil
+                ) {
+                    finishPlayPress(playPress.press(model.playChoice))
                 }
-                .buttonStyle(.borderedProminent)
             }
 
             if model.hasLoaded,
@@ -226,6 +225,25 @@ struct MobileSeasonView: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.white)
+            }
+        }
+    }
+
+    private func finishPlayPress(_ outcome: PlayPress.Outcome<SeasonPlayTarget>) {
+        switch outcome {
+        case .wait: break
+        case .tell(let message): errorMessage = message
+        case .lookAgain:
+            Task {
+                await model.load()
+                finishPlayPress(playPress.settle(model.playChoice))
+            }
+        case .play(let target):
+            DetailAmbience.stopForPlayback()
+            if target.startsOver {
+                startOverItem = target.episode
+            } else {
+                playingItem = target.episode
             }
         }
     }

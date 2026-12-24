@@ -30,7 +30,13 @@ struct MediaDetailView: View {
     /// The show's airing status, for an episode's status pill.
     @State var seriesStatus: String?
     @State var seriesCriticRating: Int?
-    @State var nextEpisodeToPlay: BaseItemDto?
+    /// What a series' Play button plays.
+    @State var nextPlay: PlayChoice<BaseItemDto> = .finding
+    @State var playPress = PlayPress()
+    /// Goes up when Play is pressed after a failed look: loads again.
+    @State var loadAttempt = 0
+    /// The main row's button with the focus.
+    @FocusState var rowFocus: DetailRowAction?
     @State var isLoadingEpisodes = false
     @State var showingSeriesDetail: BaseItemDto?
     /// The season page (#760): Go to Season, or a season tab pressed again.
@@ -58,6 +64,7 @@ struct MediaDetailView: View {
     @ObservedObject var session = SessionManager.shared
 
     var isSeries: Bool { item.type == .series }
+    var nextEpisodeToPlay: BaseItemDto? { nextPlay.target }
     var isEpisode: Bool { item.type == .episode }
     private var isVideo: Bool { item.type == .video }
     var isMovie: Bool { item.type == .movie }
@@ -204,8 +211,15 @@ struct MediaDetailView: View {
         .seasonWatchConfirmation($seasonWatchRequest) { request in
             Task { await applySeasonWatch(request) }
         }
-        .task {
+        .task(id: loadAttempt) {
             await loadContent()
+            finishPlayPress(playPress.settle(nextPlay))
+        }
+        // Whoever has moved off Play is no longer waiting for it.
+        .finishesPlayPress($playPress, when: nextPlay, hasMovedOn: rowFocus != .play, perform: finishPlayPress)
+        .onChange(of: nextPlay) { _, choice in
+            // Play goes once the focus is on the next button.
+            if isSeries, !choice.offersPlay, rowFocus == .play { rowFocus = mainRowActions.first { $0 != .play } }
         }
         // Re-checked once the full item (with its TMDB id) has loaded.
         .task(id: "\(item.id)-\(item.tmdbId ?? 0)") {

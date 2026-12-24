@@ -14,7 +14,10 @@ final class DetailContentModel: ObservableObject {
     @Published private(set) var seasons: [BaseItemDto] = []
     @Published private(set) var episodes: [BaseItemDto] = []
     @Published private(set) var selectedSeason: BaseItemDto?
-    @Published private(set) var nextEpisodeToPlay: BaseItemDto?
+    /// What a series' Play button plays.
+    @Published private(set) var nextPlay: PlayChoice<BaseItemDto> = .finding
+    /// A press on it. Shuffle and Trailer end its wait, or two would start.
+    @Published var playPress = PlayPress()
     @Published private(set) var isLoadingEpisodes = false
     @Published private(set) var isWatched = false
     @Published private(set) var hasProgress = false
@@ -53,6 +56,8 @@ final class DetailContentModel: ObservableObject {
         self.initialSeasonID = initialSeasonID
         clientOverride = client
         isOnlineOverride = isOnline
+        // From the row, or Start Over would push the buttons after it along.
+        show(item)
     }
 
     /// The client for the server this page's title is on.
@@ -68,6 +73,7 @@ final class DetailContentModel: ObservableObject {
     }
 
     var isSeries: Bool { item.type == .series }
+    var nextEpisodeToPlay: BaseItemDto? { nextPlay.target }
     var isEpisode: Bool { item.type == .episode }
     var isMovie: Bool { item.type == .movie }
     /// Over the episode list; an episode's page lists the others, as on tvOS.
@@ -134,6 +140,7 @@ final class DetailContentModel: ObservableObject {
     /// stays, with the episodes its own tap loads.
     private func loadSeriesContent(since picks: Int) async {
         guard isOnline else {
+            if nextPlay == .finding { nextPlay = .nothing }
             if seasonPicks == picks { loadOfflineSeriesContent() }
             return
         }
@@ -159,6 +166,7 @@ final class DetailContentModel: ObservableObject {
             }
             if let selectedSeason { await loadEpisodes(of: selectedSeason) }
         } catch {
+            if nextPlay == .finding { nextPlay = .failed }
             guard seasonPicks == picks else { return }
             loadOfflineSeriesContent()
         }
@@ -245,30 +253,17 @@ final class DetailContentModel: ObservableObject {
         isLoadingEpisodes = false
     }
 
+    /// Play pressed after a look that failed.
+    func lookForNextEpisodeAgain() async {
+        nextPlay = .finding
+        await load()
+    }
+
     private func findNextEpisodeToPlay(preferredSeasonID: String? = nil) async {
-        nextEpisodeToPlay = nil
-        do {
-            let nextUpItems = try await client.getNextUp(limit: 50)
-            if let next = nextUpItems.first(where: {
-                $0.seriesId == contentSeriesId
-                    && (preferredSeasonID == nil || $0.seasonId == preferredSeasonID)
-            }) {
-                nextEpisodeToPlay = next
-                return
-            }
-            let seasonsToCheck = preferredSeasonID
-                .flatMap { seasonID in seasons.filter { $0.id == seasonID } }
-                ?? seasons
-            for season in seasonsToCheck.specialsLast {
-                let loaded = try await client.getEpisodes(seriesId: contentSeriesId, seasonId: season.id)
-                if let firstUnwatched = loaded.first(where: { !($0.userData?.played ?? false) }) {
-                    nextEpisodeToPlay = firstUnwatched
-                    return
-                }
-            }
-        } catch {
-            // No Play button for the next episode; the season list still works.
-        }
+        nextPlay = nextPlay.lookingAgain
+        nextPlay = await PlayChoice.nextEpisode(
+            of: contentSeriesId, seasons: seasons, seasonID: preferredSeasonID, client: client
+        )
     }
 }
 
@@ -354,6 +349,7 @@ extension DetailContentModel {
 extension DetailContentModel {
     /// The item's local trailer (Trailarr), to play inline.
     func trailerToPlay() async -> BaseItemDto? {
+        playPress.cancel()
         // Stopped before the network round-trip, not after: otherwise the
         // theme keeps playing through the fetch, and never stops if it fails.
         DetailAmbience.stopForPlayback()
@@ -362,6 +358,7 @@ extension DetailContentModel {
 
     /// Shuffle: a random episode of this series.
     func randomEpisodeToPlay() async -> BaseItemDto? {
+        playPress.cancel()
         guard let episode = try? await client.getRandomItem(parentId: contentSeriesId, itemTypes: [.episode]) else { return nil }
         DetailAmbience.stopForPlayback()
         return episode
