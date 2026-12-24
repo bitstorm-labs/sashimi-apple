@@ -270,11 +270,8 @@ extension MediaDetailView {
             hasProgress = false
         }
         do {
-            if newState {
-                try await client.markPlayed(itemId: item.id)
-            } else {
-                try await client.markUnplayed(itemId: item.id)
-            }
+            try await PlaybackReportDelivery.shared.mark(
+                item.id, played: newState, hasEpisodes: item.hasEpisodes, on: serverID, through: client)
         } catch {
             isWatched = !newState
             hasProgress = previousProgress

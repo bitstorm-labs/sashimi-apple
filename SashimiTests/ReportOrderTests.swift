@@ -3,7 +3,7 @@ import XCTest
 
 /// Keeps one title the way Jellyfin does: the last position it was told, and
 /// the watched mark. The title is 1000 ticks long.
-actor TitleServer: PlaybackReportingClient {
+actor TitleServer: PlaybackReportingClient, PlayedStateMarking {
     enum Failure { case offline, status(Int) }
 
     private(set) var position: Int64 = 0
@@ -16,12 +16,14 @@ actor TitleServer: PlaybackReportingClient {
     private var failures: [Int64: Failure] = [:]
     private var readFailure: Failure?
     private var restoreFailure: Failure?
+    private var markFailure: Failure?
     private var held: [CheckedContinuation<Void, Never>]?
 
     /// Reports of this position fail from now on, or no longer.
     func fail(at position: Int64, _ failure: Failure?) { failures[position] = failure }
     func failReads(_ failure: Failure?) { readFailure = failure }
     func failRestoring(_ failure: Failure?) { restoreFailure = failure }
+    func failMarks(_ failure: Failure?) { markFailure = failure }
     func hold() { held = [] }
     func release() {
         held?.forEach { $0.resume() }
@@ -57,8 +59,13 @@ actor TitleServer: PlaybackReportingClient {
         try await watched(to: positionTicks)
     }
     func markPlayed(itemId: String) async throws {
+        try check(markFailure)
         plays += 1
         (position, isPlayed, lastPlayed) = (0, true, Date())
+    }
+    func markUnplayed(itemId: String) async throws {
+        try check(markFailure)
+        (position, isPlayed, lastPlayed) = (0, false, nil)
     }
     func playState(of itemId: String) async throws -> ServerPlayState? {
         reads += 1
@@ -78,6 +85,10 @@ class ReportOrderTestCase: XCTestCase {
     let server = TitleServer()
     private(set) var store = PlaybackReportStore()
     private(set) var delivery = PlaybackReportDelivery()
+    let sessions = SessionManager(
+        restoreOnLaunch: false,
+        initialServers: [ServerConfig(id: "s", name: "Home", url: URL(fileURLWithPath: "/"), username: "me", userId: "u")],
+        initialActiveServerId: "s", initialDefaultServerId: "s")
     var defaults: UserDefaults { UserDefaults(suiteName: suite) ?? .standard }
 
     override func setUp() async throws {
@@ -93,14 +104,14 @@ class ReportOrderTestCase: XCTestCase {
 
     func relaunch() {
         store = PlaybackReportStore(defaults: defaults)
-        delivery = PlaybackReportDelivery(store: store)
+        delivery = PlaybackReportDelivery(store: store, sessionManager: sessions)
     }
 
     func report(
-        _ ticks: Int64, _ kind: PlaybackReportKind = .stopped, session: String, minutesAgo: Double = 0
+        _ ticks: Int64, _ kind: PlaybackReportKind = .stopped, session: String, user: String? = nil, minutesAgo: Double = 0
     ) -> PendingPlaybackReport {
         PendingPlaybackReport(
-            serverID: "s", itemID: "film", playSessionID: session, kind: kind, positionTicks: ticks,
+            serverID: "s", userID: user, itemID: "film", playSessionID: session, kind: kind, positionTicks: ticks,
             createdAt: Date().addingTimeInterval(-minutesAgo * 60))
     }
 
@@ -339,6 +350,29 @@ final class ReportOrderTests: ReportOrderTestCase {
         await assertServer(at: 300, played: false)
     }
 
+    /// The server has the first position, and its report is about to go: the
+    /// newer one that takes its place is still to be sent.
+    func testAStopThatReplacesADeliveredOneIsSent() async throws {
+        let first = store.enqueue(report(200, session: "a"))
+        store.markStopDelivered(first)
+        store.enqueue(report(300, session: "a"))
+        store.removeUnlessReplaced(first)
+        try await sendAll()
+        await assertServer(at: 300, played: false)
+    }
+
+    func testOneUnreadableEntryLosesOnlyItself() throws {
+        store.enqueue(report(700, session: "a"))
+        store.enqueue(report(300, session: "b"))
+        let data = try XCTUnwrap(defaults.data(forKey: "pendingPlaybackReports.v1"))
+        var entries = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [Any])
+        entries.insert(["kind": "something new"], at: 1)
+        entries.append("nothing like it")
+        defaults.set(try JSONSerialization.data(withJSONObject: entries), forKey: "pendingPlaybackReports.v1")
+        relaunch()
+        XCTAssertEqual(store.reports.map(\.positionTicks), [700, 300])
+    }
+
     func testAnEarlierVersionsReportsAreNumberedByDate() async throws {
         func entry(_ ticks: Int, _ session: String, minutesAgo: Double) -> String {
             """
@@ -358,6 +392,193 @@ final class ReportOrderTests: ReportOrderTestCase {
         try await sendAll()
         await assertServer(at: 100, played: false)
     }
+}
+
+/// #1181: what the user marks by hand stays.
+final class UserMarkTests: ReportOrderTestCase {
+    private func mark(played: Bool) async throws {
+        try await delivery.mark("film", played: played, hasEpisodes: false, on: nil, through: server)
+    }
+
+    /// The second play has reached the server, but goes again after the
+    /// first, which is refused for now.
+    func testUnwatchedStays() async throws {
+        await server.fail(at: 700, .status(500))
+        store.enqueue(report(700, session: "a"))
+        await delivery.sendCompletion(report(1_000, .completion, session: "b"), client: server)
+        await assertServer(at: 0, played: true)
+        XCTAssertEqual(store.reports.count, 2)
+
+        try await mark(played: false)
+        await server.fail(at: 700, nil)
+        try await sendAll()
+        await assertServer(at: 0, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    func testWatchedStays() async throws {
+        store.enqueue(report(200, session: "a"))
+        try await mark(played: true)
+        try await sendAll()
+        await assertServer(at: 0, played: true)
+    }
+
+    func testTheMarkComesAfterAReportOnItsWay() async throws {
+        await server.hold()
+        // With its user, as a player's always is.
+        let stop = Task { await delivery.sendStopped(report(950, session: "a", user: "u"), client: server) }
+        try await waitFor("the stop is on its way") { await !server.tried.isEmpty }
+        let marking = Task { try await mark(played: false) }
+        // Long enough for a mark that doesn't wait to get there first.
+        try await Task.sleep(for: .milliseconds(100))
+        await server.release()
+        _ = await stop.value
+        try await marking.value
+        await assertServer(at: 0, played: false)
+    }
+
+    func testAMarkTheServerRefusesChangesNothing() async throws {
+        store.enqueue(report(200, session: "a"))
+        await server.failMarks(.status(500))
+        do {
+            try await mark(played: true)
+            XCTFail("the server refused it")
+        } catch {
+            XCTAssertEqual(store.reports.map(\.positionTicks), [200])
+        }
+        try await sendAll()
+        await assertServer(at: 200, played: false)
+    }
+
+    func testWatchedAgainAfterTheMarkCounts() async throws {
+        try await mark(played: true)
+        await delivery.sendStopped(report(300, session: "b"), client: server)
+        await assertServer(at: 300, played: true)
+    }
+
+    /// A season's or series' mark is one on each of its episodes.
+    func testASeriesMarkCountsForItsEpisodes() async throws {
+        let library = FakeMediaServerClient()
+        func item(_ id: String, series: String) throws -> BaseItemDto {
+            try JSONDecoder().decode(BaseItemDto.self, from: Data(
+                #"{"Id":"\#(id)","Name":"\#(id)","Type":"Episode","SeriesId":"\#(series)","SeasonId":"\#(series)-1"}"#.utf8))
+        }
+        let items = try ["e1": item("e1", series: "show"), "e2": item("e2", series: "other")]
+        await library.configure { $0.items = items }
+        for marked in ["show", "show-1"] {
+            for id in ["e1", "e2"] {
+                store.enqueue(PendingPlaybackReport(
+                    serverID: "s", userID: "u", itemID: id, playSessionID: "a", kind: .stopped, positionTicks: 5))
+            }
+            try await delivery.mark(marked, played: false, hasEpisodes: true, on: "s", through: library)
+            XCTAssertEqual(store.reports.map(\.itemID), ["e2"], marked)
+        }
+    }
+
+    // MARK: - The server doesn't say what a title belongs to
+
+    private func episode(_ id: String, _ ticks: Int64 = 5, session: String = "a") -> PendingPlaybackReport {
+        PendingPlaybackReport(serverID: "s", userID: "u", itemID: id, playSessionID: session, kind: .stopped, positionTicks: ticks)
+    }
+
+    /// Marks the show watched while asking for an episode fails.
+    private func markShow(failing error: Error) async throws {
+        let library = FakeMediaServerClient()
+        await library.configure { $0.missingItemError = error }
+        try await delivery.mark("show", played: true, hasEpisodes: true, on: "s", through: library)
+    }
+
+    private func send(to shows: ShowServer) async {
+        for line in store.lines { await delivery.send(line) { shows } }
+    }
+
+    func testAMarkCountsForAnEpisodeTheServerSaysLaterIsOne() async throws {
+        for error in [JellyfinError.httpError(statusCode: 500), .networkError(URLError(.timedOut))] {
+            let shows = ShowServer()
+            store.enqueue(episode("e1"))
+            store.enqueue(episode("e2"))
+            try await markShow(failing: error)
+            XCTAssertEqual(store.reports.map(\.itemID), ["e1", "e2"])
+
+            relaunch()
+            await send(to: shows)
+            let sent = await shows.sent
+            XCTAssertEqual(sent, ["e2 5"], "\(error)")
+            XCTAssertEqual(store.reports, [])
+        }
+    }
+
+    /// Until then the old report waits. One made after the mark doesn't.
+    func testAnUndecidedReportIsNotSent() async throws {
+        let shows = ShowServer()
+        store.enqueue(episode("e1"))
+        try await markShow(failing: JellyfinError.httpError(statusCode: 500))
+        await shows.fail(true)
+        await send(to: shows)
+        var sent = await shows.sent
+        XCTAssertEqual(sent, [])
+
+        await delivery.sendStopped(episode("e1", 7, session: "b"), client: shows)
+        sent = await shows.sent
+        XCTAssertEqual(sent, ["e1 7"])
+        XCTAssertEqual(store.reports.map(\.positionTicks), [5, 7])
+
+        await shows.fail(false)
+        await send(to: shows)
+        sent = await shows.sent
+        XCTAssertEqual(Set(sent), ["e1 7"])
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// The player queues its stop, and sends it once more as it closes.
+    func testAStopQueuedBeforeTheMarkStaysUndecided() async throws {
+        let shows = ShowServer()
+        let stop = store.enqueue(episode("e1"))
+        try await markShow(failing: JellyfinError.httpError(statusCode: 500))
+        await delivery.sendStopped(stop, client: shows)
+        let sent = await shows.sent
+        XCTAssertEqual(sent, [])
+        XCTAssertEqual(store.reports, [])
+    }
+
+    func testAReportThatReplacesAnUndecidedOneIsFromAfterTheMark() async throws {
+        store.enqueue(episode("e1"))
+        try await markShow(failing: JellyfinError.httpError(statusCode: 500))
+        XCTAssertEqual(store.reports.map(\.undecidedMarks), [["show"]])
+        store.enqueue(episode("e1", 7))
+        XCTAssertEqual(store.reports.map(\.undecidedMarks), [nil])
+    }
+
+    func testARefusedMarkLeavesNothingUndecided() async throws {
+        store.enqueue(episode("e1"))
+        let library = FakeMediaServerClient()
+        await library.configure { $0.error = JellyfinError.httpError(statusCode: 500) }
+        do {
+            try await delivery.mark("show", played: true, hasEpisodes: true, on: "s", through: library)
+            XCTFail("the server refused it")
+        } catch {
+            XCTAssertEqual(store.reports.map(\.undecidedMarks), [nil])
+        }
+    }
+}
+
+/// Knows that "e1" is of "show" and any other title of "other".
+private actor ShowServer: PlaybackReportingClient {
+    private(set) var sent: [String] = []
+    private var isFailing = false
+
+    func fail(_ fails: Bool) { isFailing = fails }
+
+    func playState(of itemId: String) async throws -> ServerPlayState? {
+        if isFailing { throw JellyfinError.httpError(statusCode: 500) }
+        return ServerPlayState(positionTicks: 0, isPlayed: true, seriesID: itemId == "e1" ? "show" : "other")
+    }
+    func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {}
+    func reportPlaybackProgress(itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String?) async throws {}
+    func reportPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
+        sent.append("\(itemId) \(positionTicks)")
+    }
+    func markPlayed(itemId: String) async throws {}
 }
 
 /// A report that waited, and a title that may have been watched elsewhere.
@@ -406,6 +627,21 @@ final class OutdatedReportTests: ReportOrderTestCase {
         await server.failRestoring(nil)
         try await sendAll()
         await assertServer(at: 400, played: true)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// Before it could be put back, another device played the title to its
+    /// end: it has no position to go back to.
+    func testThePositionIsNotPutBackOnATitleFinishedSince() async throws {
+        store.enqueue(report(1_000, .completion, session: "a", minutesAgo: 60))
+        await server.set(position: 400, isPlayed: false, lastPlayed: ago(30))
+        await server.failRestoring(.offline)
+        try await sendAll()
+
+        await server.set(position: 0, isPlayed: true, lastPlayed: ago(-10))
+        await server.failRestoring(nil)
+        try await sendAll()
+        await assertServer(at: 0, played: true)
         XCTAssertEqual(store.reports, [])
     }
 

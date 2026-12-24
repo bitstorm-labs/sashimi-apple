@@ -85,7 +85,7 @@ final class ReportServer: URLProtocol {
             answer(url, 200, String(repeating: "0", count: 1_100_000))
         case "/Users/u1/PlayedItems/ep", "/Users/u2/PlayedItems/ep":
             let status = Self.lock.withLock { () -> Int in
-                if Self.status == 204 { Self.state = (0, true) }
+                if Self.status == 204 { Self.state = (0, request.httpMethod != "DELETE") }
                 return Self.status
             }
             answer(url, status)

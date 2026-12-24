@@ -279,6 +279,32 @@ final class PlaybackReportDelivery {
         return result
     }
 
+    /// Keeps every sender of these titles waiting until `work` is done.
+    func holding(_ lines: ArraySlice<PlaybackReportLine>, for work: () async throws -> Void) async throws {
+        guard let line = lines.first else { return try await work() }
+        while let sender = senders[line] { _ = await sender.value }
+        let (held, end) = AsyncStream.makeStream(of: Never.self)
+        senders[line] = Task {
+            for await _ in held {}
+            return LineResult()
+        }
+        defer {
+            senders[line] = nil
+            end.finish()
+        }
+        try await holding(lines.dropFirst(), for: work)
+    }
+
+    /// Waits a moment for the starts and samples of these titles on their way.
+    func liveEnds(in lines: [PlaybackReportLine]) async {
+        guard live.values.contains(where: { lines.contains($0.line) }) else { return }
+        await waitAtMost(Self.liveLimit) { @MainActor in
+            while self.live.values.contains(where: { lines.contains($0.line) }) {
+                await withCheckedContinuation { self.liveWaiters.append($0) }
+            }
+        }
+    }
+
     private func hasLive(before report: PendingPlaybackReport) -> Bool {
         live.values.contains { $0.line == report.line && $0.isOlder(than: report) }
     }
@@ -315,6 +341,16 @@ final class PlaybackReportDelivery {
     func drop(_ report: PendingPlaybackReport) {
         // A completion says the same however often it is queued.
         if report.kind == .completion { store.remove(id: report.id) } else { store.removeUnlessReplaced(report) }
+        noteDropped(report)
+    }
+
+    /// `report` doesn't count any more. One that replaced it does.
+    func forget(_ report: PendingPlaybackReport) {
+        store.removeUnlessReplaced(report)
+        noteDropped(report)
+    }
+
+    private func noteDropped(_ report: PendingPlaybackReport) {
         if report.playID != nil { sessionManager.offlinePositions?.unsentPositionsChanged() }
     }
 }

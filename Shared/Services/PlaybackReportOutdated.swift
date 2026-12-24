@@ -19,16 +19,21 @@ extension PlaybackReportDelivery {
     /// Asks the server where the title stands, once and before anything is
     /// sent: this device's reports move its last played date too.
     func settleOutdated(in line: PlaybackReportLine, using client: ClientProvider, now: Date = Date()) async -> Settlement {
-        let waiting = store.reports.filter { $0.line == line && now.timeIntervalSince($0.createdAt) > Self.waitingTime }
+        var waiting = store.reports.filter {
+            $0.line == line && ($0.undecidedMarks != nil || now.timeIntervalSince($0.createdAt) > Self.waitingTime)
+        }
         guard !waiting.isEmpty, let client = client() else { return .settled(kept: [], unanswered: false) }
         var failures = Failures()
         do {
-            guard var state = try await client.playState(of: line.itemID), let lastPlayed = state.lastPlayed else {
-                return .settled(kept: [], unanswered: false)
+            guard var state = try await client.playState(of: line.itemID) else { return .settled(kept: [], unanswered: false) }
+            settleMarks(in: line, state: state)
+            guard let lastPlayed = state.lastPlayed else { return .settled(kept: [], unanswered: false) }
+            waiting = waiting.filter { report in
+                store.reports.contains { $0.id == report.id } && now.timeIntervalSince(report.createdAt) > Self.waitingTime
             }
             for report in waiting where isOutdated(report, lastPlayed: lastPlayed) {
                 do {
-                    try await settle(report, state: &state, using: client)
+                    try await settle(report, state: &state, lastPlayed: lastPlayed, using: client)
                 } catch {
                     failures.add(report, settleFailed(report, error: error))
                     if failures.isUnreachable { return .unreachable }
@@ -56,7 +61,10 @@ extension PlaybackReportDelivery {
 
     private func isOutdated(_ report: PendingPlaybackReport, lastPlayed: Date) -> Bool {
         // Half settled before: finish it.
-        if report.positionToRestore != nil { return true }
+        report.positionToRestore != nil || isPlayedSince(report, lastPlayed: lastPlayed)
+    }
+
+    private func isPlayedSince(_ report: PendingPlaybackReport, lastPlayed: Date) -> Bool {
         let known = max(report.createdAt, report.comparedFrom ?? .distantPast)
         return lastPlayed > known.addingTimeInterval(Self.clockMargin)
     }
@@ -64,11 +72,18 @@ extension PlaybackReportDelivery {
     /// Marks the title watched if `report` says so and the server doesn't
     /// know. That clears the resume point, so the server's own is put back.
     private func settle(
-        _ report: PendingPlaybackReport, state: inout ServerPlayState, using client: any PlaybackReportingClient
+        _ report: PendingPlaybackReport, state: inout ServerPlayState, lastPlayed: Date, using client: any PlaybackReportingClient
     ) async throws {
+        // Watched elsewhere since: the title stands where that left it.
+        if report.positionToRestore != nil, state.isPlayed, isPlayedSince(report, lastPlayed: lastPlayed) { return drop(report) }
         let position = state.positionTicks > 0 ? state.positionTicks : report.positionToRestore ?? 0
         if Self.isWatched(report, runTimeTicks: state.runTimeTicks), !state.isPlayed || report.positionToRestore != nil {
-            if position > 0 { store.update(id: report.id) { $0.positionToRestore = position } }
+            if position > 0 {
+                store.update(id: report.id) {
+                    $0.positionToRestore = position
+                    $0.comparedFrom = Date()
+                }
+            }
             store.noteChange(after: report)
             if !state.isPlayed { try await client.markPlayed(itemId: report.itemID) }
             state.isPlayed = true

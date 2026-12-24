@@ -276,11 +276,8 @@ extension DetailContentModel {
         isWatched = newState
         if newState { hasProgress = false }
         do {
-            if newState {
-                try await client.markPlayed(itemId: item.id)
-            } else {
-                try await client.markUnplayed(itemId: item.id)
-            }
+            try await PlaybackReportDelivery.shared.mark(
+                item.id, played: newState, hasEpisodes: item.hasEpisodes, on: serverID, through: client)
         } catch {
             isWatched = !newState
             hasProgress = hadProgress
@@ -298,7 +295,7 @@ extension DetailContentModel {
     /// the season on screen.
     func applySeasonWatch(_ request: SeasonWatchRequest) async {
         do {
-            try await request.action.apply(seasonId: request.season.id, using: client)
+            try await request.action.apply(seasonId: request.season.id, on: serverID, using: client)
         } catch {
             errorMessage = SeasonWatchAction.failureMessage
             return

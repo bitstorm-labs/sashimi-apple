@@ -168,7 +168,7 @@ extension MediaDetailView {
 
     func applySeasonWatch(_ request: SeasonWatchRequest) async {
         do {
-            try await request.action.apply(seasonId: request.season.id)
+            try await request.action.apply(seasonId: request.season.id, on: serverID, using: client)
         } catch {
             ToastManager.shared.show(SeasonWatchAction.failureMessage)
             return

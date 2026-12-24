@@ -40,6 +40,16 @@ extension PlaybackReportDelivery {
         (400..<500).contains(status) && ![401, 408, 429].contains(status)
     }
 
+    /// The server doesn't have the title.
+    nonisolated static func isGone(_ error: Error) -> Bool {
+        switch error {
+        case JellyfinError.httpError(let status), JellyfinError.serverMessage(let status, _), PlexError.httpStatus(let status):
+            return status == 404
+        default:
+            return false
+        }
+    }
+
     /// Whether the server took a look at the report and said no, rather than
     /// not answering, or not for now.
     nonisolated static func isAnswer(_ error: Error) -> Bool {
