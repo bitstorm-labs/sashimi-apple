@@ -288,6 +288,9 @@ struct HomeView: View {
             if viewModel.isLoading && viewModel.continueWatchingItems.isEmpty {
                 LoadingOverlay()
                     .allowsHitTesting(false) // Allow navigation while loading
+            } else if hasNoContent {
+                ContentUnavailableView("No Content", systemImage: "tv", description: Text("Start watching something to see it here."))
+                    .allowsHitTesting(false)
             }
         }
         .onChange(of: viewModel.removalNotice) { _, notice in
@@ -421,6 +424,12 @@ struct HomeView: View {
 // MARK: - Refreshing and tuning
 
 extension HomeView {
+    /// A server with no libraries, or only Music (#1163): Home was blank.
+    private var hasNoContent: Bool {
+        viewModel.hasLibraryList && viewModel.libraries.isEmpty && heroSlides.isEmpty
+            && !homeSettings.rowConfigs.contains(where: rowIsOnScreen)
+    }
+
     /// Resolve what the channel is airing and open the player on it.
     ///
     /// Resolved fresh at the moment of tuning rather than reusing the card's

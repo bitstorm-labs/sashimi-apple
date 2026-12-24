@@ -1702,7 +1702,7 @@ actor JellyfinClient {
 
         let data = try await request(path: "/Users/\(userId)/Views")
         let response = try JSONDecoder().decode(LibraryViewsResponse.self, from: data)
-        return response.items
+        return response.items.filter(\.isListed)
     }
 
     /// What a grid of posters needs.

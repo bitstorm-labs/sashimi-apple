@@ -617,6 +617,11 @@ struct JellyfinLibrary: Codable, Identifiable, Equatable {
     let collectionType: String?
     let imageTags: [String: String]?
 
+    /// Whether the app lists this library at all. Not Music: there is no
+    /// music player (#1163). Both servers' `getLibraryViews` go by this, so a
+    /// hidden library is missing everywhere: menus, Home, Settings, Siri.
+    var isListed: Bool { collectionType?.lowercased() != "music" }
+
     enum CodingKeys: String, CodingKey {
         case id = "Id"
         case name = "Name"
