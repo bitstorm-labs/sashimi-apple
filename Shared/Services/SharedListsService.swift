@@ -92,25 +92,18 @@ struct SharedListsService {
         return try await resolve(playlists).found
     }
 
-    struct Lookup {
-        var found: [SharedList] = []
-        /// There, but looking them up went wrong (timeout, 500): only what the
-        /// listing says about them is known.
-        var failed: [SharedList] = []
-        /// Not in the server's answer, or not found by themselves.
-        /// `reallyGone` tells whether they are gone.
-        var missing: [String] = []
-    }
-
-    /// The lists with these ids that this user can still see.
-    func lists(ids: [String]) async throws -> Lookup {
-        guard !ids.isEmpty else { return Lookup() }
+    /// The lists with these ids that this user can still see. A `missing` one
+    /// isn't in the server's answer or was not found by itself; `reallyGone`
+    /// tells whether it is gone. One whose lookup went wrong (timeout, 500) is
+    /// in neither.
+    func lists(ids: [String]) async throws -> (found: [SharedList], missing: [String]) {
+        guard !ids.isEmpty else { return ([], []) }
         let playlists = try await client.getItemsForCards(itemIds: ids)
         // In the order asked for (the order subscribed), not the server's.
         let ordered = ids.compactMap { id in playlists.first { $0.id == id } }
         let (found, failed) = try await resolve(ordered)
-        let known = Set((found + failed).map(\.id))
-        return Lookup(found: found, failed: failed, missing: ids.filter { !known.contains($0) })
+        let there = failed.union(found.map(\.id))
+        return (found, ids.filter { !there.contains($0) })
     }
 
     /// Those of `ids` that the server, asked again, doesn't have for this
@@ -143,7 +136,7 @@ struct SharedListsService {
     /// Owners come from one batch call to the SashimiLists plugin. Without
     /// the plugin (404 on the route, or any failure) each list falls back to
     /// its self-share, then to the owner self-check.
-    private func resolve(_ playlists: [BaseItemDto]) async throws -> (found: [SharedList], failed: [SharedList]) {
+    private func resolve(_ playlists: [BaseItemDto]) async throws -> (found: [SharedList], failed: Set<String>) {
         let me = await client.currentUserId
         let owners = (try? await client.getListOwners(playlistIds: playlists.map(\.id))) ?? [:]
         // One list whose lookup fails (timeout, 500) doesn't fail the whole
@@ -167,15 +160,13 @@ struct SharedListsService {
                 }
             }
             var found: [(Int, SharedList)] = []
-            var failed: [SharedList] = []
+            var failed: Set<String> = []
             var firstFailure: Error?
             for try await (index, list, failure) in group {
                 if let list { found.append((index, list)) }
                 if let failure {
                     firstFailure = firstFailure ?? failure
-                    let playlist = playlists[index]
-                    failed.append(SharedList(id: playlist.id, name: playlist.name, ownerId: nil, isPublic: false,
-                                             imageTag: playlist.imageTags?["Primary"]))
+                    failed.insert(playlists[index].id)
                 }
             }
             if found.isEmpty, let firstFailure { throw firstFailure }

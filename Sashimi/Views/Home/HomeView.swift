@@ -315,6 +315,7 @@ struct HomeView: View {
             Task { await channelsViewModel.load() }
         }
         .onChange(of: sharedLists.subscribedLists) { _, _ in syncListRows() }
+        .onChange(of: sharedLists.unloadedListIds) { _, _ in syncListRows() }
         .onChange(of: sharedLists.hasLoaded) { _, _ in syncListRows() }
     }
 
@@ -326,7 +327,7 @@ struct HomeView: View {
         let lists = sharedLists.subscribedLists
         homeSettings.updateWithLists(lists, titles: Dictionary(lists.map {
             ($0.id, sharedLists.rowTitle(of: $0))
-        }, uniquingKeysWith: { first, _ in first }))
+        }, uniquingKeysWith: { first, _ in first }), keeping: sharedLists.unloadedListIds)
     }
 
     /// Keep the FinTV row honest while Home is on screen.

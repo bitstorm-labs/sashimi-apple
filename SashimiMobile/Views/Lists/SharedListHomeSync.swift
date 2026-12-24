@@ -14,6 +14,7 @@ private struct SharedListHomeSync: ViewModifier {
             // fetched the lists twice when Home first opened.
             .onAppear { Task { await refresh() } }
             .onChange(of: store.subscribedLists) { _, _ in sync() }
+            .onChange(of: store.unloadedListIds) { _, _ in sync() }
             .onChange(of: store.hasLoaded) { _, _ in sync() }
             .onChange(of: rowSettings.rows.isEmpty) { _, _ in sync() }
     }
@@ -32,7 +33,7 @@ private struct SharedListHomeSync: ViewModifier {
         let lists = store.subscribedLists
         rowSettings.updateWithLists(lists, titles: Dictionary(lists.map {
             ($0.id, store.rowTitle(of: $0))
-        }, uniquingKeysWith: { first, _ in first }))
+        }, uniquingKeysWith: { first, _ in first }), keeping: store.unloadedListIds)
     }
 }
 

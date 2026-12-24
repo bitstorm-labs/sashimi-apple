@@ -33,6 +33,9 @@ final class SharedListsStore: ObservableObject {
     /// Lists the user subscribed to, with their names, for Home's row
     /// settings. Set on every refresh.
     @Published private(set) var subscribedLists: [SharedList] = []
+    /// Subscribed lists that are there but have not loaded yet, so their names
+    /// aren't known. A row Home already has for one stays as it is.
+    @Published private(set) var unloadedListIds: Set<String> = []
     @Published private(set) var userNames: [String: String] = [:]
     /// False until the subscriptions have been read once for this user. Home
     /// syncs its rows only after that, so a slow or failed load never takes a
@@ -97,24 +100,17 @@ final class SharedListsStore: ObservableObject {
         let generation = refreshGeneration
         let scope = await currentScope()
         if scope.userId != loadedUserId || scope.server != loadedServer {
-            // Another user or server: nothing of the last one may show.
-            subscriptions = []
-            rows = [:]
-            subscribedLists = []
-            userNames = [:]
-            hasLoaded = false
-            goneOnce = []
+            forgetLists()
             loadedUserId = scope.userId
             loadedServer = scope.server
         }
         do {
             async let names = service.userNames()
             let subs = try await service.loadSubscriptions()
-            let lookup = try await service.lists(ids: subs.map(\.id))
-            let found = lookup.found
+            let (found, missing) = try await service.lists(ids: subs.map(\.id))
             let loadedNames = try? await names
             var loaded: [String: SubscribedListRow] = [:]
-            var notFound = lookup.missing
+            var notFound = missing
             var contentsById: [String: ListContents] = [:]
             let outcomes = await contentsOutcomes(of: found)
             for list in found {
@@ -143,9 +139,12 @@ final class SharedListsStore: ObservableObject {
             let shown = subs.map(\.id).filter { !gone.contains($0) }
             for id in shown where loaded[id] == nil { loaded[id] = rows[id] }
             rows = loaded
-            subscribedLists = shown.compactMap { id in
-                found.first { $0.id == id } ?? subscribedLists.first { $0.id == id } ?? lookup.failed.first { $0.id == id }
+            let known = shown.compactMap { id in
+                found.first { $0.id == id } ?? subscribedLists.first { $0.id == id }
             }
+            // First: Home follows `subscribedLists` as soon as it changes.
+            unloadedListIds = Set(shown).subtracting(known.map(\.id))
+            subscribedLists = known
             hasLoaded = true
             let confirmedGone = gone.filter(goneOnce.contains)
             goneOnce = gone
@@ -158,6 +157,17 @@ final class SharedListsStore: ObservableObject {
             // Keep what is shown: a blip is not "no lists".
             logger.error("Lists refresh failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Another user or server: nothing of the last one may show.
+    private func forgetLists() {
+        subscriptions = []
+        rows = [:]
+        subscribedLists = []
+        unloadedListIds = []
+        userNames = [:]
+        hasLoaded = false
+        goneOnce = []
     }
 
     /// Every list's contents, fetched at once (each is a request, and the
@@ -193,6 +203,7 @@ final class SharedListsStore: ObservableObject {
     func unsubscribe(from listId: String) async -> Bool {
         guard await save({ SharedLists.unsubscribe($0, id: listId) }) else { return false }
         subscribedLists.removeAll { $0.id == listId }
+        unloadedListIds.remove(listId)
         rows[listId] = nil
         return true
     }

@@ -94,4 +94,22 @@ final class HomeRowSettingsTests: XCTestCase {
         XCTAssertEqual(libraryIDs(settings), [])
         XCTAssertEqual(try savedIDs().filter { $0 == "music" }, ["music"])
     }
+
+    /// A subscribed list that hasn't loaded keeps its row as the user left it
+    /// (#1174); one that is gone loses it.
+    func testAListThatHasNotLoadedKeepsItsRow() {
+        let settings = HomeRowSettings.shared
+        let original = settings.serverID
+        defer { settings.use(serverID: original) }
+        settings.use(serverID: "server-a")
+        let row = HomeRowConfig(type: .list(id: "L", title: "From Marge: List L"), isEnabled: false)
+        settings.rows.insert(row, at: 0)
+
+        settings.updateWithLists([], titles: [:], keeping: ["L", "never had a row"])
+        XCTAssertEqual(settings.rows.first, row)
+        XCTAssertEqual(settings.rows.filter { if case .list = $0.type { return true }; return false }, [row])
+
+        settings.updateWithLists([], titles: [:])
+        XCTAssertFalse(settings.rows.contains(row))
+    }
 }
