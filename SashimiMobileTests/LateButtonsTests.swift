@@ -63,7 +63,7 @@ final class LateButtonsTests: XCTestCase {
         for width in [390, 402] as [CGFloat] {
             LateServer.reset()
             LateServer.isLongSeason = true
-            let opening = try await open("Season", .phone, phoneWidth: width, until: Self.seasonButtons)
+            let opening = try await open("Season", .phone, width: width, until: Self.seasonButtons)
             LateServer.answer()
             let loaded = try await buttons(once: "every button can be used", showing: "Status") {
                 $0.first?.label == "Resume S1·E12" && $0.allSatisfy(\.isAvailable)
@@ -161,6 +161,29 @@ final class LateButtonsTests: XCTestCase {
         }
     }
 
+    /// None past the edge, in a narrow iPad window neither.
+    func testEveryButtonIsOnScreenOnAnIPhoneAndInANarrowWindow() async throws {
+        let windows: [(AdaptiveDetailLayout, CGFloat)] = [(.phone, 390), (.phone, 402), (.pad, 400)]
+        let pages = ["Series": ["Play Trailer", "Start Over"], "HalfWatchedMovie": ["Play Trailer", "Start Over"], "Episode": ["Start Over"]]
+        for (layout, width) in windows {
+            for (type, late) in pages {
+                let what = "\(type), \(layout), \(width) points"
+                LateServer.reset()
+                let opening = try await open(type, layout, width: width, until: ["Play", "Mark Watched", "Download", "More"])
+                LateServer.answer()
+                let loaded = try await buttons(once: "\(late) are there") { shown in
+                    late.allSatisfy { shown.map(\.name).contains($0) }
+                }
+                XCTAssertEqual(loaded.suffix(late.count).map(\.name), late, what)
+                assertSamePlaces(opening, loaded, what)
+                for button in opening + loaded {
+                    XCTAssertGreaterThanOrEqual(button.frame.minX, 15.5, "\(what): \(button)")
+                    XCTAssertLessThanOrEqual(button.frame.maxX, width - 15.5, "\(what): \(button)")
+                }
+            }
+        }
+    }
+
     // MARK: Support
 
     private static let layouts: [AdaptiveDetailLayout] = [.phone, .pad]
@@ -191,13 +214,13 @@ final class LateButtonsTests: XCTestCase {
     }
 
     private func open(
-        _ type: String, _ layout: AdaptiveDetailLayout, phoneWidth: CGFloat = 393, until names: [String]
+        _ type: String, _ layout: AdaptiveDetailLayout, width: CGFloat? = nil, until names: [String]
     ) async throws -> [Button] {
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(LateServer.item(type, isFull: false).utf8))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window?.isHidden = true
         let window = UIWindow(windowScene: scene)
-        window.frame = layout == .phone ? CGRect(x: 0, y: 0, width: phoneWidth, height: 852) : CGRect(x: 0, y: 0, width: 1024, height: 1366)
+        window.frame = layout == .phone ? CGRect(x: 0, y: 0, width: width ?? 393, height: 852) : CGRect(x: 0, y: 0, width: width ?? 1024, height: 1366)
         window.rootViewController = UIHostingController(rootView: NavigationStack { Self.page(item, layout) })
         window.makeKeyAndVisible()
         self.window = window

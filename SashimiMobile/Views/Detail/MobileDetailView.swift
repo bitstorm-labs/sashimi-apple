@@ -13,6 +13,8 @@ struct MobileDetailView: View {
     var serverID: String?
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
+    /// The highest button's height.
+    @ScaledMetric private var buttonLineHeight: CGFloat = 38.5
     @State private var overviewExpanded = false
     @State private var showingEpisodeDetail: BaseItemDto?
     /// An episode card on the Mac and iPad pushes the episode's page (#781).
@@ -532,8 +534,10 @@ struct MobileDetailView: View {
 
     // MARK: - Action Buttons
 
+    // The rows wrap in a narrow window, rather than being squeezed.
+
     private var seriesActionButtons: some View {
-        HStack(spacing: MobileSpacing.md) {
+        WrappingHStack(spacing: MobileSpacing.md, minLineHeight: buttonLineHeight) {
             let next = model.nextEpisodeToPlay
             let hasProgress = (next?.userData?.playbackPositionTicks ?? 0) > 0
             if model.nextPlay.offersPlay {
@@ -572,8 +576,6 @@ struct MobileDetailView: View {
             // Last, in the order the page learns of them: they push nothing (#1168).
             if hasTrailer { trailerButton }
             if hasProgress, let next { startOverButton(next) }
-
-            Spacer()
         }
     }
 
@@ -593,7 +595,7 @@ struct MobileDetailView: View {
     }
 
     private var episodeActionButtons: some View {
-        HStack(spacing: MobileSpacing.md) {
+        WrappingHStack(spacing: MobileSpacing.md, minLineHeight: buttonLineHeight) {
             itemPlayButton
 
             watchedButton
@@ -608,13 +610,11 @@ struct MobileDetailView: View {
 
             // Last: a row can be behind on what was watched (#1168).
             if model.offersStartOver { startOverButton(item) }
-
-            Spacer()
         }
     }
 
     private var movieActionButtons: some View {
-        HStack(spacing: MobileSpacing.md) {
+        WrappingHStack(spacing: MobileSpacing.md, minLineHeight: buttonLineHeight) {
             itemPlayButton
 
             watchedButton
@@ -630,8 +630,6 @@ struct MobileDetailView: View {
             // Last: they come with the full item, and push nothing (#1168).
             if hasTrailer { trailerButton }
             if model.offersStartOver { startOverButton(item) }
-
-            Spacer()
         }
     }
 

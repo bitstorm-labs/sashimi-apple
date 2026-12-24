@@ -17,6 +17,8 @@ struct PhoneDetailView: View {
 
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
+    /// The highest button's height.
+    @ScaledMetric private var buttonLineHeight: CGFloat = 37.5
     @State private var showingEpisodeDetail: BaseItemDto?
     @State private var showingPersonDetail: PersonInfo?
     @State private var pendingServerMedia: ServerMediaResult?
@@ -532,22 +534,14 @@ struct PhoneDetailView: View {
     /// Play, Shuffle, Watched, Download, Add to List, More, then Trailer and
     /// Start Over (#760, #1168).
     ///
-    /// The row's ideal width can exceed the content width on smaller phones.
-    /// An HStack that can't compress CHOOSES its ideal width, which silently
-    /// widens the whole detail column — every section then overhangs the
-    /// screen and .clipped() trims both edges. Hosting the row in a
-    /// horizontal ScrollView caps it at the proposed width: it scrolls when
-    /// tight and looks identical when it fits.
+    /// What doesn't fit goes on a second line, so every button is on screen. A
+    /// late one that starts that line moves the page below it, not the buttons.
     private var actionButtons: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: MobileSpacing.sm) {
-                ForEach(mainRowActions, id: \.self) { action in
-                    actionButton(action)
-                }
-                Spacer()
+        WrappingHStack(spacing: MobileSpacing.sm, minLineHeight: buttonLineHeight) {
+            ForEach(mainRowActions, id: \.self) { action in
+                actionButton(action)
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     /// What Play plays: a series' next episode, otherwise the item.

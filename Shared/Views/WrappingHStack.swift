@@ -10,10 +10,14 @@ import SwiftUI
 struct WrappingHStack: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
+    /// A line is at least this high, so that a taller child that comes in
+    /// late doesn't move the others on it.
+    var minLineHeight: CGFloat
 
-    init(spacing: CGFloat = 8, lineSpacing: CGFloat = 6) {
+    init(spacing: CGFloat = 8, lineSpacing: CGFloat = 6, minLineHeight: CGFloat = 0) {
         self.spacing = spacing
         self.lineSpacing = lineSpacing
+        self.minLineHeight = minLineHeight
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -82,6 +86,6 @@ struct WrappingHStack: Layout {
     }
 
     private func lineHeight(_ line: Range<Int>, _ sizes: [CGSize]) -> CGFloat {
-        line.map { sizes[$0].height }.max() ?? 0
+        max(minLineHeight, line.map { sizes[$0].height }.max() ?? 0)
     }
 }
