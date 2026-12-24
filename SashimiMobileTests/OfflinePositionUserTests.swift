@@ -128,7 +128,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.answer(204)
         ReportServer.holdEpisodes()
         let refresh = Task { await store.refresh(refs) }
-        try await wait("the marks are asked for") { ReportServer.episodeTokens == ["token"] }
+        try await wait("the marks are asked for") { ReportServer.markTokens == ["token"] }
         try await edit(to: "u2")
         XCTAssertNil(store.serverStates[record.recordID])
         ReportServer.releaseEpisodes()
@@ -147,7 +147,10 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         ReportServer.answer(204)
 
         KeepNextEpisodesService.shared.scheduleSync(after: .zero)
-        try await wait("Keep Next has asked for the episodes") { ReportServer.episodeRequestCount > 0 }
+        try await wait("Keep Next has asked for the episodes") { ReportServer.episodeTokens.count >= 1 }
+        // One sync at a time: the first is over once the next one asks.
+        KeepNextEpisodesService.shared.scheduleSync(after: .zero)
+        try await wait("Keep Next has asked again") { ReportServer.episodeTokens.count >= 2 }
         XCTAssertEqual(ReportServer.reportTokens, [], "sent as the new user")
         XCTAssertEqual(try items().count, 1)
 
