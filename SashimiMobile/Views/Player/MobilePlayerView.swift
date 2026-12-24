@@ -53,7 +53,7 @@ struct MobilePlayerView: View {
         serverID: String? = nil,
         startFromBeginning: Bool = false,
         channelContext: ChannelPlaybackContext? = nil,
-        pictureInPicture: @autoclosure @escaping () -> PictureInPictureModel = PictureInPictureModel(),
+        pictureInPicture: PictureInPictureModel? = nil,
         onPlaybackReady: (() -> Void)? = nil,
         onPlaybackFailed: (() -> Void)? = nil
     ) {
@@ -67,7 +67,7 @@ struct MobilePlayerView: View {
             serverID: serverID,
             channelContext: channelContext
         ))
-        _pictureInPicture = StateObject(wrappedValue: pictureInPicture())
+        _pictureInPicture = StateObject(wrappedValue: pictureInPicture ?? PictureInPictureModel())
     }
 
     private var localFileURL: URL? {
