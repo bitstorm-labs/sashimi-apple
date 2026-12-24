@@ -23,8 +23,9 @@ final class MusicLibrariesTests: XCTestCase {
         return JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "u1")
     }
 
-    private func item(_ type: String, id: String) throws -> BaseItemDto {
-        try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"\#(id)","Name":"N","Type":"\#(type)"}"#.utf8))
+    private func item(_ type: String, id: String, collectionType: String? = nil) throws -> BaseItemDto {
+        let library = collectionType.map { #","CollectionType":"\#($0)""# } ?? ""
+        return try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"\#(id)","Name":"N","Type":"\#(type)"\#(library)}"#.utf8))
     }
 
     /// Every menu, Home, Settings and links ask for the libraries here.
@@ -59,9 +60,9 @@ final class MusicLibrariesTests: XCTestCase {
 
     func testALinkToMusicSaysThereIsNoPlayer() async throws {
         let client = try client(["movies", "music"])
-        for (type, id) in [("CollectionFolder", "music"), ("MusicAlbum", "album")] {
+        for (type, id, collectionType) in [("CollectionFolder", "music", "music"), ("MusicAlbum", "album", nil)] {
             for action in [DeepLink.Action.play, .item] {
-                let destination = await DeepLinkDestination.resolve(action, item: try item(type, id: id), serverID: nil) {
+                let destination = await DeepLinkDestination.resolve(action, item: try item(type, id: id, collectionType: collectionType), serverID: nil) {
                     try await client.getLibraryViews()
                 }
                 XCTAssertEqual(destination, .notice(DeepLinkDestination.noMusicMessage), type)
@@ -72,5 +73,17 @@ final class MusicLibrariesTests: XCTestCase {
         }
         guard case .library(let library) = movies else { return XCTFail("expected the grid") }
         XCTAssertEqual(library.id, "movies")
+    }
+
+    /// The user can hide any library in Jellyfin; it isn't in the list either.
+    func testALinkToAHiddenLibraryOpensWhatIsInIt() async throws {
+        let client = try client(["movies"])
+        for collectionType in ["tvshows", nil] {
+            let hidden = try item("CollectionFolder", id: "hidden", collectionType: collectionType)
+            let destination = await DeepLinkDestination.resolve(.item, item: hidden, serverID: nil) {
+                try await client.getLibraryViews()
+            }
+            XCTAssertEqual(destination, .detail(hidden), collectionType ?? "no type")
+        }
     }
 }

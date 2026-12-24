@@ -148,6 +148,8 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     /// the query asks for the CanDelete field. Gates More › Delete
     /// (`ItemServerActions`).
     var canDelete: Bool?
+    /// A library's type (`JellyfinLibrary.collectionType`); nil on other items.
+    var collectionType: String?
 
     /// Resolution chip for cover art: "4K", "HD", or "SD". Nil when the item
     /// has no video stream (series/season) or dimensions are unknown.
@@ -194,6 +196,7 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case remoteTrailers = "RemoteTrailers"
         case localTrailerCount = "LocalTrailerCount"
         case status = "Status"
+        case collectionType = "CollectionType"
         case parentBackdropItemId = "ParentBackdropItemId"
         case parentThumbItemId = "ParentThumbItemId"
         case parentThumbImageTag = "ParentThumbImageTag"
@@ -620,7 +623,9 @@ struct JellyfinLibrary: Codable, Identifiable, Equatable {
     /// Whether the app lists this library at all. Not Music: there is no
     /// music player (#1163). Both servers' `getLibraryViews` go by this, so a
     /// hidden library is missing everywhere: menus, Home, Settings, Siri.
-    var isListed: Bool { collectionType?.lowercased() != "music" }
+    var isListed: Bool { Self.isListed(collectionType: collectionType) }
+
+    static func isListed(collectionType: String?) -> Bool { collectionType?.lowercased() != "music" }
 
     enum CodingKeys: String, CodingKey {
         case id = "Id"

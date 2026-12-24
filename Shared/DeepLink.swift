@@ -67,10 +67,13 @@ enum DeepLinkDestination: Identifiable, Equatable {
         libraries: () async throws -> [JellyfinLibrary]
     ) async -> DeepLinkDestination {
         if item.type == .musicAlbum { return .notice(noMusicMessage) }
-        // A failed list says nothing about the library: open what is in it.
-        if item.type == .collectionFolder, let listed = try? await libraries() {
-            // On the server, but not listed: a Music library (`isListed`).
-            return listed.first { $0.id == item.id }.map(DeepLinkDestination.library) ?? .notice(noMusicMessage)
+        if item.type == .collectionFolder, !JellyfinLibrary.isListed(collectionType: item.collectionType) {
+            return .notice(noMusicMessage)
+        }
+        // Not in the list (the user can hide a library in Jellyfin), or no
+        // list: open what is in it.
+        if item.type == .collectionFolder, let library = try? await libraries().first(where: { $0.id == item.id }) {
+            return .library(library)
         }
         if action == .play, item.type?.opensItsContents != true { return .play(item, serverID: serverID) }
         return .detail(item)
