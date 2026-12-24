@@ -121,7 +121,7 @@ final class ServerTokenTests: XCTestCase {
         XCTAssertTrue(before.isAuthenticated, line: line)
 
         try await before.updateServer(id: id, nameOverride: nil, serverURL: url(address), username: user, password: "pw") { _, name, _ in
-            ServerEditAuthentication(accessToken: "new", username: name, userId: user, serverName: "Home")
+            ServerEditAuthentication(accessToken: "new", deviceId: "edit-id", username: name, userId: user, serverName: "Home")
         }
         XCTAssertEqual(before.token(for: try XCTUnwrap(before.activeServer)), "new", "the edited entry works", line: line)
 

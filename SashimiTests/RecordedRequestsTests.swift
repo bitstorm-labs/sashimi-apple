@@ -158,21 +158,29 @@ final class RecordedRequestsTests: XCTestCase {
         XCTAssertTrue(ScopedJellyfinClients.cached(serverID: "rec") === scoped)
     }
 
-    /// Every way to ask for a new token.
+    /// Every way to ask for a new token goes out without one, and with an id
+    /// that is new each time.
     func testSignInRequests() async throws {
         let (manager, _) = try await restored()
         let url = try XCTUnwrap(URL(string: "http://recorded.example/base"))
         let signIn = "POST http://recorded.example/base/Users/AuthenticateByName"
+        var used: Set<String> = [JellyfinClient.installDeviceId()]
+        func assertFreshID(_ request: String, line: UInt = #line) throws {
+            let sent = try XCTUnwrap(RequestRecorder.sent[request], line: line)
+            let id = try XCTUnwrap(sent.components(separatedBy: "DeviceId=\"").last?.components(separatedBy: "\"").first)
+            XCTAssertTrue(used.insert(id).inserted, "used before", line: line)
+            XCTAssertEqual(sent, try header(token: nil, deviceId: id), line: line)
+        }
 
         try? await manager.login(serverURL: url, username: "me", password: "pw")
-        XCTAssertEqual(RequestRecorder.sent[signIn], try header(token: nil))
+        try assertFreshID(signIn)
 
         RequestRecorder.reset(answers: [:])
         try? await manager.updateServer(id: "rec", nameOverride: nil, serverURL: url, username: "me", password: "pw")
-        XCTAssertEqual(RequestRecorder.sent[signIn], try header(token: nil))
+        try assertFreshID(signIn)
 
         _ = try? await LiveQuickConnectService().initiate(serverURL: url)
-        XCTAssertEqual(RequestRecorder.sent["POST http://recorded.example/base/QuickConnect/Initiate"], try header(token: nil))
+        try assertFreshID("POST http://recorded.example/base/QuickConnect/Initiate")
     }
 
     /// An entry is saved with the same fields as before.
@@ -258,16 +266,19 @@ final class RecordedRequestsTests: XCTestCase {
     // MARK: - The remote-control socket
 
     /// The token of the session on screen is replaced: the socket has to be
-    /// opened again with the new one, and nothing else reloads.
+    /// opened again with the new one and its id.
     func testANewTokenForTheActiveServerReopensTheSocket() async throws {
         let (manager, _) = try await restored()
-        let (socket, content) = (manager.remoteControlIdentity, manager.activeSessionIdentity)
-        let url = try XCTUnwrap(manager.activeServer?.url)
-        try? await manager.login(serverURL: url, username: "me", password: "pw")
+        let socket = manager.remoteControlIdentity
+        let server = try XCTUnwrap(manager.activeServer)
+        let id = server.sentDeviceId
+        try await manager.updateServer(
+            id: server.id, nameOverride: nil, serverURL: server.url, username: server.username, password: "pw")
         XCTAssertNotEqual(manager.remoteControlIdentity, socket)
-        XCTAssertEqual(manager.activeSessionIdentity, content)
+        XCTAssertNotEqual(server.sentDeviceId, id)
         let request = await manager.remoteControlClient?.remoteControlSocketRequest()
-        XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"), try header(token: "new"))
+        XCTAssertEqual(request?.value(forHTTPHeaderField: "Authorization"),
+                       JellyfinClient.authorizationHeader(token: "new", deviceId: server.sentDeviceId))
     }
 
     /// Another server's title page has the shared client just now.
@@ -320,14 +331,15 @@ final class RecordedRequestsTests: XCTestCase {
         get throws { try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId")) }
     }
 
-    private func header(token: String?) throws -> String {
+    private func header(token: String?, deviceId: String? = nil) throws -> String {
         #if os(tvOS)
         let device = "Sashimi tvOS"
         #else
         let device = "Sashimi iOS"
         #endif
         let version = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-        let base = "MediaBrowser Client=\"Sashimi\", Device=\"\(device)\", DeviceId=\"\(try expectedID)\", Version=\"\(version)\""
+        let id = try deviceId ?? expectedID
+        let base = "MediaBrowser Client=\"Sashimi\", Device=\"\(device)\", DeviceId=\"\(id)\", Version=\"\(version)\""
         return token.map { "\(base), Token=\"\($0)\"" } ?? base
     }
 

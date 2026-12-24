@@ -221,7 +221,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         try await sessions.updateServer(
             id: server.id, nameOverride: nil, serverURL: server.url, username: user, password: "pw"
         ) { _, _, _ in
-            ServerEditAuthentication(accessToken: "token-\(user)", username: user, userId: user, serverName: "Stub")
+            ServerEditAuthentication(accessToken: "token-\(user)", deviceId: "edit-id", username: user, userId: user, serverName: "Stub")
         }
     }
 

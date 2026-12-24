@@ -53,6 +53,16 @@ enum ServerToken {
         return Owner(mark: mark)?.serves(url) == true ? token : nil
     }
 
+    /// Whether the entry's item has this very token, whoever it is for, or
+    /// the Keychain can't say.
+    static func mayHold(_ token: String, serverID: String) -> Bool {
+        switch KeychainHelper.lookup(forKey: key(serverID)) {
+        case .found(let held): return held == token
+        case .notFound: return false
+        case .unavailable: return true
+        }
+    }
+
     /// `server` is the entry the token was issued for, as it is or is about to be saved.
     static func save(_ token: String, for server: ServerConfig) -> Bool {
         guard server.kind == .jellyfin else { return KeychainHelper.save(token, forKey: key(server.id)) }
@@ -65,7 +75,20 @@ enum ServerToken {
         KeychainHelper.delete(forKey: key(serverID))
     }
 
-    private static func key(_ serverID: String) -> String { "accessToken.\(serverID)" }
+    /// Tokens of servers that never got into the list. `listed` is a saved
+    /// list that could be read. Only a token that says whom it is for: a Plex
+    /// one or one from an earlier version doesn't, and stays. Call it where no
+    /// sign-in can be between its saves.
+    static func forgetAll(except listed: [ServerConfig]) {
+        let kept = Set(listed.map { key($0.id) })
+        for key in KeychainHelper.keys(withPrefix: keyPrefix) where !kept.contains(key) {
+            guard let mark = KeychainHelper.lookupWithMark(forKey: key).mark, Owner(mark: mark) != nil else { continue }
+            KeychainHelper.delete(forKey: key)
+        }
+    }
+
+    private static let keyPrefix = "accessToken."
+    private static func key(_ serverID: String) -> String { keyPrefix + serverID }
 
     /// Whether two addresses are one, however they are written: capitals in
     /// the scheme or host, the default port, a slash at the end, a sign-in in front.

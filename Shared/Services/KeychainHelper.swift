@@ -148,6 +148,25 @@ enum KeychainHelper {
         return (.unavailable(status), nil)
     }
 
+    /// The keys that start with `prefix`; none if the Keychain can't answer.
+    static func keys(withPrefix prefix: String) -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        SecItemCopyMatching(query as CFDictionary, &result)
+        var keys = (result as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
+#if targetEnvironment(simulator)
+        keys += UserDefaults.standard.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(simulatorFallbackPrefix) }
+            .map { String($0.dropFirst(simulatorFallbackPrefix.count)) }
+#endif
+        return keys.filter { $0.hasPrefix(prefix) }
+    }
+
     static func get(forKey key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
