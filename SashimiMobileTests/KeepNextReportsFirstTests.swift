@@ -57,6 +57,8 @@ final class ReportServer: URLProtocol {
         case "/Users/u1", "/Users/u2", "/Users/u3":
             Self.lock.withLock { Self.userRequests += 1 }
             answer(url, 200, #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#)
+        case "/Users/u1/PlayedItems/ep":
+            answer(url, 200, "{}")
         case "/Shows/show/Episodes", "/Users/u1/Items", "/Users/u2/Items":
             let played = Self.lock.withLock { Self.watcher == token }
             let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)}}"#
