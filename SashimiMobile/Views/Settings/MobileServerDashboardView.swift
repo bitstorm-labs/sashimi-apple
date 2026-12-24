@@ -181,10 +181,13 @@ private struct MobileSessionRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                Text(viewerLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                let viewer = ServerDashboardLogic.viewerAndDeviceLine(session)
+                if !viewer.isEmpty {
+                    Text(viewer)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 MobileStreamPills(session: session)
                     .padding(.vertical, 2)
                 ProgressView(value: ServerDashboardLogic.progressFraction(
@@ -216,10 +219,5 @@ private struct MobileSessionRow: View {
             }
             .accessibilityLabel("Stream actions")
         }
-    }
-
-    /// "mom · Sashimi · Living Room Roku"
-    private var viewerLine: String {
-        [session.userName ?? "", ServerDashboardLogic.deviceLine(session)].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }

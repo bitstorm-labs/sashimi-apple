@@ -3710,7 +3710,7 @@ enum JellyfinError: LocalizedError {
         case .notConfigured:
             return String(localized: "Not connected to a server. Please sign in.")
         case .nonPlayableItem(let type):
-            return String(localized: "This \(type.rawValue.lowercased()) can't be played directly. Pick an episode to play.")
+            return NamedSentence.cantPlay(type)
         case .invalidResponse:
             return String(localized: "The server returned an unexpected response. Try again.")
         case .invalidURL:

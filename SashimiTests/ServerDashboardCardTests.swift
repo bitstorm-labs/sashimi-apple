@@ -161,6 +161,27 @@ final class ServerDashboardCardTests: XCTestCase {
         XCTAssertEqual(ServerDashboardLogic.initial(of: nil), "?")
     }
 
+    /// Nothing is shown, or read out, for what the server didn't say (#1158).
+    func testLinesLeaveOutWhatIsMissing() {
+        func session(user: String?, client: String?, device: String?) -> DashboardSession {
+            DashboardSession(
+                id: "s", userName: user, client: client, applicationVersion: nil, deviceName: device, supportsRemoteControl: false,
+                nowPlayingItem: nil, playState: nil, transcodingInfo: nil
+            )
+        }
+        for none in [nil, "", "  "] {
+            let unnamed = session(user: none, client: none, device: none)
+            XCTAssertEqual(ServerDashboardLogic.cardLabel(unnamed), "This stream")
+            XCTAssertEqual(ServerDashboardLogic.deviceLine(unnamed), "")
+            XCTAssertEqual(ServerDashboardLogic.viewerAndDeviceLine(unnamed), "")
+            XCTAssertEqual(ServerDashboardLogic.cardLabel(session(user: "mom", client: none, device: none)), "This stream, mom")
+        }
+        let known = session(user: "mom", client: "Sashimi", device: "iPad")
+        XCTAssertEqual(ServerDashboardLogic.cardLabel(known), "This stream, mom · iPad")
+        XCTAssertEqual(ServerDashboardLogic.viewerAndDeviceLine(known), "mom · Sashimi · iPad")
+        XCTAssertEqual(ServerDashboardLogic.initial(of: "  "), "?")
+    }
+
     func testPercent() {
         XCTAssertEqual(ServerDashboardLogic.percentText(session()), "18%")
         let bare = DashboardNowPlaying(

@@ -22,7 +22,7 @@ struct DashboardDetailRow: Identifiable, Equatable {
 extension ServerDashboardLogic {
     /// "mom · Living Room Roku"
     static func viewerLine(_ session: DashboardSession) -> String {
-        [session.userName, session.deviceName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        joinNamed([session.userName, session.deviceName], separator: " · ")
     }
 
     /// Everything Details shows. No addresses, paths or ids by construction.
@@ -50,7 +50,7 @@ extension ServerDashboardLogic {
         }
         rows.append((String(localized: "Bitrate", comment: "stream details label"), bitrate(of: session).map(formatBitrate)))
         return rows.compactMap { label, value in
-            guard let value, !value.isEmpty else { return nil }
+            guard let value = NamedSentence.named(value) else { return nil }
             return DashboardDetailRow(label: label, value: redactIPs(value))
         }
     }

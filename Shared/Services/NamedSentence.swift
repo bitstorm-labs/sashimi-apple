@@ -13,6 +13,11 @@ enum NamedSentence {
 
     // MARK: Servers
 
+    /// "popcorn · Jellyfin 12.4.0", without what the server didn't say.
+    static func serverLine(name: String?, version: String?) -> String {
+        [named(name), named(version).map { "Jellyfin \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
     static func checking(server: String?) -> String {
         guard let server = named(server) else { return String(localized: "Checking your server…") }
         return String(localized: "Checking \(server)…")
@@ -127,6 +132,22 @@ enum NamedSentence {
             return String(localized: "This app doesn't take remote commands, so it can't be stopped or messaged from here.")
         }
         return String(localized: "\(app) doesn't take remote commands, so it can't be stopped or messaged from here.")
+    }
+
+    // MARK: Types
+
+    /// For something that holds titles and has nothing to play itself.
+    static func cantPlay(_ type: ItemType) -> String {
+        switch type {
+        case .series: return String(localized: "This series can't be played directly. Pick an episode to play.")
+        case .season: return String(localized: "This season can't be played directly. Pick an episode to play.")
+        case .boxSet: return String(localized: "This collection can't be played directly. Pick a title to play.")
+        case .folder: return String(localized: "This folder can't be played directly. Pick a title to play.")
+        case .collectionFolder: return String(localized: "This library can't be played directly. Pick a title to play.")
+        case .playlist: return String(localized: "This playlist can't be played directly. Pick a title to play.")
+        case .musicAlbum, .person, .genre, .movie, .episode, .video, .audio, .trailer, .tvChannel, .unknown:
+            return String(localized: "This can't be played directly. Pick a title to play.")
+        }
     }
 
     // MARK: Requests

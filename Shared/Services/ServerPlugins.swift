@@ -179,10 +179,7 @@ struct ServerPluginsReport: Equatable, Sendable {
     let rows: [ServerPluginRow]
 
     /// "popcorn · Jellyfin 12.4.0"
-    var serverLine: String {
-        let version = serverVersion.flatMap { $0.isEmpty ? nil : "Jellyfin \($0)" }
-        return [NamedSentence.named(serverName), version].compactMap { $0 }.joined(separator: " · ")
-    }
+    var serverLine: String { NamedSentence.serverLine(name: serverName, version: serverVersion) }
 }
 
 /// The pure rules behind Settings › Server Plugins, kept apart from the view

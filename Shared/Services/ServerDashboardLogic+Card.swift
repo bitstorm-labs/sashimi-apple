@@ -53,7 +53,7 @@ extension ServerDashboardLogic {
         case "Episode":
             return DashboardCardTitle(title: name, sub: item.seriesName ?? "", ep: episodeTag(item))
         case "Movie":
-            return DashboardCardTitle(title: name, sub: year.isEmpty ? "Movie" : "Movie · \(year)", ep: "")
+            return DashboardCardTitle(title: name, sub: joinNamed([String(localized: "Movie"), year], separator: " · "), ep: "")
         default:
             return DashboardCardTitle(title: name, sub: year, ep: "")
         }
@@ -69,13 +69,23 @@ extension ServerDashboardLogic {
 
     /// "Sashimi · Living Room Roku": the app, then the device.
     static func deviceLine(_ session: DashboardSession) -> String {
-        joinNonEmpty([session.client ?? "", session.deviceName ?? ""], separator: " · ")
+        joinNamed([session.client, session.deviceName], separator: " · ")
+    }
+
+    /// "mom · Sashimi · Living Room Roku"
+    static func viewerAndDeviceLine(_ session: DashboardSession) -> String {
+        joinNamed([session.userName, deviceLine(session)], separator: " · ")
+    }
+
+    /// What VoiceOver reads for a stream's card: "Mercy, mom · Living Room Roku".
+    static func cardLabel(_ session: DashboardSession) -> String {
+        joinNamed([NamedSentence.stream(title: cardTitle(session.nowPlayingItem).title), viewerLine(session)], separator: ", ")
     }
 
     /// The avatar letter. Initials only: the server ignores resize parameters
     /// on user images and sends multi-MB originals.
     static func initial(of name: String?) -> String {
-        guard let first = name?.first else { return "?" }
+        guard let first = NamedSentence.named(name)?.first else { return "?" }
         return String(first).uppercased()
     }
 
@@ -117,7 +127,7 @@ extension ServerDashboardLogic {
     static func videoPill(_ session: DashboardSession) -> String {
         guard let video = sourceVideo(session) else { return "" }
         let sourceCodec = pillCodec(video.codec)
-        let source = joinNonEmpty([sourceCodec, rangeShort(video.videoRangeType)], separator: " ")
+        let source = joinNamed([sourceCodec, rangeShort(video.videoRangeType)], separator: " ")
         guard videoConverted(session), let info = session.transcodingInfo else { return source }
         let outputCodec = pillCodec(info.videoCodec)
         guard !outputCodec.isEmpty else { return source }
@@ -131,7 +141,7 @@ extension ServerDashboardLogic {
         guard let audio = selectedAudio(in: session) else { return "" }
         let sourceCodec = pillCodec(audio.codec)
         let sourceChannels = channelsLabel(audio.channels)
-        let source = joinNonEmpty([sourceCodec, sourceChannels], separator: " ")
+        let source = joinNamed([sourceCodec, sourceChannels], separator: " ")
         guard let info = session.transcodingInfo, !info.isAudioDirect else { return source }
         let outputCodec = pillCodec(info.audioCodec)
         guard !outputCodec.isEmpty else { return source }
@@ -140,7 +150,7 @@ extension ServerDashboardLogic {
         if !outputChannels.isEmpty, outputChannels == sourceChannels {
             return "\(sourceCodec) → \(outputCodec) \(outputChannels)"
         }
-        return "\(source) → " + joinNonEmpty([outputCodec, outputChannels], separator: " ")
+        return "\(source) → " + joinNamed([outputCodec, outputChannels], separator: " ")
     }
 
     private static let channelLayouts = [1: "1.0", 2: "2.0", 3: "2.1", 5: "5.0", 6: "5.1", 7: "6.1", 8: "7.1"]
@@ -184,9 +194,9 @@ extension ServerDashboardLogic {
         case .directPlay:
             return String(localized: "Direct Play")
         case .convertingAudio:
-            return joinNonEmpty([String(localized: "Audio only"), speed(session)], separator: " · ")
+            return joinNamed([String(localized: "Audio only"), speed(session)], separator: " · ")
         case .convertingVideo:
-            return joinNonEmpty(["TC", speed(session), isHardware(session) ? "HW" : ""], separator: " ")
+            return joinNamed(["TC", speed(session), isHardware(session) ? "HW" : ""], separator: " ")
         }
     }
 
@@ -292,8 +302,8 @@ extension ServerDashboardLogic {
         number < 10 ? "0\(number)" : "\(number)"
     }
 
-    private static func joinNonEmpty(_ parts: [String], separator: String) -> String {
-        parts.filter { !$0.isEmpty }.joined(separator: separator)
+    static func joinNamed(_ parts: [String?], separator: String) -> String {
+        parts.compactMap(NamedSentence.named).joined(separator: separator)
     }
 }
 
