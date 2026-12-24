@@ -115,8 +115,8 @@ final class AudioCopyRecoveryTests: XCTestCase {
 /// Records every request and its body; answers from `routes`, 404 otherwise.
 private final class AudioCopyStubServer: URLProtocol {
     struct Seen { let method: String; let url: URL; let body: Data? }
-    nonisolated(unsafe) static var seen: [Seen] = []
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    @Locked static var seen: [Seen] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
     private static let lock = NSLock()
 
     static func reset() {

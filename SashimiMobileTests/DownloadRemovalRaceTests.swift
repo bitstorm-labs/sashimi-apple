@@ -4,7 +4,7 @@ import XCTest
 
 /// Answers with whatever a test sets.
 private final class BodyServer: URLProtocol {
-    nonisolated(unsafe) static var contentType = "video/mp4"
+    @Locked static var contentType = "video/mp4"
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "race.stub" }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }

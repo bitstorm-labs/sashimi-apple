@@ -3,8 +3,8 @@ import XCTest
 
 /// Answers from a "METHOD path" → (status, body) table; 404 otherwise.
 private final class PlayedStubServer: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var asked: [String] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var asked: [String] = []
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { true }

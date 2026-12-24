@@ -11,8 +11,8 @@ private final class QuickConnectStubServer: URLProtocol {
         let body: Data
     }
 
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var recorded: [Recorded] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var recorded: [Recorded] = []
     private static let lock = NSLock()
 
     override class func canInit(with request: URLRequest) -> Bool { true }

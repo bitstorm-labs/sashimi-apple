@@ -9,10 +9,10 @@ private final class AssetStub: URLProtocol {
     nonisolated(unsafe) private static var overCellular: [String] = []
     nonisolated(unsafe) private static var statuses: [String: Int] = [:]
     /// Seconds to hold the answer to playback info.
-    nonisolated(unsafe) static var playbackInfoDelay: TimeInterval = 0
+    @Locked static var playbackInfoDelay: TimeInterval = 0
     static let english = #"{"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"eng","DisplayTitle":"English"}"#
     /// The title's streams in playback info, as JSON.
-    nonisolated(unsafe) static var streams = english
+    @Locked static var streams = english
     private static let lock = NSLock()
     private var isStopped = false
 
