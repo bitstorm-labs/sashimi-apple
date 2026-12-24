@@ -125,7 +125,7 @@ final class TVSeamAuditTests: XCTestCase {
         let uses: [String: [String]] = [
             "Sashimi/Views/Detail/MediaDetailView+Actions.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
             "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
-            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: nil).refreshMetadata"]
+            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: serverID).refreshMetadata"]
         ]
         for (file, checks) in uses {
             let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(file), encoding: .utf8)
