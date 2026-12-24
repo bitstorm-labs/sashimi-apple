@@ -132,7 +132,7 @@ final class LibraryGridLoader: ObservableObject {
     /// level at a time. Everything below at once put folders, their films, a
     /// show and each of its episodes side by side (#1160).
     nonisolated static func showsFolders(collectionType: String?) -> Bool {
-        collectionType == nil || collectionType == "homevideos"
+        [nil, "mixed", "homevideos"].contains(collectionType?.lowercased())
     }
 
     /// What a library with folders is asked for while a filter or search is
