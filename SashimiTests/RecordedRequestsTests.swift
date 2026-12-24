@@ -424,7 +424,7 @@ extension RecordedRequestsTests {
             activeServerID: "rec", defaultServerID: "rec")
         try await SashimiIntentSession.$override.withValue(state) {
             if #available(iOS 27.0, *) {
-                try await assertOwnID(in: "/Users/u1/Items/Latest") { _ = try? await SashimiLatestAdditionsResolver.resolve() }
+                try await assertOwnID(in: "/Users/u1/Items?") { _ = try? await SashimiLatestAdditionsResolver.resolve() }
             }
             let title = SashimiMediaEntityIdentifier(serverID: "rec", itemID: "title").rawValue
             try await assertOwnID(in: "/Users/u1/Items/title") { _ = try? await SashimiMediaEntityQuery().entities(for: [title]) }
@@ -440,7 +440,7 @@ extension RecordedRequestsTests {
         giveOwnID()
         let (manager, _) = try await restored()
         let saved = try XCTUnwrap(SashimiMediaSpotlightIndexer.savedConnections(of: manager).first)
-        try await assertOwnID(in: "/Users/u1/Items/Latest") {
+        try await assertOwnID(in: "/Users/u1/Items?") {
             _ = await SashimiMediaSpotlightIndexer.Dependencies.live.fetchServer(saved)
         }
     }
