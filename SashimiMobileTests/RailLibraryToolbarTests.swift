@@ -9,6 +9,12 @@ import XCTest
 final class RailLibraryToolbarTests: XCTestCase {
     private var window: UIWindow?
 
+    override func setUp() async throws {
+        // One a test before this left without a Watchlist has none in the
+        // rail, and the page would go back to Home.
+        WatchlistStore.shared.reset()
+    }
+
     override func tearDown() {
         window?.isHidden = true
         window = nil
@@ -17,7 +23,9 @@ final class RailLibraryToolbarTests: XCTestCase {
 
     /// Shuffle, View, Sort, Filter and the search field are all bar items.
     func testALibraryOpenedFromTheRailShowsItsControls() throws {
-        let navigation = try open(.library(id: "movies", name: "Movies", collectionType: "movies"))
+        let navigation = try open(.library(id: "movies", name: "Movies", collectionType: "movies")) {
+            self.hasControls($0) && $0.topViewController?.navigationItem.searchController != nil
+        }
 
         XCTAssertFalse(navigation.isNavigationBarHidden, "Sort, Filter, View and Shuffle live in the bar")
         let item = try XCTUnwrap(navigation.topViewController?.navigationItem)
@@ -27,9 +35,12 @@ final class RailLibraryToolbarTests: XCTestCase {
 
     /// Add and the Watchlist menu are bar items too.
     func testTheWatchlistOpenedFromTheRailShowsItsControls() throws {
-        let navigation = try open(.watchlist)
+        let navigation = try open(.watchlist, until: hasControls)
 
-        XCTAssertFalse(navigation.isNavigationBarHidden, "Add and the Watchlist menu live in the bar")
+        XCTAssertFalse(
+            navigation.isNavigationBarHidden,
+            "Add and the Watchlist menu live in the bar. Watchlist: \(WatchlistStore.shared.availability), online: \(NetworkMonitor.shared.isOnline)"
+        )
         let item = try XCTUnwrap(navigation.topViewController?.navigationItem)
         XCTAssertGreaterThan(trailingItemCount(item), 0)
     }
@@ -42,8 +53,10 @@ final class RailLibraryToolbarTests: XCTestCase {
     // MARK: - Helpers
 
     /// Opens `selection` the way the menu bar's ⌘1 does, and returns the
-    /// section's navigation controller.
-    private func open(_ selection: SidebarSelection) throws -> UINavigationController {
+    /// section's navigation controller, once it is `ready` or 10 seconds on.
+    private func open(
+        _ selection: SidebarSelection, until ready: ((UINavigationController) -> Bool)? = nil
+    ) throws -> UINavigationController {
         let controller = UIHostingController(rootView: MainNavigationView().preferredColorScheme(.dark))
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
@@ -56,6 +69,11 @@ final class RailLibraryToolbarTests: XCTestCase {
         AppCommandCenter.shared.updateRailItems([selection])
         AppCommandCenter.shared.perform(.railSection(1))
         spinRunLoop(seconds: 1)
+        let deadline = Date().addingTimeInterval(10)
+        while let ready, Date() < deadline {
+            if let shown = controller.firstDescendant(ofType: UINavigationController.self), ready(shown) { break }
+            spinRunLoop(seconds: 0.1)
+        }
 
         let image = UIGraphicsImageRenderer(bounds: controller.view.bounds).image { _ in
             controller.view.drawHierarchy(in: controller.view.bounds, afterScreenUpdates: true)
@@ -66,6 +84,11 @@ final class RailLibraryToolbarTests: XCTestCase {
         add(attachment)
 
         return try XCTUnwrap(controller.firstDescendant(ofType: UINavigationController.self))
+    }
+
+    private func hasControls(_ navigation: UINavigationController) -> Bool {
+        guard !navigation.isNavigationBarHidden, let item = navigation.topViewController?.navigationItem else { return false }
+        return trailingItemCount(item) > 0
     }
 
     private func trailingItemCount(_ item: UINavigationItem) -> Int {
