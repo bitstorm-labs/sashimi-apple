@@ -213,7 +213,9 @@ final class DownloadedItem {
     var seriesId: String?
     var seasonId: String?
 
-    // Offline playback progress (for syncing back to server)
+    // Where playback was left, to go on from there. The server is told through
+    // the report queue; `needsProgressSync` notes one that isn't in there: from
+    // an earlier version, or saved while there was no server to queue it for.
     var lastPlaybackPositionTicks: Int64 = 0
     var needsProgressSync: Bool = false
 

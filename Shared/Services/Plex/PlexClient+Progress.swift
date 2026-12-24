@@ -152,6 +152,10 @@ extension PlexClient {
 
     // MARK: - Watched state and resume point
 
+    func playState(of itemId: String) async throws -> ServerPlayState? {
+        ServerPlayState(try await getItem(itemId: itemId))
+    }
+
     func markPlayed(itemId: String) async throws {
         playedMarks[itemId, default: 0] += 1
         try await libraryWrite("/:/scrobble", itemId: itemId)

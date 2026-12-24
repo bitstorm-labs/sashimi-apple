@@ -1,0 +1,543 @@
+import XCTest
+@testable import Sashimi
+
+/// Keeps one title the way Jellyfin does: the last position it was told, and
+/// the watched mark. The title is 1000 ticks long.
+actor TitleServer: PlaybackReportingClient {
+    enum Failure { case offline, status(Int) }
+
+    private(set) var position: Int64 = 0
+    private(set) var isPlayed = false
+    private(set) var lastPlayed: Date?
+    /// Every stop and sample that arrived, refused ones too.
+    private(set) var tried: [Int64] = []
+    private(set) var reads = 0
+    private(set) var plays = 0
+    private var failures: [Int64: Failure] = [:]
+    private var readFailure: Failure?
+    private var restoreFailure: Failure?
+    private var held: [CheckedContinuation<Void, Never>]?
+
+    /// Reports of this position fail from now on, or no longer.
+    func fail(at position: Int64, _ failure: Failure?) { failures[position] = failure }
+    func failReads(_ failure: Failure?) { readFailure = failure }
+    func failRestoring(_ failure: Failure?) { restoreFailure = failure }
+    func hold() { held = [] }
+    func release() {
+        held?.forEach { $0.resume() }
+        held = nil
+    }
+    /// As if watched on another device.
+    func set(position: Int64, isPlayed: Bool, lastPlayed: Date) {
+        (self.position, self.isPlayed, self.lastPlayed) = (position, isPlayed, lastPlayed)
+    }
+
+    private func check(_ failure: Failure?) throws {
+        switch failure {
+        case .offline: throw JellyfinError.networkError(URLError(.notConnectedToInternet))
+        case .status(let code): throw JellyfinError.httpError(statusCode: code)
+        case nil: break
+        }
+    }
+
+    private func watched(to ticks: Int64) async throws {
+        tried.append(ticks)
+        if held != nil { await withCheckedContinuation { held?.append($0) } }
+        try check(failures[ticks])
+        lastPlayed = Date()
+        if ticks >= 900 { isPlayed = true }
+        position = ticks >= 900 ? 0 : ticks
+    }
+
+    func reportPlaybackStart(itemId: String, positionTicks: Int64, playSessionId: String?, playMethod: String) async throws {}
+    func reportPlaybackProgress(itemId: String, positionTicks: Int64, isPaused: Bool, playSessionId: String?) async throws {
+        try await watched(to: positionTicks)
+    }
+    func reportPlaybackStopped(itemId: String, positionTicks: Int64, playSessionId: String?) async throws {
+        try await watched(to: positionTicks)
+    }
+    func markPlayed(itemId: String) async throws {
+        plays += 1
+        (position, isPlayed, lastPlayed) = (0, true, Date())
+    }
+    func playState(of itemId: String) async throws -> ServerPlayState? {
+        reads += 1
+        try check(readFailure)
+        return ServerPlayState(positionTicks: position, isPlayed: isPlayed, lastPlayed: lastPlayed, runTimeTicks: 1_000)
+    }
+    func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
+        try check(restoreFailure)
+        position = ticks
+    }
+}
+
+/// #1152: what the server ends up with is what was watched last.
+@MainActor
+class ReportOrderTestCase: XCTestCase {
+    private let suite = "ReportOrderTests.\(UUID().uuidString)"
+    let server = TitleServer()
+    private(set) var store = PlaybackReportStore()
+    private(set) var delivery = PlaybackReportDelivery()
+    var defaults: UserDefaults { UserDefaults(suiteName: suite) ?? .standard }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        relaunch()
+    }
+
+    override func tearDown() async throws {
+        await server.release()
+        defaults.removePersistentDomain(forName: suite)
+        try await super.tearDown()
+    }
+
+    func relaunch() {
+        store = PlaybackReportStore(defaults: defaults)
+        delivery = PlaybackReportDelivery(store: store)
+    }
+
+    func report(
+        _ ticks: Int64, _ kind: PlaybackReportKind = .stopped, session: String, minutesAgo: Double = 0
+    ) -> PendingPlaybackReport {
+        PendingPlaybackReport(
+            serverID: "s", itemID: "film", playSessionID: session, kind: kind, positionTicks: ticks,
+            createdAt: Date().addingTimeInterval(-minutesAgo * 60))
+    }
+
+    /// Everything queued, as when the network returns.
+    func sendAll() async throws {
+        guard let first = store.reports.first else { return }
+        await delivery.deliver(first, using: server)
+    }
+
+    func assertServer(at position: Int64, played: Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let now = await (server.position, server.isPlayed)
+        XCTAssertEqual(now.0, position, "position", file: file, line: line)
+        XCTAssertEqual(now.1, played, "watched", file: file, line: line)
+    }
+
+    func waitFor(_ what: String, _ done: () async -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(10)
+        while await !done() {
+            guard ContinuousClock.now < end else { return XCTFail("never: \(what)") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+}
+
+final class ReportOrderTests: ReportOrderTestCase {
+    /// The stop of the first play is still queued when the second one ends.
+    func testAnOldCompletionComesBeforeTheNewPosition() async throws {
+        store.enqueue(report(1_000, .completion, session: "a"))
+        await delivery.sendStopped(report(200, session: "b"), client: server)
+        await assertServer(at: 200, played: true)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    func testAnOldPositionComesBeforeTheNewOne() async throws {
+        store.enqueue(report(700, session: "a"))
+        await delivery.sendStopped(report(200, session: "b"), client: server)
+        try await sendAll()
+        await assertServer(at: 200, played: false)
+    }
+
+    func testTheClockSetBackChangesNothing() async throws {
+        store.enqueue(report(950, session: "a"))
+        store.enqueue(report(100, session: "b", minutesAgo: 60))
+        relaunch()
+        try await sendAll()
+        try await sendAll()
+        await assertServer(at: 100, played: true)
+    }
+
+    /// It might get through a moment later and be the last word.
+    func testNothingGoesAheadOfOneThatFoundNoConnection() async throws {
+        await server.fail(at: 700, .offline)
+        store.enqueue(report(700, session: "a"))
+        let accepted = await delivery.sendStopped(report(200, session: "b"), client: server)
+        XCTAssertFalse(accepted)
+        let tried = await server.tried
+        XCTAssertEqual(tried, [700])
+        XCTAssertEqual(store.reports.map(\.positionTicks), [700, 200])
+
+        await server.fail(at: 700, nil)
+        try await sendAll()
+        await assertServer(at: 200, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    func testARefusedOneLetsTheNewOneGoAndIsFollowedByItAgain() async throws {
+        await server.fail(at: 700, .status(500))
+        store.enqueue(report(700, session: "a"))
+        let accepted = await delivery.sendStopped(report(200, session: "b"), client: server)
+        XCTAssertTrue(accepted)
+        await assertServer(at: 200, played: false)
+        XCTAssertEqual(store.reports.map(\.positionTicks), [700, 200])
+
+        // Still refused: the server has the new one already.
+        relaunch()
+        try await sendAll()
+        var tried = await server.tried
+        XCTAssertEqual(tried, [700, 200, 700])
+
+        await server.fail(at: 700, nil)
+        try await sendAll()
+        tried = await server.tried
+        XCTAssertEqual(tried.suffix(2), [700, 200])
+        await assertServer(at: 200, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// The network returns as the player closes.
+    func testTwoSendersAtOnceSendEachReportOnce() async throws {
+        await server.hold()
+        let old = store.enqueue(report(700, session: "a"))
+        let flush = Task { await delivery.deliver(old, using: server) }
+        try await waitFor("the old one is on its way") { await self.server.tried == [700] }
+        let stop = Task { await delivery.sendStopped(report(200, session: "b"), client: server) }
+        try await waitFor("the new one is queued") { self.store.reports.count == 2 }
+        for _ in 0..<20 { await Task.yield() }
+        var tried = await server.tried
+        XCTAssertEqual(tried, [700], "the new one waits for the old one")
+
+        await server.release()
+        _ = await (flush.value, stop.value)
+        tried = await server.tried
+        XCTAssertEqual(tried, [700, 200])
+        await assertServer(at: 200, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// What is playing shows at once. The old position then goes out during
+    /// the play, and the app is killed before another sample.
+    func testASampleGoesAtOnceAndAgainAfterTheOldOne() async throws {
+        await server.fail(at: 700, .offline)
+        store.enqueue(report(700, session: "a"))
+        await delivery.sendProgress(report(200, .progress, session: "b"), client: server)
+        await assertServer(at: 200, played: false)
+
+        relaunch()
+        await server.fail(at: 700, nil)
+        try await sendAll()
+        await assertServer(at: 200, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// The app was killed near the end; then it is watched again from the
+    /// start. The stop doesn't take the first play's sample with it.
+    func testTheLastSampleOfAKilledPlayIsKept() async throws {
+        await server.fail(at: 950, .offline)
+        await delivery.sendProgress(report(950, .progress, session: "a"), client: server)
+        relaunch()
+        await server.fail(at: 950, nil)
+        await delivery.sendStopped(report(100, session: "b"), client: server)
+        try await sendAll()
+        await assertServer(at: 100, played: true)
+    }
+
+    /// Killed at 400, then watched again from the start to 100.
+    func testAKilledPlaysSampleNeverComesAfterTheNextPlay() async throws {
+        await server.fail(at: 400, .offline)
+        await delivery.sendProgress(report(400, .progress, session: "a"), client: server)
+        relaunch()
+        await server.fail(at: 400, nil)
+        await delivery.sendStopped(report(100, session: "b"), client: server)
+        try await sendAll()
+        let tried = await server.tried
+        XCTAssertEqual(tried, [400, 400, 100])
+        await assertServer(at: 100, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// The same, but the sample is refused as the next play ends, and taken later.
+    func testAKilledPlaysSampleTakenLaterIsFollowedByTheNextPlay() async throws {
+        await server.fail(at: 400, .status(500))
+        await delivery.sendProgress(report(400, .progress, session: "a"), client: server)
+        relaunch()
+        await delivery.sendStopped(report(100, session: "b"), client: server)
+        await assertServer(at: 100, played: false)
+        await server.fail(at: 400, nil)
+        try await sendAll()
+        await assertServer(at: 100, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// It waited for an hour, and the next play is already running as the
+    /// server is asked: only its watched mark counts.
+    func testAKilledPlaysLateSampleOnlyMarksItWatched() async throws {
+        store.enqueue(report(950, .progress, session: "a", minutesAgo: 60))
+        relaunch()
+        await delivery.sendProgress(report(90, .progress, session: "b"), client: server)
+        await delivery.sendStopped(report(100, session: "b"), client: server)
+        await assertServer(at: 100, played: true)
+        let tried = await server.tried
+        XCTAssertEqual(tried, [90, 100])
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// The last sample is still on its way as the player closes.
+    func testAStopWaitsForTheSampleOnItsWay() async throws {
+        await server.hold()
+        let sample = Task { await delivery.sendProgress(report(400, .progress, session: "a"), client: server) }
+        try await waitFor("the sample is on its way") { await self.server.tried == [400] }
+        let stop = Task { await delivery.sendStopped(report(100, session: "a"), client: server) }
+        try await waitFor("the stop is queued") { self.store.reports.contains { $0.kind == .stopped } }
+        for _ in 0..<20 { await Task.yield() }
+        var tried = await server.tried
+        XCTAssertEqual(tried, [400])
+
+        await server.release()
+        _ = await (sample.value, stop.value)
+        tried = await server.tried
+        XCTAssertEqual(tried, [400, 100])
+        await assertServer(at: 100, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// A proxy gives up on this one report every time.
+    func testOneThatNeverGetsAnAnswerHoldsUpTheNextOnlyForAWhile() async throws {
+        for failure in [TitleServer.Failure.status(504), .offline] {
+            await server.fail(at: 700, failure)
+            store.enqueue(report(700, session: "a"))
+            let accepted = await delivery.sendStopped(report(200, session: "b"), client: server)
+            XCTAssertFalse(accepted)
+            relaunch()
+            try await sendAll()
+            await assertServer(at: 0, played: false)
+            try await sendAll()
+            await assertServer(at: 200, played: false)
+            XCTAssertEqual(store.reports.map(\.positionTicks), [700, 200], "neither is lost")
+
+            await server.fail(at: 700, nil)
+            try await sendAll()
+            await assertServer(at: 200, played: false)
+            XCTAssertEqual(store.reports, [])
+            await server.set(position: 0, isPlayed: false, lastPlayed: Date())
+        }
+    }
+
+    /// A flush stops at a server that doesn't answer. The next one starts
+    /// with another title.
+    func testATitleWithoutAnAnswerComesLastTheNextTime() async throws {
+        await server.fail(at: 700, .status(504))
+        let stuck = store.enqueue(report(700, session: "a"))
+        store.enqueue(PendingPlaybackReport(
+            serverID: "s", itemID: "show", playSessionID: "c", kind: .stopped, positionTicks: 5))
+        XCTAssertEqual(store.lines.map(\.itemID), ["film", "show"])
+        await delivery.deliver(stuck, using: server)
+        relaunch()
+        XCTAssertEqual(store.lines.map(\.itemID), ["show", "film"])
+    }
+
+    /// `prepareStopped` queued it, and a flush sent it before the player got
+    /// to. Meanwhile the title was watched further.
+    func testAStopAFlushHasSentIsNotSentAgain() async throws {
+        let stop = delivery.enqueue(report(200, session: "a"))
+        try await sendAll()
+        await delivery.sendStopped(report(300, session: "b"), client: server)
+        await delivery.sendStopped(stop, client: server)
+        await assertServer(at: 300, played: false)
+    }
+
+    func testAnEarlierVersionsReportsAreNumberedByDate() async throws {
+        func entry(_ ticks: Int, _ session: String, minutesAgo: Double) -> String {
+            """
+            {"id":"\(UUID().uuidString)","serverID":"s","itemID":"film","playSessionID":"\(session)","kind":"stopped",
+            "positionTicks":\(ticks),"isPaused":false,
+            "createdAt":\(Date().addingTimeInterval(-minutesAgo * 60).timeIntervalSinceReferenceDate),
+            "completionStoppedDelivered":false,"completionMarkedPlayed":false}
+            """
+        }
+        let queue = "[\(entry(300, "b", minutesAgo: 1)),\(entry(700, "a", minutesAgo: 2))]"
+        defaults.set(Data(queue.utf8), forKey: "pendingPlaybackReports.v1")
+        relaunch()
+        XCTAssertEqual(store.reports.map(\.positionTicks), [700, 300])
+        store.enqueue(report(100, session: "c", minutesAgo: 3))
+        XCTAssertEqual(store.reports.map(\.positionTicks), [700, 300, 100])
+        relaunch()
+        try await sendAll()
+        await assertServer(at: 100, played: false)
+    }
+}
+
+/// A report that waited, and a title that may have been watched elsewhere.
+final class OutdatedReportTests: ReportOrderTestCase {
+    private func ago(_ minutes: Double) -> Date { Date().addingTimeInterval(-minutes * 60) }
+
+    func testAPositionFromBeforeTheServersIsNotSent() async throws {
+        store.enqueue(report(700, session: "a", minutesAgo: 60))
+        await server.set(position: 400, isPlayed: false, lastPlayed: ago(30))
+        try await sendAll()
+        await assertServer(at: 400, played: false)
+        let tried = await server.tried
+        XCTAssertEqual(tried, [])
+        XCTAssertEqual(store.reports, [])
+    }
+
+    func testWatchedBeforeStillCountsAndTheServersPositionStays() async throws {
+        for old in [report(950, session: "a", minutesAgo: 60), report(1_000, .completion, session: "a", minutesAgo: 60)] {
+            store.enqueue(old)
+            await server.set(position: 400, isPlayed: false, lastPlayed: ago(30))
+            try await sendAll()
+            await assertServer(at: 400, played: true)
+            XCTAssertEqual(store.reports, [])
+        }
+    }
+
+    func testNothingIsSentIfTheServerHasItWatched() async throws {
+        store.enqueue(report(1_000, .completion, session: "a", minutesAgo: 60))
+        await server.set(position: 400, isPlayed: true, lastPlayed: ago(30))
+        try await sendAll()
+        await assertServer(at: 400, played: true)
+        let plays = await server.plays
+        XCTAssertEqual(plays, 0)
+    }
+
+    /// Marked watched, then the connection is lost: the server has no
+    /// position any more, only this device knows it.
+    func testThePositionIsPutBackLater() async throws {
+        store.enqueue(report(1_000, .completion, session: "a", minutesAgo: 60))
+        await server.set(position: 400, isPlayed: false, lastPlayed: ago(30))
+        await server.failRestoring(.offline)
+        try await sendAll()
+        await assertServer(at: 0, played: true)
+
+        relaunch()
+        await server.failRestoring(nil)
+        try await sendAll()
+        await assertServer(at: 400, played: true)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    func testTheLatestPlayIsSentAfterOneRead() async throws {
+        await server.set(position: 400, isPlayed: false, lastPlayed: ago(90))
+        store.enqueue(report(950, session: "a", minutesAgo: 60))
+        store.enqueue(report(100, session: "b", minutesAgo: 50))
+        try await sendAll()
+        await assertServer(at: 100, played: true)
+        let reads = await server.reads
+        XCTAssertEqual(reads, 1)
+    }
+
+    /// The first report moves the server's date itself. The connection is
+    /// lost behind it, so the second is judged anew.
+    func testOurOwnReportDoesNotOutdateTheNext() async throws {
+        await server.set(position: 400, isPlayed: false, lastPlayed: ago(90))
+        store.enqueue(report(950, session: "a", minutesAgo: 60))
+        store.enqueue(report(100, session: "b", minutesAgo: 50))
+        await server.fail(at: 100, .offline)
+        try await sendAll()
+        await assertServer(at: 0, played: true)
+
+        relaunch()
+        await server.fail(at: 100, nil)
+        try await sendAll()
+        await assertServer(at: 100, played: true)
+    }
+
+    /// The same after marking an outdated one watched.
+    func testMarkingItWatchedDoesNotOutdateTheNext() async throws {
+        store.enqueue(report(1_000, .completion, session: "a", minutesAgo: 60))
+        await server.set(position: 400, isPlayed: false, lastPlayed: ago(30))
+        store.enqueue(report(100, session: "b", minutesAgo: 10))
+        await server.fail(at: 100, .offline)
+        try await sendAll()
+        await assertServer(at: 400, played: true)
+
+        relaunch()
+        await server.fail(at: 100, nil)
+        try await sendAll()
+        await assertServer(at: 100, played: true)
+    }
+
+    func testAFreshReportIsSentWithoutAsking() async throws {
+        await delivery.sendStopped(report(200, session: "a"), client: server)
+        let reads = await server.reads
+        XCTAssertEqual(reads, 0)
+    }
+
+    func testTheLineWaitsWhileTheServerCannotBeAsked() async throws {
+        store.enqueue(report(700, session: "a", minutesAgo: 60))
+        await server.failReads(.offline)
+        await delivery.sendStopped(report(200, session: "b"), client: server)
+        var tried = await server.tried
+        XCTAssertEqual(tried, [])
+
+        // It answers, but won't say: that holds up only the old one.
+        await server.failReads(.status(500))
+        try await sendAll()
+        tried = await server.tried
+        XCTAssertEqual(tried, [200])
+        XCTAssertEqual(store.reports.map(\.positionTicks), [700, 200])
+    }
+
+    func testAServerWithoutADateGetsEverything() async throws {
+        store.enqueue(report(700, session: "a", minutesAgo: 60))
+        try await sendAll()
+        await assertServer(at: 700, played: false)
+    }
+}
+
+/// The reports of a download, which has no play session.
+final class DownloadReportTests: ReportOrderTestCase {
+    private func play(_ playID: String, _ ticks: Int64, _ kind: PlaybackReportKind = .stopped, daysAgo: Double = 0) -> PendingPlaybackReport {
+        PendingPlaybackReport(
+            serverID: "s", itemID: "film", playSessionID: nil, playID: playID, kind: kind, positionTicks: ticks,
+            createdAt: Date().addingTimeInterval(-daysAgo * 86_400))
+    }
+
+    func testTwoPlaysAreTwoReports() async throws {
+        store.enqueue(play("a", 950))
+        store.enqueue(play("b", 100))
+        store.enqueue(play("b", 120))
+        XCTAssertEqual(store.reports.map(\.positionTicks), [950, 120])
+        try await sendAll()
+        await assertServer(at: 120, played: true)
+    }
+
+    /// The close button saved it, and it is on its way as the player saves
+    /// where it really ended.
+    func testAPositionSavedDuringTheReportIsSentToo() async throws {
+        await server.hold()
+        let first = store.enqueue(play("a", 400))
+        let sending = Task { await delivery.deliver(first, using: server) }
+        try await waitFor("it is on its way") { await self.server.tried == [400] }
+        store.enqueue(play("a", 410))
+        await server.release()
+        _ = await sending.value
+        let tried = await server.tried
+        XCTAssertEqual(tried, [400, 410])
+        await assertServer(at: 410, played: false)
+        XCTAssertEqual(store.reports, [])
+    }
+
+    /// #1148: refused on three days, at least a day apart. The account may
+    /// only be shut out for now.
+    func testARefusedOneIsGivenUpOnTheThirdDay() throws {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let queued = store.enqueue(play("a", 100))
+        func isFinal(_ status: Int, hours: Double, _ report: PendingPlaybackReport? = nil) -> Bool {
+            delivery.countRefusal(
+                of: report ?? queued, error: JellyfinError.httpError(statusCode: status),
+                now: start.addingTimeInterval(hours * 3_600))
+        }
+        XCTAssertFalse(isFinal(403, hours: 0))
+        for hours in [1.0, 8, 23] { XCTAssertFalse(isFinal(403, hours: hours), "the same day") }
+        relaunch()
+        XCTAssertFalse(isFinal(404, hours: 24))
+        for status in [401, 408, 429, 500, 503] { XCTAssertFalse(isFinal(status, hours: 200), "\(status)") }
+        let other = store.enqueue(play("b", 100))
+        XCTAssertFalse(isFinal(403, hours: 48, other), "another play starts over")
+        XCTAssertTrue(isFinal(403, hours: 48))
+        let stream = store.enqueue(report(300, session: "s"))
+        for day in 0..<5 { XCTAssertFalse(isFinal(403, hours: Double(day) * 24, stream), "a stream's") }
+    }
+
+    /// A long journey, or a server switched off for the summer.
+    func testItIsNotTooOldAfterAMonth() {
+        store.enqueue(play("a", 100, daysAgo: 40))
+        store.enqueue(report(100, session: "s", minutesAgo: 40 * 24 * 60))
+        relaunch()
+        XCTAssertEqual(store.reports.map(\.playID), ["a"])
+    }
+}

@@ -265,6 +265,7 @@ final class OfflinePlayerNavigationTests: XCTestCase {
         // enough to count as played and sync as completed.
         XCTAssertEqual(source.recorded.map(\.itemID), ["e1"])
         XCTAssertEqual(source.recorded.first?.ticks, current.runTimeTicks)
+        XCTAssertEqual(source.recorded.first?.finished, true, "watched, whatever its runtime says")
     }
 
     func testOfflineCompletionWithoutAutoplayOffersTheNextDownloadOnTheEndCard() async {
@@ -359,7 +360,7 @@ private final class FakeOfflineEpisodeSource: OfflineEpisodeSource {
     let next: BaseItemDto?
     let previous: BaseItemDto?
     private(set) var adjacentRequests: [String] = []
-    private(set) var recorded: [(itemID: String, ticks: Int64)] = []
+    private(set) var recorded: [(itemID: String, ticks: Int64, finished: Bool)] = []
 
     init(next: BaseItemDto?, previous: BaseItemDto? = nil) {
         self.next = next
@@ -373,8 +374,8 @@ private final class FakeOfflineEpisodeSource: OfflineEpisodeSource {
 
     func media(for item: BaseItemDto) -> OfflinePlaybackMedia? { nil }
 
-    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto) {
-        recorded.append((item.id, positionTicks))
+    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto, playID: String, finished: Bool) {
+        recorded.append((item.id, positionTicks, finished))
     }
 }
 

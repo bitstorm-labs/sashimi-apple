@@ -27,6 +27,7 @@ struct OfflineEntry: Identifiable, Equatable {
 
     var id: String { recordID }
 
+    @MainActor
     init(_ record: DownloadedItem) {
         recordID = record.recordID
         itemId = record.itemId
@@ -42,7 +43,7 @@ struct OfflineEntry: Identifiable, Equatable {
         runTimeTicks = record.runTimeTicks
         productionYear = record.productionYear
         positionTicks = record.lastPlaybackPositionTicks
-        needsSync = record.needsProgressSync
+        needsSync = DownloadManager.shared.hasUnsentPosition(record)
         dateCompleted = record.dateCompleted
     }
 
@@ -409,9 +410,10 @@ final class DownloadedEpisodeSource: OfflineEpisodeSource {
         )
     }
 
-    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto) {
+    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto, playID: String, finished: Bool) {
         DownloadManager.shared.savePlaybackPosition(
-            itemId: item.id, serverID: serverID, userID: userID, positionTicks: positionTicks)
+            itemId: item.id, serverID: serverID, userID: userID, playID: playID,
+            positionTicks: positionTicks, finished: finished)
     }
 
     /// The completed downloads of `item`'s show on this server.

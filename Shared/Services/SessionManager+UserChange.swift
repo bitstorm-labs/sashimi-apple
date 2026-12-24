@@ -1,14 +1,19 @@
 import Foundation
 
-/// Watched positions this device keeps for finished downloads, outside the
-/// report queue (iPhone, iPad and Mac).
+/// Where the downloads on this device were left (iPhone, iPad and Mac). What
+/// the server is still to be told is in the report queue.
 @MainActor
 protocol OfflinePositionKeeping: AnyObject {
-    /// Sends the ones still to be sent, each as the user its server is signed in as.
-    func syncPendingProgress() async
+    /// Positions an earlier version noted as unsent on the downloads go to
+    /// the queue.
+    func queueNotedPositions()
     /// `server` is about to be signed in as someone else: its positions leave
-    /// the downloads, and the unsent ones go to the report queue for its user.
+    /// the downloads.
     func handOverPositions(of server: ServerConfig)
+    /// The server got the position of a download, or never will.
+    func unsentPositionsChanged()
+    /// The server keeps refusing this position of a download.
+    func gaveUp(on report: PendingPlaybackReport)
 }
 
 /// Edit Server signs a saved server in as someone else (#1150).
@@ -26,9 +31,8 @@ extension SessionManager {
     func sendUnsentReports(of server: ServerConfig, using client: JellyfinClient?) async {
         guard let client else { return }
         await waitAtMost(Self.reportLimit) { @MainActor in
-            async let queued: Void = PlaybackReportDelivery.shared.sendReports(of: server, using: client)
-            async let positions: Void? = self.offlinePositions?.syncPendingProgress()
-            _ = await (queued, positions)
+            self.offlinePositions?.queueNotedPositions()
+            await PlaybackReportDelivery.shared.sendReports(of: server, using: client)
         }
     }
 

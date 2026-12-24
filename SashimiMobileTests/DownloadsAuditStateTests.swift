@@ -146,28 +146,6 @@ final class DownloadsAuditStateTests: XCTestCase {
         XCTAssertEqual(plan.recover, [])
     }
 
-    // MARK: 7. A position saved during the sync is kept
-
-    func testAPositionSavedWhileTheSyncWasInFlightStaysPending() throws {
-        let container = try makeContainer()
-        try insertRecord(in: container)
-        let persistence = DownloadPersistence()
-        persistence.setModelContainer(container)
-
-        persistence.savePlaybackPosition(itemId: "item", serverID: "srv", positionTicks: 100)
-        let reported = try XCTUnwrap(persistence.fetchPendingSync().first)
-        // The report is in flight; the viewer keeps watching.
-        persistence.savePlaybackPosition(itemId: "item", serverID: "srv", positionTicks: 200)
-        persistence.clearSyncFlag(itemId: "item", serverID: "srv", reportedTicks: reported.positionTicks)
-        persistence.flush()
-
-        XCTAssertEqual(persistence.fetchPendingSync().map(\.positionTicks), [200])
-
-        persistence.clearSyncFlag(itemId: "item", serverID: "srv", reportedTicks: 200)
-        persistence.flush()
-        XCTAssertTrue(persistence.fetchPendingSync().isEmpty)
-    }
-
     // MARK: 8. Original downloads in flight at relaunch
 
     func testADownloadPastQueuedAtRelaunchKeepsItsOriginalCheck() {

@@ -19,6 +19,7 @@ extension PlayerViewModel {
         let attempt = playbackAttempt
         playbackAttemptItemID = item.id
         sameItemPlaybackAttempts = [playbackAttempt]
+        playID = UUID().uuidString
         pendingPlaybackEnd = nil
         navigationTask?.cancel()
         navigationTask = nil

@@ -16,6 +16,11 @@ final class ReportServer: URLProtocol {
     nonisolated(unsafe) private static var heldEpisodes: [() -> Void]?
     nonisolated(unsafe) private static var episodeAskers: [String] = []
     nonisolated(unsafe) private static var markAskers: [String] = []
+    /// Where the episode stands on the server.
+    nonisolated(unsafe) private static var state = (position: 0, isPlayed: false)
+
+    static var position: Int { lock.withLock { state.position } }
+    static var isPlayed: Bool { lock.withLock { state.isPlayed } }
 
     static var reports: Int { lock.withLock { reported } }
     /// The tokens the reports came with, in order.
@@ -34,7 +39,7 @@ final class ReportServer: URLProtocol {
         }
         waiting.forEach { $0() }
     }
-    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0; senders = []; episodeAskers = []; markAskers = [] } }
+    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0; senders = []; episodeAskers = []; markAskers = []; state = (0, false) } }
     static func hold() { lock.withLock { held = [] } }
     static func release() {
         let waiting = lock.withLock { () -> [() -> Void] in
@@ -78,8 +83,21 @@ final class ReportServer: URLProtocol {
         case "/Playback/BitrateTest":
             // A complete sample, so the bandwidth probe doesn't come back for more.
             answer(url, 200, String(repeating: "0", count: 1_100_000))
+        case "/Users/u1/PlayedItems/ep", "/Users/u2/PlayedItems/ep":
+            let status = Self.lock.withLock { () -> Int in
+                if Self.status == 204 { Self.state = (0, true) }
+                return Self.status
+            }
+            answer(url, status)
         case "/Sessions/Playing/Stopped":
-            let send = { [self] in answer(url, Self.lock.withLock { Self.status }) }
+            let ticks = Self.positionTicks(in: request)
+            let send = { [self] in
+                answer(url, Self.lock.withLock { () -> Int in
+                    // The episode is 1000 ticks long, watched at 90%.
+                    if Self.status == 204 { Self.state = ticks >= 900 ? (0, true) : (ticks, Self.state.isPlayed) }
+                    return Self.status
+                })
+            }
             let isHeld = Self.lock.withLock { () -> Bool in
                 Self.reported += 1
                 Self.senders.append(token)
@@ -90,6 +108,14 @@ final class ReportServer: URLProtocol {
         default:
             answer(url, 404)
         }
+    }
+
+    private static func positionTicks(in request: URLRequest) -> Int {
+        guard let stream = request.httpBodyStream else { return 0 }
+        stream.open()
+        defer { stream.close() }
+        let body = try? JSONSerialization.jsonObject(with: stream) as? [String: Any]
+        return body?["PositionTicks"] as? Int ?? 0
     }
 
     private func answer(_ url: URL, _ status: Int, _ body: String = "") {
@@ -149,6 +175,7 @@ class ProgressReportTestCase: XCTestCase {
             await manager.deleteDownload(itemId: item.itemId, serverID: item.serverID, userInitiated: false)
         }
         for server in sessions.servers {
+            PlaybackReportStore.shared.removeReports(forServer: server.id)
             KeepNextEpisodesStore.shared.removeAll(serverID: server.id)
             await sessions.removeServer(id: server.id)
             await sessions.lastSessionRevocation?.value
@@ -169,14 +196,30 @@ class ProgressReportTestCase: XCTestCase {
 
     /// A finished download played to its end, the server not told yet.
     func insertWatched() throws {
+        try insertDownload()
+        try play("first", to: 1_000)
+        manager.persistence.flush()
+    }
+
+    /// What the player saves as it closes.
+    func play(_ playID: String, to ticks: Int64, as userID: String? = nil) throws {
+        manager.savePlaybackPosition(
+            itemId: "ep", serverID: try serverID(), userID: userID, playID: playID, positionTicks: ticks, finished: false)
+    }
+
+    /// A finished download. `noted`: an earlier version of the app left it at
+    /// its end and noted on it that the server is still to be told.
+    func insertDownload(noted: Bool = false) throws {
         let context = try XCTUnwrap(container).mainContext
         let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: try serverID())
         item.seriesId = "show"
         item.status = .completed
         item.videoFileName = "video.mp4"
         item.runTimeTicks = 1_000
-        item.lastPlaybackPositionTicks = 1_000
-        item.needsProgressSync = true
+        if noted {
+            item.lastPlaybackPositionTicks = 1_000
+            item.needsProgressSync = true
+        }
         context.insert(item)
         try context.save()
         let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: try serverID())
@@ -188,10 +231,18 @@ class ProgressReportTestCase: XCTestCase {
         try XCTUnwrap(container).mainContext.fetch(FetchDescriptor<DownloadedItem>())
     }
 
-    /// Read afresh: the flag is cleared on another context.
+    /// Whether the server is still to be told, for the user signed in now.
     func isPending() throws -> Bool {
+        // Read afresh: a note is cleared on another context.
         let context = ModelContext(try XCTUnwrap(container))
-        return try context.fetch(FetchDescriptor<DownloadedItem>()).contains(where: \.needsProgressSync)
+        return try context.fetch(FetchDescriptor<DownloadedItem>()).contains(where: manager.hasUnsentPosition)
+    }
+
+    /// As an earlier version did, on the download as it is stored now.
+    func noteAgain() throws {
+        let context = ModelContext(try XCTUnwrap(container))
+        for item in try context.fetch(FetchDescriptor<DownloadedItem>()) { item.needsProgressSync = true }
+        try context.save()
     }
 
     // XCTestCase offers its methods to Objective-C, which can't take this one.

@@ -400,8 +400,9 @@ struct MobilePlayerView: View {
         guard localFileURL != nil, !viewModel.playbackEnded, viewModel.player != nil,
               let ticks = viewModel.livePositionTicks() else { return nil }
         DownloadManager.shared.savePlaybackPosition(
-            itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, positionTicks: ticks)
-        let stopped = StoppedDownload(itemID: displayedItem.id, positionTicks: ticks)
+            itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, playID: viewModel.playID,
+            positionTicks: ticks, finished: false)
+        let stopped = StoppedDownload(itemID: displayedItem.id, playID: viewModel.playID, positionTicks: ticks)
         stoppedDownload = stopped
         return stopped
     }
@@ -412,6 +413,7 @@ struct MobilePlayerView: View {
 /// A downloaded item and where its playback stopped.
 struct StoppedDownload: Equatable {
     let itemID: String
+    let playID: String
     let positionTicks: Int64
 }
 
@@ -441,7 +443,7 @@ extension MobilePlayerView {
                     itemId: stopped.itemID,
                     serverID: serverID,
                     userID: viewModel.userID,
-                    stoppedAtTicks: stopped.positionTicks
+                    stopped: stopped
                 )
             }
             NotificationCenter.default.post(name: .playbackDidStop, object: nil)

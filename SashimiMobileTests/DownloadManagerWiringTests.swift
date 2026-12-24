@@ -131,7 +131,9 @@ final class DownloadManagerWiringTests: XCTestCase {
         UserDefaults.standard.set(true, forKey: DownloadWatchPolicy.deleteAfterWatchingKey)
         let folder = try insertCompleted()
 
-        await manager.handleOfflinePlaybackFinished(itemId: itemID, serverID: serverID)
+        manager.savePlaybackPosition(
+            itemId: itemID, serverID: serverID, userID: "u", playID: "play", positionTicks: 1_000, finished: true)
+        await manager.handleOfflinePlaybackFinished(itemId: itemID, serverID: serverID, userID: "u")
 
         let saved = PlaybackReportStore(defaults: .standard).reports.filter { $0.serverID == serverID }
         XCTAssertEqual(saved.map(\.itemID), [itemID])
@@ -141,11 +143,29 @@ final class DownloadManagerWiringTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path), "the video is still on the device")
     }
 
+    /// Left during the credits: the server may draw its line elsewhere.
+    func testADownloadLeftNearItsEndIsReportedAsWatched() async throws {
+        UserDefaults.standard.set(true, forKey: DownloadWatchPolicy.deleteAfterWatchingKey)
+        _ = try insertCompleted()
+        manager.savePlaybackPosition(
+            itemId: itemID, serverID: serverID, userID: "u", playID: "play", positionTicks: 950, finished: false)
+
+        await manager.handleOfflinePlaybackFinished(
+            itemId: itemID, serverID: serverID, userID: "u",
+            stopped: StoppedDownload(itemID: itemID, playID: "play", positionTicks: 950))
+
+        let saved = PlaybackReportStore(defaults: .standard).reports.filter { $0.serverID == serverID }
+        XCTAssertEqual(saved.map(\.kind), [.stopped, .completion])
+        XCTAssertNil(manager.downloadStatus(for: itemID, serverID: serverID))
+    }
+
     func testADownloadStoppedHalfwayIsKept() async throws {
         UserDefaults.standard.set(true, forKey: DownloadWatchPolicy.deleteAfterWatchingKey)
         let folder = try insertCompleted()
 
-        await manager.handleOfflinePlaybackFinished(itemId: itemID, serverID: serverID, stoppedAtTicks: 500)
+        await manager.handleOfflinePlaybackFinished(
+            itemId: itemID, serverID: serverID,
+            stopped: StoppedDownload(itemID: itemID, playID: "play", positionTicks: 500))
 
         assertKept(folder)
     }
