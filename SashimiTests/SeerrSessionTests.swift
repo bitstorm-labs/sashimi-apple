@@ -86,7 +86,7 @@ final class SeerrSessionTests: XCTestCase {
 
     func testServerAddressesAreNormalised() {
         XCTAssertEqual(SeerrSession.normalizedServerURL("requests.example.com")?.absoluteString, "https://requests.example.com")
-        XCTAssertEqual(SeerrSession.normalizedServerURL(" http://192.168.86.151:5055/ ")?.absoluteString, "http://192.168.86.151:5055")
+        XCTAssertEqual(SeerrSession.normalizedServerURL(" http://192.168.1.151:5055/ ")?.absoluteString, "http://192.168.1.151:5055")
         XCTAssertEqual(SeerrSession.normalizedServerURL("https://example.com/seerr/")?.absoluteString, "https://example.com/seerr")
         XCTAssertNil(SeerrSession.normalizedServerURL(""))
         XCTAssertNil(SeerrSession.normalizedServerURL("ftp://example.com"))
@@ -352,7 +352,7 @@ final class SeerrSessionTests: XCTestCase {
     func testCookiesAreScopedPerServer() throws {
         XCTAssertNotEqual(
             SeerrSession.cookieKey(for: try XCTUnwrap(URL(string: "https://requests.example.com"))),
-            SeerrSession.cookieKey(for: try XCTUnwrap(URL(string: "http://192.168.86.151:5055")))
+            SeerrSession.cookieKey(for: try XCTUnwrap(URL(string: "http://192.168.1.151:5055")))
         )
     }
 }

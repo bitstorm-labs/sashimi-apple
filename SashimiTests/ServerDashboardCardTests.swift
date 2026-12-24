@@ -353,7 +353,7 @@ final class ServerDashboardCardTests: XCTestCase {
 
     func testLocalAddresses() {
         let locals = [
-            "192.168.86.30", "10.0.0.5", "10.255.255.255", "172.16.0.1", "172.31.255.255", "127.0.0.1",
+            "192.168.1.30", "10.0.0.5", "10.255.255.255", "172.16.0.1", "172.31.255.255", "127.0.0.1",
             "169.254.10.1", "::1", "fe80::1", "FE80::ABCD", "febf::1", "fd12:3456::1", "fc00::1",
             "::ffff:192.168.1.5", "[fe80::1]:8096", "192.168.1.5:54321", " 10.1.2.3 "
         ]
@@ -386,7 +386,7 @@ final class ServerDashboardCardTests: XCTestCase {
             json += "}"
             return try JSONDecoder().decode(DashboardSession.self, from: Data(json.utf8))
         }
-        XCTAssertEqual(try decode("192.168.86.30").network, .local)
+        XCTAssertEqual(try decode("192.168.1.30").network, .local)
         XCTAssertEqual(try decode("100.70.1.2").network, .remote)
         XCTAssertEqual(try decode("72.14.3.99").network, .remote)
         XCTAssertNil(try decode("").network)
