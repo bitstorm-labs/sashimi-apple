@@ -477,16 +477,16 @@ struct AccountMenuItems: View {
         // "Server · account", and the Plex account's servers not saved yet
         // under their own heading (#958). Asked for as the menu opens.
         Section {
-            ForEach(sessionManager.servers) { server in
+            ForEach(ServerSwitcherText.entries(for: sessionManager.servers)) { entry in
                 Button {
-                    Task { await sessionManager.switchServer(to: server.id) }
+                    Task { await sessionManager.switchServer(to: entry.id) }
                 } label: {
-                    if server.id == sessionManager.activeServerId {
-                        Label(ServerSwitcherText.label(for: server), systemImage: "checkmark")
-                    } else {
-                        Text(ServerSwitcherText.label(for: server))
-                    }
+                    // A second text is the item's small line underneath.
+                    Text(entry.title)
+                    if let address = entry.shownAddress { Text(address) }
+                    if entry.id == sessionManager.activeServerId { Image(systemName: "checkmark") }
                 }
+                .accessibilityLabel(entry.oneLine)
             }
         }
         .onAppear { Task { await switcher.refresh() } }
