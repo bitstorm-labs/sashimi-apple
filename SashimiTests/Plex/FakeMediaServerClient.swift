@@ -88,7 +88,7 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Libraries whose `getLatestMedia` doesn't answer until the test
     /// removes them from this set: a slow library.
     var holdLatestFor: Set<String> = []
-    /// Calls named here ("getItem", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
+    /// Calls named here ("getItem", "getContents", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
     /// until `release(_:)`, so a test can act while one is in flight.
     var holds: Set<String> = []
     private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -163,8 +163,11 @@ actor FakeMediaServerClient: MediaServerClient {
         return itemsResponse
     }
 
-    func getContents(of containerId: String, limit: Int, startIndex: Int) async throws -> ItemsResponse {
-        try record("getContents(\(containerId) limit:\(limit) startIndex:\(startIndex))")
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        let order = sort.map { "sort:\($0.by) \($0.order) " } ?? ""
+        try record("getContents(\(containerId) \(order)limit:\(limit) startIndex:\(startIndex))")
+        await holdIfAsked("getContents")
+        try Task.checkCancellation()
         guard let all = contents[containerId] else { throw contentsError }
         return ItemsResponse(items: Array(all.dropFirst(startIndex).prefix(limit)), totalRecordCount: all.count)
     }

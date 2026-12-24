@@ -36,7 +36,7 @@ struct ContainerView: View {
         let server = serverID ?? SessionManager.shared.activeServerId
         _serverID = State(initialValue: server)
         _grid = StateObject(wrappedValue: LibraryGridLoader(
-            contentsOf: item.id,
+            contentsOf: item.id, type: item.type,
             clientProvider: { SessionManager.shared.screenClient(forServerID: server) },
             showError: { ToastManager.shared.show($0) }
         ))

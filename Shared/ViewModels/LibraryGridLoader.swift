@@ -3,7 +3,7 @@ import Foundation
 /// The pages of one library grid: the first page, the next page as the grid
 /// scrolls, the rest of the library for an A-Z jump, and the single item
 /// refreshed after a detail view closes. Also what is inside one collection
-/// or folder (`init(contentsOf:)`).
+/// or folder (`init(contentsOf:type:)`).
 ///
 /// Lives outside the views (tvOS `LibraryDetailView`, iPhone/iPad/Mac
 /// `MobileLibraryBrowseView`) so the paging rules can be tested against a
@@ -24,7 +24,7 @@ final class LibraryGridLoader: ObservableObject {
         /// Marking an item watched or a favorite can take it out of this list.
         var filtersByUserState: Bool { isPlayed != nil || isFavorite != nil }
 
-        /// For `init(contentsOf:)`: as the server keeps it.
+        /// For `init(contentsOf:type:)`, which has its own order.
         static let contents = Query(sortBy: "", sortOrder: "")
     }
 
@@ -53,6 +53,7 @@ final class LibraryGridLoader: ObservableObject {
     private let includeTypes: [ItemType]?
     /// What is directly inside `parentId`, not everything below it.
     private let isContents: Bool
+    private let contentsSort: ContentsSort?
     private let pageSize: Int
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private let showError: @MainActor (String) -> Void
@@ -67,6 +68,7 @@ final class LibraryGridLoader: ObservableObject {
         self.parentId = parentId
         self.includeTypes = includeTypes
         isContents = false
+        contentsSort = nil
         self.pageSize = pageSize
         self.clientProvider = clientProvider
         self.showError = showError
@@ -75,6 +77,7 @@ final class LibraryGridLoader: ObservableObject {
     /// What is inside a collection or folder, a level at a time.
     init(
         contentsOf containerId: String,
+        type: ItemType?,
         pageSize: Int = 50,
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient,
         showError: @escaping @MainActor (String) -> Void = { _ in }
@@ -82,6 +85,7 @@ final class LibraryGridLoader: ObservableObject {
         parentId = containerId
         includeTypes = nil
         isContents = true
+        contentsSort = .inside(type)
         self.pageSize = pageSize
         self.clientProvider = clientProvider
         self.showError = showError
@@ -99,7 +103,9 @@ final class LibraryGridLoader: ObservableObject {
 
     private func page(_ query: Query, limit: Int, startIndex: Int) async throws -> ItemsResponse {
         if isContents {
-            return try await clientProvider().getContents(of: parentId, limit: limit, startIndex: startIndex)
+            return try await clientProvider().getContents(
+                of: parentId, sort: contentsSort, limit: limit, startIndex: startIndex
+            )
         }
         return try await clientProvider().getItems(
             parentId: parentId,
@@ -158,13 +164,11 @@ final class LibraryGridLoader: ObservableObject {
         do {
             let response = try await page(query, limit: pageSize, startIndex: 0)
             guard generation == loadGeneration else { return }
-            loadFailed = false
-            items = response.items
-            nextIndex = response.items.count
-            reachedEnd = response.items.isEmpty
-            totalCount = response.totalRecordCount
-        } catch is CancellationError {
-            // Ignore
+            showFirstPage(response)
+        } catch where Task.isCancelled {
+            // No answer, so still loading: ending it here showed a full
+            // collection as empty. The view's task runs again if it comes back.
+            return
         } catch {
             let gone = await isContainerGone()
             // Another load of the same page may have succeeded meanwhile.
@@ -175,6 +179,40 @@ final class LibraryGridLoader: ObservableObject {
             if !isContents { showError(String(localized: "Failed to load library items")) }
         }
         isLoading = false
+    }
+
+    private func showFirstPage(_ response: ItemsResponse) {
+        loadFailed = false
+        isGone = false
+        items = response.items
+        nextIndex = response.items.count
+        reachedEnd = response.items.isEmpty
+        totalCount = response.totalRecordCount
+    }
+
+    /// Pull to refresh: what is shown stays until the new first page is here,
+    /// also when that fails. A task of its own, because SwiftUI may cancel the
+    /// refresh when the page redraws.
+    func refresh(_ query: Query) async {
+        await Task { await refreshFirstPage(query) }.value
+    }
+
+    private func refreshFirstPage(_ query: Query) async {
+        guard !items.isEmpty else { return await reload(query) }
+        // A next page in flight belongs to the old list; see `reload`.
+        loadGeneration &+= 1
+        isLoadingMore = false
+        loadMoreFailed = false
+        let generation = loadGeneration
+        do {
+            let response = try await page(query, limit: pageSize, startIndex: 0)
+            guard generation == loadGeneration else { return }
+            showFirstPage(response)
+        } catch {
+            let gone = await isContainerGone()
+            guard generation == loadGeneration else { return }
+            isGone = gone
+        }
     }
 
     /// Starts over from the first page in a new sort/filter.

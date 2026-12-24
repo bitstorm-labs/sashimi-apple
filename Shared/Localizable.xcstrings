@@ -32911,6 +32911,40 @@
         }
       }
     },
+    "Playlist" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリスト"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        }
+      }
+    },
     "Plays any episode in the library at random." : {
       "localizations" : {
         "de" : {
@@ -53834,7 +53868,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これはサーバーにはもうありません。"
+            "value" : "これはサーバにはもうありません。"
           }
         },
         "pt-BR" : {

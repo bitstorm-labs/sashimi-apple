@@ -27,7 +27,7 @@ struct MobileContainerView: View {
         let server = serverID ?? SessionManager.shared.activeServerId
         _serverID = State(initialValue: server)
         _grid = StateObject(wrappedValue: LibraryGridLoader(
-            contentsOf: item.id,
+            contentsOf: item.id, type: item.type,
             clientProvider: { SessionManager.shared.screenClient(forServerID: server) }
         ))
     }
@@ -60,7 +60,7 @@ struct MobileContainerView: View {
             }
             await grid.loadItems(.contents)
         }
-        .refreshable { await grid.reload(.contents) }
+        .refreshable { await grid.refresh(.contents) }
         .onChange(of: opened) { _, item in
             if let item { openedId = item.id }
         }

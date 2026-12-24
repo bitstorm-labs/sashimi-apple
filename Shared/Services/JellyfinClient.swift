@@ -1704,10 +1704,10 @@ actor JellyfinClient {
         + "ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams,SortName"
 
     /// Neither `Recursive` nor `IncludeItemTypes`: with either one the server
-    /// answers with everything below, a show's every episode included. No
-    /// `SortBy`: a collection has its own order, by date or by name (Jellyfin
-    /// 12.4, checked on a test server for #1160).
-    func getContents(of containerId: String, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+    /// answers with everything below, a show's every episode included. Without
+    /// a `sort` no `SortBy` either: a collection has its own order, by date or
+    /// by name (Jellyfin 12.4, checked on a test server for #1160).
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse {
         guard let userId else { throw JellyfinError.notConfigured }
         let data = try await request(path: "/Users/\(userId)/Items", queryItems: [
             URLQueryItem(name: "ParentId", value: containerId),
@@ -1716,7 +1716,7 @@ actor JellyfinClient {
             URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb"),
             URLQueryItem(name: "Limit", value: "\(limit)"),
             URLQueryItem(name: "StartIndex", value: "\(startIndex)")
-        ])
+        ] + (sort.map { [URLQueryItem(name: "SortBy", value: $0.by), URLQueryItem(name: "SortOrder", value: $0.order)] } ?? []))
         return try JSONDecoder().decode(ItemsResponse.self, from: data)
     }
 

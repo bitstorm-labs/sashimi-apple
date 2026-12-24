@@ -13,8 +13,8 @@ final class ContainerPageTests: XCTestCase {
         try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"\#(id)","Name":"Holidays","Type":"\#(type)"}"#.utf8))
     }
 
-    private func loader(_ client: FakeMediaServerClient, pageSize: Int = 50) -> LibraryGridLoader {
-        LibraryGridLoader(contentsOf: "c", pageSize: pageSize, clientProvider: { client })
+    private func loader(_ client: FakeMediaServerClient, type: ItemType = .boxSet, pageSize: Int = 50) -> LibraryGridLoader {
+        LibraryGridLoader(contentsOf: "c", type: type, pageSize: pageSize, clientProvider: { client })
     }
 
     // MARK: Which page
@@ -28,12 +28,11 @@ final class ContainerPageTests: XCTestCase {
         }
     }
 
-    /// The list page only knows the active Jellyfin server.
     func testWhatOpensLooksAndSoundsLikeAFolder() throws {
-        for type in ["Folder", "PhotoAlbum", "BoxSet"] {
+        for (type, name) in [("Folder", "Folder"), ("PhotoAlbum", "Folder"), ("BoxSet", "Collection"), ("Playlist", "Playlist")] {
             let container = try item(type)
             XCTAssertEqual(container.placeholderSymbol, "folder", type)
-            XCTAssertEqual(container.spokenTitle("Trips"), "Trips, \(try XCTUnwrap(container.type).displayName)", type)
+            XCTAssertEqual(container.spokenTitle("Trips"), "Trips, \(name)", type)
         }
         for type in ["Movie", "Video", "Episode", "Series"] {
             let title = try item(type)
@@ -42,6 +41,7 @@ final class ContainerPageTests: XCTestCase {
         }
     }
 
+    /// The list page only knows the active Jellyfin server.
     func testAPlaylistOpensItsListOnTheActiveServerOnly() throws {
         let playlist = try item("Playlist")
         guard case .list(let list) = ContainerPage.page(for: playlist, isActiveServer: true, capabilities: .jellyfin) else {
@@ -166,6 +166,78 @@ final class ContainerPageTests: XCTestCase {
         XCTAssertEqual(grid.items.map(\.id), ["m"])
     }
 
+    /// Only collections and playlists have an order of their own.
+    func testAFolderIsAskedForByName() async throws {
+        for (type, sort) in [(ItemType.folder, "sort:SortName Ascending "), (.photoAlbum, "sort:SortName Ascending "),
+                             (.collectionFolder, "sort:SortName Ascending "), (.boxSet, ""), (.playlist, "")] {
+            let client = FakeMediaServerClient(kind: .jellyfin)
+            await client.configure { $0.contents = ["c": []] }
+            await loader(client, type: type).loadItems(.contents)
+            let calls = await client.calls
+            XCTAssertEqual(calls, ["getContents(c \(sort)limit:50 startIndex:0)"], type.rawValue)
+        }
+    }
+
+    private func waitUntilAsked(_ client: FakeMediaServerClient) async {
+        while await !client.isHolding("getContents") { await Task.yield() }
+    }
+
+    /// It showed "No Items · 0 items" for a full collection.
+    func testACancelledLoadIsNotAnEmptyCollection() async throws {
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let movie = try item("Movie", id: "m")
+        await client.configure { $0.contents = ["c": [movie]]; $0.holds = ["getContents"] }
+        let grid = loader(client)
+        let load = Task { await grid.loadItems(.contents) }
+        await waitUntilAsked(client)
+        load.cancel()
+        await client.release("getContents")
+        await load.value
+        XCTAssertTrue(grid.isLoading)
+        XCTAssertNil(grid.knownCount)
+
+        await grid.loadItems(.contents)
+        XCTAssertEqual(grid.items.map(\.id), ["m"])
+        XCTAssertFalse(grid.isLoading)
+    }
+
+    /// SwiftUI may cancel a pull to refresh; the page keeps its titles meanwhile.
+    func testARefreshKeepsThePageUntilTheNewOneIsHere() async throws {
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let old = try item("Movie", id: "old"), new = try item("Movie", id: "new")
+        await client.configure { $0.contents = ["c": [old]] }
+        let grid = loader(client)
+        await grid.loadItems(.contents)
+
+        await client.configure { $0.contents = ["c": [new, old]]; $0.holds = ["getContents"] }
+        let refresh = Task { await grid.refresh(.contents) }
+        await waitUntilAsked(client)
+        XCTAssertEqual(grid.items.map(\.id), ["old"])
+        refresh.cancel()
+        await client.release("getContents")
+        await refresh.value
+        XCTAssertEqual(grid.items.map(\.id), ["new", "old"])
+        XCTAssertEqual(grid.knownCount, 2)
+    }
+
+    func testAFailedRefreshKeepsThePage() async throws {
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let collection = try item("BoxSet"), movie = try item("Movie", id: "m")
+        await client.configure { $0.contents = ["c": [movie]]; $0.items = ["c": collection] }
+        let grid = loader(client)
+        await grid.loadItems(.contents)
+
+        await client.configure { $0.contents = [:] }
+        await grid.refresh(.contents)
+        XCTAssertEqual(grid.items.map(\.id), ["m"])
+        XCTAssertFalse(grid.loadFailed)
+        XCTAssertFalse(grid.isGone)
+
+        await client.configure { $0.items = [:]; $0.missingItemError = JellyfinError.httpError(statusCode: 404) }
+        await grid.refresh(.contents)
+        XCTAssertTrue(grid.isGone, "deleted meanwhile")
+    }
+
     // MARK: The request
 
     /// `Recursive`, or `IncludeItemTypes` alone, makes Jellyfin answer with
@@ -176,7 +248,7 @@ final class ContainerPageTests: XCTestCase {
         JellyfinRouteStub.routes["GET /Users/u1/Items"] = (200, #"{"Items":[{"Id":"m","Name":"M","Type":"Movie"}],"TotalRecordCount":1}"#)
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "u1")
 
-        let response = try await client.getContents(of: "c", limit: 20, startIndex: 40)
+        let response = try await client.getContents(of: "c", sort: nil, limit: 20, startIndex: 40)
 
         XCTAssertEqual(response.items.map(\.id), ["m"])
         let query = try XCTUnwrap(JellyfinRouteStub.requests("GET", "/Users/u1/Items").first?.query)
@@ -185,5 +257,10 @@ final class ContainerPageTests: XCTestCase {
         XCTAssertEqual(query["Limit"], "20")
         XCTAssertEqual(query["StartIndex"], "40")
         for key in ["Recursive", "IncludeItemTypes", "SortBy"] { XCTAssertNil(query[key], key) }
+
+        _ = try await client.getContents(of: "f", sort: .inside(.folder), limit: 20, startIndex: 0)
+        let folder = try XCTUnwrap(JellyfinRouteStub.requests("GET", "/Users/u1/Items").last?.query)
+        XCTAssertEqual(folder["SortBy"], "SortName")
+        XCTAssertEqual(folder["SortOrder"], "Ascending")
     }
 }
