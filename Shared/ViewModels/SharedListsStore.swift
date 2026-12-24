@@ -58,9 +58,9 @@ final class SharedListsStore: ObservableObject {
     private func currentScope() async -> Scope {
         Scope(userId: await service.client.currentUserId, server: await service.client.currentServerURL)
     }
-    /// Lists the last refresh found gone. One answer is not enough to drop a
-    /// subscription (a proxy or plugin hiccup, a permission blip would lose it
-    /// and its seen-state for good); the next refresh finding it gone again is.
+    /// Lists the last refresh found gone (`SharedListsService.reallyGone`).
+    /// Once is not enough to drop a subscription (a permission blip would lose
+    /// it and its seen-state for good); the next refresh finding it gone again is.
     private var goneOnce: Set<String> = []
 
     init(service: SharedListsService = SharedListsService()) {
@@ -89,9 +89,9 @@ final class SharedListsStore: ObservableObject {
     }
 
     /// Reloads the subscriptions and every subscribed list. Lists the server
-    /// answers 404 for (deleted, or made private) lose their row at once and
-    /// are pruned from the saved subscriptions once two refreshes in a row
-    /// find them gone.
+    /// no longer has for this user (deleted, or made private) lose their row at
+    /// once and are pruned from the saved subscriptions once two refreshes in a
+    /// row find them gone. A list that only failed to load keeps its row.
     func refresh() async {
         refreshGeneration += 1
         let generation = refreshGeneration
@@ -110,10 +110,11 @@ final class SharedListsStore: ObservableObject {
         do {
             async let names = service.userNames()
             let subs = try await service.loadSubscriptions()
-            let (found, missing) = try await service.lists(ids: subs.map(\.id))
+            let lookup = try await service.lists(ids: subs.map(\.id))
+            let found = lookup.found
             let loadedNames = try? await names
             var loaded: [String: SubscribedListRow] = [:]
-            var gone = missing
+            var notFound = lookup.missing
             var contentsById: [String: ListContents] = [:]
             let outcomes = await contentsOutcomes(of: found)
             for list in found {
@@ -121,11 +122,12 @@ final class SharedListsStore: ObservableObject {
                 case .success(let contents):
                     contentsById[list.id] = contents
                 case .failure(let error) where SharedListsService.isGone(error):
-                    gone.append(list.id)
+                    notFound.append(list.id)
                 default:
-                    if let old = rows[list.id] { loaded[list.id] = old }
+                    break
                 }
             }
+            let gone = await service.reallyGone(notFound)
             // Everything above awaited: apply only for the user and server it
             // was asked for, and only if no newer refresh already landed.
             // Applied piecemeal, a user switch mid-refresh showed the last
@@ -138,13 +140,17 @@ final class SharedListsStore: ObservableObject {
                 guard let list = found.first(where: { $0.id == id }) else { continue }
                 loaded[id] = row(list, contents: contents, seen: subs.first { $0.id == id }?.seen ?? [])
             }
+            let shown = subs.map(\.id).filter { !gone.contains($0) }
+            for id in shown where loaded[id] == nil { loaded[id] = rows[id] }
             rows = loaded
-            subscribedLists = found.filter { !gone.contains($0.id) }
+            subscribedLists = shown.compactMap { id in
+                found.first { $0.id == id } ?? subscribedLists.first { $0.id == id } ?? lookup.failed.first { $0.id == id }
+            }
             hasLoaded = true
             let confirmedGone = gone.filter(goneOnce.contains)
-            goneOnce = Set(gone)
+            goneOnce = gone
             if !confirmedGone.isEmpty {
-                _ = await save { SharedLists.prune($0, missing: confirmedGone) }
+                _ = await save { SharedLists.prune($0, missing: Array(confirmedGone)) }
             }
         } catch is CancellationError {
             return
