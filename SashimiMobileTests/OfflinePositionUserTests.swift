@@ -32,9 +32,8 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         XCTAssertEqual(ReportServer.reports, 1, "sent twice")
     }
 
-    /// Who still holds an earlier token of the server, as a Spotlight refresh
-    /// from before the edit does, closes the client a kept position was about
-    /// to go out with. Nothing would send it again before the next sync.
+    /// The client a kept position was about to go out with is replaced, and
+    /// so closed. Nothing would send it again before the next sync.
     func testAKeptPositionGoesOutThoughItsClientWasReplaced() async throws {
         try insertWatched()
         ReportServer.answer(500)
@@ -43,7 +42,7 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         let server = try XCTUnwrap(sessions.activeServer)
         let client = try XCTUnwrap(sessions.makeClient(for: server.id))
         _ = ScopedJellyfinClients.client(
-            serverID: server.id, url: server.url, token: "earlier", userId: server.userId, deviceId: server.sentDeviceId)
+            serverID: server.id, url: server.url, token: "token", userId: server.userId, deviceId: "another")
         await client.close()
 
         await PlaybackReportDelivery.shared.sendReports(of: server, using: client)

@@ -9,7 +9,8 @@ import os
 /// queued playback report, and none was ever invalidated, so a long offline
 /// stretch left hundreds behind. Callers now share one client per server id,
 /// rebuilt only when the server's address, token, user or device id changes, and
-/// closed when it is replaced or dropped (`remove`).
+/// closed when it is replaced or dropped (`remove`). A caller whose token is
+/// no longer the server's gets the client that has the saved one (#1180).
 ///
 /// A scoped client refuses `configure`/`clearCredentials`, so sharing it can
 /// never send one caller's requests to another server.
@@ -41,7 +42,9 @@ enum ScopedJellyfinClients {
     static func client(serverID: String, url: URL, token: String, userId: String, deviceId: String) -> JellyfinClient {
         let key = Key(url: url, token: token, userId: userId, deviceId: deviceId,
                       protocolClasses: JellyfinClient.testURLProtocolClasses.map { ObjectIdentifier($0) })
-        if let hit = entries.withLock({ $0[serverID] }), hit.key == key { return hit.client }
+        if let hit = entries.withLock({ $0[serverID] }), hit.key == key || isEarlier(token, than: hit.key, serverID: serverID) {
+            return hit.client
+        }
 
         let made = JellyfinClient.pinned(serverURL: url, accessToken: token, userId: userId, deviceId: deviceId)
         let (winner, replaced) = entries.withLock { cache -> (JellyfinClient, JellyfinClient?) in
@@ -54,6 +57,13 @@ enum ScopedJellyfinClients {
         if winner !== made { Task { await made.close() } }
         if let replaced { Task { await replaced.close() } }
         return winner
+    }
+
+    /// Read before a new sign-in replaced it, say by a Spotlight refresh that
+    /// was under way: `current` has the saved token, and this isn't it.
+    private static func isEarlier(_ token: String, than current: Key, serverID: String) -> Bool {
+        token != current.token && !ServerToken.mayHold(token, serverID: serverID)
+            && ServerToken.mayHold(current.token, serverID: serverID)
     }
 
     /// Takes `serverID`'s client out of the cache without closing it, for a

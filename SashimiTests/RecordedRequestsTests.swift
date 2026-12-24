@@ -414,7 +414,7 @@ extension RecordedRequestsTests {
         try await wait("the socket is open") { server.headers.count == 1 }
 
         let url = try XCTUnwrap(URL(string: address))
-        _ = ScopedJellyfinClients.client(serverID: "rec", url: url, token: "stale", userId: "u1", deviceId: "stale-id")
+        _ = ScopedJellyfinClients.client(serverID: "rec", url: url, token: "tok", userId: "u1", deviceId: "stale-id")
         try await wait("the socket is open again") { server.headers.count == 2 }
 
         XCTAssertEqual(server.headers, [try header(token: "tok"), try header(token: "tok")])
