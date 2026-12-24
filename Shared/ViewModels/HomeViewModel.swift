@@ -51,6 +51,9 @@ final class HomeViewModel: ObservableObject {
     /// When Home last loaded successfully, so a return to Home (or to the
     /// app) can tell whether what it shows may be out of date.
     private(set) var lastLoadedAt: Date?
+    /// The server said which libraries there are, even if it was none:
+    /// `libraries` alone doesn't change then.
+    @Published private(set) var hasLibraryList = false
     /// Injectable clock for tests.
     var now: () -> Date = Date.init
     /// Older than this, Home reloads when it comes back on screen.
@@ -111,6 +114,7 @@ final class HomeViewModel: ObservableObject {
             }
             let loadedLibraries = try await librariesTask.value
             libraries = loadedLibraries
+            hasLibraryList = true
 
             #if os(tvOS)
             if continueWatchingLoaded { saveContinueWatchingForTopShelf(using: client) }
@@ -431,7 +435,7 @@ final class HomeViewModel: ObservableObject {
 
     nonisolated private static func isMediaLibrary(_ library: JellyfinLibrary) -> Bool {
         guard let collectionType = library.collectionType?.lowercased() else { return true }
-        return ["movies", "tvshows", "music", "mixed", "homevideos"].contains(collectionType)
+        return ["movies", "tvshows", "mixed", "homevideos"].contains(collectionType)
     }
 }
 

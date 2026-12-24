@@ -23,6 +23,7 @@ struct ServersSettingsView: View {
                 ForEach(sessionManager.servers) { server in
                     ServerListRow(
                         server: server,
+                        name: Self.rowName(of: server),
                         isActive: server.id == sessionManager.activeServerId,
                         showsDefaultBadge: sessionManager.shouldShowDefaultServerBadge
                             && sessionManager.isDefaultServer(server.id),
@@ -78,7 +79,7 @@ struct ServersSettingsView: View {
                 .environmentObject(sessionManager)
         }
         .alert(
-            NamedSentence.remove(server: serverPendingRemoval?.displayName),
+            NamedSentence.remove(server: nameToRemove),
             isPresented: Binding(
                 get: { serverPendingRemoval != nil },
                 set: { if !$0 { serverPendingRemoval = nil } }
@@ -95,6 +96,15 @@ struct ServersSettingsView: View {
             Text("This signs out of the server on this device.")
         }
     }
+
+    private var nameToRemove: String? {
+        serverPendingRemoval.map { ServerSwitcherText.name(of: $0, among: sessionManager.servers) }
+    }
+
+    /// A Jellyfin row's second line already names the user.
+    static func rowName(of server: ServerConfig) -> String {
+        server.kind == .plex ? ServerSwitcherText.label(for: server) : server.displayName
+    }
 }
 
 /// One saved server in Settings > Servers: switch on select, pencil to edit.
@@ -102,6 +112,7 @@ struct ServersSettingsView: View {
 /// instead of the system platter, which drew the white title on white (#792).
 struct ServerListRow: View {
     let server: ServerConfig
+    let name: String
     let isActive: Bool
     let showsDefaultBadge: Bool
     let onSwitch: () -> Void
@@ -118,11 +129,8 @@ struct ServerListRow: View {
     /// The line under the name: user and address for Jellyfin, as before;
     /// "Plex" (and who shares it) for Plex, never its address.
     static func subtitle(for server: ServerConfig) -> String {
-        guard server.kind == .plex else { return "\(server.username) • \(server.displayAddress)" }
-        if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
-            return String(localized: "Plex · Shared by \(owner)")
-        }
-        return String(localized: "Plex")
+        guard server.kind == .plex else { return "\(AccountName.shown(server.username)) • \(server.displayAddress)" }
+        return ServerSwitcherText.detail(for: server)
     }
 
     var body: some View {
@@ -133,7 +141,7 @@ struct ServerListRow: View {
                         .foregroundStyle(focusedButton == .server ? .white : SashimiTheme.accent)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .center, spacing: 8) {
-                            Text(server.displayName)
+                            Text(name)
                                 .foregroundStyle(SashimiTheme.textPrimary)
                             if showsDefaultBadge {
                                 DefaultServerBadge(tint: SashimiTheme.accent)
@@ -167,7 +175,7 @@ struct ServerListRow: View {
                 }
                 .buttonStyle(PlainNoHighlightButtonStyle())
                 .focused($focusedButton, equals: .edit)
-                .accessibilityLabel("Edit \(server.displayName)")
+                .accessibilityLabel("Edit \(name)")
                 .padding(.trailing, 8)
             }
         }

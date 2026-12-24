@@ -106,6 +106,9 @@ struct ContentView: View {
     // Counts finished dismissals of the deep-link cover, so Home can take
     // focus back once the cover is fully gone (#725).
     @State private var deepLinkDismissals = 0
+    // A sign-in or an alert after it is over the app: Home, rebuilt for the
+    // new server under it, takes focus once it has gone, as after a deep link.
+    @State private var promptIsCovering = false
 
     var body: some View {
         Group {
@@ -114,7 +117,7 @@ struct ContentView: View {
                 // changes or its connection credentials are edited — every
                 // view model reloads against the current server.
                 MainTabView(
-                    deepLinkCovering: deepLinkDestination != nil,
+                    deepLinkCovering: deepLinkDestination != nil || promptIsCovering,
                     deepLinkDismissals: deepLinkDismissals
                 )
                 // A Connect Plex the app was relaunched in the middle of; again
@@ -129,6 +132,14 @@ struct ContentView: View {
                 // deep link that closed it presents once it has gone.
                 .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
+                // Re-auth a saved server whose session expired, and a Plex
+                // server that is no longer shared. Outside the id: signing in
+                // changes the active server, and prompts rebuilt with the tabs
+                // forget that the sign-in is still going away (#987).
+                .serverPrompts(isCovering: $promptIsCovering)
+                .onChange(of: promptIsCovering) { _, isCovering in
+                    if !isCovering { coverHasClosed() }
+                }
             } else {
                 SignedOutRootView()
             }
@@ -149,9 +160,15 @@ struct ContentView: View {
         }
         .fullScreenCover(
             item: $deepLinkDestination,
-            onDismiss: { deepLinkDismissals += 1 },
+            onDismiss: coverHasClosed,
             content: { TVDeepLinkDestinationView(destination: $0) }
         )
+    }
+
+    /// Home is told once nothing is over it: a prompt can close over a deep
+    /// link, and the other way round.
+    private func coverHasClosed() {
+        if deepLinkDestination == nil, !promptIsCovering { deepLinkDismissals += 1 }
     }
 
     @MainActor
@@ -196,7 +213,11 @@ struct ContentView: View {
                     try await client.getLibraryViews()
                 }
                 guard !Task.isCancelled else { return }
-                deepLinkDestination = destination
+                if case .notice(let message) = destination {
+                    ToastManager.shared.show(message)
+                } else {
+                    deepLinkDestination = destination
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 // The user explicitly tapped this item, so a silent failure
@@ -210,7 +231,7 @@ struct ContentView: View {
 
 struct MainTabView: View {
     @EnvironmentObject private var sessionManager: SessionManager
-    /// A deep-linked player or detail is presented over everything.
+    /// A deep-linked player or detail, or a server prompt, is over everything.
     var deepLinkCovering = false
     /// Bumped each time that cover has finished closing.
     var deepLinkDismissals = 0
@@ -351,9 +372,6 @@ struct MainTabView: View {
             // one row that is not a destination.
             if newValue != .avatar { selection = newValue }
         }
-        // Re-auth a saved server whose session expired, and a Plex server
-        // that is no longer shared.
-        .serverPrompts()
     }
 
     private func loadLibraries() async {
@@ -572,7 +590,7 @@ struct MainTabView: View {
                 .frame(width: 44)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sessionManager.currentUser?.name ?? String(localized: "Account"))
+                        Text(sessionManager.currentUserName ?? String(localized: "Account"))
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")

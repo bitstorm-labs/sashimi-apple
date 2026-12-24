@@ -288,6 +288,9 @@ struct HomeView: View {
             if viewModel.isLoading && viewModel.continueWatchingItems.isEmpty {
                 LoadingOverlay()
                     .allowsHitTesting(false) // Allow navigation while loading
+            } else if hasNoContent {
+                ContentUnavailableView("No Content", systemImage: "tv", description: Text("Start watching something to see it here."))
+                    .allowsHitTesting(false)
             }
         }
         .onChange(of: viewModel.removalNotice) { _, notice in
@@ -312,6 +315,7 @@ struct HomeView: View {
             Task { await channelsViewModel.load() }
         }
         .onChange(of: sharedLists.subscribedLists) { _, _ in syncListRows() }
+        .onChange(of: sharedLists.unloadedListIds) { _, _ in syncListRows() }
         .onChange(of: sharedLists.hasLoaded) { _, _ in syncListRows() }
     }
 
@@ -323,7 +327,7 @@ struct HomeView: View {
         let lists = sharedLists.subscribedLists
         homeSettings.updateWithLists(lists, titles: Dictionary(lists.map {
             ($0.id, sharedLists.rowTitle(of: $0))
-        }, uniquingKeysWith: { first, _ in first }))
+        }, uniquingKeysWith: { first, _ in first }), keeping: sharedLists.unloadedListIds)
     }
 
     /// Keep the FinTV row honest while Home is on screen.
@@ -421,6 +425,13 @@ struct HomeView: View {
 // MARK: - Refreshing and tuning
 
 extension HomeView {
+    /// A server with no libraries, or only Music (#1163): Home was blank.
+    private var hasNoContent: Bool {
+        // Channels load last; without waiting for them this flashed up first.
+        viewModel.hasLibraryList && channelsViewModel.hasLoaded && viewModel.libraries.isEmpty && heroSlides.isEmpty
+            && !wrappedRowShows && !homeSettings.rowConfigs.contains { $0.isVisible && rowIsOnScreen($0) }
+    }
+
     /// Resolve what the channel is airing and open the player on it.
     ///
     /// Resolved fresh at the moment of tuning rather than reusing the card's
@@ -477,6 +488,8 @@ extension HomeView {
 extension HomeView {
     private static let wrappedRowID = "wrapped"
 
+    private var wrappedRowShows: Bool { wrappedStore.showsHomeRow && wrappedStore.wrapped != nil }
+
     /// Coming back from another section: the row that had focus takes it, not
     /// the first one, which would scroll Home to the top on the way in.
     private var returnRowID: String? {
@@ -496,7 +509,7 @@ extension HomeView {
     /// shows or `returnRowID` names another.
     private var defaultRowID: String? {
         returnRowID ?? HomeDefaultFocusRow.id(in: homeSettings.rowConfigs,
-                               wrappedShows: wrappedStore.showsHomeRow && wrappedStore.wrapped != nil,
+                               wrappedShows: wrappedRowShows,
                                isOnScreen: rowIsOnScreen)
     }
 

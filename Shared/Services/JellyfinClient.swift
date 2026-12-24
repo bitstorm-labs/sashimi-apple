@@ -899,12 +899,16 @@ actor JellyfinClient {
         JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, deviceId: deviceId, pinned: true)
     }
 
-    func clearCredentials() {
-        guard !refusesRepoint() else { return }
+    /// Not if the client is on `newer` already. Returns whether it cleared.
+    @discardableResult
+    func clearCredentials(unlessOn newer: String? = nil) -> Bool {
+        guard !refusesRepoint() else { return false }
+        if let newer, newer == accessToken { return false }
         scopedImageBase?.withLock { $0 = nil }
         self.serverURL = nil
         self.accessToken = nil
         self.userId = nil
+        return true
     }
 
     func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil, deviceId: String) {
@@ -1702,7 +1706,7 @@ actor JellyfinClient {
 
         let data = try await request(path: "/Users/\(userId)/Views")
         let response = try JSONDecoder().decode(LibraryViewsResponse.self, from: data)
-        return response.items
+        return response.items.filter(\.isListed)
     }
 
     /// What a grid of posters needs.

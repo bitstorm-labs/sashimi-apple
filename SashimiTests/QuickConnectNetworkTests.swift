@@ -144,9 +144,12 @@ final class QuickConnectNetworkTests: XCTestCase {
     }
 
     func testPollingAsksWithTheSecretAndAGoneRequestReadsAsExpired() async throws {
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (200, Self.initiateBody)
         QuickConnectStubServer.routes["GET /QuickConnect/Connect"] = (200, Self.initiateBody)
         let service = LiveQuickConnectService()
         let url = try XCTUnwrap(serverURL)
+        // It only asks about a code it has asked for itself.
+        _ = try await service.initiate(serverURL: url)
 
         let pending = try await service.state(serverURL: url, secret: "abc123")
         XCTAssertFalse(pending.authenticated)

@@ -154,8 +154,12 @@ final class ListDetailViewModel: ObservableObject {
                 await store.markSeen(list.id, current: loaded)
             }
         } catch where SharedListsService.isGone(error) {
-            isGone = true
-            if isSubscribed { await store.unsubscribe(from: list.id) }
+            if await service.reallyGone([list.id]).contains(list.id) {
+                isGone = true
+                if isSubscribed { await store.unsubscribe(from: list.id) }
+            } else {
+                failed = contents.items.isEmpty
+            }
         } catch is CancellationError {
             return
         } catch {

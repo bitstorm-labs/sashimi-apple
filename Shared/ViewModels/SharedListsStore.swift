@@ -33,6 +33,9 @@ final class SharedListsStore: ObservableObject {
     /// Lists the user subscribed to, with their names, for Home's row
     /// settings. Set on every refresh.
     @Published private(set) var subscribedLists: [SharedList] = []
+    /// Subscribed lists that are there but have not loaded yet, so their names
+    /// aren't known. A row Home already has for one stays as it is.
+    @Published private(set) var unloadedListIds: Set<String> = []
     @Published private(set) var userNames: [String: String] = [:]
     /// False until the subscriptions have been read once for this user. Home
     /// syncs its rows only after that, so a slow or failed load never takes a
@@ -58,9 +61,9 @@ final class SharedListsStore: ObservableObject {
     private func currentScope() async -> Scope {
         Scope(userId: await service.client.currentUserId, server: await service.client.currentServerURL)
     }
-    /// Lists the last refresh found gone. One answer is not enough to drop a
-    /// subscription (a proxy or plugin hiccup, a permission blip would lose it
-    /// and its seen-state for good); the next refresh finding it gone again is.
+    /// Lists the last refresh found gone (`SharedListsService.reallyGone`).
+    /// Once is not enough to drop a subscription (a permission blip would lose
+    /// it and its seen-state for good); the next refresh finding it gone again is.
     private var goneOnce: Set<String> = []
 
     init(service: SharedListsService = SharedListsService()) {
@@ -75,7 +78,7 @@ final class SharedListsStore: ObservableObject {
 
     /// The plugin's name for the owner, else the user list's.
     func ownerName(of list: SharedList) -> String? {
-        list.ownerName ?? list.ownerId.flatMap { userNames[$0] }
+        (list.ownerName ?? list.ownerId.flatMap { userNames[$0] }).map(AccountName.shown)
     }
 
     /// A subscribed list's Home row title: "Your list: …" for your own.
@@ -89,21 +92,15 @@ final class SharedListsStore: ObservableObject {
     }
 
     /// Reloads the subscriptions and every subscribed list. Lists the server
-    /// answers 404 for (deleted, or made private) lose their row at once and
-    /// are pruned from the saved subscriptions once two refreshes in a row
-    /// find them gone.
+    /// no longer has for this user (deleted, or made private) lose their row at
+    /// once and are pruned from the saved subscriptions once two refreshes in a
+    /// row find them gone. A list that only failed to load keeps its row.
     func refresh() async {
         refreshGeneration += 1
         let generation = refreshGeneration
         let scope = await currentScope()
         if scope.userId != loadedUserId || scope.server != loadedServer {
-            // Another user or server: nothing of the last one may show.
-            subscriptions = []
-            rows = [:]
-            subscribedLists = []
-            userNames = [:]
-            hasLoaded = false
-            goneOnce = []
+            forgetLists()
             loadedUserId = scope.userId
             loadedServer = scope.server
         }
@@ -113,7 +110,7 @@ final class SharedListsStore: ObservableObject {
             let (found, missing) = try await service.lists(ids: subs.map(\.id))
             let loadedNames = try? await names
             var loaded: [String: SubscribedListRow] = [:]
-            var gone = missing
+            var notFound = missing
             var contentsById: [String: ListContents] = [:]
             let outcomes = await contentsOutcomes(of: found)
             for list in found {
@@ -121,11 +118,12 @@ final class SharedListsStore: ObservableObject {
                 case .success(let contents):
                     contentsById[list.id] = contents
                 case .failure(let error) where SharedListsService.isGone(error):
-                    gone.append(list.id)
+                    notFound.append(list.id)
                 default:
-                    if let old = rows[list.id] { loaded[list.id] = old }
+                    break
                 }
             }
+            let gone = await service.reallyGone(notFound)
             // Everything above awaited: apply only for the user and server it
             // was asked for, and only if no newer refresh already landed.
             // Applied piecemeal, a user switch mid-refresh showed the last
@@ -138,13 +136,20 @@ final class SharedListsStore: ObservableObject {
                 guard let list = found.first(where: { $0.id == id }) else { continue }
                 loaded[id] = row(list, contents: contents, seen: subs.first { $0.id == id }?.seen ?? [])
             }
+            let shown = subs.map(\.id).filter { !gone.contains($0) }
+            for id in shown where loaded[id] == nil { loaded[id] = rows[id] }
             rows = loaded
-            subscribedLists = found.filter { !gone.contains($0.id) }
+            let known = shown.compactMap { id in
+                found.first { $0.id == id } ?? subscribedLists.first { $0.id == id }
+            }
+            // First: Home follows `subscribedLists` as soon as it changes.
+            unloadedListIds = Set(shown).subtracting(known.map(\.id))
+            subscribedLists = known
             hasLoaded = true
             let confirmedGone = gone.filter(goneOnce.contains)
-            goneOnce = Set(gone)
+            goneOnce = gone
             if !confirmedGone.isEmpty {
-                _ = await save { SharedLists.prune($0, missing: confirmedGone) }
+                _ = await save { SharedLists.prune($0, missing: Array(confirmedGone)) }
             }
         } catch is CancellationError {
             return
@@ -152,6 +157,17 @@ final class SharedListsStore: ObservableObject {
             // Keep what is shown: a blip is not "no lists".
             logger.error("Lists refresh failed: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    /// Another user or server: nothing of the last one may show.
+    private func forgetLists() {
+        subscriptions = []
+        rows = [:]
+        subscribedLists = []
+        unloadedListIds = []
+        userNames = [:]
+        hasLoaded = false
+        goneOnce = []
     }
 
     /// Every list's contents, fetched at once (each is a request, and the
@@ -187,6 +203,7 @@ final class SharedListsStore: ObservableObject {
     func unsubscribe(from listId: String) async -> Bool {
         guard await save({ SharedLists.unsubscribe($0, id: listId) }) else { return false }
         subscribedLists.removeAll { $0.id == listId }
+        unloadedListIds.remove(listId)
         rows[listId] = nil
         return true
     }

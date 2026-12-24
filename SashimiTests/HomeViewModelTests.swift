@@ -45,32 +45,18 @@ final class HomeViewModelTests: XCTestCase {
 
     // MARK: - Library Filtering Tests
 
-    func testMediaLibraryFiltering() {
-        // Valid media library types
-        let validTypes = ["movies", "tvshows", "music", "mixed", "homevideos"]
-
-        for type in validTypes {
-            let collectionType = type.lowercased()
-            let isValid = ["movies", "tvshows", "music", "mixed", "homevideos"].contains(collectionType)
-            XCTAssertTrue(isValid, "\(type) should be a valid media library")
-        }
-
-        // Invalid types (should be filtered out)
-        let invalidTypes = ["boxsets", "playlists", "photos"]
-
-        for type in invalidTypes {
-            let collectionType = type.lowercased()
-            let isValid = ["movies", "tvshows", "music", "mixed", "homevideos"].contains(collectionType)
-            XCTAssertFalse(isValid, "\(type) should not be a valid media library")
-        }
-    }
-
-    func testNilCollectionTypeIsValid() {
-        // Libraries with nil collectionType should be considered valid
-        // (the isMediaLibrary function returns true for nil)
-        let collectionType: String? = nil
-        let isValid = collectionType == nil || ["movies", "tvshows", "music", "mixed", "homevideos"].contains(collectionType!.lowercased())
-        XCTAssertTrue(isValid)
+    /// The libraries Home has a row for. Collections and Playlists are in
+    /// the side menu only.
+    @MainActor
+    func testHomeHasRowsForMediaLibrariesOnly() async {
+        let types: [String?] = ["movies", "tvshows", "mixed", "homevideos", nil, "boxsets", "playlists", "photos"]
+        let views = types.map { JellyfinLibrary(id: $0 ?? "none", name: "", collectionType: $0, imageTags: nil) }
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        await client.configure { $0.libraryViews = views }
+        let viewModel = HomeViewModel(client: client)
+        await viewModel.loadContent()
+        XCTAssertEqual(viewModel.libraries.map(\.id), ["movies", "tvshows", "mixed", "homevideos", "none"])
+        XCTAssertTrue(viewModel.hasLibraryList)
     }
 
     // MARK: - Deduplication Logic Tests

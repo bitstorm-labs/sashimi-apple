@@ -47,7 +47,7 @@ struct DashboardSession: Decodable, Identifiable, Equatable {
         network: DashboardNetwork? = nil
     ) {
         self.id = id
-        self.userName = userName
+        self.userName = userName.map(AccountName.shown)
         self.client = client
         self.applicationVersion = applicationVersion
         self.deviceName = deviceName
@@ -61,7 +61,7 @@ struct DashboardSession: Decodable, Identifiable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
-        userName = try container.decodeIfPresent(String.self, forKey: .userName)
+        userName = try container.decodeIfPresent(String.self, forKey: .userName).map(AccountName.shown)
         client = try container.decodeIfPresent(String.self, forKey: .client)
         applicationVersion = try container.decodeIfPresent(String.self, forKey: .applicationVersion)
         deviceName = try container.decodeIfPresent(String.self, forKey: .deviceName)

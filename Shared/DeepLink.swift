@@ -51,6 +51,10 @@ enum DeepLinkDestination: Identifiable, Equatable {
     case detail(BaseItemDto)
     /// A whole library: its grid.
     case library(JellyfinLibrary)
+    /// Nothing to open: said in a toast or alert, never presented.
+    case notice(String)
+
+    static let noMusicMessage = String(localized: "Sashimi doesn't play music.")
 
     /// Where a link leads. A collection, folder or playlist opens its page
     /// whatever the link asked for: it has nothing to play itself (#1160).
@@ -62,8 +66,13 @@ enum DeepLinkDestination: Identifiable, Equatable {
         serverID: String?,
         libraries: () async throws -> [JellyfinLibrary]
     ) async -> DeepLinkDestination {
-        if item.type == .collectionFolder,
-           let library = try? await libraries().first(where: { $0.id == item.id }) {
+        if item.type == .musicAlbum { return .notice(noMusicMessage) }
+        if item.type == .collectionFolder, !JellyfinLibrary.isListed(collectionType: item.collectionType) {
+            return .notice(noMusicMessage)
+        }
+        // Not in the list (the user can hide a library in Jellyfin), or no
+        // list: open what is in it.
+        if item.type == .collectionFolder, let library = try? await libraries().first(where: { $0.id == item.id }) {
             return .library(library)
         }
         if action == .play, item.type?.opensItsContents != true { return .play(item, serverID: serverID) }
@@ -77,6 +86,7 @@ enum DeepLinkDestination: Identifiable, Equatable {
         case .play(let item, let serverID): return "play-\(item.id)-\(serverID ?? "active")"
         case .detail(let item): return "detail-\(item.id)"
         case .library(let library): return "library-\(library.id)"
+        case .notice(let message): return "notice-\(message)"
         }
     }
 }

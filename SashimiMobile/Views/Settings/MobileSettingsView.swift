@@ -65,7 +65,7 @@ struct MobileSettingsView: View {
                         NavigationLink {
                             MobileQuickConnectApprovalView(
                                 model: quickConnectApproval,
-                                userName: sessionManager.currentUser?.name,
+                                userName: sessionManager.currentUserName,
                                 serverName: sessionManager.activeServer?.displayName
                             )
                         } label: {

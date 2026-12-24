@@ -39,16 +39,17 @@ extension View {
     /// The signed-in app's server prompts: re-auth for a saved server whose
     /// session expired (picking it in the switcher raises `reauthServer`),
     /// and "no longer shared" for a Plex server plex.tv stopped listing.
-    func serverPrompts() -> some View {
-        modifier(ServerPrompts())
+    func serverPrompts(isCovering: Binding<Bool>) -> some View {
+        modifier(ServerPrompts(isCovering: isCovering))
     }
 }
 
 private struct ServerPrompts: ViewModifier {
+    @Binding var isCovering: Bool
     @EnvironmentObject private var sessionManager: SessionManager
 
     func body(content: Content) -> some View {
-        content.reauthPrompts { server in
+        content.reauthPrompts(isCovering: $isCovering) { server in
             if server.kind == .plex {
                 PlexSignInFlowView(
                     reauthServer: server,

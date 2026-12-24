@@ -44,6 +44,8 @@ final class ChannelsViewModel: ObservableObject {
     @Published private(set) var channels: [VirtualChannel] = []
     @Published private(set) var isLoading = false
     @Published private(set) var loadFailed = false
+    /// The first load is over, whatever came of it.
+    @Published private(set) var hasLoaded = false
 
     private let client: JellyfinClient
     /// The active server's capabilities: no SashimiTV on Plex.
@@ -58,6 +60,7 @@ final class ChannelsViewModel: ObservableObject {
     /// A server without SashimiTV (Plex) has no channels: empty, no request,
     /// and not a failure.
     func load() async {
+        defer { hasLoaded = true }
         guard capabilities().channels else {
             channels = []
             cards = []
