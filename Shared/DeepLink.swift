@@ -49,6 +49,26 @@ struct DeepLink: Equatable {
 enum DeepLinkDestination: Identifiable, Equatable {
     case play(BaseItemDto, serverID: String?)
     case detail(BaseItemDto)
+    /// A whole library: its grid.
+    case library(JellyfinLibrary)
+
+    /// Where a link leads. A collection, folder or playlist opens its page
+    /// whatever the link asked for: it has nothing to play itself (#1160).
+    /// `libraries` is only asked for when the link names a library.
+    @MainActor
+    static func resolve(
+        _ action: DeepLink.Action,
+        item: BaseItemDto,
+        serverID: String?,
+        libraries: () async throws -> [JellyfinLibrary]
+    ) async -> DeepLinkDestination {
+        if item.type == .collectionFolder,
+           let library = try? await libraries().first(where: { $0.id == item.id }) {
+            return .library(library)
+        }
+        if action == .play, item.type?.opensItsContents != true { return .play(item, serverID: serverID) }
+        return .detail(item)
+    }
 
     /// Includes the action so switching play <-> detail for the *same* item
     /// still changes identity and re-presents the cover.
@@ -56,6 +76,7 @@ enum DeepLinkDestination: Identifiable, Equatable {
         switch self {
         case .play(let item, let serverID): return "play-\(item.id)-\(serverID ?? "active")"
         case .detail(let item): return "detail-\(item.id)"
+        case .library(let library): return "library-\(library.id)"
         }
     }
 }

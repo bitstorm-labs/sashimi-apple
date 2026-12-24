@@ -62,6 +62,8 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
     let spotlight: ListSpotlight?
     /// Goes up by one each time a tap selects a title.
     let selectionCount: Int
+    /// The saved server the pictures come from; nil: the active one.
+    var serverID: String?
     @ViewBuilder let actions: () -> Actions
     /// Under the actions: the Plex card, an edit-mode hint.
     @ViewBuilder let notice: () -> Notice
@@ -177,7 +179,9 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
     private func image(pixelWidth: Int) -> some View {
         switch spotlight?.backdrop {
         case .library(let itemId, let imageType):
-            LazyImage(url: JellyfinClient.shared.syncImageURL(itemId: itemId, imageType: imageType, maxWidth: pixelWidth)) { state in
+            LazyImage(request: SessionManager.shared.screenClient(forServerID: serverID)
+                .syncImageURL(itemId: itemId, imageType: imageType, maxWidth: pixelWidth)
+                .map { SashimiImagePipeline.request(url: $0, serverID: serverID) }) { state in
                 if let image = state.image {
                     image.resizable().scaledToFill()
                 } else {
@@ -203,11 +207,18 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
 
 /// Opens the title the Spotlight shows: the second way in, beside Play.
 struct MobileListSpotlightDetailsButton: View {
+    /// Open for a folder, which has no details of its own.
+    var opensContents = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) { Label(ListSpotlightText.details, systemImage: "info.circle") }
-            .buttonStyle(.bordered)
+        Button(action: action) {
+            Label(
+                opensContents ? ListSpotlightText.open : ListSpotlightText.details,
+                systemImage: opensContents ? "folder" : "info.circle"
+            )
+        }
+        .buttonStyle(.bordered)
     }
 }
 

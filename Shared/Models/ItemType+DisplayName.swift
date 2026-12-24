@@ -11,7 +11,7 @@ extension ItemType {
         case .episode: return String(localized: "Episode")
         case .video: return String(localized: "Video")
         case .boxSet: return String(localized: "Collection")
-        case .folder: return String(localized: "Folder")
+        case .folder, .photoAlbum: return String(localized: "Folder")
         case .collectionFolder: return String(localized: "Library")
         case .playlist, .musicAlbum, .audio, .person, .genre, .trailer, .tvChannel, .unknown: return String(localized: "Item", comment: "media item of unknown type")
         }

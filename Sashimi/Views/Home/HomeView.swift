@@ -166,7 +166,7 @@ struct HomeView: View {
                 .ignoresSafeArea(edges: .horizontal)
             }
             .fullScreenCover(item: $selectedItem) { item in
-                MediaDetailView(item: item, forceYouTubeStyle: selectedItemIsYouTube)
+                TVItemPage(item: item, forceYouTubeStyle: selectedItemIsYouTube)
             }
             .fullScreenCover(item: $playingItem) { item in
                 PlayerView(item: item, startFromBeginning: false)

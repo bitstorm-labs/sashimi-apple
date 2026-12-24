@@ -55,6 +55,25 @@ final class AdaptiveDetailViewTests: XCTestCase {
         }
     }
 
+    /// A collection or folder used to open a title page, with a Play that
+    /// could only fail and no list of its titles (#1160).
+    func testACollectionOrFolderOpensWhatIsInside() throws {
+        for type in [ItemType.boxSet, .folder, .photoAlbum, .playlist] {
+            for idiom in [UIUserInterfaceIdiom.phone, .pad] {
+                let content = try XCTUnwrap(
+                    AdaptiveDetailView(item: Self.makeItem(type: type), serverID: "server-one", deviceIdiom: idiom)
+                        .body as? AdaptiveDetailContent
+                )
+                // Not the active server, so a playlist shows its contents too.
+                guard case .contents(let page) = content else {
+                    XCTFail("\(type) opened a title page")
+                    continue
+                }
+                XCTAssertEqual(page.item.type, type)
+            }
+        }
+    }
+
     func testUnknownIdiomsKeepThePhoneLayoutFallback() {
         XCTAssertEqual(AdaptiveDetailLayout.forDevice(idiom: .unspecified), .phone)
     }

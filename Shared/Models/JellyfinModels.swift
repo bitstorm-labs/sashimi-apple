@@ -250,6 +250,9 @@ enum ItemType: String, Codable {
     case video = "Video"
     case boxSet = "BoxSet"
     case folder = "Folder"
+    /// A folder with at least one photo in it. It holds videos and more
+    /// folders just the same.
+    case photoAlbum = "PhotoAlbum"
     case collectionFolder = "CollectionFolder"
     case playlist = "Playlist"
     case musicAlbum = "MusicAlbum"
@@ -275,10 +278,20 @@ enum ItemType: String, Codable {
     /// individual videos. Audio, Trailer and TvChannel have sources of their own.
     var isPlayableMediaType: Bool {
         switch self {
-        case .series, .season, .boxSet, .folder, .collectionFolder, .playlist, .musicAlbum, .person, .genre:
+        case .series, .season, .boxSet, .folder, .photoAlbum, .collectionFolder, .playlist, .musicAlbum, .person, .genre:
             return false
         case .movie, .episode, .video, .audio, .trailer, .tvChannel, .unknown:
             return true
+        }
+    }
+
+    /// Opens a page with the titles inside it (`ContainerPage`) instead of a
+    /// title page: there is nothing in it to play itself (#1160).
+    var opensItsContents: Bool {
+        switch self {
+        case .boxSet, .folder, .photoAlbum, .collectionFolder, .playlist: return true
+        case .movie, .series, .season, .episode, .video, .musicAlbum, .audio, .person, .genre, .trailer, .tvChannel,
+             .unknown: return false
         }
     }
 }

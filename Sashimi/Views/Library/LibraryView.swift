@@ -352,7 +352,7 @@ struct LibraryDetailView: View {
             await grid.loadItems(query)
         }
         .fullScreenCover(item: $selectedItem) { item in
-            MediaDetailView(item: item, forceYouTubeStyle: selectedItemIsYouTube)
+            TVItemPage(item: item, forceYouTubeStyle: selectedItemIsYouTube)
         }
         .onChange(of: selectedItem) { oldValue, newValue in
             // Refresh only the item that was open, not the whole grid.

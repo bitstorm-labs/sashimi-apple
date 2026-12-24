@@ -554,3 +554,15 @@ extension PlexClient {
         onFailure = handler
     }
 }
+
+// MARK: - Contents
+
+extension PlexClient {
+    /// Plex's own children call has one level already. No screen lists Plex
+    /// collections or playlists.
+    func getContents(of containerId: String, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        let container = try await fetch(try metadataPath(containerId, "/children"), start: startIndex, size: limit)
+        let items = items(container)
+        return ItemsResponse(items: items, totalRecordCount: container.totalSize ?? container.size ?? items.count)
+    }
+}

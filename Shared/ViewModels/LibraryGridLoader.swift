@@ -2,7 +2,8 @@ import Foundation
 
 /// The pages of one library grid: the first page, the next page as the grid
 /// scrolls, the rest of the library for an A-Z jump, and the single item
-/// refreshed after a detail view closes.
+/// refreshed after a detail view closes. Also what is inside one collection
+/// or folder (`init(contentsOf:)`).
 ///
 /// Lives outside the views (tvOS `LibraryDetailView`, iPhone/iPad/Mac
 /// `MobileLibraryBrowseView`) so the paging rules can be tested against a
@@ -22,6 +23,9 @@ final class LibraryGridLoader: ObservableObject {
 
         /// Marking an item watched or a favorite can take it out of this list.
         var filtersByUserState: Bool { isPlayed != nil || isFavorite != nil }
+
+        /// For `init(contentsOf:)`: as the server keeps it.
+        static let contents = Query(sortBy: "", sortOrder: "")
     }
 
     @Published private(set) var items: [BaseItemDto] = []
@@ -32,6 +36,8 @@ final class LibraryGridLoader: ObservableObject {
     @Published private(set) var loadFailed = false
     /// The latest next page failed; what loaded before it stays.
     @Published private(set) var loadMoreFailed = false
+    /// The collection or folder isn't on the server any more.
+    @Published private(set) var isGone = false
 
     /// Where the next page starts in the server's list. Not `items.count`: an
     /// item the server moved between two pages comes twice and is kept once.
@@ -45,6 +51,8 @@ final class LibraryGridLoader: ObservableObject {
 
     private let parentId: String
     private let includeTypes: [ItemType]?
+    /// What is directly inside `parentId`, not everything below it.
+    private let isContents: Bool
     private let pageSize: Int
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private let showError: @MainActor (String) -> Void
@@ -58,6 +66,22 @@ final class LibraryGridLoader: ObservableObject {
     ) {
         self.parentId = parentId
         self.includeTypes = includeTypes
+        isContents = false
+        self.pageSize = pageSize
+        self.clientProvider = clientProvider
+        self.showError = showError
+    }
+
+    /// What is inside a collection or folder, a level at a time.
+    init(
+        contentsOf containerId: String,
+        pageSize: Int = 50,
+        clientProvider: @escaping @MainActor () -> any MediaLibraryClient,
+        showError: @escaping @MainActor (String) -> Void = { _ in }
+    ) {
+        parentId = containerId
+        includeTypes = nil
+        isContents = true
         self.pageSize = pageSize
         self.clientProvider = clientProvider
         self.showError = showError
@@ -71,7 +95,10 @@ final class LibraryGridLoader: ObservableObject {
     }
 
     private func page(_ query: Query, limit: Int, startIndex: Int) async throws -> ItemsResponse {
-        try await clientProvider().getItems(
+        if isContents {
+            return try await clientProvider().getContents(of: parentId, limit: limit, startIndex: startIndex)
+        }
+        return try await clientProvider().getItems(
             parentId: parentId,
             includeTypes: includeTypes,
             sortBy: query.sortBy,
@@ -136,10 +163,13 @@ final class LibraryGridLoader: ObservableObject {
         } catch is CancellationError {
             // Ignore
         } catch {
+            let gone = await isContainerGone()
             // Another load of the same page may have succeeded meanwhile.
             guard generation == loadGeneration, items.isEmpty else { return }
+            isGone = gone
             loadFailed = true
-            showError(String(localized: "Failed to load library items"))
+            // A collection's page says so itself.
+            if !isContents { showError(String(localized: "Failed to load library items")) }
         }
         isLoading = false
     }
@@ -155,6 +185,7 @@ final class LibraryGridLoader: ObservableObject {
         reachedEnd = false
         totalCount = 0
         loadFailed = false
+        isGone = false
         loadMoreFailed = false
         // The page in flight no longer counts: the new order pages by itself.
         isLoadingMore = false
@@ -232,6 +263,18 @@ final class LibraryGridLoader: ObservableObject {
             // Deleted while it was open. Anything else is a non-critical
             // refresh that failed: the item stays as it was.
             if Self.isNotFound(error) { remove(id) }
+        }
+    }
+
+    /// Asked after a failed page: Jellyfin answers a deleted collection's
+    /// contents with 400, as it does other errors, and the item itself with 404.
+    private func isContainerGone() async -> Bool {
+        guard isContents else { return false }
+        do {
+            _ = try await clientProvider().getItem(itemId: parentId)
+            return false
+        } catch {
+            return Self.isNotFound(error)
         }
     }
 

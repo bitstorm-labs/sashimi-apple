@@ -314,15 +314,14 @@ struct ContentView: View {
             case .play(let item, let serverID):
                 MobilePlayerView(item: item, serverID: serverID)
             case .detail(let item):
-                NavigationStack {
-                    AdaptiveDetailView(item: item)
-                        // Modal root has no back button and fullScreenCover has
-                        // no swipe-to-dismiss — without this the user is stuck.
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button("Done") { deepLinkDestination = nil }
-                            }
-                        }
+                deepLinkedPage { AdaptiveDetailView(item: item) }
+            case .library(let library):
+                deepLinkedPage {
+                    MobileLibraryBrowseView(
+                        libraryId: library.id, libraryName: library.name, collectionType: library.collectionType
+                    )
+                    .navigationTitle(library.name)
+                    .navigationBarTitleDisplayMode(.inline)
                 }
             }
         }
@@ -400,6 +399,19 @@ struct ContentView: View {
         }
     }
 
+    private func deepLinkedPage(@ViewBuilder _ page: () -> some View) -> some View {
+        NavigationStack {
+            page()
+                // Modal root has no back button and fullScreenCover has
+                // no swipe-to-dismiss — without this the user is stuck.
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { deepLinkDestination = nil }
+                    }
+                }
+        }
+    }
+
     @MainActor
     private func replayPendingDeepLink() {
         guard let link = deepLinkInbox.replay(isAuthenticated: sessionManager.isAuthenticated) else { return }
@@ -415,12 +427,11 @@ struct ContentView: View {
             let client = serverID.flatMap { sessionManager.makeMediaClient(for: $0) } ?? sessionManager.currentClient
             guard let item = try? await client.getItem(itemId: link.itemId),
                   !Task.isCancelled else { return }
-            switch link.action {
-            case .play:
-                deepLinkDestination = .play(item, serverID: serverID)
-            case .item:
-                deepLinkDestination = .detail(item)
+            let destination = await DeepLinkDestination.resolve(link.action, item: item, serverID: serverID) {
+                try await client.getLibraryViews()
             }
+            guard !Task.isCancelled else { return }
+            deepLinkDestination = destination
         }
     }
 }

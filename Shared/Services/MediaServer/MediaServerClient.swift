@@ -21,6 +21,9 @@ protocol MediaLibraryClient: Sendable {
         limit: Int, startIndex: Int, isPlayed: Bool?, isFavorite: Bool?, isResumable: Bool?,
         personId: String?, searchTerm: String?
     ) async throws -> ItemsResponse
+    /// What is directly inside a collection, folder or playlist, in the
+    /// server's own order for it. Photos are left out: nothing here shows them.
+    func getContents(of containerId: String, limit: Int, startIndex: Int) async throws -> ItemsResponse
     func getItem(itemId: String) async throws -> BaseItemDto
     func getSeasons(seriesId: String) async throws -> [BaseItemDto]
     func getEpisodes(seriesId: String, seasonId: String?) async throws -> [BaseItemDto]

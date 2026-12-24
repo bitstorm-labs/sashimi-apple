@@ -43,6 +43,12 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Continue Watching row fails while the rest of Home loads.
     var continueWatchingError: Error?
     var items: [String: BaseItemDto] = [:]
+    /// What `getContents` pages through, by container id; one missing here
+    /// fails as `contentsError`, as a deleted container does on Jellyfin (400).
+    var contents: [String: [BaseItemDto]] = [:]
+    var contentsError: Error = JellyfinError.httpError(statusCode: 400)
+    /// Thrown by `getItem` for an id `items` doesn't have.
+    var missingItemError: Error = Failure()
     var seasons: [BaseItemDto] = []
     var episodes: [BaseItemDto] = []
     /// Per-season answers for `getEpisodes`; `episodes` otherwise.
@@ -157,10 +163,16 @@ actor FakeMediaServerClient: MediaServerClient {
         return itemsResponse
     }
 
+    func getContents(of containerId: String, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        try record("getContents(\(containerId) limit:\(limit) startIndex:\(startIndex))")
+        guard let all = contents[containerId] else { throw contentsError }
+        return ItemsResponse(items: Array(all.dropFirst(startIndex).prefix(limit)), totalRecordCount: all.count)
+    }
+
     func getItem(itemId: String) async throws -> BaseItemDto {
         await holdIfAsked("getItem")
         try record("getItem(\(itemId))")
-        guard let item = items[itemId] else { throw Failure() }
+        guard let item = items[itemId] else { throw missingItemError }
         return item
     }
 
