@@ -200,8 +200,10 @@ final class LateButtonsTests: XCTestCase {
         var description: String { "\(label) at \(frame)\(isAvailable ? "" : ", unavailable")" }
     }
 
-    /// Every button that was there is where it was, as wide as it was.
+    /// Every button that was there is where it was, as wide as it was, in a
+    /// row that starts at the page's left edge.
     private func assertSamePlaces(_ before: [Button], _ after: [Button], _ what: String, line: UInt = #line) {
+        XCTAssertEqual(before.first?.frame.minX ?? 0, 16, accuracy: 0.5, "\(what): not at the left edge: \(before)", line: line)
         for button in before {
             guard let same = after.first(where: { $0.name == button.name }) else {
                 XCTFail("\(what): \(button) has gone. Now: \(after)", line: line)

@@ -118,6 +118,8 @@ struct MobileDetailView: View {
 
                 Spacer().frame(height: 40)
             }
+            // Or a page with nothing that fills the width sits in the middle.
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padSpotlightContentInset()
         .navigationTitle("")

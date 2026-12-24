@@ -536,6 +536,8 @@ struct PhoneDetailView: View {
     ///
     /// What doesn't fit goes on a second line, so every button is on screen. A
     /// late one that starts that line moves the page below it, not the buttons.
+    /// Only a title of Play that is much longer than expected ("S2024:E123")
+    /// can still send a button to the next line.
     private var actionButtons: some View {
         WrappingHStack(spacing: MobileSpacing.sm, minLineHeight: buttonLineHeight) {
             ForEach(mainRowActions, id: \.self) { action in
