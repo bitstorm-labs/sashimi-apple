@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// When Home's hero takes focus after launch: the cold-start handoff, which
 /// `MainTabView` performs with `resetFocus(in: mainScope)`.
@@ -58,5 +58,24 @@ struct HomeFocusHandoff: Equatable {
         }
         step = .handedOff
         return true
+    }
+}
+
+/// Invisible focus buffer at the rail/content seam. From content,
+/// one left press lands here (nothing visible happens); a second
+/// left press crosses into the rail — so the nav takes a deliberate
+/// double-press, not a single accidental swipe. Inert until a card on Home
+/// has focus (it would take that focus itself, and leave nothing highlighted,
+/// #1185), and only live while focus is in content, so exiting the rail stays
+/// a single right press.
+struct RailEdgeStrip: View {
+    let isLive: Bool
+
+    var body: some View {
+        Color.clear
+            .frame(width: 6)
+            .frame(maxHeight: .infinity)
+            .focusable(isLive)
+            .focusEffectDisabled()
     }
 }

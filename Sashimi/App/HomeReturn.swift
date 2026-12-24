@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Where focus was on Home, so coming back from another rail section lands on
@@ -23,6 +24,11 @@ final class HomeReturn: ObservableObject {
     private(set) var card: Card?
     /// The card with focus now; nil while focus is anywhere else.
     private(set) var focusedCard: Card?
+    /// Home has a card to focus. A row that is still loading has none.
+    var hasCards: Bool { cardsOnScreen > 0 }
+    /// Sent when `hasCards` turns true.
+    let firstCardAppeared = PassthroughSubject<Void, Never>()
+    private var cardsOnScreen = 0
     /// Bumped to make Home focus `card`.
     @Published private(set) var requests = 0
     /// Another section was shown since `card` had focus, and it hasn't got it
@@ -55,6 +61,15 @@ final class HomeReturn: ObservableObject {
         } else {
             askOnceOnHome()
         }
+    }
+
+    func cardAppeared() {
+        cardsOnScreen += 1
+        if cardsOnScreen == 1 { firstCardAppeared.send() }
+    }
+
+    func cardDisappeared() {
+        cardsOnScreen -= 1
     }
 
     func leftHome() {
@@ -202,6 +217,10 @@ private struct HomeCardFocusKey: EnvironmentKey {
     static var defaultValue: FocusState<HomeReturn.Card?>.Binding? { nil }
 }
 
+private struct HomeCardOwnerKey: EnvironmentKey {
+    static var defaultValue: HomeReturn? { nil }
+}
+
 private struct HomeRowIDKey: EnvironmentKey {
     static let defaultValue = ""
 }
@@ -210,6 +229,11 @@ extension EnvironmentValues {
     fileprivate var homeCardFocus: FocusState<HomeReturn.Card?>.Binding? {
         get { self[HomeCardFocusKey.self] }
         set { self[HomeCardFocusKey.self] = newValue }
+    }
+
+    fileprivate var homeCardOwner: HomeReturn? {
+        get { self[HomeCardOwnerKey.self] }
+        set { self[HomeCardOwnerKey.self] = newValue }
     }
 
     /// The Home row a card sits in: one title can be in several.
@@ -235,11 +259,15 @@ extension View {
 private struct HomeCard: ViewModifier {
     let id: String
     @Environment(\.homeCardFocus) private var focus
+    @Environment(\.homeCardOwner) private var owner
     @Environment(\.homeRowID) private var row
 
     func body(content: Content) -> some View {
         if let focus {
-            content.focused(focus, equals: HomeReturn.Card(row: row, id: id))
+            content
+                .focused(focus, equals: HomeReturn.Card(row: row, id: id))
+                .onAppear { owner?.cardAppeared() }
+                .onDisappear { owner?.cardDisappeared() }
         } else {
             content
         }
@@ -255,6 +283,7 @@ private struct HomeCardMemory: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.homeCardFocus, $focused)
+            .environment(\.homeCardOwner, homeReturn)
             .onChange(of: focused) { _, card in homeReturn.focusMoved(to: card) }
             .onChange(of: homeReturn.requests) { _, request in
                 // Next pass: this update is the one that enables the cards.

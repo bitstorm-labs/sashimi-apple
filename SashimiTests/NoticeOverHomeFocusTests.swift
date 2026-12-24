@@ -83,19 +83,49 @@ final class NoticeOverHomeFocusTests: XCTestCase {
         try await assertACardTakesFocus()
     }
 
+    /// The notice counts as closed when it starts to close, and cards can't
+    /// take focus before it has gone (#1185).
+    func testTheNoticeTakesLongToClose() async throws {
+        try await showNotice()
+        try await wait("Home has loaded under it") { self.hasRows }
+        try await Task.sleep(for: .seconds(1))
+        window?.layer.speed = 0.1
+        manager.plexServerAddedSeparately = nil
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotNil(notice, "still closing, well after Home was told")
+        window?.layer.speed = 1
+        try await wait("the notice has closed") { self.notice == nil }
+        try await assertACardTakesFocus()
+    }
+
+    /// No notice: nothing to continue watching, and the one row there is gets
+    /// its films long after the hero has its picture (#1185).
+    func testTheFirstCardComesLongAfterTheHero() async throws {
+        JellyfinRouteStub.routes["GET /Users/u1/Items/Resume"] = (200, #"{"Items":[],"TotalRecordCount":0}"#)
+        JellyfinRouteStub.delays[latest] = 4
+        try showHome()
+        try await wait("the row asks for its films") { !JellyfinRouteStub.requests("GET", "/Users/u1/Items").isEmpty }
+        try await Task.sleep(for: .seconds(2))
+        try await assertACardTakesFocus()
+    }
+
     // MARK: - Helpers
 
     /// The app as it is when the sign-in has closed: a new server's Home and,
     /// at once, the notice over it.
     private func showNotice() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         manager.plexServerAddedSeparately = "Home"
+        try showHome()
+        try await wait("the notice is up") { self.notice != nil }
+    }
+
+    private func showHome() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         window.rootViewController = UIHostingController(rootView: ContentView().environmentObject(manager))
         window.makeKeyAndVisible()
         self.window = window
-        try await wait("the notice is up") { self.notice != nil }
     }
 
     /// What OK does.
