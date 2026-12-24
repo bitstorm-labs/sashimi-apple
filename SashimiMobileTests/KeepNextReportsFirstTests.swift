@@ -63,6 +63,8 @@ final class ReportServer: URLProtocol {
         case "/Users/u1", "/Users/u2", "/Users/u3":
             Self.lock.withLock { Self.userRequests += 1 }
             answer(url, 200, #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#)
+        case "/Users/u1/PlayedItems/ep":
+            answer(url, 200, "{}")
         case "/Shows/show/Episodes", "/Users/u1/Items", "/Users/u2/Items":
             let played = Self.lock.withLock { Self.watcher == token }
             // Watched after it was downloaded: Keep Next may delete it.
