@@ -42,6 +42,8 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sashimi connects to Jellyfin and Plex servers on your local network.</string>
+	<key>SashimiBeta</key>
+	<string>$(SASHIMI_BETA)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>

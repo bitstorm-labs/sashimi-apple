@@ -50,6 +50,14 @@ final class KeepNextEpisodesService {
             .filter { $0 }
             .sink { [weak self] _ in self?.scheduleSync() }
             .store(in: &cancellables)
+        // A sync under way stops when its server is signed in as someone else
+        // (`sync`); this one goes by the new user.
+        SessionManager.shared.$servers
+            .map { Dictionary($0.map { ($0.id, $0.userId) }, uniquingKeysWith: { first, _ in first }) }
+            .scan((previous: [String: String](), current: [String: String]())) { (previous: $0.current, current: $1) }
+            .filter { change in change.previous.contains { id, user in change.current[id].map { $0 != user } ?? false } }
+            .sink { [weak self] _ in self?.scheduleSync() }
+            .store(in: &cancellables)
         // A server removed (or signed out of) takes its shows' settings with
         // it. Only servers seen in this list and then gone: never a guess
         // made from a list that hasn't loaded.
@@ -88,17 +96,18 @@ final class KeepNextEpisodesService {
             }
         }
         guard !store.activeSettings.isEmpty, NetworkMonitor.shared.isConnected, !Self.isPlaybackActive else { return }
+        let settings = store.activeSettings.map { (setting: $0, userID: Self.userID(of: $0.serverID)) }
         // A watched episode stays until the server has its position, so that
         // goes first. Playing a download always leaves one to send.
         await DownloadManager.shared.syncPendingProgress(waitingAtMost: Self.reportLimit)
-        for setting in store.activeSettings {
+        for (setting, userID) in settings {
             // Re-checked per show: playback or a lost connection mid-run stops it.
             guard NetworkMonitor.shared.isConnected, !Self.isPlaybackActive else { return }
             let mayEnqueue = DownloadNetworkPolicy.canDownloadNow(
                 allowCellular: DownloadNetworkPolicy.allowsCellular,
                 network: .current
             )
-            await sync(setting, mayEnqueue: mayEnqueue)
+            await sync(setting, as: userID, mayEnqueue: mayEnqueue)
         }
     }
 
@@ -109,9 +118,17 @@ final class KeepNextEpisodesService {
         MPNowPlayingInfoCenter.default().nowPlayingInfo != nil
     }
 
-    private func sync(_ setting: KeepNextEpisodesSetting, mayEnqueue: Bool) async {
-        guard let client = SessionManager.shared.makeClient(for: setting.serverID),
+    private static func userID(of serverID: String) -> String? {
+        SessionManager.shared.servers.first { $0.id == serverID }?.userId
+    }
+
+    /// Goes by what `userID` has watched, so it stops once the server is signed
+    /// in as someone else: asked again after everything awaited.
+    private func sync(_ setting: KeepNextEpisodesSetting, as userID: String?, mayEnqueue: Bool) async {
+        func isStillTheirs() -> Bool { SessionManager.shared.isSignedIn(as: userID, toServer: setting.serverID) }
+        guard isStillTheirs(), let client = SessionManager.shared.makeClient(for: setting.serverID),
               let serverEpisodes = try? await client.getEpisodes(seriesId: setting.seriesId),
+              isStillTheirs(),
               // The setting may have changed while the episodes loaded.
               let current = store.setting(serverID: setting.serverID, seriesId: setting.seriesId) else { return }
 
@@ -126,12 +143,13 @@ final class KeepNextEpisodesService {
 
         let manager = DownloadManager.shared
         for itemId in plan.delete {
+            guard isStillTheirs() else { return }
             // Its own clean-up of a watched episode, not the user's delete.
             await manager.deleteDownload(itemId: itemId, serverID: setting.serverID, userInitiated: false)
         }
         // Wi-Fi only and not on Wi-Fi: don't even queue; the network
         // subscription in start() runs the sync again once downloads may.
-        guard mayEnqueue,
+        guard mayEnqueue, isStillTheirs(),
               // The server may have been removed, or the show turned off, since.
               store.setting(serverID: setting.serverID, seriesId: setting.seriesId) != nil else { return }
         let byID = Dictionary(serverEpisodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

@@ -104,7 +104,7 @@ struct SettingsView: View {
 
                             // About section
                             VStack(spacing: 12) {
-                                SettingsInfoRow(label: String(localized: "Version"), value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? String(localized: "Unknown"))
+                                SettingsInfoRow(label: String(localized: "Version"), value: AppVersion.current.label)
                                 SettingsInfoRow(label: String(localized: "Build"), value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? String(localized: "Unknown"))
                             }
                             .padding(.top, 20)

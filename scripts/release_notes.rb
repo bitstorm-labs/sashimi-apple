@@ -15,11 +15,15 @@
 #
 # Rules:
 #   * RELEASE_NOTES (the Release workflow's `notes` input) wins, verbatim.
-#   * Otherwise: commits since the previous tag OF THE SAME PLATFORM, only
-#     user-facing feat/fix subjects, prefixes/scopes/PR numbers stripped,
-#     sentence-cased, de-duplicated, at most MAX_BULLETS bullets.
-#   * Never longer than TestFlight's 4000-character limit.
+#   * Otherwise: the version so far (#1147), newest build first. This build's
+#     part covers the commits since the previous tag OF THE SAME PLATFORM, and
+#     each earlier beta of the version has a part of its own.
+#   * Only user-facing feat/fix subjects, prefixes/scopes/PR numbers stripped,
+#     sentence-cased, de-duplicated, at most MAX_BULLETS bullets per build.
+#   * Never longer than TestFlight's 4000-character limit: the oldest builds go
+#     first, and the last line says how many changes were left out.
 require "open3"
+require_relative "release_tag"
 
 module ReleaseNotes
   MAX_CHARS = 4000
@@ -36,6 +40,8 @@ module ReleaseNotes
     ios: "ios-v[0-9]*",
     mac: "mac-v[0-9]*"
   }.freeze
+
+  TAG_PREFIXES = { tvos: "v", ios: "ios-v", mac: "mac-v" }.freeze
 
   # A commit scoped to one platform is noise in another platform's notes.
   PLATFORM_SCOPES = {
@@ -55,15 +61,42 @@ module ReleaseNotes
                    repo: Dir.pwd)
     return clamp(override.strip) if override && !override.strip.empty?
 
-    previous = previous_tag(platform, head: head, exclude: current_tag, repo: repo)
-    format_notes(subjects(previous, head, repo: repo), platform)
+    version = ReleaseTag.version(current_tag) || project_version(head, repo: repo)
+    earlier = earlier_betas(platform, version, head: head, exclude: current_tag, repo: repo)
+    # Where the version starts: the platform's last tag of any other version.
+    name = "#{TAG_PREFIXES.fetch(platform.to_sym)}#{version}"
+    own = version ? [name, "#{name}-*"] : []
+    start = previous_tag(platform, head: head, exclude: [current_tag, *own], repo: repo)
+
+    points = [head, *earlier, start]
+    builds = points.each_cons(2).map { |to, from| subjects(from, to, repo: repo) }
+    betas = [ReleaseTag.beta(current_tag), *earlier.map { |tag| ReleaseTag.beta(tag) }]
+    format_version(betas.zip(builds), platform, version)
+  end
+
+  # This platform's earlier betas of `version` that `head` contains, newest first.
+  def earlier_betas(platform, version, head: "HEAD", exclude: nil, repo: Dir.pwd)
+    return [] unless version
+
+    pattern = "#{TAG_PREFIXES.fetch(platform.to_sym)}#{version}-beta*"
+    out, status = Open3.capture2e("git", "tag", "--list", pattern, "--merged", head, chdir: repo)
+    raise "git tag failed: #{out}" unless status.success?
+
+    (out.split - [exclude]).select { |tag| ReleaseTag.beta(tag) }.sort_by { |tag| -ReleaseTag.beta(tag) }
+  end
+
+  # project.yml's version, for a deploy started without a tag. nil without one.
+  def project_version(head, repo: Dir.pwd)
+    out, status = Open3.capture2e("git", "show", "#{head}:project.yml", chdir: repo)
+    status.success? ? out[/^\s*MARKETING_VERSION:\s*"?(\d+\.\d+\.\d+)/, 1] : nil
   end
 
   # The nearest tag of this platform reachable from `head`, or nil.
+  # `exclude`: tags or globs to skip.
   def previous_tag(platform, head: "HEAD", exclude: nil, repo: Dir.pwd)
     pattern = TAG_PATTERNS.fetch(platform.to_sym)
     args = ["git", "describe", "--tags", "--abbrev=0", "--match", pattern]
-    args += ["--exclude", exclude] if exclude && !exclude.empty?
+    Array(exclude).each { |tag| args += ["--exclude", tag] unless tag.to_s.empty? }
     out, status = Open3.capture2e(*args, head, chdir: repo)
     status.success? ? out.strip : nil
   end
@@ -80,9 +113,46 @@ module ReleaseNotes
 
   # Pure formatting: list of commit subjects -> notes text.
   def format_notes(subject_list, platform)
-    bullets = []
+    format_version([[nil, subject_list]], platform, nil)
+  end
+
+  # Pure formatting for a whole version. `builds`: [beta number or nil, commit
+  # subjects] pairs, newest build first; the first is the one being shipped.
+  def format_version(builds, platform, version)
     seen = {}
-    subject_list.each do |subject|
+    current, *earlier = builds.map { |beta, list| [beta, bullets(list, platform, seen)] }
+    earlier.reject! { |_, lines| lines.empty? }
+
+    header = earlier.any? && current[0] ? "What to test in beta #{current[0]}:" : HEADER
+    text = clamp(section(header, current[1].empty? ? [FALLBACK] : current[1]))
+    until earlier.empty?
+      beta, lines = earlier.first
+      left_out = earlier_changes(earlier.drop(1).sum { |_, rest| rest.size }, version)
+      longer = "#{text}\n\n#{section("Beta #{beta}:", lines)}"
+      break if (longer + left_out).length > MAX_CHARS
+
+      text = longer
+      earlier.shift
+    end
+    clamp(text + earlier_changes(earlier.sum { |_, rest| rest.size }, version))
+  end
+
+  # The last line, for the builds that didn't fit.
+  def earlier_changes(count, version)
+    count.zero? ? "" : "\n\nAnd #{count} earlier #{count == 1 ? 'change' : 'changes'} in #{version}"
+  end
+
+  # A header and at most MAX_BULLETS bullets, with the rest counted.
+  def section(header, lines)
+    shown = lines.first(MAX_BULLETS)
+    hidden = lines.size - shown.size
+    shown += ["And #{hidden} smaller #{hidden == 1 ? 'fix' : 'fixes'}"] if hidden.positive?
+    ([header] + shown.map { |line| "• #{line}" }).join("\n")
+  end
+
+  # Tester-facing lines for the commit subjects, skipping any already in `seen`.
+  def bullets(subject_list, platform, seen)
+    subject_list.filter_map do |subject|
       line = user_facing(subject, platform)
       next unless line
 
@@ -90,14 +160,8 @@ module ReleaseNotes
       next if seen[key]
 
       seen[key] = true
-      bullets << line
+      line
     end
-
-    shown = bullets.first(MAX_BULLETS)
-    hidden = bullets.size - shown.size
-    lines = shown.empty? ? [FALLBACK] : shown
-    lines << "And #{hidden} smaller #{hidden == 1 ? 'fix' : 'fixes'}" if hidden.positive?
-    clamp(([HEADER] + lines.map { |l| "• #{l}" }).join("\n"))
   end
 
   # One commit subject -> a tester-facing sentence, or nil to drop it.

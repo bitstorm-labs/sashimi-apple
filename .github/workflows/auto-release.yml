@@ -8,7 +8,7 @@ name: Auto release
 #             (docs, tests, CI, scripts, fastlane).
 #   2. wait   15 minutes. A newer merge cancels this run and starts its own
 #             wait, so a burst of merges ships as ONE build.
-#   3. start  the Release workflow on main (next patch version, beta 1,
+#   3. start  the Release workflow on main (main's version, next beta number,
 #             generated notes). Release runs one at a time (its concurrency
 #             group), so a merge during a release just queues the next one;
 #             only_if_changed makes that queued run check again when it starts
@@ -77,7 +77,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         # GITHUB_TOKEN may start workflow_dispatch runs (the one event it can
-        # trigger). Release opens its bump PR with RELEASE_TOKEN.
+        # trigger). Without a version, Release ships main's as its next beta.
         run: |
           gh workflow run release.yml --ref main -f only_if_changed=true
           echo "Started the Release workflow for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"

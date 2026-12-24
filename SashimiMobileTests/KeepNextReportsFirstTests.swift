@@ -8,12 +8,32 @@ final class ReportServer: URLProtocol {
     nonisolated(unsafe) private static var status = 204
     nonisolated(unsafe) private static var reported = 0
     nonisolated(unsafe) private static var userRequests = 0
+    nonisolated(unsafe) private static var episodeRequests = 0
+    nonisolated(unsafe) private static var senders: [String] = []
     /// Answers to reports that wait for `release`, while not nil.
     nonisolated(unsafe) private static var held: [() -> Void]?
+    /// The token whose user has watched the episode, on the server.
+    nonisolated(unsafe) private static var watcher: String?
+    nonisolated(unsafe) private static var heldEpisodes: [() -> Void]?
+    nonisolated(unsafe) private static var askers: [String] = []
 
     static var reports: Int { lock.withLock { reported } }
+    /// The tokens the reports came with, in order.
+    static var reportTokens: [String] { lock.withLock { senders } }
+    static var episodeRequestCount: Int { lock.withLock { episodeRequests } }
     static var userRequestCount: Int { lock.withLock { userRequests } }
-    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0 } }
+    /// The tokens the episodes were asked for with, in order.
+    static var episodeTokens: [String] { lock.withLock { askers } }
+    static func markWatched(by token: String?) { lock.withLock { watcher = token } }
+    static func holdEpisodes() { lock.withLock { heldEpisodes = [] } }
+    static func releaseEpisodes() {
+        let waiting = lock.withLock { () -> [() -> Void] in
+            defer { heldEpisodes = nil }
+            return heldEpisodes ?? []
+        }
+        waiting.forEach { $0() }
+    }
+    static func answer(_ status: Int) { lock.withLock { self.status = status; reported = 0; senders = []; episodeRequests = 0; askers = [] } }
     static func hold() { lock.withLock { held = [] } }
     static func release() {
         let waiting = lock.withLock { () -> [() -> Void] in
@@ -29,14 +49,25 @@ final class ReportServer: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
+        let token = (request.value(forHTTPHeaderField: "Authorization") ?? "")
+            .components(separatedBy: "Token=\"").last?.components(separatedBy: "\"").first ?? ""
         switch url.path {
         case "/Users/AuthenticateByName":
             answer(url, 200, #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"token","ServerId":"s"}"#)
-        case "/Users/u1":
+        case "/Users/u1", "/Users/u2", "/Users/u3":
             Self.lock.withLock { Self.userRequests += 1 }
-            answer(url, 200, #"{"Id":"u1","Name":"me"}"#)
-        case "/Shows/show/Episodes":
-            answer(url, 200, #"{"Items":[{"Id":"ep","Name":"Pilot","Type":"Episode"}],"TotalRecordCount":1}"#)
+            answer(url, 200, #"{"Id":"\#(url.lastPathComponent)","Name":"me"}"#)
+        case "/Shows/show/Episodes", "/Users/u1/Items", "/Users/u2/Items":
+            let played = Self.lock.withLock { Self.watcher == token }
+            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)}}"#
+            let send = { [self] in answer(url, 200, #"{"Items":[\#(item)],"TotalRecordCount":1}"#) }
+            let isHeld = Self.lock.withLock { () -> Bool in
+                Self.episodeRequests += 1
+                Self.askers.append(token)
+                Self.heldEpisodes?.append(send)
+                return Self.heldEpisodes != nil
+            }
+            if !isHeld { send() }
         case "/Playback/BitrateTest":
             // A complete sample, so the bandwidth probe doesn't come back for more.
             answer(url, 200, String(repeating: "0", count: 1_100_000))
@@ -44,6 +75,7 @@ final class ReportServer: URLProtocol {
             let send = { [self] in answer(url, Self.lock.withLock { Self.status }) }
             let isHeld = Self.lock.withLock { () -> Bool in
                 Self.reported += 1
+                Self.senders.append(token)
                 Self.held?.append(send)
                 return Self.held != nil
             }
@@ -104,6 +136,8 @@ class ProgressReportTestCase: XCTestCase {
 
     override func tearDown() async throws {
         ReportServer.release()
+        ReportServer.releaseEpisodes()
+        ReportServer.markWatched(by: nil)
         for item in try items() {
             await manager.deleteDownload(itemId: item.itemId, serverID: item.serverID, userInitiated: false)
         }
