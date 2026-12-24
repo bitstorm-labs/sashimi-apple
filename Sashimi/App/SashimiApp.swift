@@ -106,6 +106,9 @@ struct ContentView: View {
     // Counts finished dismissals of the deep-link cover, so Home can take
     // focus back once the cover is fully gone (#725).
     @State private var deepLinkDismissals = 0
+    // A sign-in or an alert after it is over the app: Home, rebuilt for the
+    // new server under it, takes focus once it has gone, as after a deep link.
+    @State private var promptIsCovering = false
 
     var body: some View {
         Group {
@@ -114,7 +117,7 @@ struct ContentView: View {
                 // changes or its connection credentials are edited — every
                 // view model reloads against the current server.
                 MainTabView(
-                    deepLinkCovering: deepLinkDestination != nil,
+                    deepLinkCovering: deepLinkDestination != nil || promptIsCovering,
                     deepLinkDismissals: deepLinkDismissals
                 )
                 // A Connect Plex the app was relaunched in the middle of; again
@@ -133,7 +136,10 @@ struct ContentView: View {
                 // server that is no longer shared. Outside the id: signing in
                 // changes the active server, and prompts rebuilt with the tabs
                 // forget that the sign-in is still going away (#987).
-                .serverPrompts()
+                .serverPrompts(isCovering: $promptIsCovering)
+                .onChange(of: promptIsCovering) { _, isCovering in
+                    if !isCovering { deepLinkDismissals += 1 }
+                }
             } else {
                 SignedOutRootView()
             }
@@ -215,7 +221,7 @@ struct ContentView: View {
 
 struct MainTabView: View {
     @EnvironmentObject private var sessionManager: SessionManager
-    /// A deep-linked player or detail is presented over everything.
+    /// A deep-linked player or detail, or a server prompt, is over everything.
     var deepLinkCovering = false
     /// Bumped each time that cover has finished closing.
     var deepLinkDismissals = 0

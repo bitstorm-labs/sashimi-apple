@@ -10,12 +10,16 @@ extension View {
     /// The signed-in app's server prompts: `signIn` over the app for a saved
     /// server whose session expired (picking it in the switcher raises
     /// `reauthServer`), and "no longer shared" once that has gone away.
-    func reauthPrompts<SignIn: View>(@ViewBuilder signIn: @escaping (ServerConfig) -> SignIn) -> some View {
-        modifier(ReauthPrompts(signIn: signIn))
+    /// `isCovering` is true from the sign-in until the last alert after it.
+    func reauthPrompts<SignIn: View>(
+        isCovering: Binding<Bool> = .constant(false), @ViewBuilder signIn: @escaping (ServerConfig) -> SignIn
+    ) -> some View {
+        modifier(ReauthPrompts(isCovering: isCovering, signIn: signIn))
     }
 }
 
 private struct ReauthPrompts<SignIn: View>: ViewModifier {
+    @Binding var isCovering: Bool
     let signIn: (ServerConfig) -> SignIn
 
     @EnvironmentObject private var sessionManager: SessionManager
@@ -30,6 +34,12 @@ private struct ReauthPrompts<SignIn: View>: ViewModifier {
     func body(content: Content) -> some View {
         presenting(content)
             .modifier(PlexServerUnavailableAlert(reauthSheetIsUp: sheetIsUp))
+            .onChange(of: covers, initial: true) { _, covers in isCovering = covers }
+    }
+
+    private var covers: Bool {
+        sheetIsUp || sessionManager.reauthServer != nil
+            || sessionManager.plexServerUnavailable != nil || sessionManager.plexServerAddedSeparately != nil
     }
 
     private func presenting(_ content: Content) -> some View {
