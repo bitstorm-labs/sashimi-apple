@@ -539,24 +539,10 @@ struct MobileDetailView: View {
             if model.nextPlay.offersPlay {
                 MobilePlayButton(
                     title: MobilePlayButton.title(for: next, isSeries: true, hasProgress: hasProgress),
-                    expectedTitle: model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
+                    possibleTitles: MobilePlayButton.possibleSeriesTitles
                 ) {
                     finishPlayPress(model.playPress.press(model.nextPlay))
                 }
-            }
-
-            if hasProgress, let next {
-                Button {
-                    DetailAmbience.stopForPlayback()
-                    startOverItem = next
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(MobileTypography.scaled(20))
-                        .foregroundStyle(MobileColors.textSecondary)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Start Over")
-                .tint(.white)
             }
 
             Button {
@@ -566,19 +552,6 @@ struct MobileDetailView: View {
                     .font(MobileTypography.scaled(14, weight: .semibold))
             }
             .buttonStyle(.bordered)
-
-            if (item.localTrailerCount ?? 0) > 0 {
-                Button {
-                    Task { await playLocalTrailer() }
-                } label: {
-                    Image(systemName: "film")
-                        .font(MobileTypography.scaled(20))
-                        .foregroundStyle(MobileColors.textSecondary)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Play Trailer")
-                .tint(.white)
-            }
 
             watchedButton
 
@@ -595,6 +568,10 @@ struct MobileDetailView: View {
                 addToListButton
                 moreMenu
             }
+
+            // Last, in the order the page learns of them: they push nothing (#1168).
+            if hasTrailer { trailerButton }
+            if hasProgress, let next { startOverButton(next) }
 
             Spacer()
         }
@@ -629,19 +606,7 @@ struct MobileDetailView: View {
             .buttonStyle(.borderedProminent)
             .layoutPriority(1)
 
-            if model.hasProgress {
-                Button {
-                    DetailAmbience.stopForPlayback()
-                    startOverItem = item
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(MobileTypography.scaled(20))
-                        .foregroundStyle(MobileColors.textSecondary)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Start Over")
-                .tint(.white)
-            }
+            if model.hasProgress { startOverButton(item) }
 
             watchedButton
 
@@ -671,33 +636,6 @@ struct MobileDetailView: View {
             .buttonStyle(.borderedProminent)
             .layoutPriority(1)
 
-            if model.hasProgress {
-                Button {
-                    DetailAmbience.stopForPlayback()
-                    startOverItem = item
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(MobileTypography.scaled(20))
-                        .foregroundStyle(MobileColors.textSecondary)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Start Over")
-                .tint(.white)
-            }
-
-            if (item.localTrailerCount ?? 0) > 0 {
-                Button {
-                    Task { await playLocalTrailer() }
-                } label: {
-                    Image(systemName: "film")
-                        .font(MobileTypography.scaled(20))
-                        .foregroundStyle(MobileColors.textSecondary)
-                }
-                .buttonStyle(.bordered)
-                .accessibilityLabel("Play Trailer")
-                .tint(.white)
-            }
-
             watchedButton
 
             if NetworkMonitor.shared.isOnline {
@@ -708,8 +646,41 @@ struct MobileDetailView: View {
                 moreMenu
             }
 
+            // Last: the trailer comes with the full item, and pushes nothing (#1168).
+            if model.hasProgress { startOverButton(item) }
+            if hasTrailer { trailerButton }
+
             Spacer()
         }
+    }
+
+    private func startOverButton(_ item: BaseItemDto) -> some View {
+        Button {
+            DetailAmbience.stopForPlayback()
+            startOverItem = item
+        } label: {
+            Image(systemName: "arrow.counterclockwise")
+                .font(MobileTypography.scaled(20))
+                .foregroundStyle(MobileColors.textSecondary)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Start Over")
+        .tint(.white)
+    }
+
+    private var hasTrailer: Bool { (item.localTrailerCount ?? 0) > 0 }
+
+    private var trailerButton: some View {
+        Button {
+            Task { await playLocalTrailer() }
+        } label: {
+            Image(systemName: "film")
+                .font(MobileTypography.scaled(20))
+                .foregroundStyle(MobileColors.textSecondary)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel("Play Trailer")
+        .tint(.white)
     }
 
     /// Play the item's local trailer inline (Trailarr). The button only appears

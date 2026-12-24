@@ -529,7 +529,8 @@ struct PhoneDetailView: View {
 
     // MARK: - Action Buttons
 
-    /// Play, Start Over, Shuffle, Trailer, Watched, Download, More (#760).
+    /// Play, Shuffle, Watched, Download, Add to List, More, then Trailer and
+    /// Start Over (#760, #1168).
     ///
     /// The row's ideal width can exceed the content width on smaller phones.
     /// An HStack that can't compress CHOOSES its ideal width, which silently
@@ -566,7 +567,8 @@ struct PhoneDetailView: View {
             supportsDownloads: NetworkMonitor.shared.isOnline && capabilities.downloads,
             // Lists live on the active server only.
             supportsLists: capabilities.lists && NetworkMonitor.shared.isOnline && (serverID == nil || serverID == SessionManager.shared.activeServerId),
-            offersPlay: !model.isSeries || model.nextPlay.offersPlay
+            offersPlay: !model.isSeries || model.nextPlay.offersPlay,
+            lateButtonsLast: true
         ).filter { $0 != .more || NetworkMonitor.shared.isOnline }
     }
 
@@ -576,7 +578,7 @@ struct PhoneDetailView: View {
         case .play:
             MobilePlayButton(
                 title: MobilePlayButton.title(for: playItem, isSeries: model.isSeries, hasProgress: playHasProgress),
-                expectedTitle: model.isSeries && model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
+                possibleTitles: model.isSeries ? MobilePlayButton.possibleSeriesTitles : []
             ) {
                 finishPlayPress(model.isSeries ? model.playPress.press(model.nextPlay) : .play(item))
             }

@@ -136,6 +136,17 @@ final class DetailActionsTests: XCTestCase {
         )
     }
 
+    /// iPhone, iPad and Mac: what may come in late goes last, a show's own
+    /// Start Over after everything, an episode's row as it was (#1168).
+    func testLateButtonsGoLastWhereAskedFor() {
+        let row = { (type: ItemType) in
+            DetailRowAction.mainRow(for: type, hasProgress: true, hasTrailer: true, supportsDownloads: true, lateButtonsLast: true)
+        }
+        XCTAssertEqual(row(.movie), [.play, .watched, .download, .more, .startOver, .trailer])
+        XCTAssertEqual(row(.series), [.play, .shuffle, .watched, .download, .more, .trailer, .startOver])
+        XCTAssertEqual(row(.episode), [.play, .startOver, .watched, .download, .more])
+    }
+
     /// Add to List sits in the main row right before More, on movies, shows
     /// and episodes only.
     func testAddToListComesRightBeforeMore() {
@@ -210,6 +221,7 @@ final class SeasonDetailViewModelTests: XCTestCase {
     func testMarkingTheSeasonWatchedFlipsTheButtonAndTheCheckmarks() async throws {
         SeasonStubServer.setEpisodes(played: false)
         let model = try model()
+        XCTAssertEqual(model.subtitle, "Season 2", "not \"0 episodes\" before they are known")
         await model.load()
         XCTAssertEqual(model.title, "Show")
         XCTAssertEqual(model.status, .continuing)
