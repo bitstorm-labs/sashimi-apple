@@ -21,6 +21,9 @@ final class DetailContentModel: ObservableObject {
     @Published private(set) var isLoadingEpisodes = false
     @Published private(set) var isWatched = false
     @Published private(set) var isFavorite = false
+    /// A favorite mark is on its way. A second one waits for it: of two at
+    /// once, the page would keep whichever was answered last.
+    @Published private(set) var isSendingFavorite = false
     @Published private(set) var hasProgress = false
     /// The episode's series: Go to Series, and the ratings and airing status
     /// an episode has none of its own of.
@@ -303,6 +306,9 @@ extension DetailContentModel {
     /// Shown at once and taken back if the server refuses, as on tvOS. The
     /// cards' menus follow through `ItemStateOverrides`.
     func toggleFavorite() async {
+        guard !isSendingFavorite else { return }
+        isSendingFavorite = true
+        defer { isSendingFavorite = false }
         let newState = !isFavorite
         let mark = ItemStateOverrides.Mark.favorite(newState)
         favoriteMarks += 1

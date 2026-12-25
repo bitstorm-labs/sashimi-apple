@@ -37,6 +37,25 @@ final class ClockSettingTests: XCTestCase {
         XCTAssertTrue(ClockTime.shows24Hour(defaults, locale: Locale(identifier: "en_US")))
     }
 
+    /// The region's clock, and the device's own 24-Hour Time switch over it:
+    /// the untouched toggle says what the times look like.
+    func testUntouchedItShowsTheDevicesOwnFormat() throws {
+        let afternoon = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 26, hour: 15, minute: 51)))
+        let devices: [(region: String, clock: Locale.HourCycle?, is24Hour: Bool)] = [
+            ("en_US", nil, false), ("en_US", .zeroToTwentyThree, true), ("de_DE", nil, true), ("de_DE", .oneToTwelve, false)
+        ]
+        for device in devices {
+            var components = Locale.Components(identifier: device.region)
+            components.hourCycle = device.clock
+            let locale = Locale(components: components)
+            XCTAssertEqual(ClockTime.shows24Hour(defaults, locale: locale), device.is24Hour, locale.identifier)
+            var style = Date.FormatStyle(date: .omitted, time: .shortened)
+            style.locale = locale
+            XCTAssertEqual(afternoon.formatted(style).contains("15:51"), device.is24Hour, "as drawn: \(locale.identifier)")
+        }
+        XCTAssertNil(defaults.object(forKey: key), "looking at it chooses nothing")
+    }
+
     /// The toggle writes the key the times are drawn from.
     func testTheToggleDrivesTheTimes() throws {
         let standard = UserDefaults.standard

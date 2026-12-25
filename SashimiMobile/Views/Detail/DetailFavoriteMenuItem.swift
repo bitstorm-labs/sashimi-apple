@@ -14,5 +14,6 @@ struct DetailFavoriteMenuItem: View {
                 systemImage: model.isFavorite ? "heart.fill" : "heart"
             )
         }
+        .disabled(model.isSendingFavorite)
     }
 }

@@ -332,6 +332,27 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertEqual(model.errorMessage, ItemStateOverrides.Mark.favorite(true).failureMessage)
     }
 
+    func testASecondMarkWaitsForTheFirst() async throws {
+        let id = "favorite-\(UUID().uuidString)"
+        await fake.configure { $0.holds = ["markFavorite"] }
+        let model = try model(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie"}"#)
+        let first = Task { await model.toggleFavorite() }
+        for _ in 0..<500 where !(await fake.isHolding("markFavorite")) { try await Task.sleep(for: .milliseconds(10)) }
+        let isHeld = await fake.isHolding("markFavorite")
+        XCTAssertTrue(isHeld)
+        XCTAssertTrue(model.isSendingFavorite)
+
+        await model.toggleFavorite()
+        XCTAssertTrue(model.isFavorite, "still the first one")
+        await fake.release("markFavorite")
+        await first.value
+
+        XCTAssertFalse(model.isSendingFavorite)
+        XCTAssertTrue(model.isFavorite)
+        let calls = await fake.calls
+        XCTAssertEqual(calls, ["markFavorite(\(id))"])
+    }
+
     /// The row's copy is older than the server's answer.
     func testThePageTakesTheServersFavorite() async throws {
         let id = "favorite-\(UUID().uuidString)"

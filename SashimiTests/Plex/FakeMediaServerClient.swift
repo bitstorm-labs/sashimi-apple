@@ -279,7 +279,10 @@ actor FakeMediaServerClient: MediaServerClient {
 
     func markPlayed(itemId: String) async throws { try record("markPlayed(\(itemId))") }
     func markUnplayed(itemId: String) async throws { try record("markUnplayed(\(itemId))") }
-    func markFavorite(itemId: String) async throws { try record("markFavorite(\(itemId))") }
+    func markFavorite(itemId: String) async throws {
+        await holdIfAsked("markFavorite")
+        try record("markFavorite(\(itemId))")
+    }
     func removeFavorite(itemId: String) async throws { try record("removeFavorite(\(itemId))") }
 
     func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
