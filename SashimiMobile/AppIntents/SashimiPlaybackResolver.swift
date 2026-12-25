@@ -9,7 +9,7 @@ import Foundation
 /// The playback or navigation target expressed by a natural-language request.
 /// Keeping this separate from App Intent types lets the same behavior serve
 /// PlayVideoIntent, the in-app search fallback, and Shortcuts actions.
-enum SashimiPlaybackSelection: Equatable, Sendable {
+enum SashimiPlaybackSelection: Hashable, Sendable {
     case automatic
     case resume
     case upNext
@@ -22,16 +22,42 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
     let selection: SashimiPlaybackSelection
     let hasExplicitPlaybackDirective: Bool
     let isSeasonShorthand: Bool
+    /// The phrase, when words of the app's language were cut from it: they
+    /// may have been part of the title. Nil for English.
+    let localPhrase: SashimiSpokenPhrase?
+
+    /// One reading of a phrase in the app's language.
+    init(_ reading: SashimiSpokenPhrase.Reading, of phrase: SashimiSpokenPhrase) {
+        title = reading.title
+        selection = reading.selection ?? .automatic
+        hasExplicitPlaybackDirective = reading.plays
+        isSeasonShorthand = false
+        localPhrase = phrase
+    }
 
     init(
         rawTerm: String,
         defaultSelection: SashimiPlaybackSelection = .automatic,
-        allowSeasonShorthand: Bool = false
+        allowSeasonShorthand: Bool = false,
+        language: SashimiPhraseLanguage? = .current
     ) {
+        // The app's language first, then English: titles are often English,
+        // and so are the phrases Siri hands over (#1029).
+        let phrase = language?.read(rawTerm, allowSeasonShorthand: allowSeasonShorthand)
+        if let phrase, phrase.isRead {
+            title = phrase.reading.title
+            selection = phrase.reading.selection ?? defaultSelection
+            hasExplicitPlaybackDirective = phrase.reading.plays
+            isSeasonShorthand = phrase.isSeasonShorthand
+            localPhrase = phrase
+            return
+        }
+        localPhrase = phrase.flatMap { $0.isCut ? $0 : nil }
+
         // Strip the app name, then the command (“play”, “go to”, “is”…), so a
         // directive is read only at the start or end of what is left (#997):
         // a title such as “The Resume Game” keeps its own words.
-        var core = SashimiPhrasePattern.collapseWhitespace(rawTerm)
+        var core = SashimiPhrasePattern.collapseWhitespace(phrase?.reading.title ?? rawTerm)
         core = Patterns.appSuffix.removing(from: core)
         core = Patterns.bareAppSuffix.removing(from: core)
         let isPlayCommand = Patterns.playCommand.matches(core)
@@ -40,19 +66,19 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
 
         if let directive = Self.directive(in: core, afterCommand: hasCommand) {
             selection = directive.selection
-            title = SashimiMediaSearchQuery.normalizedTerm(directive.title)
+            title = SashimiMediaSearchQuery.englishTerm(directive.title)
             hasExplicitPlaybackDirective = true
             isSeasonShorthand = false
         } else if allowSeasonShorthand,
                   let rest = Patterns.trailingNumber.capture(1, in: core),
                   let number = Patterns.trailingNumber.capture(2, in: core).flatMap(Self.number(from:)) {
             selection = .season(number: number)
-            title = SashimiMediaSearchQuery.normalizedTerm(rest)
+            title = SashimiMediaSearchQuery.englishTerm(rest)
             hasExplicitPlaybackDirective = true
             isSeasonShorthand = true
         } else {
             selection = defaultSelection
-            title = SashimiMediaSearchQuery.normalizedTerm(core)
+            title = SashimiMediaSearchQuery.englishTerm(core)
             hasExplicitPlaybackDirective = isPlayCommand
             isSeasonShorthand = false
         }
@@ -112,7 +138,7 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         "eighteen", "nineteen", "twenty"
     ]
 
-    /// English only for now; the other shipped languages are #1029.
+    /// English; the other shipped languages are `SashimiPhraseWords`.
     private enum Patterns {
         static let number = #"(\d{1,3}|"# + SashimiPlaybackRequest.numberWords.joined(separator: "|") + ")"
 

@@ -51,8 +51,7 @@ struct SashimiTitleSearchIntent: AppIntent {
     // ordinary result path so Siri never receives both actions accidentally.
     // swiftlint:disable:next function_body_length
     func perform() async throws -> some ReturnsValue<[SashimiMediaEntity]> & OpensIntent & ShowsSnippetIntent & ProvidesDialog {
-        let query = SashimiMediaSearchQuery.normalizedTerm(searchTerm)
-        guard !query.isEmpty else {
+        guard !SashimiMediaSearchQuery.normalizedTerm(searchTerm).isEmpty else {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
@@ -74,14 +73,11 @@ struct SashimiTitleSearchIntent: AppIntent {
         // playback phrases. Siri normally selects PlayVideoIntent, but if it
         // resolves this discoverable action instead, the request still stays
         // inside Sashimi rather than falling through to Apple Music.
-        let playbackRequest = SashimiPlaybackRequest(rawTerm: searchTerm)
-        if playbackRequest.hasExplicitPlaybackDirective {
-            let resolution = await SashimiMediaPlaybackResolver.resolve(request: playbackRequest)
-            try Task.checkCancellation()
-            guard let entity = resolution.matches.first else {
-                throw resolution.emptyReason(for: playbackRequest.selection)
-            }
-
+        let spoken = await SashimiSpokenRequest.read(searchTerm, in: session)
+        let query = spoken.query
+        let playbackRequest = spoken.playback
+        if playbackRequest.hasExplicitPlaybackDirective,
+           let entity = try await SashimiMediaPlaybackResolver.target(for: playbackRequest) {
             let dialog = SashimiPlaybackDialog.make(for: playbackRequest, entity: entity)
 
             if case .season = playbackRequest.selection {
@@ -136,7 +132,7 @@ struct SashimiTitleSearchIntent: AppIntent {
             throw SashimiSiriIntentError.noResults
         }
 
-        if SashimiMediaSearchQuery.isExplicitOpenRequest(searchTerm), entities.count == 1,
+        if spoken.opensSingleResult, entities.count == 1,
            let entity = entities.first {
             let dialog = IntentDialog(
                 full: "Opening \(entity.title) in Sashimi.",

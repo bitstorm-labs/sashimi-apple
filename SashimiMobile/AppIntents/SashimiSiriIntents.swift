@@ -96,8 +96,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
     // because the system search schema can deliver all of those phrases here.
     // swiftlint:disable:next function_body_length
     func perform() async throws -> some SashimiInAppSearchResult {
-        let query = SashimiMediaSearchQuery.normalizedTerm(criteria.term)
-        guard !query.isEmpty else {
+        guard !SashimiMediaSearchQuery.normalizedTerm(criteria.term).isEmpty else {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
@@ -119,9 +118,11 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
         // a playback verb. Keep this path owned by Sashimi too, so a request
         // such as “resume Ghosts in Sashimi” cannot fall through to another
         // PlayVideo provider such as Apple Music.
-        let playbackRequest = SashimiPlaybackRequest(rawTerm: criteria.term)
-        if playbackRequest.hasExplicitPlaybackDirective {
-            let entity = try await resolvePlaybackEntity(for: playbackRequest)
+        let spoken = await SashimiSpokenRequest.read(criteria.term, in: session)
+        let query = spoken.query
+        let playbackRequest = spoken.playback
+        if playbackRequest.hasExplicitPlaybackDirective,
+           let entity = try await SashimiMediaPlaybackResolver.target(for: playbackRequest) {
             let dialog = SashimiPlaybackDialog.make(for: playbackRequest, entity: entity)
 
             if case .season = playbackRequest.selection {
@@ -168,7 +169,7 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
         }
 
         try SashimiSearchCards.checkReachable(search)
-        if SashimiMediaSearchQuery.isExplicitOpenRequest(criteria.term), entities.count == 1,
+        if spoken.opensSingleResult, entities.count == 1,
            let entity = entities.first {
             let dialog = IntentDialog(
                 full: "Opening \(entity.title) in Sashimi.",
@@ -218,17 +219,6 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
         let resolution = await SashimiMediaPlaybackResolver.resolve(request: request)
         guard let entity = resolution.matches.first else { return nil }
         return (request: request, entity: entity)
-    }
-
-    private func resolvePlaybackEntity(
-        for request: SashimiPlaybackRequest
-    ) async throws -> SashimiMediaEntity {
-        let resolution = await SashimiMediaPlaybackResolver.resolve(request: request)
-        try Task.checkCancellation()
-        guard let entity = resolution.matches.first else {
-            throw resolution.emptyReason(for: request.selection)
-        }
-        return entity
     }
 }
 
@@ -367,12 +357,12 @@ struct SashimiPlayVideoIntent: PlayVideoIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let request = SashimiPlaybackRequest(rawTerm: term)
-        guard !request.title.isEmpty else {
+        guard !SashimiPlaybackRequest(rawTerm: term).title.isEmpty else {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
-        _ = try await SashimiSiriIntentReadiness.requireSignedInSession()
+        let session = try await SashimiSiriIntentReadiness.requireSignedInSession()
+        let request = await SashimiSpokenRequest.read(term, in: session).playback
 
         let resolution = await SashimiMediaPlaybackResolver.resolve(request: request)
         try Task.checkCancellation()
@@ -500,21 +490,24 @@ struct SashimiEntityPlaybackIntent: AppIntent {
 
         // A movie or episode already identifies the exact server-local item.
         // Hand it directly to the existing player so Jellyfin's stored resume
-        // position is preserved without a second title search.
+        // position is preserved without a second title search. Its title is a
+        // title: the words of the app's language aren't read in it.
         if isDirectPlayableTarget, mode == .automatic || mode == .resume {
             await MainActor.run {
                 SashimiIntentCoordinator.shared.requestPlay(entity: target)
             }
             let request = SashimiPlaybackRequest(
                 rawTerm: target.title,
-                defaultSelection: mode.selection
+                defaultSelection: mode.selection,
+                language: nil
             )
             return .result(dialog: SashimiPlaybackDialog.make(for: request, entity: target))
         }
 
         let request = SashimiPlaybackRequest(
             rawTerm: target.title,
-            defaultSelection: mode.selection
+            defaultSelection: mode.selection,
+            language: nil
         )
         // Resume searches Continue Watching by name; every other mode starts
         // from the exact item that was picked (#409).
