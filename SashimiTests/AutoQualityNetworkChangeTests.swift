@@ -224,7 +224,8 @@ final class AutoQualityNetworkChangeTests: XCTestCase {
             play.engines.last.emit { $0.time = 3000 }
             let asked = await refuseAuto(play)
             await goCellular(play)
-            await wait(3) { play.vm.error != nil || play.engines.all.count == 2 }
+            // The player is there before its load is over.
+            await wait(3) { play.vm.error != nil || (play.engines.all.count == 2 && !play.vm.isLoading) }
 
             XCTAssertNil(play.vm.error, "\(kind)")
             XCTAssertNotNil(play.vm.engine, "\(kind): still playing")
