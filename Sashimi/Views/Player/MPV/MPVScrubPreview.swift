@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// Mockup 2: above the scrub head, the head's thumbnail with its time on it,
-/// or the time alone when the title has no trickplay (Plex, or Jellyfin
-/// without tiles). The chapter label goes under the bar, drawn by
+/// or the time alone when the title has no trickplay. The chapter label goes under the bar, drawn by
 /// `MPVTransportBar`. It draws only; it never handles input.
 struct MPVScrubPreview: View {
     let tile: CGImage?

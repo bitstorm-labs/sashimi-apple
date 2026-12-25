@@ -93,8 +93,8 @@ protocol PlayerServerClient: Sendable {
     /// The authenticated request for a sideloaded text subtitle; nil when this
     /// source has none or the client has no credential.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) async -> URLRequest?
-    /// The authenticated request for one trickplay sheet; nil when the
-    /// server has no trickplay (Plex) or the client has no credential.
+    /// The authenticated request for one trickplay sheet (Plex: one picture);
+    /// nil when the client has no credential.
     func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) async -> URLRequest?
     /// Stores a track pick made without a new stream (mpv switches tracks
     /// itself), so the server keeps it as it does a pick sent with a stream

@@ -204,10 +204,11 @@ actor PlexClient: MediaServerClient {
         return "/library/metadata/\(id)\(suffix)"
     }
 
-    /// The raw metadata of one item, with markers, guids and extras.
+    /// The raw metadata of one item, with markers, chapters, guids and extras.
     func metadata(_ id: String) async throws -> (PlexMetadata, PlexMediaContainer) {
         let container = try await fetch(try metadataPath(id), query: [
             URLQueryItem(name: "includeMarkers", value: "1"),
+            URLQueryItem(name: "includeChapters", value: "1"),
             URLQueryItem(name: "includeGuids", value: "1"),
             URLQueryItem(name: "includeExtras", value: "1")
         ])
