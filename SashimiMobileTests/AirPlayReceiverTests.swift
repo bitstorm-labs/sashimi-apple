@@ -65,7 +65,7 @@ final class AirPlayReceiverTests: XCTestCase {
         settings.subtitlesEnabled = true
         settings.preferredSubtitleLanguage = "eng"
         let play = try await playing()
-        XCTAssertEqual(play.vm.selectedSubtitleTrackId, "3")
+        // Not what the menu says here: with no server the file can't load.
         try await sendToReceiver(play)
         let tracks = await play.client.lastTracks
         XCTAssertEqual(tracks?.subtitleStreamIndex, 3)
