@@ -68,6 +68,22 @@ final class RemovalAndWaitingReportsTests: ReportOrderTestCase {
         }
     }
 
+    /// Marked watched for an old play, but the server's own position could
+    /// not be put back then. After the removal it must not be.
+    func testAPositionStillToBePutBackIsNot() async throws {
+        await server.set(position: 500, isPlayed: false, lastPlayed: Date())
+        await server.failRestoring(.status(500))
+        store.enqueue(report(1_000, .completion, session: "a", minutesAgo: 60))
+        try await sendAll()
+        XCTAssertEqual(store.reports.map(\.positionToRestore), [500])
+
+        await server.failRestoring(nil)
+        await home().removeFromContinueWatching(try film(at: 500))
+        try await sendAll()
+        await assertServer(at: 0, played: true)
+        XCTAssertEqual(store.reports, [])
+    }
+
     func testARemovalTheServerRefusesChangesNothing() async throws {
         store.enqueue(report(400, session: "a"))
         await server.failRestoring(.status(500))

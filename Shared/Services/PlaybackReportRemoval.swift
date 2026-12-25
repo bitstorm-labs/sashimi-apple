@@ -33,6 +33,11 @@ extension PlaybackReportDelivery {
             // One made meanwhile is from after the removal.
             dropped = waiting.filter { !Self.isWatched($0, runTimeTicks: item.runTimeTicks) }
             dropped.forEach(self.forget)
+            // Those that stay have no position to put back either. Not nil:
+            // half settled, they are still to be finished as such.
+            for report in waiting {
+                self.store.update(id: report.id) { if $0.positionToRestore != nil { $0.positionToRestore = 0 } }
+            }
         }
         let lastPlayed = DateFormatting.parseDate(item.userData?.lastPlayedDate) ?? .distantPast
         return dropped.last {
