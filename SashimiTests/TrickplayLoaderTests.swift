@@ -6,7 +6,7 @@ import XCTest
 /// The scrub preview's sheet loader: what it asks for while the head moves
 /// between sheets, and what a slow, late or failed answer does to the tile.
 @MainActor
-final class MPVTrickplayLoaderTests: XCTestCase {
+final class TrickplayLoaderTests: XCTestCase {
     private static let info = TrickplayInfo(
         width: 320, height: 180, tileWidth: 10, tileHeight: 10, thumbnailCount: 950, interval: 10_000
     )
@@ -46,14 +46,14 @@ final class MPVTrickplayLoaderTests: XCTestCase {
 
     private var fake: FakeMediaServerClient!
     private var server: SheetServer!
-    private var loader: MPVTrickplayLoader!
+    private var loader: TrickplayLoader!
 
     override func setUp() async throws {
         fake = FakeMediaServerClient(kind: .jellyfin)
         await fake.configure { $0.trickplayRequest = URLRequest(url: URL(fileURLWithPath: "/sheet.jpg")) }
         server = SheetServer(image: try XCTUnwrap(Self.image()))
         let server = server!
-        loader = MPVTrickplayLoader(client: fake) { _ in await server.fetch() }
+        loader = TrickplayLoader(client: fake) { _ in await server.fetch() }
         loader.configure(itemId: "item1", mediaSourceId: "abc", info: Self.info)
     }
 

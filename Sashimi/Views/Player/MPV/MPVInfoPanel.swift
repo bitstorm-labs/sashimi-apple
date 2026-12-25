@@ -18,7 +18,7 @@ struct MPVInfoContent: Equatable {
     /// Nil with nothing playing.
     @MainActor static func make(viewModel: PlayerViewModel) -> MPVInfoContent? {
         guard let item = viewModel.currentItem else { return nil }
-        let lines = MPVTransportText.titleLines(for: item)
+        let lines = PlayerTransportText.titleLines(for: item)
         let overview = item.overview?.trimmingCharacters(in: .whitespacesAndNewlines)
         return MPVInfoContent(
             title: lines.title,
