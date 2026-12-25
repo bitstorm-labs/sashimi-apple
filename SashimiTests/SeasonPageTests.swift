@@ -136,6 +136,17 @@ final class DetailActionsTests: XCTestCase {
         )
     }
 
+    /// iPhone, iPad and Mac: what may come in late goes last, in the same
+    /// order everywhere (#1168).
+    func testLateButtonsGoLastWhereAskedFor() {
+        let row = { (type: ItemType) in
+            DetailRowAction.mainRow(for: type, hasProgress: true, hasTrailer: true, supportsDownloads: true, lateButtonsLast: true)
+        }
+        XCTAssertEqual(row(.movie), [.play, .watched, .download, .more, .trailer, .startOver])
+        XCTAssertEqual(row(.series), [.play, .shuffle, .watched, .download, .more, .trailer, .startOver])
+        XCTAssertEqual(row(.episode), [.play, .watched, .download, .more, .startOver])
+    }
+
     /// Add to List sits in the main row right before More, on movies, shows
     /// and episodes only.
     func testAddToListComesRightBeforeMore() {
@@ -210,6 +221,7 @@ final class SeasonDetailViewModelTests: XCTestCase {
     func testMarkingTheSeasonWatchedFlipsTheButtonAndTheCheckmarks() async throws {
         SeasonStubServer.setEpisodes(played: false)
         let model = try model()
+        XCTAssertEqual(model.subtitle, "Season 2", "not \"0 episodes\" before they are known")
         await model.load()
         XCTAssertEqual(model.title, "Show")
         XCTAssertEqual(model.status, .continuing)
@@ -224,6 +236,14 @@ final class SeasonDetailViewModelTests: XCTestCase {
         XCTAssertEqual(model.episodes.map(\.userData?.played), [true, true, true])
         XCTAssertEqual(model.watchAction.title, "Mark Season Unwatched")
         XCTAssertEqual(model.subtitle, "Season 2 \u{00B7} 3 episodes \u{00B7} 3 of 3 watched")
+    }
+
+    /// The stub has no episodes to give: a 404.
+    func testAFailedLoadDoesNotSayZeroEpisodes() async throws {
+        let model = try model()
+        await model.load()
+        XCTAssertTrue(model.loadFailed)
+        XCTAssertEqual(model.subtitle, "Season 2")
     }
 
     func testARefusedMarkChangesNothing() async throws {
