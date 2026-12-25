@@ -10,11 +10,10 @@ import Foundation
 /// something (`playbackInfo`, `item`, `checkToken`) need a source made just
 /// then: they share the server's client, which an older token would replace.
 protocol DownloadSource: Sendable {
-    /// The video at `quality`; nil if no address can be made of it.
-    func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest?
+    func video(itemID: String, quality: DownloadQuality) -> DownloadVideo
     func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest?
     /// One subtitle track as a file the player can read offline.
-    func subtitleRequest(itemID: String, streamIndex: Int) -> URLRequest?
+    func subtitleRequest(itemID: String, streamIndex: Int) async -> URLRequest?
     /// The title's media sources, as offline playback would use them.
     func playbackInfo(itemID: String, itemType: ItemType?) async throws -> PlaybackInfoResponse
     func item(_ itemID: String) async throws -> BaseItemDto
@@ -24,6 +23,21 @@ protocol DownloadSource: Sendable {
     func token(sentIn request: URLRequest?) -> DownloadSentToken
     /// Whether the server still accepts the token at all.
     func checkToken() async -> DownloadTokenCheck
+}
+
+enum DownloadVideo {
+    /// Its request, known without asking anybody; nil if no address can be
+    /// made of it.
+    case request(URLRequest?)
+    /// The server decides first, whatever the quality, and each time the
+    /// download starts over.
+    case afterAsking(@Sendable () async throws -> DownloadVideoAnswer)
+}
+
+struct DownloadVideoAnswer: Sendable {
+    let request: URLRequest
+    /// What it is made from, for the size estimate.
+    let source: MediaSourceInfo
 }
 
 enum DownloadPicture {
@@ -51,10 +65,10 @@ struct JellyfinDownloadSource: DownloadSource {
         )
     }
 
-    func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest? {
-        request(DownloadURLBuilder.downloadURL(
+    func video(itemID: String, quality: DownloadQuality) -> DownloadVideo {
+        .request(request(DownloadURLBuilder.downloadURL(
             itemId: itemID, quality: quality, serverURL: server.url, deviceId: server.sentDeviceId
-        ))
+        )))
     }
 
     func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest? {

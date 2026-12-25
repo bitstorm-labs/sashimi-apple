@@ -54,10 +54,44 @@ extension PlexClient {
         return PlexDownloadable(source: source, filePath: path)
     }
 
+    /// The title's files, each with the subtitles that can be fetched beside it.
+    func downloadSources(_ itemID: String) async throws -> [MediaSourceInfo] {
+        PlexTranslator.mediaSources(try await metadata(itemID).0).map { source in
+            MediaSourceInfo(
+                id: source.id, path: nil, container: source.container, supportsDirectPlay: nil, supportsDirectStream: nil,
+                supportsTranscoding: nil, transcodingUrl: nil,
+                mediaStreams: source.mediaStreams?.filter { $0.type != "Subtitle" || ($0.isExternal == true && !Self.burnsIn($0)) },
+                bitrate: source.bitrate, defaultAudioStreamIndex: source.defaultAudioStreamIndex
+            )
+        }
+    }
+
+    /// What the server knows about these titles, each with its watched state.
+    func items(_ ids: [String]) async throws -> [BaseItemDto] {
+        guard !ids.isEmpty else { return [] }
+        return (try await fetch(try metadataPath(ids.joined(separator: ","))).metadata ?? []).map { PlexTranslator.item($0, libraryName: nil) }
+    }
+
     /// The file itself, as it is on the server.
     func fileRequest(_ path: String) -> URLRequest? {
         guard path.hasPrefix("/") else { return nil }
         return url(path, query: [URLQueryItem(name: "download", value: "1")]).map { authorizedRequest($0) }
+    }
+}
+
+extension PlexPass {
+    /// The viewer's, from the Plex account signed in on this device. Another
+    /// account's says nothing about them.
+    @MainActor
+    static func ofViewer(_ accountUUID: String, account: any PlexAccountProviding = PlexAccountStore.shared) async throws -> PlexPass {
+        guard let token = account.token() else { throw PlexError.notSignedIn }
+        guard account.account?.uuid == accountUUID else { return .unknown }
+        do {
+            return try await PlexTVClient(accountToken: token).plexPass()
+        } catch PlexError.unauthorized {
+            // The account's sign-in, not the server's.
+            throw PlexError.notSignedIn
+        }
     }
 }
 

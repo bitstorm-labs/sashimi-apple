@@ -58,9 +58,29 @@ final class DownloadQueuePolicyTests: XCTestCase {
                 break // The background task waits for connectivity itself.
             case .checkOriginal:
                 XCTAssertEqual(DownloadHandOff.originalCheckOutcome(.failure(offline)), .waitForNetwork)
+            case .askServer:
+                XCTFail("nobody has to be asked")
             case .fail(let message):
                 XCTFail("\(quality) retry failed offline: \(message)")
             }
+        }
+    }
+
+    /// A server that has to be asked is, whatever the quality, and only its
+    /// own no ends the download.
+    func testAServerThatDecidesIsAskedFirst() {
+        for quality in DownloadQuality.allCases {
+            XCTAssertEqual(
+                DownloadHandOff.step(quality: quality, originalVerified: true, freeBytes: Self.plentyOfSpace, asksServer: true),
+                .askServer
+            )
+        }
+        for error in [PlexError.network, .decoding, .httpStatus(503)] {
+            XCTAssertEqual(DownloadHandOff.refusalOutcome(error), .waitForNetwork)
+        }
+        XCTAssertEqual(DownloadHandOff.refusalOutcome(PlexError.unauthorized), .waitForSignIn)
+        for error in [PlexDownloadRefusal.ownerForbids, .needsPlexPass, .unclear] {
+            XCTAssertEqual(DownloadHandOff.refusalOutcome(error), .fail(error.localizedDescription))
         }
     }
 

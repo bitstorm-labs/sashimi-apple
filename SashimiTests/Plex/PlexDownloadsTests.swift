@@ -97,6 +97,33 @@ final class PlexDownloadsTests: XCTestCase {
         }
     }
 
+    /// Another account's Plex Pass says nothing about this viewer, and its
+    /// token isn't asked about.
+    @MainActor
+    func testOnlyTheViewersOwnAccountCounts() async throws {
+        let account = FakePlexAccount(token: "account-token")
+        let own = try await PlexPass.ofViewer("account-uuid", account: account)
+        XCTAssertEqual(own, .active)
+        JellyfinRouteStub.reset()
+        let other = try await PlexPass.ofViewer("somebody-else", account: account)
+        XCTAssertEqual(other, .unknown)
+
+        do {
+            _ = try await PlexPass.ofViewer("account-uuid", account: FakePlexAccount())
+            XCTFail("nobody is signed in")
+        } catch {
+            XCTAssertEqual(error as? PlexError, .notSignedIn)
+        }
+    }
+
+    /// The watched marks of a page of downloads come in one request.
+    func testSeveralTitlesAreAskedForAtOnce() async throws {
+        JellyfinRouteStub.routes["GET /library/metadata/47673,9"] = (200, try body("metadata-movie"))
+        let items = try await client().items([movie, "9"])
+        XCTAssertEqual(items.map(\.id), [movie])
+        XCTAssertNotNil(items.first?.userData)
+    }
+
     func testPlexPassIsReadFromTheAccount() async throws {
         let account = PlexTVClient(accountToken: "account-token", defaults: defaults)
         let recorded = try body("user")

@@ -538,8 +538,6 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
         "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
-        "Downloads/Views/BulkDownloadMenu.swift:getEpisodes": "capabilities.downloads",
-        "Downloads/Views/BulkDownloadMenu.swift:getPlaybackInfo": "capabilities.downloads",
         "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
         "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
     ]

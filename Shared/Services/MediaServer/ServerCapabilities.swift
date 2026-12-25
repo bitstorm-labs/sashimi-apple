@@ -11,6 +11,8 @@ struct ServerCapabilities: Equatable, Sendable {
     var dashboard: Bool
     var quickConnect: Bool
     var downloads: Bool
+    /// "Keep Next Episodes Downloaded".
+    var keepNextEpisodes: Bool
     var deleteItem: Bool
     var refreshMetadata: Bool
     var favorites: Bool
@@ -31,6 +33,7 @@ struct ServerCapabilities: Equatable, Sendable {
         dashboard = value
         quickConnect = value
         downloads = value
+        keepNextEpisodes = value
         deleteItem = value
         refreshMetadata = value
         favorites = value
