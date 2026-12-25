@@ -187,6 +187,8 @@ struct PlayerScrubber: View {
             guard !touching, dragTime != nil else { return }
             endDrag()
         }
+        .onChange(of: dragTime != nil && preview != nil, initial: true) { _, shows in onPreview(shows) }
+        .onDisappear { onPreview(false) }
     }
 
     private var labels: some View {
@@ -224,8 +226,6 @@ struct PlayerScrubber: View {
                 )
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
-                .onAppear { onPreview(true) }
-                .onDisappear { onPreview(false) }
         }
     }
 
@@ -233,15 +233,23 @@ struct PlayerScrubber: View {
         DragGesture(minimumDistance: 0)
             .updating($isTouching) { _, touching, _ in touching = true }
             .onChanged { value in
-                guard snapshot.duration > 0, width > 0 else { return }
+                guard let time = Self.time(atX: value.location.x, width: width, duration: snapshot.duration) else { return }
                 if dragTime == nil { onScrubbing(true) }
-                let position = min(max(value.location.x / width, 0), 1)
-                dragTime = position * snapshot.duration
+                dragTime = time
             }
-            .onEnded { _ in
-                if let dragTime { onSeek(dragTime) }
+            .onEnded { value in
+                // From the release itself: `isTouching` may have ended the
+                // drag already, whichever SwiftUI reports first.
+                if let time = Self.time(atX: value.location.x, width: width, duration: snapshot.duration) { onSeek(time) }
                 endDrag()
             }
+    }
+
+    /// The time under a finger, held to the bar's ends; nil with nothing to
+    /// scrub in.
+    static func time(atX x: CGFloat, width: CGFloat, duration: Double) -> Double? {
+        guard duration > 0, width > 0 else { return nil }
+        return min(max(x / width, 0), 1) * duration
     }
 
     private func endDrag() {

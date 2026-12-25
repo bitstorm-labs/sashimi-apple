@@ -67,6 +67,25 @@ final class PlayerScrubPreviewTests: XCTestCase {
         XCTAssertEqual(requests, [])
     }
 
+    func testTheFingersPlaceIsATime() {
+        XCTAssertEqual(PlayerScrubber.time(atX: 0, width: 400, duration: 3_600), 0)
+        XCTAssertEqual(PlayerScrubber.time(atX: 100, width: 400, duration: 3_600), 900)
+        XCTAssertEqual(PlayerScrubber.time(atX: 400, width: 400, duration: 3_600), 3_600)
+        XCTAssertEqual(PlayerScrubber.time(atX: -30, width: 400, duration: 3_600), 0, "past the start")
+        XCTAssertEqual(PlayerScrubber.time(atX: 900, width: 400, duration: 3_600), 3_600, "past the end")
+        XCTAssertNil(PlayerScrubber.time(atX: 100, width: 400, duration: 0), "nothing loaded")
+        XCTAssertNil(PlayerScrubber.time(atX: 100, width: 0, duration: 3_600))
+    }
+
+    /// The buttons a picture would cover step aside only when there is one.
+    func testTheButtonsStepAsideForAPictureOnly() async throws {
+        try await show(fields: Self.pictures, dragTime: 1_800)
+        await waitFor("the buttons to go") { self.value(of: "Playback position") != nil && self.value(of: "Pause") == nil }
+        try await show(fields: Self.chapters, dragTime: 1_800)
+        await waitFor("the chapter") { self.value(of: "Chapters") == "Chapter 3" }
+        XCTAssertNotNil(value(of: "Pause"))
+    }
+
     /// On an iPhone held sideways the shading behind the title and the
     /// timeline stopped short of both sides, with a hard edge.
     func testTheShadingReachesTheSidesOfTheScreen() async throws {
@@ -123,6 +142,7 @@ final class PlayerScrubPreviewTests: XCTestCase {
             fixedClock: Date(timeIntervalSince1970: 1_700_000_000), fixedDragTime: dragTime
         )
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window?.isHidden = true
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 852, height: 393)
         let controller = UIHostingController(rootView: ZStack { Color.white.ignoresSafeArea(); overlay })
