@@ -48,8 +48,7 @@ struct MobileLibraryBrowseView: View {
     /// The grid's pages, shared with tvOS (see `LibraryGridLoader`).
     @StateObject private var grid: LibraryGridLoader
     @State private var sort = LibrarySortChoice()
-    /// The letter a finger went to last; a slower jump to another one gives way.
-    @State private var letterJump: Task<Void, Never>?
+    @StateObject private var letterJump = LetterJump()
     @State private var filter: MobileLibraryFilter = .all
     /// This library's layout (#497), remembered per library on this device.
     @State private var viewMode: LibraryViewMode = .poster
@@ -207,6 +206,9 @@ struct MobileLibraryBrowseView: View {
                 LetterIndex(letters: LibraryLetters.shown(sort.order)) { jump(to: $0, proxy) }
             }
         }
+        .overlay(alignment: .bottom) {
+            LetterJumpNotice(state: letterJump.state, isFailed: grid.loadMoreFailed) { jump(to: $0, proxy) }
+        }
         .background(MobileColors.background)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic))
         .toolbar {
@@ -254,20 +256,10 @@ struct MobileLibraryBrowseView: View {
         !items.isEmpty && LibraryLetters.isOffered(sort, searchText: searchText, totalCount: grid.totalCount)
     }
 
-    /// To the letter's first title, after loading the rest of the library when
-    /// it is further down than what is loaded.
     private func jump(to letter: String, _ proxy: ScrollViewProxy) {
-        letterJump?.cancel()
-        let query = query
-        letterJump = Task {
-            let target = { LibraryLetters.target(for: letter, in: grid, order: sort.order) }
-            if target() == nil {
-                // Its own task: another letter must not stop the load.
-                await Task { await grid.loadAllRemainingItems(query) }.value
-            }
-            guard !Task.isCancelled, query == self.query, let target = target() else { return }
-            proxy.scrollTo(target.id, anchor: .top)
-        }
+        letterJump.go(to: letter, in: grid, query: query, isCurrent: { $0 == query }, scroll: {
+            proxy.scrollTo($0, anchor: .top)
+        })
     }
 
     private func detail(for item: BaseItemDto) -> some View {

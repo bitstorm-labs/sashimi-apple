@@ -76,6 +76,7 @@ final class LibraryLettersTests: XCTestCase {
         XCTAssertNil(try place("T", ["¿qué?", "abyss"], all: false), "a sign is no letter past T")
         // Folders come first in a mixed library.
         XCTAssertEqual(try place("D", ["kids", "abyss", "dune"], all: false), "dune")
+        XCTAssertEqual(try place("C", ["zoo", "abyss", "dune"]), "dune", "not the folder at the top")
     }
 
     func testTheLettersAreOnlyBesideALongListInNameOrder() {

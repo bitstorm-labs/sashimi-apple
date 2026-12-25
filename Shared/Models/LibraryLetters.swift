@@ -22,12 +22,16 @@ enum LibraryLetters {
     static func target(for letter: String, in items: [BaseItemDto], order: SortOrder, isAllLoaded: Bool) -> BaseItemDto? {
         guard let wanted = ascending.firstIndex(of: letter) else { return nil }
         if let exact = items.first(where: { place(of: $0) == wanted }) { return exact }
-        func isPast(_ item: BaseItemDto) -> Bool {
-            guard let place = place(of: item) else { return false }
-            return order == .ascending ? place > wanted : place < wanted
+        /// Where an item is, seen from the letter in the grid's own direction.
+        func offset(_ item: BaseItemDto) -> Int? {
+            place(of: item).map { order == .ascending ? $0 - wanted : wanted - $0 }
         }
+        func isPast(_ item: BaseItemDto) -> Bool { offset(item).map { $0 > 0 } ?? false }
         guard let last = items.last, isAllLoaded || isPast(last) else { return nil }
-        return items.first(where: isPast) ?? last
+        // Folders can come first, in an order of their own: start after the
+        // last title that is before the letter.
+        let start = items.lastIndex { offset($0).map { $0 < 0 } ?? false }.map { $0 + 1 } ?? 0
+        return items[start...].first(where: isPast) ?? last
     }
 
     @MainActor

@@ -124,6 +124,49 @@ final class MobileLibraryPagingTests: XCTestCase {
         XCTAssertEqual(grid.items.count, 100)
     }
 
+    /// The page shows the load and its failure, and Retry goes on to the letter.
+    func testAJumpThatFailedGetsThereOnRetry() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        let jump = LetterJump()
+        var scrolledTo: [String] = []
+        let go = { jump.go(to: "Z", in: grid, query: self.query, isCurrent: { _ in true }, scroll: { scrolledTo.append($0) }) }
+
+        go()
+        XCTAssertEqual(jump.state, .loading)
+        await jump.task?.value
+        XCTAssertEqual(jump.state, .failed("Z"))
+        XCTAssertEqual(scrolledTo, [])
+
+        LibraryStubServer.failsFrom = .max
+        go()
+        XCTAssertEqual(jump.state, .loading)
+        await jump.task?.value
+        XCTAssertEqual(jump.state, .idle)
+        XCTAssertEqual(scrolledTo, ["Title 249"], "past the end: the last title")
+    }
+
+    func testAJumpGivesWayToANewSortAndToAnotherLetter() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        let jump = LetterJump()
+        var scrolledTo: [String] = []
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in false }, scroll: { scrolledTo.append($0) })
+        let first = jump.task
+        await first?.value
+        XCTAssertEqual(jump.state, .idle)
+        XCTAssertEqual(scrolledTo, [], "the list is another one now")
+
+        await grid.reload(query)
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in true }, scroll: { scrolledTo.append("Z " + $0) })
+        let slow = jump.task
+        jump.go(to: "T", in: grid, query: query, isCurrent: { _ in true }, scroll: { scrolledTo.append("T " + $0) })
+        await slow?.value
+        XCTAssertEqual(jump.state, .idle)
+        XCTAssertEqual(scrolledTo, ["T Title 000"])
+    }
+
     /// "Title 249" is on the third page: the server finds it, not the grid.
     func testSearchCoversTheWholeLibrary() async throws {
         let grid = try loader()

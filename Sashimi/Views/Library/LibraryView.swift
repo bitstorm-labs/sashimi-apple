@@ -342,10 +342,12 @@ struct LibraryDetailView: View {
         // (not focus) so holding Down through the bar can't kick a full fetch
         // at every unloaded letter.
         guard items.count < totalCount else { return }
+        let query = query
         Task {
             isJumping = true
             await grid.loadAllRemainingItems(query)
-            if let item = findItem(for: letter) {
+            // Sorted or filtered otherwise since: that list keeps its place.
+            if query == self.query, let item = findItem(for: letter) {
                 focusGridItem(item, proxy: proxy)
             }
             isJumping = false
