@@ -4,8 +4,8 @@ import XCTest
 /// Answers the client's requests from a table of path → (status, JSON body) and
 /// records which paths were asked for.
 private final class StubServer: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var requested: [String] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var requested: [String] = []
     private static let lock = NSLock()
 
     override class func canInit(with request: URLRequest) -> Bool { true }

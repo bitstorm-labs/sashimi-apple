@@ -244,6 +244,8 @@ targets:
       # What each app sends for a saved server.
       - path: SashimiTests/RecordedRequestsTests.swift
       - path: SashimiTests/InstallDeviceID.swift
+      # What a stub shares with the threads its requests run on.
+      - path: SashimiTests/Locked.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

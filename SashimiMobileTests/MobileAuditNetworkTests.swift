@@ -3,9 +3,9 @@ import XCTest
 
 /// Answers for `audit.stub` only, so the host app's own client never lands here.
 private final class AuditStubServer: URLProtocol {
-    nonisolated(unsafe) static var asked: [URL] = []
+    @Locked static var asked: [URL] = []
     /// Path suffix -> (status, body). The longest matching suffix wins.
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    @Locked static var routes: [String: (Int, String)] = [:]
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "audit.stub" }

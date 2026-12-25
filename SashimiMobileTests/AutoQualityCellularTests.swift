@@ -4,7 +4,7 @@ import XCTest
 
 /// Answers for `auto.stub` only and keeps what was asked.
 private final class AutoQualityStub: URLProtocol {
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    @Locked static var requests: [URLRequest] = []
     private static let lock = NSLock()
 
     static func reset() { lock.withLock { requests = [] } }

@@ -5,8 +5,8 @@ import XCTest
 /// Answers per host and path; `slowHosts` answer after a delay so the order in
 /// which servers reply can differ from saved order.
 private final class HardeningStub: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: String] = [:]     // "host path" -> JSON
-    nonisolated(unsafe) static var slowHosts: Set<String> = []
+    @Locked static var routes: [String: String] = [:]     // "host path" -> JSON
+    @Locked static var slowHosts: Set<String> = []
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool {

@@ -4,7 +4,7 @@ import XCTest
 /// Records each request (with its body, which URLProtocol only sees as a
 /// stream) and answers 204.
 private final class RecordingServer: URLProtocol {
-    nonisolated(unsafe) static var requests: [(request: URLRequest, body: Data)] = []
+    @Locked static var requests: [(request: URLRequest, body: Data)] = []
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { true }

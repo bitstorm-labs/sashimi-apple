@@ -5,9 +5,9 @@ import XCTest
 /// Answers `/Users/u1/Items` on `library.stub` from a library of 250 titles,
 /// the way a server pages, sorts and searches it.
 private final class LibraryStubServer: URLProtocol {
-    nonisolated(unsafe) static var asked: [[String: String]] = []
-    nonisolated(unsafe) static var urls: [String] = []
-    nonisolated(unsafe) static var failsFrom = Int.max
+    @Locked static var asked: [[String: String]] = []
+    @Locked static var urls: [String] = []
+    @Locked static var failsFrom = Int.max
     static let total = 250
     private static let lock = NSLock()
 

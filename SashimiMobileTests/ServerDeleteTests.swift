@@ -52,7 +52,7 @@ final class ServerDeleteTests: XCTestCase {
 }
 
 private final class DeleteStubServer: URLProtocol {
-    nonisolated(unsafe) static var status = 204
+    @Locked static var status = 204
     nonisolated(unsafe) private static var paths: [String] = []
     private static let lock = NSLock()
 
