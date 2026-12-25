@@ -33,19 +33,24 @@ final class HomeViewModel: ObservableObject {
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private var client: any MediaLibraryClient { clientProvider() }
     private let hideStore: ContinueWatchingHideStore
+    private let reportDelivery: PlaybackReportDelivery
 
-    /// `hideStore` nil means `ContinueWatchingHideStore.shared`.
+    /// `hideStore` and `reportDelivery`: nil means the shared one.
     init(
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
-        hideStore: ContinueWatchingHideStore? = nil
+        hideStore: ContinueWatchingHideStore? = nil,
+        reportDelivery: PlaybackReportDelivery? = nil
     ) {
         self.clientProvider = clientProvider
         self.hideStore = hideStore ?? .shared
+        self.reportDelivery = reportDelivery ?? .shared
     }
 
     /// Always this one client (tests, and screens tied to one server).
-    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil) {
-        self.init(clientProvider: { client }, hideStore: hideStore)
+    convenience init(
+        client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil, reportDelivery: PlaybackReportDelivery? = nil
+    ) {
+        self.init(clientProvider: { client }, hideStore: hideStore, reportDelivery: reportDelivery)
     }
 
     /// When Home last loaded successfully, so a return to Home (or to the
@@ -522,30 +527,28 @@ extension HomeViewModel {
     @discardableResult
     func removeFromContinueWatching(_ item: BaseItemDto) async -> ContinueWatchingRemovalReceipt? {
         let client = self.client
+        let serverID = reportDelivery.sessionManager.activeServerId
         continueWatchingItems.removeAll { $0.id == item.id }
         // A switch away before the server answers must not bring it back.
         await refreshSnapshot(using: client)
         let plan = ContinueWatchingRemoval.plan(for: item)
         var receipt = ContinueWatchingRemovalReceipt(item: item, plan: plan, hiddenEntry: nil)
 
-        if plan.clearsResume {
-            do {
-                try await client.setPlaybackPosition(itemId: item.id, ticks: 0)
-            } catch {
-                logger.error("Clearing the resume position failed: \(error.localizedDescription, privacy: .public)")
-                // A movie has nothing else to do: report it and put it back.
-                guard plan.hide != nil else {
-                    removalNotice = .failed(item)
-                    await reloadContinueWatching(using: client)
-                    return nil
-                }
-                // Nothing was cleared, so Undo has no position to restore.
-                receipt = ContinueWatchingRemovalReceipt(
-                    item: item,
-                    plan: ContinueWatchingRemoval.Plan(resumeTicks: nil, hide: plan.hide),
-                    hiddenEntry: nil
-                )
+        do {
+            // Undo brings back the last position watched to.
+            if let unsent = try await reportDelivery.clearPosition(of: item, on: serverID, through: client) {
+                receipt = ContinueWatchingRemovalReceipt(item: item, plan: .init(resumeTicks: unsent, hide: plan.hide), hiddenEntry: nil)
             }
+        } catch {
+            logger.error("Clearing the resume position failed: \(error.localizedDescription, privacy: .public)")
+            // A movie has nothing else to do: report it and put it back.
+            guard plan.hide != nil else {
+                removalNotice = .failed(item)
+                await reloadContinueWatching(using: client)
+                return nil
+            }
+            // Nothing was cleared, so Undo has no position to restore.
+            receipt = ContinueWatchingRemovalReceipt(item: item, plan: .init(resumeTicks: nil, hide: plan.hide), hiddenEntry: nil)
         }
 
         if let hide = plan.hide, let scope = await ContinueWatchingHideStore.scope(for: client) {
