@@ -32,6 +32,7 @@ extension MediaDetailView {
                         systemImage: isFavorite ? "heart.fill" : "heart"
                     )
                 }
+                .disabled(isSendingFavorite)
             }
 
             if item.overview?.isEmpty == false {

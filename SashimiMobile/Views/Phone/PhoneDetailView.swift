@@ -34,6 +34,8 @@ struct PhoneDetailView: View {
     @State private var channelTarget: ChannelTarget?
     @State private var showingAddToList = false
     @ObservedObject private var session = SessionManager.shared
+    /// "Ends at" follows 24-Hour Time.
+    @ObservedObject private var playbackSettings = PlaybackSettings.shared
     @StateObject private var dismiss = DismissHolder()
     @ObservedObject private var downloadManager = DownloadManager.shared
 
@@ -244,7 +246,7 @@ struct PhoneDetailView: View {
     }
 
     /// Single overflow menu per action row: Go to Series / Season and Add to
-    /// Channel first (#760), then the admin items.
+    /// Channel first (#760), then Favorite and the admin items.
     private var overflowMenu: some View {
         Menu {
             ForEach(menuEntries, id: \.title) { entry in
@@ -256,6 +258,9 @@ struct PhoneDetailView: View {
             }
             SeerrMissingSeasonsMenuItem(offer: missingSeasons)
             Divider()
+            if capabilities.favorites {
+                DetailFavoriteMenuItem(model: model)
+            }
             adminMenuItems
         } label: {
             Image(systemName: "ellipsis.circle")

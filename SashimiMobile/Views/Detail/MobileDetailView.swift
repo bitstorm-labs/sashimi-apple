@@ -33,6 +33,8 @@ struct MobileDetailView: View {
     @State private var channelTarget: ChannelTarget?
     @State private var showingAddToList = false
     @ObservedObject private var session = SessionManager.shared
+    /// "Ends at" follows 24-Hour Time.
+    @ObservedObject private var playbackSettings = PlaybackSettings.shared
     @StateObject private var dismiss = DismissHolder()
     @ObservedObject private var downloadManager = DownloadManager.shared
 
@@ -243,7 +245,7 @@ struct MobileDetailView: View {
     // MARK: - Admin Menu (tvOS parity)
 
     /// More (online only): Go to Series / Season and Add to Channel first
-    /// (#760), then File Info / Refresh Metadata / Delete.
+    /// (#760), then Favorite, File Info / Refresh Metadata / Delete.
     private var moreMenu: some View {
         Menu {
             ForEach(menuEntries, id: \.title) { entry in
@@ -256,6 +258,9 @@ struct MobileDetailView: View {
             SeerrMissingSeasonsMenuItem(offer: missingSeasons)
             if !menuEntries.isEmpty || missingSeasons.target != nil {
                 Divider()
+            }
+            if capabilities.favorites {
+                DetailFavoriteMenuItem(model: model)
             }
             Button {
                 showingFileInfo = true

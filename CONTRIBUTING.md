@@ -13,6 +13,9 @@ Please be respectful and constructive in all interactions. We welcome contributo
 3. Run `./scripts/setup.sh` to configure your development environment
 4. Create a feature branch from `main`
 
+Which Xcode, XcodeGen and SwiftLint to use, and the build and test commands, are in
+**[docs/BUILDING.md](docs/BUILDING.md)**.
+
 ## Development Workflow
 
 ### Branch Naming

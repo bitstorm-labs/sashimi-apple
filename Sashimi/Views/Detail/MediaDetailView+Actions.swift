@@ -74,7 +74,9 @@ extension MediaDetailView {
 
     /// Optimistic favorite toggle (reverts on failure), matching toggleWatched.
     func toggleFavorite() async {
-        guard capabilities.favorites else { return }
+        guard capabilities.favorites, !isSendingFavorite else { return }
+        isSendingFavorite = true
+        defer { isSendingFavorite = false }
         let newState = !isFavorite
         isFavorite = newState
         do {

@@ -9,6 +9,8 @@ struct ChannelCard: Identifiable, Equatable {
     /// What airs next, so the card can say so — the most TV-like piece of
     /// information the server already sends and the UI was throwing away.
     let nextItem: BaseItemDto?
+    /// The server's clock, as of `nowPlaying`.
+    var clock = ServerClock()
 
     var id: String { channel.id }
     var isOffAir: Bool { nowPlaying == nil }
@@ -21,12 +23,14 @@ struct ChannelCard: Identifiable, Equatable {
         return min(1, max(0, now.startPositionSeconds / total))
     }
 
-    var endsAt: Date? { nowPlaying?.endUtc }
+    /// When the programme ends, by the device's clock: what the minutes left
+    /// and the next refresh are counted with.
+    var endsAt: Date? { nowPlaying.map { clock.deviceTime(at: $0.endUtc) } }
 
     /// Time left rendered against a supplied instant, so a view driving a clock
     /// can re-render it every second without re-fetching anything.
     func timeRemaining(at date: Date) -> String {
-        guard let end = nowPlaying?.endUtc else { return "" }
+        guard let end = endsAt else { return "" }
         let seconds = max(0, Int(end.timeIntervalSince(date)))
         if seconds >= 3600 {
             return String(localized: "\(seconds / 3600)h \((seconds % 3600) / 60)m left", comment: "time left in the programme now airing")
@@ -50,10 +54,13 @@ final class ChannelsViewModel: ObservableObject {
     private let client: JellyfinClient
     /// The active server's capabilities: no SashimiTV on Plex.
     private let capabilities: @MainActor () -> ServerCapabilities
+    private let deviceNow: @Sendable () -> Date
 
     init(client: JellyfinClient? = nil,
-         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
+         capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities },
+         deviceNow: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client ?? JellyfinClient.shared
+        self.deviceNow = deviceNow
         self.capabilities = capabilities
     }
 
@@ -91,13 +98,14 @@ final class ChannelsViewModel: ObservableObject {
     /// of the row from rendering.
     private func loadCards() async {
         let client = self.client
+        let deviceNow = self.deviceNow
         let previous = Dictionary(cards.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // Channels are independent, so ask for them together (up to three
         // requests each) and keep the server's order.
         let built = await withTaskGroup(of: (Int, ChannelCard).self) { group in
             for (index, channel) in channels.enumerated() {
                 group.addTask {
-                    (index, await Self.card(for: channel, using: client, previous: previous[channel.id]))
+                    (index, await Self.card(for: channel, using: client, previous: previous[channel.id], deviceNow: deviceNow))
                 }
             }
             var results: [(Int, ChannelCard)] = []
@@ -112,9 +120,11 @@ final class ChannelsViewModel: ObservableObject {
     nonisolated private static func card(
         for channel: VirtualChannel,
         using client: JellyfinClient,
-        previous: ChannelCard?
+        previous: ChannelCard?,
+        deviceNow: @Sendable () -> Date
     ) async -> ChannelCard {
         let now: ChannelNowPlaying?
+        let askedAt = deviceNow()
         do {
             now = try await client.getChannelNowPlaying(channelId: channel.id)
         } catch {
@@ -123,13 +133,15 @@ final class ChannelsViewModel: ObservableObject {
         guard let now else {
             return ChannelCard(channel: channel, nowPlaying: nil, item: nil, nextItem: nil)
         }
+        let answeredAt = deviceNow()
+        let clock = now.serverTime.map { ServerClock(serverTime: $0, askedAt: askedAt, answeredAt: answeredAt) } ?? ServerClock()
         let nextID = now.nextItemId
         async let item = try? client.getItem(itemId: now.itemId)
         async let next: BaseItemDto? = {
             guard let nextID else { return nil }
             return try? await client.getItem(itemId: nextID)
         }()
-        return ChannelCard(channel: channel, nowPlaying: now, item: await item, nextItem: await next)
+        return ChannelCard(channel: channel, nowPlaying: now, item: await item, nextItem: await next, clock: clock)
     }
 
     /// Resolve what to play for a channel.

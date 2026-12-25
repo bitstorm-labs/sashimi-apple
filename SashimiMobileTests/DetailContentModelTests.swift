@@ -300,6 +300,93 @@ final class DetailContentModelTests: XCTestCase {
         XCTAssertTrue(model.hasProgress)
     }
 
+    // MARK: - Favorite
+
+    /// The More menu's Favorite (#1008), and the cards' menus with it.
+    func testFavoriteIsSentAndShownOnTheCardsToo() async throws {
+        let id = "favorite-\(UUID().uuidString)"
+        let model = try model(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie"}"#)
+        XCTAssertFalse(model.isFavorite)
+
+        await model.toggleFavorite()
+        XCTAssertTrue(model.isFavorite)
+        XCTAssertTrue(ItemStateOverrides.shared.isFavorite(model.item))
+
+        await model.toggleFavorite()
+        XCTAssertFalse(model.isFavorite)
+        XCTAssertFalse(ItemStateOverrides.shared.isFavorite(model.item))
+        let calls = await fake.calls
+        XCTAssertEqual(calls, ["markFavorite(\(id))", "removeFavorite(\(id))"])
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testARefusedFavoriteIsTakenBackAndSaid() async throws {
+        let id = "favorite-\(UUID().uuidString)"
+        await fake.configure { $0.error = FakeMediaServerClient.Failure() }
+        let model = try model(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie"}"#)
+
+        await model.toggleFavorite()
+
+        XCTAssertFalse(model.isFavorite)
+        XCTAssertFalse(ItemStateOverrides.shared.isFavorite(model.item))
+        XCTAssertEqual(model.errorMessage, ItemStateOverrides.Mark.favorite(true).failureMessage)
+    }
+
+    func testASecondMarkWaitsForTheFirst() async throws {
+        let id = "favorite-\(UUID().uuidString)"
+        await fake.configure { $0.holds = ["markFavorite"] }
+        let model = try model(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie"}"#)
+        let first = Task { await model.toggleFavorite() }
+        for _ in 0..<500 where !(await fake.isHolding("markFavorite")) { try await Task.sleep(for: .milliseconds(10)) }
+        let isHeld = await fake.isHolding("markFavorite")
+        XCTAssertTrue(isHeld)
+        XCTAssertTrue(model.isSendingFavorite)
+
+        await model.toggleFavorite()
+        XCTAssertTrue(model.isFavorite, "still the first one")
+        await fake.release("markFavorite")
+        await first.value
+
+        XCTAssertFalse(model.isSendingFavorite)
+        XCTAssertTrue(model.isFavorite)
+        let calls = await fake.calls
+        XCTAssertEqual(calls, ["markFavorite(\(id))"])
+    }
+
+    /// The row's copy is older than the server's answer.
+    func testThePageTakesTheServersFavorite() async throws {
+        let id = "favorite-\(UUID().uuidString)"
+        let served = try item(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie","UserData":{"IsFavorite":true}}"#)
+        await fake.configure { $0.items = [id: served] }
+        let model = try model(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie","UserData":{"IsFavorite":false}}"#)
+        await model.load()
+        XCTAssertTrue(model.isFavorite)
+    }
+
+    /// Marked while the page was still loading: the answer asked for before
+    /// the mark doesn't undo it.
+    func testALoadAskedForBeforeTheMarkDoesNotUndoIt() async throws {
+        let id = "favorite-\(UUID().uuidString)"
+        let served = try item(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie","UserData":{"IsFavorite":false}}"#)
+        await fake.configure {
+            $0.items = [id: served]
+            $0.holds = ["getItem"]
+        }
+        let model = try model(#"{"Id":"\#(id)","Name":"Movie","Type":"Movie"}"#)
+        let load = Task { await model.load() }
+        for _ in 0..<500 where !(await fake.isHolding("getItem")) { try await Task.sleep(for: .milliseconds(10)) }
+        let isHeld = await fake.isHolding("getItem")
+        XCTAssertTrue(isHeld, "the load is still on its way")
+
+        await model.toggleFavorite()
+        await fake.release("getItem")
+        await load.value
+
+        XCTAssertTrue(model.isFavorite)
+    }
+
+    // MARK: - Season marks
+
     /// A season mark goes to the page's own server, not the active one, and
     /// the page stays on its season.
     func testASeasonMarkGoesToThePagesServerAndKeepsTheSeason() async throws {

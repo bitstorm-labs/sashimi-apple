@@ -50,6 +50,8 @@ struct MediaDetailView: View {
     @State var seasonWatchRequest: SeasonWatchRequest?
     @State var showingFullOverview = false
     @State var isFavorite: Bool = false
+    /// A favorite mark is on its way; a second one waits for it.
+    @State var isSendingFavorite = false
     @State var isRefreshing = false
     @State var refreshID = UUID()
     @FocusState var isMoreButtonFocused: Bool
