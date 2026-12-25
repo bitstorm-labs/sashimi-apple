@@ -30,6 +30,10 @@ final class StationReminders: ObservableObject {
     /// The reminder being announced, if any.
     @Published private(set) var due: Reminder?
 
+    /// The clock the programmes start by. Nil until this launch's first
+    /// answer about what is on.
+    private var clock: ServerClock?
+
     private let defaults: UserDefaults
     private let key = "stationReminders.v1"
     private var announced: Set<String> = []
@@ -59,10 +63,32 @@ final class StationReminders: ObservableObject {
         save()
     }
 
+    /// The server has told the time. Notifications already set with another
+    /// one are set again.
+    func follow(_ clock: ServerClock) {
+        let change = abs(clock.isAhead - (self.clock?.isAhead ?? 0))
+        self.clock = clock
+        guard change >= 5 else { return }
+        for reminder in reminders {
+            cancelNotification(reminder)
+            scheduleNotification(reminder)
+        }
+    }
+
+    /// The time in the guide when the device's clock says `deviceTime`.
+    func time(at deviceTime: Date) -> Date { (clock ?? ServerClock()).time(at: deviceTime) }
+
+    /// When the notification comes, by the device's clock.
+    func notificationTime(for reminder: Reminder) -> Date {
+        (clock ?? ServerClock()).deviceTime(at: reminder.startsAt.addingTimeInterval(-Self.lead))
+    }
+
     /// Advance the clock: drop reminders long past and pick one to announce.
-    func tick(now: Date = Date()) {
+    /// None is dropped by a clock that may be wrong.
+    func tick(deviceNow: Date = Date()) {
+        let now = time(at: deviceNow)
         let before = reminders.count
-        reminders.removeAll { $0.startsAt.addingTimeInterval(Self.grace) < now }
+        if clock != nil { reminders.removeAll { $0.startsAt.addingTimeInterval(Self.grace) < now } }
         if reminders.count != before { save() }
 
         if let current = due, current.startsAt.addingTimeInterval(Self.grace) < now {
@@ -104,7 +130,7 @@ final class StationReminders: ObservableObject {
 
     private func scheduleNotification(_ reminder: Reminder) {
         #if os(iOS)
-        let fireAt = reminder.startsAt.addingTimeInterval(-Self.lead)
+        let fireAt = notificationTime(for: reminder)
         guard fireAt > Date() else { return }
         let center = UNUserNotificationCenter.current()
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in

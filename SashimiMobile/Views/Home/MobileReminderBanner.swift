@@ -54,7 +54,8 @@ struct MobileReminderBanner: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
-            let minutes = Int((reminder.startsAt.timeIntervalSince(context.date) / 60).rounded(.up))
+            let now = StationReminders.shared.time(at: context.date)
+            let minutes = Int((reminder.startsAt.timeIntervalSince(now) / 60).rounded(.up))
             HStack(spacing: 12) {
                 Image(systemName: "bell.fill").foregroundStyle(MobileColors.accent)
                 VStack(alignment: .leading, spacing: 2) {

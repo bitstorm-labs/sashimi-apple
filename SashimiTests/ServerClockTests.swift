@@ -9,6 +9,8 @@ final class ServerClockTests: XCTestCase {
     /// The device's clock in these tests; the server's differs by the test.
     private static let device = Date(timeIntervalSince1970: 1_800_000_000)
 
+    private let reminders = StationReminders(defaults: UserDefaults(suiteName: "ServerClockTests") ?? .standard)
+
     // MARK: The guide
 
     private struct GuideStub: GuideClient {
@@ -32,28 +34,34 @@ final class ServerClockTests: XCTestCase {
         return #"[{"Id":"c1","Name":"Movies","Programs":[\#(first),\#(second)]}]"#
     }
 
-    private func loadedGuide(_ guide: [ChannelGuide]) async -> GuideViewModel {
+    private func loadedGuide(_ guide: [ChannelGuide]) async throws -> GuideViewModel {
         let device = Self.device
-        let model = GuideViewModel(client: GuideStub(guide: guide), deviceNow: { device })
+        let model = GuideViewModel(client: GuideStub(guide: guide), reminders: reminders, deviceNow: { device })
         await model.load()
         return model
     }
 
     func testWhatIsOnIsOnForADeviceWhoseClockIsBehind() async throws {
-        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(40)))
+        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(40)))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
 
     func testWhatIsOnIsOnForADeviceWhoseClockIsAhead() async throws {
-        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(-40), endsIn: 20))
+        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(-40), endsIn: 20))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
 
+    func testRemindersGoByTheGuidesClock() async throws {
+        _ = try await loadedGuide(guide(at: Self.device.addingTimeInterval(40)))
+
+        XCTAssertEqual(reminders.time(at: Self.device), Self.device.addingTimeInterval(40))
+    }
+
     /// With nothing on, the first programme to come says nothing of the time.
     func testAGuideWithNothingOnLeavesTheDevicesClock() async throws {
-        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(40), isOn: false))
+        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(40), isOn: false))
 
         XCTAssertEqual(model.now, Self.device)
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [false, false])
@@ -80,7 +88,7 @@ final class ServerClockTests: XCTestCase {
     }
 
     func testAClockThatIsHoursOffIsPutRightToo() async throws {
-        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(3 * 3600)))
+        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(3 * 3600)))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
@@ -101,7 +109,7 @@ final class ServerClockTests: XCTestCase {
             {"ItemId":"i1","StartPositionSeconds":600,"StartUtc":"\(utc(server.addingTimeInterval(-600)))","EndUtc":"\(utc(server.addingTimeInterval(120)))"}
             """)
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "t", userId: "u1")
-        let model = ChannelsViewModel(client: client, capabilities: { .jellyfin }, deviceNow: { device })
+        let model = ChannelsViewModel(client: client, capabilities: { .jellyfin }, reminders: reminders, deviceNow: { device })
 
         await model.load()
 
@@ -109,6 +117,7 @@ final class ServerClockTests: XCTestCase {
         XCTAssertFalse(card.isOffAir)
         XCTAssertEqual(card.timeRemaining(at: device), "2m left")
         XCTAssertEqual(ChannelRefreshSchedule.wait(untilSoonestOf: model.cards.compactMap(\.endsAt), now: device), 121)
+        XCTAssertEqual(reminders.time(at: device), server)
     }
 }
 

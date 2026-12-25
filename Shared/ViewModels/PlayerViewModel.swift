@@ -278,6 +278,11 @@ final class PlayerViewModel: ObservableObject {
     var upNextSleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
         try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
     }
+    /// The clock the channels run on, once a guide has told.
+    var stationClock: ServerClock?
+    /// Injectable for tests: the device's clock and the waits on a channel.
+    var stationNow: () -> Date = { Date() }
+    var stationSleep: @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds(max(0, $0))) }
 
     var nextEpisode: BaseItemDto? { transitionState.nextEpisode }
     var previousEpisode: BaseItemDto? { transitionState.previousEpisode }

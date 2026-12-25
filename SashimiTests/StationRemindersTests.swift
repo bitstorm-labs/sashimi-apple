@@ -36,8 +36,45 @@ final class StationRemindersTests: XCTestCase {
         store.toggle(r)
         XCTAssertTrue(StationReminders(defaults: defaults).isSet(channelID: "c", startsAt: start))
 
-        store.tick(now: start.addingTimeInterval(10 * 60))
+        store.tick(deviceNow: start.addingTimeInterval(10 * 60))
+        XCTAssertFalse(store.reminders.isEmpty, "the device's clock may be wrong, and the server hasn't told the time yet")
+
+        store.follow(ServerClock())
+        store.tick(deviceNow: start.addingTimeInterval(10 * 60))
         XCTAssertTrue(store.reminders.isEmpty)
         XCTAssertFalse(StationReminders(defaults: defaults).isSet(channelID: "c", startsAt: start))
+    }
+
+    // MARK: The server's clock (#1201)
+
+    /// The guide offers a reminder half a minute before the start. The device's
+    /// clock says that was five and a half minutes ago.
+    @MainActor
+    func testAClockThatIsAheadDoesNotDropAReminder() throws {
+        let store = try makeStore(serverIsAhead: -360)
+
+        store.tick(deviceNow: start.addingTimeInterval(330))
+
+        XCTAssertEqual(store.reminders.count, 1)
+        XCTAssertEqual(store.due?.title, "Survivor")
+    }
+
+    @MainActor
+    func testAClockThatIsBehindDoesNotDelayAReminder() throws {
+        let store = try makeStore(serverIsAhead: 180)
+
+        store.tick(deviceNow: start.addingTimeInterval(-7 * 60))
+
+        XCTAssertEqual(store.due?.title, "Survivor", "four minutes to go")
+        XCTAssertEqual(store.notificationTime(for: reminder("Survivor", at: start)), start.addingTimeInterval(-8 * 60))
+    }
+
+    /// One reminder, on a device the server's clock is `serverIsAhead` of.
+    @MainActor
+    private func makeStore(serverIsAhead: TimeInterval) throws -> StationReminders {
+        let store = StationReminders(defaults: try XCTUnwrap(UserDefaults(suiteName: "StationRemindersTests.\(UUID().uuidString)")))
+        store.toggle(reminder("Survivor", at: start))
+        store.follow(ServerClock(serverTime: start.addingTimeInterval(serverIsAhead), askedAt: start, answeredAt: start))
+        return store
     }
 }

@@ -55,11 +55,14 @@ final class ChannelsViewModel: ObservableObject {
     /// The active server's capabilities: no SashimiTV on Plex.
     private let capabilities: @MainActor () -> ServerCapabilities
     private let deviceNow: @Sendable () -> Date
+    private let reminders: StationReminders
 
     init(client: JellyfinClient? = nil,
          capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities },
+         reminders: StationReminders? = nil,
          deviceNow: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client ?? JellyfinClient.shared
+        self.reminders = reminders ?? .shared
         self.deviceNow = deviceNow
         self.capabilities = capabilities
     }
@@ -113,6 +116,7 @@ final class ChannelsViewModel: ObservableObject {
             return results.sorted { $0.0 < $1.0 }.map(\.1)
         }
         cards = built
+        if let told = built.first(where: { $0.nowPlaying?.serverTime != nil }) { reminders.follow(told.clock) }
     }
 
     /// A request that failed is not "off air": the row keeps what it last

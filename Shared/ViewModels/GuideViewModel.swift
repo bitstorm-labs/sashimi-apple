@@ -74,10 +74,13 @@ final class GuideViewModel: ObservableObject {
 
     private let client: GuideClient
     private let deviceNow: @Sendable () -> Date
+    private let reminders: StationReminders
 
-    init(client: GuideClient? = nil, hours: Double = 3, deviceNow: @escaping @Sendable () -> Date = { Date() }) {
+    init(client: GuideClient? = nil, hours: Double = 3, reminders: StationReminders? = nil,
+         deviceNow: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client ?? JellyfinClient.shared
         self.hours = hours
+        self.reminders = reminders ?? .shared
         self.deviceNow = deviceNow
     }
 
@@ -109,6 +112,7 @@ final class GuideViewModel: ObservableObject {
 
             if let serverTime = guides.serverTime {
                 clock = ServerClock(serverTime: serverTime, askedAt: askedAt, answeredAt: answeredAt)
+                reminders.follow(clock)
             }
             rows = guides.map { GuideRow(channel: $0, items: items) }
         } catch {
