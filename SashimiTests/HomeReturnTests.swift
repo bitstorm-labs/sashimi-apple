@@ -182,7 +182,7 @@ final class HomeReturnTests: XCTestCase {
         }
 
         try await wait("Home focuses a Continue Watching card") {
-            window.updateFocusIfNeeded()
+            self.askForFocus(on: homeReturn, in: window)
             return homeReturn.focusedCard?.id.hasPrefix("e") == true
         }
         let row = try XCTUnwrap(homeReturn.focusedCard?.row)
@@ -225,7 +225,7 @@ final class HomeReturnTests: XCTestCase {
             UserDefaults.standard.set(savedRows, forKey: "homeScreenRowOrder")
         }
         try await wait("Home has focus") {
-            window.updateFocusIfNeeded()
+            self.askForFocus(on: homeReturn, in: window)
             return homeReturn.focusedCard != nil
         }
         rail.showsRail = true
@@ -295,6 +295,13 @@ final class HomeReturnTests: XCTestCase {
         rail.showsHome = true
         try await wait("requests load again") { loads() == 2 }
         try await wait("Home reloads") { viewModel.lastLoadedAt != nil }
+    }
+
+    /// What MainTabView does at launch, and nothing on this screen: with nothing
+    /// focused, the engine doesn't always pick a card that has just loaded.
+    private func askForFocus(on homeReturn: HomeReturn, in window: UIWindow) {
+        if homeReturn.hasCards, homeReturn.focusedCard == nil { window.setNeedsFocusUpdate() }
+        window.updateFocusIfNeeded()
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {
