@@ -161,7 +161,7 @@ struct MobilePlayerOverlay: View {
             .padding(.top, layout == .pad ? 16 : 10)
             .padding(.bottom, layout == .pad ? 16 : 10)
             .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.4), ignoresSafeAreaEdges: .top)
+            .background(.black.opacity(0.4), ignoresSafeAreaEdges: [.top, .horizontal])
         }
     }
 
@@ -263,7 +263,7 @@ struct MobilePlayerOverlay: View {
         .padding(.bottom, layout == .pad ? 18 : 10)
         .background(
             LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom),
-            ignoresSafeAreaEdges: .bottom
+            ignoresSafeAreaEdges: [.bottom, .horizontal]
         )
     }
 

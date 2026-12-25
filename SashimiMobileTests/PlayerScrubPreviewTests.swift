@@ -67,7 +67,40 @@ final class PlayerScrubPreviewTests: XCTestCase {
         XCTAssertEqual(requests, [])
     }
 
+    /// On an iPhone held sideways the shading behind the title and the
+    /// timeline stopped short of both sides, with a hard edge.
+    func testTheShadingReachesTheSidesOfTheScreen() async throws {
+        try await show(fields: Self.chapters, sideInsets: 59)
+        await waitFor("the controls") { self.isShaded(x: 426, y: 4) && self.isShaded(x: 426, y: 389) }
+        for x in [4, 848] {
+            XCTAssertTrue(isShaded(x: x, y: 4), "the title's, at \(x)")
+            XCTAssertTrue(isShaded(x: x, y: 389), "the timeline's, at \(x)")
+            XCTAssertFalse(isShaded(x: x, y: 180), "the picture itself, at \(x)")
+        }
+        // What is on it stays clear of the notch.
+        let close = try XCTUnwrap(frame(of: "Close Player"))
+        XCTAssertEqual(close.minX, 59 + MobilePlayerOverlayLayout.phone.edgePadding, accuracy: 0.5)
+    }
+
     // MARK: Helpers
+
+    /// Whether the white behind the controls is darkened at a point.
+    private func isShaded(x: Int, y: Int) -> Bool {
+        guard let window else { return false }
+        var pixel: [UInt8] = [255, 255, 255, 255]
+        guard let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return false }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let point = image.cgImage?.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)) else { return false }
+        context.draw(point, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel[0] < 200
+    }
 
     private static func pictureRequests(_ client: FakeMediaServerClient) async -> [String] {
         await client.calls.filter { $0.hasPrefix("trickplayTileRequest") }
@@ -76,7 +109,7 @@ final class PlayerScrubPreviewTests: XCTestCase {
     /// Ten minutes and a bit into an hour, on an iPhone held sideways.
     @discardableResult
     private func show(
-        fields: String, isOffline: Bool = false, dragTime: Double? = nil
+        fields: String, isOffline: Bool = false, dragTime: Double? = nil, sideInsets: CGFloat = 0
     ) async throws -> FakeMediaServerClient {
         let item = try JSONDecoder().decode(
             BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Lighthouse","Type":"Movie",\#(fields)}"#.utf8)
@@ -92,7 +125,9 @@ final class PlayerScrubPreviewTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 852, height: 393)
-        window.rootViewController = UIHostingController(rootView: overlay)
+        let controller = UIHostingController(rootView: ZStack { Color.white.ignoresSafeArea(); overlay })
+        controller.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: sideInsets, bottom: 0, right: sideInsets)
+        window.rootViewController = controller
         window.makeKeyAndVisible()
         self.window = window
         return client
@@ -109,10 +144,16 @@ final class PlayerScrubPreviewTests: XCTestCase {
     /// The value VoiceOver reads for the control called `label`; nil when
     /// there is no such control.
     private func value(of label: String) -> String? {
-        var found: String?
+        control(label).map { $0.accessibilityValue ?? "" }
+    }
+
+    private func frame(of label: String) -> CGRect? { control(label)?.accessibilityFrame }
+
+    private func control(_ label: String) -> NSObject? {
+        var found: NSObject?
         func look(at object: NSObject) {
             if object.isAccessibilityElement, object.accessibilityLabel == label {
-                found = object.accessibilityValue ?? ""
+                found = object
                 return
             }
             let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
