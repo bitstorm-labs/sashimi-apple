@@ -258,6 +258,23 @@ struct MobileSettingsView: View {
     }
 }
 
+/// A symbol in a list row that is a button: easy to hit, though it looks no
+/// larger, and a tap beside it doesn't press it.
+private struct RowSymbolButton: View {
+    let symbol: String
+    let color: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .foregroundColor(color)
+                .contentShape(Rectangle().inset(by: -12))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct HomeRowOrderView: View {
     @ObservedObject private var settings = HomeRowSettings.shared
     @ObservedObject private var sideMenu = SideMenuSettings.shared
@@ -307,16 +324,13 @@ struct HomeRowOrderView: View {
     }
 
     @ViewBuilder
-    private func sideMenuSwitch(_ destination: RailOrder.Destination?) -> some View {
+    private func sideMenuSwitch(_ destination: RailOrder.Destination?, name: String) -> some View {
         if let destination {
             let isOn = sideMenu.isShown(destination)
-            Image(systemName: "sidebar.left")
-                .foregroundColor(isOn ? .accentColor : .gray)
+            RowSymbolButton(symbol: "sidebar.left", color: isOn ? .accentColor : .gray) { sideMenu.toggle(destination) }
                 .opacity(isOn ? 1 : 0.35)
-                .onTapGesture { sideMenu.toggle(destination) }
-                .accessibilityLabel("Side menu")
-                .accessibilityValue(isOn ? "Shown" : "Hidden")
-                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel("\(String(localized: "Side menu")), \(name)")
+                .accessibilityValue(isOn ? String(localized: "Shown") : String(localized: "Hidden"))
         } else {
             Text("\u{2014}")
                 .foregroundStyle(.secondary)
@@ -337,57 +351,78 @@ struct HomeRowOrderView: View {
         }
     }
 
-    @ViewBuilder
-    private func rowItem(_ row: HomeRowConfig) -> some View {
-        HStack {
-            Image(systemName: row.isEnabled ? "checkmark.circle.fill" : "circle")
-                .foregroundColor(row.isEnabled ? .green : .gray)
-                .onTapGesture {
-                    if let index = settings.rows.firstIndex(where: { $0.id == row.id }) {
-                        settings.toggleRow(at: index)
-                    }
-                }
-                .accessibilityLabel("Show \(row.displayName) on Home")
-                .accessibilityValue(row.isEnabled ? "On" : "Off")
-                .accessibilityAddTraits(.isButton)
+    /// Dragging, without a drag: the row's name moves it (#943).
+    private func move(_ entry: SideMenuOrder.Entry, by offset: Int) {
+        let shown = entries
+        guard let index = shown.firstIndex(of: entry),
+              let moved = SideMenuOrder.movingDisplayed(shown, displayed: shown, from: index, by: offset) else { return }
+        apply(moved)
+    }
 
-            VStack(alignment: .leading, spacing: 2) {
+    private func apply(_ moved: [SideMenuOrder.Entry]) {
+        if showsSideMenu { settings.applySideMenuOrder(moved) } else { settings.applyRowOrder(moved) }
+    }
+
+    @ViewBuilder
+    private func movable(_ entry: SideMenuOrder.Entry, _ name: some View) -> some View {
+        if showsSideMenu && !libraryLoadFinished {
+            name
+        } else {
+            name.accessibilityElement(children: .combine)
+                .accessibilityAction(named: Text("Move Up")) { move(entry, by: -1) }
+                .accessibilityAction(named: Text("Move Down")) { move(entry, by: 1) }
+        }
+    }
+
+    @ViewBuilder
+    private func rowItem(_ row: HomeRowConfig, _ entry: SideMenuOrder.Entry) -> some View {
+        HStack {
+            RowSymbolButton(symbol: row.isEnabled ? "checkmark.circle.fill" : "circle", color: row.isEnabled ? .green : .gray) {
+                if let index = settings.rows.firstIndex(where: { $0.id == row.id }) {
+                    settings.toggleRow(at: index)
+                }
+            }
+            .spokenSwitch(String(localized: "Show \(row.displayName) on Home"), isOn: row.isEnabled)
+
+            movable(entry, VStack(alignment: .leading, spacing: 2) {
                 Text(row.displayName)
                 note(isOnHome: row.isEnabled, destination: row.railDestination)
-            }
+            })
 
             Spacer()
 
             if showsSideMenu {
-                sideMenuSwitch(row.railDestination)
+                sideMenuSwitch(row.railDestination, name: row.displayName)
             }
 
             Image(systemName: "line.3.horizontal")
                 .foregroundColor(.secondary)
+                .accessibilityHidden(true)
         }
     }
 
     /// Lists, Collections, Playlists: no Home switch, but they drag like rows.
-    private func menuOnlyItem(_ destination: RailOrder.Destination) -> some View {
+    private func menuOnlyItem(_ destination: RailOrder.Destination, _ entry: SideMenuOrder.Entry) -> some View {
         HStack {
             Image(systemName: "minus.circle")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
+            movable(entry, VStack(alignment: .leading, spacing: 2) {
                 Text(name(of: destination))
                 Text("Side menu only")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 note(isOnHome: false, destination: destination)
-            }
+            })
 
             Spacer()
 
-            sideMenuSwitch(destination)
+            sideMenuSwitch(destination, name: name(of: destination))
 
             Image(systemName: "line.3.horizontal")
                 .foregroundColor(.secondary)
+                .accessibilityHidden(true)
         }
     }
 
@@ -398,18 +433,14 @@ struct HomeRowOrderView: View {
                     switch entry {
                     case .row(let id):
                         if let row = settings.rows.first(where: { $0.id == id }) {
-                            rowItem(row)
+                            rowItem(row, entry)
                         }
                     case .menuOnly(let destination):
-                        menuOnlyItem(destination)
+                        menuOnlyItem(destination, entry)
                     }
                 }
                 .onMove { source, destination in
-                    if showsSideMenu {
-                        settings.applySideMenuOrder(SideMenuOrder.moving(entries, from: source, to: destination))
-                    } else {
-                        settings.applyRowOrder(SideMenuOrder.moving(entries, from: source, to: destination))
-                    }
+                    apply(SideMenuOrder.moving(entries, from: source, to: destination))
                 }
                 .moveDisabled(showsSideMenu && !libraryLoadFinished)
             } header: {

@@ -162,6 +162,7 @@ private struct MobileSessionRow: View {
                         .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1))
                         .padding(3)
                 }
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(NamedSentence.stream(title: title.title))
@@ -205,6 +206,8 @@ private struct MobileSessionRow: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ServerDashboardLogic.spokenCard(session))
 
             Menu {
                 if session.supportsRemoteControl {

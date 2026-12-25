@@ -21,6 +21,18 @@ final class QuickConnectViewModel: ObservableObject {
         /// The server dropped the request (10 minutes) before it was approved.
         case expired
         case failed(String)
+
+        /// What VoiceOver says when it comes: the page changes by itself (#943).
+        var spoken: String? {
+            switch self {
+            case .idle, .requesting: nil
+            case .waiting(let code): code.map(String.init).joined(separator: ", ")
+            case .signingIn: String(localized: "Signing in…")
+            case .signedIn: String(localized: "Signed in")
+            case .expired: String(localized: "Code expired")
+            case .failed(let message): message
+            }
+        }
     }
 
     @Published private(set) var phase: Phase = .idle

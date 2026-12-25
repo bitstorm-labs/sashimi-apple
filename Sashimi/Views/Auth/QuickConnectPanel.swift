@@ -21,6 +21,7 @@ struct QuickConnectPanel: View {
             .focused(focusedField, equals: .quickConnectCancel)
         }
         .frame(maxWidth: 900)
+        .announces(viewModel.phase.spoken)
     }
 
     @ViewBuilder

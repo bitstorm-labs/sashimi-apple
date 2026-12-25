@@ -167,6 +167,13 @@ enum Announcement {
 }
 
 extension View {
+    /// A drawn switch (a tick in a circle): its name, and on or off (#943).
+    func spokenSwitch(_ name: String, isOn: Bool) -> some View {
+        accessibilityLabel(name)
+            .accessibilityValue(isOn ? String(localized: "On", comment: "a switch is on") : String(localized: "Off"))
+            .accessibilityAddTraits(.isToggle)
+    }
+
     /// Says `message` each time it changes to a new one.
     func announces(_ message: String?) -> some View {
         onChange(of: message, initial: true) { _, message in

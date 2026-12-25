@@ -182,6 +182,16 @@ final class ServerDashboardCardTests: XCTestCase {
         XCTAssertEqual(ServerDashboardLogic.initial(of: "  "), "?")
     }
 
+    /// The dot, the bar and the pills are only drawn (#943).
+    func testTheSpokenCardSaysWhatTheCardShows() {
+        let playing = ServerDashboardLogic.spokenCard(session())
+        XCTAssertTrue(playing.hasPrefix("300, mom · Living Room Roku, "), playing)
+        XCTAssertTrue(playing.contains(", Playing, 18%, "), playing)
+        for pill in ServerDashboardLogic.pills(session()) { XCTAssertTrue(playing.contains(pill.text), playing) }
+        let paused = DashboardPlayState(positionTicks: 0, isPaused: true, playMethod: nil, audioStreamIndex: nil)
+        XCTAssertTrue(ServerDashboardLogic.spokenCard(session(playState: paused)).contains(", Paused, 0%, "))
+    }
+
     func testPercent() {
         XCTAssertEqual(ServerDashboardLogic.percentText(session()), "18%")
         let bare = DashboardNowPlaying(
