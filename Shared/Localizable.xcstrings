@@ -1099,6 +1099,40 @@
         }
       }
     },
+    "The AirPlay device couldn't play this video. Playing it here instead." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das AirPlay-Gerät konnte dieses Video nicht abspielen. Es wird stattdessen hier abgespielt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dispositivo AirPlay no pudo reproducir este video. Se reproduce aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appareil AirPlay n’a pas pu lire cette vidéo. La lecture se poursuit ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AirPlayデバイスでこのビデオを再生できませんでした。代わりにここで再生します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O dispositivo AirPlay não conseguiu reproduzir este vídeo. A reprodução continua aqui."
+          }
+        }
+      }
+    },
     "The downloaded file is missing." : {
       "localizations" : {
         "de" : {

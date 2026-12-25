@@ -1867,15 +1867,20 @@ actor JellyfinClient {
         engine: PlaybackEngineKind,
         streamingBitrate: Int,
         maxWidth: Int?,
-        supportsDolbyVision: Bool = DeviceMediaCompatibility.deviceSupportsDolbyVision
+        supportsDolbyVision: Bool = DeviceMediaCompatibility.deviceSupportsDolbyVision,
+        receiver: ReceiverStream? = nil
     ) -> [String: Any] {
         switch engine {
         case .avFoundation:
-            return avFoundationDeviceProfile(
+            if receiver == .safe { return safeReceiverProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth) }
+            var profile = avFoundationDeviceProfile(
                 streamingBitrate: streamingBitrate,
                 maxWidth: maxWidth,
                 supportsDolbyVision: supportsDolbyVision
             )
+            // With no way to deliver one, the server burns the subtitle in.
+            if receiver != nil { profile["SubtitleProfiles"] = [[String: Any]]() }
+            return profile
         case .mpv:
             return directPlayEverythingProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth)
         }
@@ -2004,6 +2009,39 @@ actor JellyfinClient {
                 ["Format": "vtt", "Method": "External"],
                 ["Format": "srt", "Method": "External"]
             ]
+        ]
+    }
+
+    /// `ReceiverStream.safe`: one transcode every AirPlay receiver should
+    /// play, and nothing the server could offer instead.
+    private func safeReceiverProfile(streamingBitrate: Int, maxWidth: Int?) -> [String: Any] {
+        func condition(_ condition: String, _ property: String, _ value: String) -> [String: Any] {
+            ["Condition": condition, "Property": property, "Value": value, "IsRequired": false]
+        }
+        return [
+            "MaxStreamingBitrate": streamingBitrate,
+            "MaxStaticBitrate": streamingBitrate,
+            "MusicStreamingTranscodingBitrate": 384000,
+            "DirectPlayProfiles": [[String: Any]](),
+            "TranscodingProfiles": [[
+                "Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac",
+                "Protocol": "hls", "Context": "Streaming", "MaxAudioChannels": "2", "MinSegments": "2"
+            ]],
+            "ContainerProfiles": [[String: Any]](),
+            "CodecProfiles": widthCodecProfiles(maxWidth: min(maxWidth ?? ReceiverStream.safeWidth, ReceiverStream.safeWidth)) + [
+                ["Type": "Video", "Codec": "h264", "Conditions": [
+                    condition("LessThanEqual", "Height", "\(ReceiverStream.safeHeight)"),
+                    condition("EqualsAny", "VideoProfile", "high|main|baseline|constrained baseline"),
+                    condition("LessThanEqual", "VideoLevel", "42"),
+                    condition("LessThanEqual", "VideoBitDepth", "8"),
+                    condition("EqualsAny", "VideoRangeType", "SDR")
+                ]],
+                ["Type": "VideoAudio", "Codec": "aac", "Conditions": [
+                    condition("LessThanEqual", "AudioChannels", "2"),
+                    condition("LessThanEqual", "AudioSampleRate", "48000")
+                ]]
+            ],
+            "SubtitleProfiles": [[String: Any]]()
         ]
     }
 
@@ -2211,7 +2249,9 @@ actor JellyfinClient {
         // never take effect.
         let effectiveForceDirectPlay = forceDirectPlay && !forceTranscode
 
-        let deviceProfile = videoDeviceProfile(engine: engine, streamingBitrate: streamingBitrate, maxWidth: effectiveMaxWidth)
+        let deviceProfile = videoDeviceProfile(
+            engine: engine, streamingBitrate: streamingBitrate, maxWidth: effectiveMaxWidth, receiver: tracks?.receiver
+        )
 
         let body = Self.playbackInfoBody(
             userId: userId,

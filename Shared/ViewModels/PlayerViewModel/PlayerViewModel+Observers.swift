@@ -32,7 +32,7 @@ extension PlayerViewModel {
                     self.diagFailure(.itemStatus, [
                         PlayerDiagnostics.field("status", "failed")
                     ] + PlayerDiagnostics.fields(for: observed.error))
-                    if await self.returnToEarlierStream(generation: generation) { return }
+                    if await self.replaceFailedPlayer(generation: generation) { return }
                     // Recovery first (official-client pattern): rebuild at the
                     // current position forcing a transcode. The error only
                     // surfaces once recovery is exhausted.
@@ -61,6 +61,7 @@ extension PlayerViewModel {
 
         player = AVPlayer(playerItem: playerItem)
         player?.appliesMediaSelectionCriteriaAutomatically = false
+        followAirPlay(generation: generation)
         // A speed picked on mpv survives a fallback to AVPlayer. Only ever
         // not 1 after an mpv pick, so AVPlayer-only playback is untouched.
         if sessionPlaybackSpeed != 1, let player { PlaybackSpeed.apply(sessionPlaybackSpeed, to: player) }
@@ -87,7 +88,7 @@ extension PlayerViewModel {
                     self.diagFailure(.playerStatus, [
                         PlayerDiagnostics.field("status", "failed")
                     ] + PlayerDiagnostics.fields(for: observed.error))
-                    if await self.returnToEarlierStream(generation: generation) { return }
+                    if await self.replaceFailedPlayer(generation: generation) { return }
                     self.errorMessage = observed.error?.localizedDescription ?? String(localized: "Player failed")
                     self.error = observed.error
                 }
@@ -113,6 +114,7 @@ extension PlayerViewModel {
                     self.notePause(observed.timeControlStatus == .paused)
                 }
                 if observed.timeControlStatus == .playing { self.noteStreamPlays() }
+                self.noteReceiverPlayback(isPlaying: observed.timeControlStatus == .playing)
                 self.refreshNowPlayingProgress()
                 await self.reportProgress()
             }
@@ -240,7 +242,7 @@ extension PlayerViewModel {
                 self.diagFailure(.itemStatus, [
                     PlayerDiagnostics.field("event", "failed-to-play-to-end")
                 ] + PlayerDiagnostics.fields(for: error))
-                if await self.returnToEarlierStream(generation: generation) { return }
+                if await self.replaceFailedPlayer(generation: generation) { return }
                 if self.canAttemptRecovery {
                     await self.attemptPlaybackRecovery(
                         reason: "failed-to-play-to-end",
@@ -311,6 +313,8 @@ extension PlayerViewModel {
         pendingInStreamSubtitle = nil
         errorObserver?.invalidate()
         errorObserver = nil
+        airPlay.observer?.invalidate()
+        airPlay.observer = nil
         rateObserver?.invalidate()
         rateObserver = nil
         removeItemLogObservers()

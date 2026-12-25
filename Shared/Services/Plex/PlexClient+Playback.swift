@@ -67,6 +67,13 @@ extension PlexClient {
             .joined(separator: profileExtraSeparator)
     }
 
+    /// The safe stream for an AirPlay receiver keeps to Plex's stock target,
+    /// H.264 and stereo in TS segments, so it adds nothing.
+    static func clientProfileQuery(segmentedSubtitles: Bool, receiver: ReceiverStream?) -> [(String, String)] {
+        guard receiver != .safe else { return [] }
+        return [("X-Plex-Client-Profile-Extra", clientProfileExtra(segmentedSubtitles: segmentedSubtitles))]
+    }
+
     // MARK: - Pure helpers
 
     /// Plex's `videoResolution` for a Sashimi quality tier's max width.
@@ -187,7 +194,8 @@ extension PlexClient {
         let subtitle = applied.subtitle >= 0
             ? source.mediaStreams?.first { $0.type == "Subtitle" && $0.index == applied.subtitle }
             : nil
-        let burn = subtitle.map(Self.burnsIn) ?? false
+        // An AirPlay receiver shows only the picture.
+        let burn = subtitle.map { Self.burnsIn($0) || tracks?.receiver != nil } ?? false
         let embeddedText = subtitle.map { !burn && $0.isExternal != true } ?? false
 
         // Force Direct Play is overridden by an explicit quality pick and by a
@@ -228,7 +236,7 @@ extension PlexClient {
         // The Settings-language track goes with this stream only, so the
         // transcode plays it without storing it on the viewer's account.
         query += applied.streamQuery + [("subtitles", burn ? "burn" : (embeddedText ? "segmented" : "none"))]
-        query.append(("X-Plex-Client-Profile-Extra", Self.clientProfileExtra(segmentedSubtitles: embeddedText)))
+        query += Self.clientProfileQuery(segmentedSubtitles: embeddedText, receiver: tracks?.receiver)
         query += startURLIdentity(playSessionId: playSessionId)
 
         let decision = try await decide(query: query, playSessionId: playSessionId)

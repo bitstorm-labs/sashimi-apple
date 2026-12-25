@@ -396,6 +396,7 @@ extension PlayerViewModel {
             }
             return
         }
+        startedAttempt = playbackAttempt
         if !startsPaused { player?.play() }
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that
@@ -405,7 +406,7 @@ extension PlayerViewModel {
         // notifications. Give a cold transcode start a generous window, then
         // treat a still-stuck start as recoverable.
         if let item = currentItem {
-            armStallWatchdog(for: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt), grace: 15)
+            armStallWatchdog(for: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt), grace: receiver.stream == nil ? 15 : 20)
         }
     }
 

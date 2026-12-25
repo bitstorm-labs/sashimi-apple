@@ -24,6 +24,10 @@ extension PlayerViewModel {
               !isOfflinePlayback,
               let item = currentItem,
               item.id == itemID else { return }
+        if let step = receiverStep(isStall: reason == Self.stallRecoveryReason) {
+            await take(step)
+            return
+        }
         // Read before teardown: the access log goes with the player.
         let throughput = currentThroughput()
         let streamBitrate = currentStreamBitrate(throughput: throughput)
