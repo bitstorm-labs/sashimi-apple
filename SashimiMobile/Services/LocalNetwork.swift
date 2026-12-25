@@ -118,6 +118,10 @@ extension LocalNetwork {
                 break
             }
         }
+        // The reason can come after the state.
+        connection.pathUpdateHandler = { path in
+            if path.unsatisfiedReason == .localNetworkDenied { continuation.yield(.notAllowed) }
+        }
         connection.receiveMessage { data, _, _, _ in continuation.yield(data.map(LocalAnswer.reply) ?? .nothing) }
         connection.start(queue: .global(qos: .userInitiated))
         let timeout = Task {
