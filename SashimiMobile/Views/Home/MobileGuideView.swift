@@ -51,6 +51,7 @@ struct MobileGuideView: View {
         .background(MobileColors.background)
         .task {
             await viewModel.load()
+            followTheClock()
             // A week is ~600 KB: refetch every quarter hour, and tick every
             // minute so the now-line and highlight stay honest. Only "Now"
             // follows the clock; a picked day stays put.
@@ -58,8 +59,7 @@ struct MobileGuideView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60 * NSEC_PER_SEC)
                 guard !Task.isCancelled else { break }
-                minute = Date()
-                if jump == nil || jump?.kind == .now { windowStart = minute }
+                followTheClock()
                 ticks += 1
                 if ticks % 15 == 0 { await viewModel.load() }
             }
@@ -145,15 +145,21 @@ struct MobileGuideView: View {
         .padding(.bottom, MobileSpacing.sm)
     }
 
+    /// Only "Now" moves on with the time; a picked day stays put.
+    private func followTheClock() {
+        minute = viewModel.now
+        if jump == nil || jump?.kind == .now { windowStart = minute }
+    }
+
     private func pick(_ chip: GuideJump) {
         jump = chip
         let calendar = Calendar.current
         switch chip.kind {
         case .now:
-            windowStart = Date()
+            windowStart = viewModel.now
             scrollTarget = nil
         case .tonight:
-            windowStart = Date()
+            windowStart = viewModel.now
             scrollTarget = chip.target
         case .day:
             windowStart = calendar.startOfDay(for: chip.target)
@@ -283,6 +289,7 @@ struct MobileGuideView: View {
                     row: row,
                     entry: entry,
                     width: width(for: entry),
+                    now: viewModel.now,
                     onSelect: { select(row: row, entry: entry) }
                 )
             }
@@ -295,11 +302,12 @@ struct MobileGuideView: View {
 
     private var nowLine: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = viewModel.clock.time(at: context.date)
             Rectangle()
                 .fill(MobileColors.accent)
                 .frame(width: 2, height: gridHeight)
-                .offset(x: offset(for: context.date))
-                .opacity(context.date >= windowStart ? 1 : 0)
+                .offset(x: offset(for: now))
+                .opacity(now >= windowStart ? 1 : 0)
         }
         .allowsHitTesting(false)
     }
@@ -349,7 +357,7 @@ struct MobileGuideView: View {
     private func select(row: GuideRow, entry: GuideEntry) {
         // Only what is on right now can be tuned to; anything later opens its
         // detail instead, because you cannot watch what has not aired.
-        guard entry.isAiring(at: Date()) else {
+        guard viewModel.isOnAir(entry) else {
             selected = GuideSelection(row: row, entry: entry)
             return
         }
@@ -369,11 +377,13 @@ struct MobileGuideBlock: View {
     let row: GuideRow
     let entry: GuideEntry
     let width: CGFloat
+    /// The time in the guide, by the server's clock.
+    let now: Date
     let onSelect: () -> Void
 
     @ObservedObject private var reminders = StationReminders.shared
 
-    private var isNow: Bool { entry.isAiring(at: Date()) }
+    private var isNow: Bool { entry.isAiring(at: now) }
 
     private var hasReminder: Bool {
         reminders.isSet(channelID: row.channel.id, startsAt: entry.startUtc)
@@ -433,7 +443,7 @@ struct MobileGuideBlock: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if !isNow && entry.startUtc > Date() {
+            if !isNow && entry.startUtc > now {
                 Button {
                     reminders.toggle(.init(
                         channelID: row.channel.id,

@@ -5,12 +5,14 @@ struct GuideBlock: View {
     let row: GuideRow
     let entry: GuideEntry
     let width: CGFloat
+    /// The time in the guide, by the server's clock.
+    let now: Date
     let onSelect: () -> Void
 
     @FocusState private var isFocused: Bool
     @ObservedObject private var reminders = StationReminders.shared
 
-    private var isNow: Bool { entry.isAiring(at: Date()) }
+    private var isNow: Bool { entry.isAiring(at: now) }
 
     private var hasReminder: Bool {
         reminders.isSet(channelID: row.channel.id, startsAt: entry.startUtc)
@@ -83,7 +85,7 @@ struct GuideBlock: View {
         // Long press on anything still to come: "Remind me". What is on now
         // needs no reminder — selecting it tunes in.
         .contextMenu {
-            if !isNow && entry.startUtc > Date() {
+            if !isNow && entry.startUtc > now {
                 Button {
                     reminders.toggle(.init(
                         channelID: row.channel.id,
@@ -111,7 +113,7 @@ struct GuideBlock: View {
     }
 
     private var remaining: String {
-        let minutes = max(1, Int((entry.endUtc.timeIntervalSince(Date()) / 60).rounded(.up)))
+        let minutes = max(1, Int((entry.endUtc.timeIntervalSince(now) / 60).rounded(.up)))
         return minutes >= 60 ? String(localized: "\(minutes / 60)h \(minutes % 60)m") : String(localized: "\(minutes) min")
     }
 

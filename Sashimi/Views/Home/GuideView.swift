@@ -112,13 +112,14 @@ struct GuideView: View {
         .onExitCommand(perform: onClose)
         .task {
             await viewModel.load()
+            minute = viewModel.now
             // A week of guide is ~600 KB; refetch it every quarter hour, and
             // let a once-a-minute tick redraw what is on and the minutes left.
             var ticks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: Self.tickSeconds * NSEC_PER_SEC)
                 guard !Task.isCancelled else { break }
-                minute = Date()
+                minute = viewModel.now
                 ticks += 1
                 if ticks % 15 == 0 { await viewModel.load() }
             }
@@ -275,7 +276,7 @@ struct GuideView: View {
                     .id("turn-back-\(row.id)")
 
                 ForEach(Array(visible.enumerated()), id: \.element.id) { slot, entry in
-                    GuideBlock(row: row, entry: entry, width: cardWidth) {
+                    GuideBlock(row: row, entry: entry, width: cardWidth, now: viewModel.now) {
                         select(row: row, entry: entry)
                     }
                     .focused($focusedCard, equals: CardID(row: row.id, entry: entry.id))
@@ -369,7 +370,7 @@ struct GuideView: View {
     private func select(row: GuideRow, entry: GuideEntry) {
         // Only what is on right now can be tuned to; anything later opens its
         // detail instead, because you cannot watch what has not aired.
-        guard entry.isAiring(at: Date()) else {
+        guard viewModel.isOnAir(entry) else {
             selected = GuideSelection(row: row, entry: entry)
             return
         }
