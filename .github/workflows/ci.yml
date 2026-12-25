@@ -171,6 +171,17 @@ jobs:
             exit 1
           fi
 
+      - name: Keep Crash Reports
+        # A crashed test is only a name in the log; the report has the stack.
+        # macOS may already have moved it to a subfolder (Retired).
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-tvos-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports/**/Sashimi*.ips
+          if-no-files-found: ignore
+          retention-days: 5
+
   build-ios:
     name: Build iOS App
     # TOOLCHAIN (iOS) = deploy-ios.yml: xcode-27 + Xcode 27.3. xcode-27 is a
@@ -266,6 +277,17 @@ jobs:
             "${ITERATIONS[@]}" \
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
+
+      - name: Keep Crash Reports
+        # A crashed test is only a name in the log; the report has the stack.
+        # macOS may already have moved it to a subfolder (Retired).
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-ios-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports/**/Sashimi*.ips
+          if-no-files-found: ignore
+          retention-days: 5
 
   build-mac:
     name: Build Mac Catalyst App

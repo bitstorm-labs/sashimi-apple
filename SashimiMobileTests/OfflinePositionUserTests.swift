@@ -158,10 +158,10 @@ final class OfflinePositionUserTests: ProgressReportTestCase {
         let saved = UserDefaults.standard.object(forKey: key)
         defer { UserDefaults.standard.set(saved, forKey: key) }
         UserDefaults.standard.set(true, forKey: key)
-        try insertWatched()
-        await manager.syncPendingProgress()
-        ReportServer.answer(204)
+        try insertDownload()
 
+        manager.savePlaybackPosition(
+            itemId: "ep", serverID: try serverID(), userID: "u1", playID: "first", positionTicks: 1_000, finished: true)
         await manager.handleOfflinePlaybackFinished(itemId: "ep", serverID: try serverID(), userID: "u1")
 
         XCTAssertTrue(try items().isEmpty)
