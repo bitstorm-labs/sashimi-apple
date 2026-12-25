@@ -22,16 +22,42 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
     let selection: SashimiPlaybackSelection
     let hasExplicitPlaybackDirective: Bool
     let isSeasonShorthand: Bool
+    /// The phrase, when words of the app's language were cut from it: they
+    /// may have been part of the title. Nil for English.
+    let localPhrase: SashimiSpokenPhrase?
+
+    /// A title that is known to be one, played if the phrase asked for that.
+    init(knownTitle: String, plays: Bool, localPhrase: SashimiSpokenPhrase) {
+        title = knownTitle
+        selection = .automatic
+        hasExplicitPlaybackDirective = plays
+        isSeasonShorthand = false
+        self.localPhrase = localPhrase
+    }
 
     init(
         rawTerm: String,
         defaultSelection: SashimiPlaybackSelection = .automatic,
-        allowSeasonShorthand: Bool = false
+        allowSeasonShorthand: Bool = false,
+        language: SashimiPhraseLanguage? = .current
     ) {
+        // The app's language first, then English: titles are often English,
+        // and so are the phrases Siri hands over (#1029).
+        let phrase = language?.read(rawTerm, allowSeasonShorthand: allowSeasonShorthand)
+        if let phrase, phrase.isRead {
+            title = phrase.title
+            selection = phrase.selection ?? defaultSelection
+            hasExplicitPlaybackDirective = phrase.selection != nil || phrase.command == .play
+            isSeasonShorthand = phrase.isSeasonShorthand
+            localPhrase = phrase
+            return
+        }
+        localPhrase = nil
+
         // Strip the app name, then the command (“play”, “go to”, “is”…), so a
         // directive is read only at the start or end of what is left (#997):
         // a title such as “The Resume Game” keeps its own words.
-        var core = SashimiPhrasePattern.collapseWhitespace(rawTerm)
+        var core = SashimiPhrasePattern.collapseWhitespace(phrase?.spoken ?? rawTerm)
         core = Patterns.appSuffix.removing(from: core)
         core = Patterns.bareAppSuffix.removing(from: core)
         let isPlayCommand = Patterns.playCommand.matches(core)
@@ -40,19 +66,19 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
 
         if let directive = Self.directive(in: core, afterCommand: hasCommand) {
             selection = directive.selection
-            title = SashimiMediaSearchQuery.normalizedTerm(directive.title)
+            title = SashimiMediaSearchQuery.englishTerm(directive.title)
             hasExplicitPlaybackDirective = true
             isSeasonShorthand = false
         } else if allowSeasonShorthand,
                   let rest = Patterns.trailingNumber.capture(1, in: core),
                   let number = Patterns.trailingNumber.capture(2, in: core).flatMap(Self.number(from:)) {
             selection = .season(number: number)
-            title = SashimiMediaSearchQuery.normalizedTerm(rest)
+            title = SashimiMediaSearchQuery.englishTerm(rest)
             hasExplicitPlaybackDirective = true
             isSeasonShorthand = true
         } else {
             selection = defaultSelection
-            title = SashimiMediaSearchQuery.normalizedTerm(core)
+            title = SashimiMediaSearchQuery.englishTerm(core)
             hasExplicitPlaybackDirective = isPlayCommand
             isSeasonShorthand = false
         }
@@ -112,7 +138,7 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         "eighteen", "nineteen", "twenty"
     ]
 
-    /// English only for now; the other shipped languages are #1029.
+    /// English; the other shipped languages are `SashimiPhraseWords`.
     private enum Patterns {
         static let number = #"(\d{1,3}|"# + SashimiPlaybackRequest.numberWords.joined(separator: "|") + ")"
 
