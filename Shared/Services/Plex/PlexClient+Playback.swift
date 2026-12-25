@@ -446,10 +446,15 @@ extension PlexClient {
         return authorizedRequest(url)
     }
 
-    /// Plex has no Jellyfin-style trickplay sheets (its BIF index files are
-    /// a different format), so the scrub preview shows time and chapter only.
+    /// The picture at one moment of a part, `/library/parts/{id}/indexes/sd/{ms}`:
+    /// Plex takes it out of the part's index file. The next one is only asked
+    /// for after this answer, so a slow one is given up early.
     func trickplayTileRequest(itemId: String, mediaSourceId: String, width: Int, sheetIndex: Int) async -> URLRequest? {
-        nil
+        guard let part = Int(mediaSourceId), sheetIndex >= 0,
+              let url = url("/library/parts/\(part)/indexes/sd/\(sheetIndex * PlexTranslator.pictureInterval)") else { return nil }
+        var request = authorizedRequest(url)
+        request.timeoutInterval = 10
+        return request
     }
 
     /// The pick through the same `PUT /library/parts/{id}` a stream request

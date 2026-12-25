@@ -12,7 +12,7 @@ enum PlexTranslator {
     static let sectionIdPrefix = "plex-section-"
 
     /// Plex milliseconds to Jellyfin ticks (100 ns).
-    private static let ticksPerMillisecond: Int64 = 10_000
+    static let ticksPerMillisecond: Int64 = 10_000
 
     // MARK: - Items
 
@@ -53,7 +53,7 @@ enum PlexTranslator {
             people: people(m),
             criticRating: nil,
             premiereDate: m.originallyAvailableAt,
-            chapters: nil,
+            chapters: chapters(m),
             path: nil,
             remoteTrailers: nil,
             localTrailerCount: m.trailerCount,
@@ -70,6 +70,7 @@ enum PlexTranslator {
         let ids = providerIds(m.guids ?? [])
         item.providerIds = ids.isEmpty ? nil : ids
         item.sortName = m.titleSort ?? m.title
+        item.trickplay = scrubbingPictures(m)
         return item
     }
 

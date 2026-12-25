@@ -52,6 +52,23 @@ final class PlayerScrubPreviewTests: XCTestCase {
         XCTAssertEqual(value(of: "Chapters"), "Chapter 3")
     }
 
+    /// A Plex title as `PlexTranslator` hands it over (#1213).
+    func testAPlexTitleHasItsChaptersAndPictures() async throws {
+        let plex = try JSONDecoder().decode(PlexMetadata.self, from: Data(#"""
+        {"ratingKey":"1","type":"movie","title":"Lighthouse","duration":3600000,
+         "Chapter":[{"tag":"Harbour","startTimeOffset":0},{"tag":"The Storm","startTimeOffset":600000},{"startTimeOffset":1800000}],
+         "Media":[{"width":1280,"height":536,"Part":[{"id":7,"duration":3600000,"indexes":"sd"}]}]}
+        """#.utf8))
+        let client = FakeMediaServerClient(kind: .plex)
+        let viewModel = PlayerViewModel(client: client)
+        viewModel.currentMediaSource = PlexTranslator.mediaSources(plex).first
+        try show(item: PlexTranslator.item(plex, libraryName: nil), viewModel: viewModel, dragTime: 1_795)
+        await waitFor("the picture's request") { await !Self.pictureRequests(client).isEmpty }
+        let requests = await Self.pictureRequests(client)
+        XCTAssertEqual(requests, ["trickplayTileRequest(1 mediaSourceId:7 width:320 sheet:179)"])
+        XCTAssertEqual(value(of: "Chapters"), "Chapter 2 · The Storm")
+    }
+
     func testNothingIsAskedForUntilTheFingerIsDown() async throws {
         let client = try await show(fields: Self.pictures)
         await waitFor("the timeline") { self.value(of: "Playback position") != nil }
@@ -134,8 +151,17 @@ final class PlayerScrubPreviewTests: XCTestCase {
             BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Lighthouse","Type":"Movie",\#(fields)}"#.utf8)
         )
         let client = FakeMediaServerClient(kind: .jellyfin)
+        try show(
+            item: item, viewModel: PlayerViewModel(client: client), isOffline: isOffline, dragTime: dragTime, sideInsets: sideInsets
+        )
+        return client
+    }
+
+    private func show(
+        item: BaseItemDto, viewModel: PlayerViewModel, isOffline: Bool = false, dragTime: Double? = nil, sideInsets: CGFloat = 0
+    ) throws {
         let overlay = MobilePlayerOverlay(
-            viewModel: PlayerViewModel(client: client), viewModes: VideoViewModeStore(), pictureInPicture: PictureInPictureModel(),
+            viewModel: viewModel, viewModes: VideoViewModeStore(), pictureInPicture: PictureInPictureModel(),
             item: item, isOffline: isOffline, showsEpisodeNavigation: false, layout: .phone,
             isVisible: .constant(true), playbackSpeed: .constant(1), onInteract: {}, onClose: {},
             fixedSnapshot: PlaybackSnapshot(current: 660, duration: 3600, isPlaying: true, rate: 1),
@@ -150,7 +176,6 @@ final class PlayerScrubPreviewTests: XCTestCase {
         window.rootViewController = controller
         window.makeKeyAndVisible()
         self.window = window
-        return client
     }
 
     private func waitFor(_ what: String, _ condition: () async -> Bool) async {

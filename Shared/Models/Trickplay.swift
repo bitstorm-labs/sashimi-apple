@@ -1,8 +1,9 @@
 import Foundation
 
-/// One trickplay resolution Jellyfin generated for a media source: square
+/// One trickplay resolution the server has for a media source: square
 /// sheets of `tileWidth` × `tileHeight` thumbnails, each `width` × `height`
 /// pixels, one every `interval` milliseconds. (`Bandwidth` is not used.)
+/// Plex sends the pictures one by one: sheets of a single thumbnail.
 struct TrickplayInfo: Codable, Equatable {
     let width: Int
     let height: Int
