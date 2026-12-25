@@ -35,6 +35,9 @@ final class DetailContentModel: ObservableObject {
 
     /// Whether `item` is the server's full one, not a list's.
     private var isFullItem = false
+    /// Whether the server was asked for the full item, answered or not: what
+    /// it says about a trailer is known by then.
+    @Published private(set) var hasAskedForFullItem = false
 
     let serverID: String?
     /// The season a Siri deep-link asked for, instead of Next Up's.
@@ -75,6 +78,9 @@ final class DetailContentModel: ObservableObject {
     var isSeries: Bool { item.type == .series }
     var nextEpisodeToPlay: BaseItemDto? { nextPlay.target }
     var isEpisode: Bool { item.type == .episode }
+    /// The item's own Start Over. A movie's waits for the full item: a trailer
+    /// that came in later would push it along (#1168).
+    var offersStartOver: Bool { hasProgress && (!isMovie || hasAskedForFullItem) }
     var isMovie: Bool { item.type == .movie }
     /// Over the episode list; an episode's page lists the others, as on tvOS.
     var episodesHeading: LocalizedStringKey { isEpisode ? "More Episodes" : "Episodes" }
@@ -103,6 +109,7 @@ final class DetailContentModel: ObservableObject {
         } else {
             show(item)
         }
+        hasAskedForFullItem = true
         if isSeries {
             await loadSeriesContent(since: picks)
         } else if isEpisode {

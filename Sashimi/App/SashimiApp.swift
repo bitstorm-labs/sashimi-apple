@@ -271,9 +271,10 @@ struct MainTabView: View {
     /// Whether the hero handoff is still due, done, or waiting for a
     /// deep-link cover to close (#725).
     @State private var focusHandoff = HomeFocusHandoff()
-    /// Between a hero handoff and the edge guard arming: focus that drifts
+    /// From a hero handoff until a card on Home has focus: focus that drifts
     /// into the rail without a press goes back to the hero.
     @State private var heroFocusPending = false
+    @State private var heroFocusTask: Task<Void, Never>?
     /// Set the moment an arrow press lands while focus is in the rail. The
     /// hero handoff below reads it: a viewer who has started moving through the
     /// rail before the hero finished loading must not have focus yanked back.
@@ -302,24 +303,14 @@ struct MainTabView: View {
             // resting (collapsed), not auto-expanded onto Home.
             content(height: screenHeight)
 
-            // Invisible focus buffer at the rail/content seam. From content,
-            // one left press lands here (nothing visible happens); a second
-            // left press crosses into the rail — so the nav takes a deliberate
-            // double-press, not a single accidental swipe. Inert until the
-            // initial Home focus resolves, and only live while focus is in
-            // content, so exiting the rail stays a single right press.
-            Color.clear
-                .frame(width: 6)
-                .frame(maxHeight: .infinity)
-                .focusable(didInitialHomeFocus && focusedNav == nil)
-                .focusEffectDisabled()
+            RailEdgeStrip(isLive: didInitialHomeFocus && !heroFocusPending && focusedNav == nil)
                 .padding(.leading, railWidth)
                 // Its own focus section so it competes on equal footing with
                 // the rail's section for the leftward beam.
                 .focusSection()
 
             sidebar
-                .onMoveCommand { _ in viewerNavigatedRail = true }
+                .onMoveCommand { _ in viewerMovedInRail() }
         }
         .stationReminders()
         .ignoresSafeArea()
@@ -331,12 +322,15 @@ struct MainTabView: View {
         // Back from a deep-linked player that opened over Home before the
         // hero had loaded: the handoff was held for this moment.
         .onChange(of: deepLinkDismissals) { _, _ in
-            if focusHandoff.coverDismissed(onHome: selection == .home || selection == .avatar) {
+            if focusHandoff.coverDismissed(onHome: selection == .home || selection == .avatar) || heroFocusPending {
                 focusHero()
             } else if focusHandoff.isDone {
                 didInitialHomeFocus = true
             }
         }
+        .onChange(of: showsHome) { _, shows in if !shows { endHeroHandoff() } }
+        // The hero was there before any row had a card to focus.
+        .onReceive(homeReturn.firstCardAppeared) { if heroFocusPending, !focusHandoff.isCovered { focusHero() } }
         .task { await loadLibraries() }
         // Signed out of Seerr, or no longer an administrator, while on that
         // page: it has left the rail, so go Home.
@@ -353,7 +347,7 @@ struct MainTabView: View {
             // engine settling after a cover closes, or the rail claiming focus
             // while content loads); that is not the viewer's choice, so the
             // hero gets it back. A viewer's own press in the rail ends this.
-            if heroFocusPending, !viewerNavigatedRail {
+            if heroFocusPending, !viewerNavigatedRail, homeReturn.hasCards {
                 focusedNav = nil
                 DispatchQueue.main.async { resetFocus(in: mainScope) }
                 return
@@ -368,6 +362,9 @@ struct MainTabView: View {
                 if newValue != selection { focusedNav = selection }
                 return
             }
+            // Not the snap above, which goes to the selection. A swipe, say,
+            // that came without a move command.
+            if newValue != selection { viewerMovedInRail() }
             // Moving within the rail: focus is selection. The avatar is the
             // one row that is not a destination.
             if newValue != .avatar { selection = newValue }
@@ -422,21 +419,7 @@ struct MainTabView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 30) {
-            // Sushi mark is always visible; the "Sashimi" wordmark unfolds
-            // beside it only when the rail is pulled out.
-            HStack(spacing: 14) {
-                Image("SidebarLogoMark")
-                    .resizable().scaledToFit()
-                    .frame(width: expanded ? 76 : 56, height: expanded ? 76 : 56)
-                if expanded {
-                    Text("Sashimi")
-                        .font(.system(size: 32, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .fixedSize()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-            .frame(height: 76)
+            RailLogo(expanded: expanded)
 
             // Balanced spacers put the logo at the top, avatar at the foot,
             // and the nav group vertically centered between them.
@@ -630,10 +613,7 @@ struct MainTabView: View {
     /// to the system (suspends the app). The previous exit(0) flow is Apple-
     /// prohibited — see issue #174.
     private var exitCommandAction: (() -> Void)? {
-        if selection != .home {
-            return { selection = .home }
-        }
-        return nil
+        selection == .home ? nil : { selection = .home }
     }
 }
 
@@ -669,22 +649,47 @@ extension MainTabView {
     }
 
     /// Hands focus from wherever the engine parked it to the hero, the
-    /// mainScope default-focus target, then arms the edge guard a beat later
-    /// so it can't interfere with this handoff.
+    /// mainScope default-focus target, then arms the edge guard once a card
+    /// has it, so that it can't interfere with this handoff.
     private func focusHero() {
         heroFocusPending = true
-        focusedNav = nil
-        // Clearing focusedNav drops the rail button but the engine keeps focus
-        // parked on the rail — it never re-evaluates the mainScope default. Kick
-        // it (next runloop, so the hero is in the tree) so the hero, the
-        // mainScope prefersDefaultFocus target, actually claims focus.
-        DispatchQueue.main.async {
-            resetFocus(in: mainScope)
+        heroFocusTask?.cancel()
+        guard showsHome else { return endHeroHandoff() }
+        let earlier = homeReturn.cardFocuses
+        heroFocusTask = Task {
+            // A reset is lost while an alert over Home is still closing, and
+            // nothing tells when that is over. Twelve seconds at most.
+            for _ in 0..<20 {
+                // Nothing to focus (any more): again with the first card (`firstCardAppeared`).
+                guard homeReturn.hasCards else { return }
+                focusedNav = nil
+                // Clearing focusedNav drops the rail button but the engine keeps focus
+                // parked on the rail — it never re-evaluates the mainScope default. Kick
+                // it (next runloop, so the hero is in the tree) so the hero, the
+                // mainScope prefersDefaultFocus target, actually claims focus.
+                DispatchQueue.main.async { resetFocus(in: mainScope) }
+                try? await Task.sleep(for: .milliseconds(600))
+                if Task.isCancelled { return }
+                // It may have been opened since, which takes the focus away.
+                if homeReturn.focusedCard != nil || homeReturn.cardFocuses != earlier { break }
+                // A cover: `deepLinkDismissals` goes on from here.
+                if focusHandoff.isCovered { return }
+            }
+            endHeroHandoff()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            heroFocusPending = false
-            didInitialHomeFocus = true
-        }
+    }
+
+    /// Focus is the viewer's from here: a card that loads later must not take it.
+    private func viewerMovedInRail() {
+        viewerNavigatedRail = true
+        endHeroHandoff()
+    }
+
+    private func endHeroHandoff() {
+        guard heroFocusPending else { return }
+        heroFocusTask?.cancel()
+        heroFocusPending = false
+        didInitialHomeFocus = true
     }
 }
 

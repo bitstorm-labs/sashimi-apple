@@ -899,16 +899,19 @@ actor JellyfinClient {
         JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, deviceId: deviceId, pinned: true)
     }
 
-    /// Not if the client is on `newer` already. Returns whether it cleared.
-    @discardableResult
-    func clearCredentials(unlessOn newer: String? = nil) -> Bool {
-        guard !refusesRepoint() else { return false }
-        if let newer, newer == accessToken { return false }
+    /// Only while the client is still on `refused`. Returns whether it cleared.
+    func clearCredentials(ifOn refused: String?) -> Bool {
+        guard accessToken == refused, !refusesRepoint() else { return false }
+        clearCredentials()
+        return true
+    }
+
+    func clearCredentials() {
+        guard !refusesRepoint() else { return }
         scopedImageBase?.withLock { $0 = nil }
         self.serverURL = nil
         self.accessToken = nil
         self.userId = nil
-        return true
     }
 
     func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil, deviceId: String) {

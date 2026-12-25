@@ -342,6 +342,8 @@ final class SessionManager: ObservableObject {
     /// server scopes and Add Server probes don't change it.
     private var watchlistSessionServerID: String?
     private var clientScopeStack = ServerClientScopeStack()
+    /// `activate` calls that haven't finished.
+    private var activationsUnderWay = 0
     /// Bumped on every activation and sign-out, so a policy lookup that
     /// returns after the user switched servers cannot grant the new server's
     /// session the old one's admin rights.
@@ -920,6 +922,8 @@ final class SessionManager: ObservableObject {
     }
 
     private func activate(_ server: ServerConfig, token: String) async {
+        activationsUnderWay += 1
+        defer { activationsUnderWay -= 1 }
         // Another account: the Watchlist forgets the last one's list, card,
         // Plex link and any held Plex token, and Wrapped its year and open
         // story, before a view can read them.
@@ -1188,7 +1192,7 @@ final class SessionManager: ObservableObject {
             return current == token
         }
         guard isCurrent() else { return }
-        logout(reason: .sessionExpired)
+        logout(reason: .sessionExpired, refused: token)
     }
 
     /// Persists a fresh sign-in and activates it — shared by every way of
@@ -1464,7 +1468,9 @@ final class SessionManager: ObservableObject {
     /// The result was an app that looked signed in but threw notConfigured on
     /// every request until it was force-quit. Sign-out also silently became
     /// "switch to my other server", which is not what the button says.
-    func logout(reason: LogoutReason = .userInitiated) {
+    ///
+    /// `refused`: the token the server refused; without it, the one saved now.
+    func logout(reason: LogoutReason = .userInitiated, refused: String? = nil) {
         forgetSessionStores()
         plexLaunchResolveTask?.cancel()
         let plexClient = activePlexClient
@@ -1476,9 +1482,15 @@ final class SessionManager: ObservableObject {
         self.logoutReason = reason
         self.reauthServer = nil
         self.isAuthenticated = false
-        // Taken now: a new sign-in may save another before the teardown runs.
-        let refused = reason == .sessionExpired ? activeServer.flatMap { token(for: $0) } : nil
-        pendingTeardown = Task { await teardownSession(reason: reason, refused: refused) }
+        guard reason == .sessionExpired else {
+            pendingTeardown = Task { await teardownSession() }
+            return
+        }
+        // Taken now: a new sign-in may save another token, or be to another
+        // server, before the teardown runs.
+        let expired = activeServer
+        let expiredToken = refused ?? expired.flatMap { token(for: $0) }
+        pendingTeardown = Task { await teardownExpiredSession(on: expired, refused: expiredToken) }
     }
 
     /// Ends a Jellyfin server's session on the server before its token is
@@ -1528,37 +1540,62 @@ final class SessionManager: ObservableObject {
         watchlistSessionServerID = nil
     }
 
-    /// `refused`: the token an expired session had.
-    private func teardownSession(reason: LogoutReason, refused: String?) async {
-        let current = reason == .sessionExpired ? activeServer.flatMap { token(for: $0) } : nil
-        let newer = current == refused ? nil : current
+    /// Keeps the entry so the user can sign in to it again, and its queued
+    /// playback reports, which go out after that. Only what belongs to the
+    /// refused token goes: a sign-in may finish meanwhile, to this server or
+    /// another one (#1171).
+    private func teardownExpiredSession(on expired: ServerConfig?, refused: String?) async {
+        migrateLegacyTokenSlot()
+        if let expired {
+            if newerToken(of: expired, than: refused) == nil { ServerToken.delete(serverID: expired.id) }
+            ScopedJellyfinClients.remove(serverID: expired.id)
+        }
+        // As when signing out.
+        KeychainHelper.delete(forKey: keychainAccessTokenKey)
+        await clientConfigurationMutex.lock()
+        // Two entries of one account can have the same token: the other one's
+        // own 401 sees to that.
+        if configuredServerID == nil || configuredServerID == expired?.id,
+           await JellyfinClient.shared.clearCredentials(ifOn: refused) { configuredServerID = nil }
+        await clientConfigurationMutex.unlock()
+
+        // Straight back in with the newer token, unless a sign-in or a switch
+        // is seeing to it, or the user has signed out.
+        guard let expired, let server = servers.first(where: { $0.id == expired.id }),
+              let newer = newerToken(of: server, than: refused),
+              !isAuthenticated, activationsUnderWay == 0,
+              activeServerId == server.id, logoutReason == .sessionExpired else { return }
+        activeTokenRevision += 1
+        reauthServer = nil
+        await activateSaved(server, token: newer)
+        logoutReason = nil
+    }
+
+    private func newerToken(of server: ServerConfig, than refused: String?) -> String? {
+        token(for: server).flatMap { $0 == refused ? nil : $0 }
+    }
+
+    /// The user signed out.
+    private func teardownSession() async {
         // A legacy slot left by a launch whose Keychain was locked reaches its
         // owner server first, while that server is still in the list; the
         // slot itself is deleted below.
         migrateLegacyTokenSlot()
         if let active = activeServerId {
-            if reason == .sessionExpired {
-                // Keep the entry so the user can re-authenticate; just drop
-                // the dead token and session state. Its queued playback
-                // reports stay: they go out after the re-sign-in.
-                if newer == nil { ServerToken.delete(serverID: active) }
-                ScopedJellyfinClients.remove(serverID: active)
-            } else {
-                // Drop the entry WITHOUT removeServer's successor-activation.
-                // That behaviour is right for "remove this server" in Settings,
-                // but signing out should sign out, not hop to another account.
-                if let idx = servers.firstIndex(where: { $0.id == active }) {
-                    revokeServerSession(active)
-                    ServerToken.delete(serverID: active)
-                    ServerDeviceID.forget(active)
-                    let removed = servers.remove(at: idx)
-                    forgetPlexServerState(active)
-                    forgetLocalTraces(of: removed)
-                }
-                _ = ensureDefaultServer()
-                activeServerId = nil
-                saveServers()
+            // Drop the entry WITHOUT removeServer's successor-activation.
+            // That behaviour is right for "remove this server" in Settings,
+            // but signing out should sign out, not hop to another account.
+            if let idx = servers.firstIndex(where: { $0.id == active }) {
+                revokeServerSession(active)
+                ServerToken.delete(serverID: active)
+                ServerDeviceID.forget(active)
+                let removed = servers.remove(at: idx)
+                forgetPlexServerState(active)
+                forgetLocalTraces(of: removed)
             }
+            _ = ensureDefaultServer()
+            activeServerId = nil
+            saveServers()
         }
         // Nothing writes the legacy slot any more, but one an old build left
         // behind (its migration waiting on a locked Keychain) plus the
@@ -1566,7 +1603,8 @@ final class SessionManager: ObservableObject {
         // sign a signed-out user back in at the next launch.
         KeychainHelper.delete(forKey: keychainAccessTokenKey)
         await clientConfigurationMutex.lock()
-        if await JellyfinClient.shared.clearCredentials(unlessOn: newer) { configuredServerID = nil }
+        await JellyfinClient.shared.clearCredentials()
+        configuredServerID = nil
         await clientConfigurationMutex.unlock()
     }
 }

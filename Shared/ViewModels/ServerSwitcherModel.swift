@@ -19,6 +19,46 @@ enum ServerSwitcherText {
         saved.contains { $0.id != server.id && $0.isSameServer(as: server) } ? label(for: server) : server.displayName
     }
 
+    /// The saved servers as a menu lists them. The address is there only on
+    /// entries that would otherwise read the same (#1177).
+    static func entries(for servers: [ServerConfig]) -> [ServerSwitcherEntry] {
+        let alike = Dictionary(grouping: servers) { label(for: $0) }
+        return servers.map { server in
+            let title = label(for: server)
+            let group = alike[title, default: []].map(\.displayAddress)
+            guard group.count > 1 else { return ServerSwitcherEntry(server: server, title: title, address: nil, shownAddress: nil) }
+            let address = shortest(server.displayAddress, among: group, by: withoutScheme)
+            let others = group.map { shortest($0, among: group, by: withoutScheme) }
+            return ServerSwitcherEntry(
+                server: server, title: title, address: address,
+                shownAddress: shortest(address, among: others, by: cutInTheMiddle)
+            )
+        }
+    }
+
+    /// `text` made shorter, unless another in the group then reads the same.
+    private static func shortest(_ text: String, among group: [String], by shorten: (String) -> String) -> String {
+        let short = shorten(text)
+        return group.filter { shorten($0) == short }.count > 1 ? text : short
+    }
+
+    private static func withoutScheme(_ address: String) -> String {
+        var address = address
+        for scheme in ["https://", "http://"] where address.lowercased().hasPrefix(scheme) {
+            address.removeFirst(scheme.count)
+            break
+        }
+        if address.hasSuffix("/") { address.removeLast() }
+        return address
+    }
+
+    /// The start and the end are what tell two addresses apart.
+    private static func cutInTheMiddle(_ address: String) -> String {
+        let limit = 28
+        guard address.count > limit else { return address }
+        return address.prefix(limit / 2) + "…" + address.suffix(limit / 2 - 1)
+    }
+
     /// "Server · sharer" for a Plex server the account reaches but hasn't
     /// saved; "Server · Your server" when the account owns it; "(offline)"
     /// while plex.tv says it is.
@@ -31,7 +71,7 @@ enum ServerSwitcherText {
     /// The line under a saved server in the mobile server list: its address
     /// for Jellyfin; "Plex" (and who shares it) for Plex, never its address.
     static func detail(for server: ServerConfig) -> String {
-        guard server.kind == .plex else { return server.url.absoluteString }
+        guard server.kind == .plex else { return server.displayAddress }
         if server.plex?.isOwned == false, let owner = server.plex?.sourceTitle, !owner.isEmpty {
             return String(localized: "Plex · Shared by \(AccountName.shown(owner))")
         }
@@ -43,6 +83,22 @@ enum ServerSwitcherText {
         guard !account.isEmpty else { return name }
         return String(localized: "\(name) · \(account)")
     }
+}
+
+/// A saved server in a menu that switches servers.
+struct ServerSwitcherEntry: Identifiable, Equatable {
+    let server: ServerConfig
+    /// "Server · account".
+    let title: String
+    /// The whole address; nil when the title is enough.
+    let address: String?
+    /// The address as the menu shows it: a long one is cut in the middle.
+    let shownAddress: String?
+
+    var id: String { server.id }
+
+    /// Everything on one line, the address in full.
+    var oneLine: String { address.map { "\(title) · \($0)" } ?? title }
 }
 
 extension PlexServerChoice {

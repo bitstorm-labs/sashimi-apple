@@ -55,6 +55,8 @@ final class PictureInPictureModel: NSObject, ObservableObject {
     /// AVKit asks to restore the interface before it reports the stop, so
     /// this is set by the time `isActive` turns false.
     private(set) var endedByRestore = false
+    /// Replaced in tests, which always run in front.
+    var appIsInBackground: @MainActor () -> Bool = { UIApplication.shared.applicationState == .background }
 
     private var controller: AVPictureInPictureController?
     private var possibleObservation: NSKeyValueObservation?
@@ -91,6 +93,10 @@ final class PictureInPictureModel: NSObject, ObservableObject {
         endedByRestore = true
     }
 
+    func pictureInPictureDidStop() {
+        isActive = false
+    }
+
     func toggle() {
         guard let controller else { return }
         if controller.isPictureInPictureActive {
@@ -114,14 +120,14 @@ extension PictureInPictureModel: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
         _ controller: AVPictureInPictureController
     ) {
-        MainActor.assumeIsolated { self.isActive = false }
+        MainActor.assumeIsolated { self.pictureInPictureDidStop() }
     }
 
     nonisolated func pictureInPictureController(
         _ controller: AVPictureInPictureController,
         failedToStartPictureInPictureWithError error: Error
     ) {
-        MainActor.assumeIsolated { self.isActive = false }
+        MainActor.assumeIsolated { self.pictureInPictureDidStop() }
     }
 
     // The player never leaves the screen while PiP runs (it is a full-screen
