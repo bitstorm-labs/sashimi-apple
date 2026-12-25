@@ -11,17 +11,25 @@ final class PlaybackGap {
     #if os(iOS)
     private var task = UIBackgroundTaskIdentifier.invalid
     var isHeld: Bool { task != .invalid }
+    /// iOS ended it. Asking again in the same gap would get no time.
+    private var hasRunOut = false
 
     nonisolated init() {}
 
     func begin() {
-        guard !isHeld else { return }
+        guard !isHeld, !hasRunOut else { return }
         task = UIApplication.shared.beginBackgroundTask(withName: "next-stream") { [weak self] in
-            MainActor.assumeIsolated { self?.end() }
+            MainActor.assumeIsolated { self?.runOut() }
         }
     }
 
+    func runOut() {
+        end()
+        hasRunOut = true
+    }
+
     func end() {
+        hasRunOut = false
         guard isHeld else { return }
         UIApplication.shared.endBackgroundTask(task)
         task = .invalid

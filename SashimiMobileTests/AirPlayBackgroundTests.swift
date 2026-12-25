@@ -97,6 +97,19 @@ final class AirPlayBackgroundTests: XCTestCase {
         play.vm.isHandlingEnd = false
     }
 
+    func testTheAppAsksForTimeOncePerGap() {
+        let gap = PlaybackGap()
+        gap.begin()
+        XCTAssertTrue(gap.isHeld)
+        gap.runOut()
+        gap.begin()
+        XCTAssertFalse(gap.isHeld, "iOS has just said no")
+        gap.end()
+        gap.begin()
+        XCTAssertTrue(gap.isHeld, "the next gap")
+        gap.end()
+    }
+
     func testWithoutAirPlayLeavingStillStops() async throws {
         let play = try await present(isOnReceiver: false)
         play.shown.phase = .background
