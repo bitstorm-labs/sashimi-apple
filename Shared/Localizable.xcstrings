@@ -688,6 +688,40 @@
         }
       }
     },
+    "No servers found on your network. Type the server's address above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Server in deinem Netzwerk gefunden. Gib die Adresse des Servers oben ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontraron servidores en tu red. Escribe la dirección del servidor arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun serveur trouvé sur votre réseau. Saisissez l’adresse du serveur ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネットワーク上にサーバが見つかりません。上の欄にサーバのアドレスを入力してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum servidor encontrado na sua rede. Digite o endereço do servidor acima."
+          }
+        }
+      }
+    },
     "Play %@, starts automatically" : {
       "localizations" : {
         "de" : {
@@ -822,6 +856,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Resolução"
+          }
+        }
+      }
+    },
+    "Sashimi can only look for servers on Wi-Fi or a wired network. Type the server's address above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi kann nur über WLAN oder ein kabelgebundenes Netzwerk nach Servern suchen. Gib die Adresse des Servers oben ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi solo puede buscar servidores por Wi-Fi o en una red por cable. Escribe la dirección del servidor arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi ne peut rechercher des serveurs qu’en Wi-Fi ou sur un réseau filaire. Saisissez l’adresse du serveur ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを検索できるのは、Wi-Fiまたは有線ネットワークに接続しているときだけです。上の欄にサーバのアドレスを入力してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sashimi só pode buscar servidores por Wi-Fi ou em uma rede com fio. Digite o endereço do servidor acima."
+          }
+        }
+      }
+    },
+    "Sashimi isn't allowed on your local network. Allow it in Settings, or type the server's address above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi darf nicht auf dein lokales Netzwerk zugreifen. Erlaube es in den Einstellungen oder gib die Adresse des Servers oben ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi no tiene permiso para acceder a tu red local. Permítelo en Ajustes o escribe la dirección del servidor arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi n’est pas autorisé à accéder à votre réseau local. Autorisez-le dans Réglages ou saisissez l’adresse du serveur ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimiにローカルネットワークへのアクセスが許可されていません。設定で許可するか、上の欄にサーバのアドレスを入力してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sashimi não tem permissão para acessar sua rede local. Permita nos Ajustes ou digite o endereço do servidor acima."
           }
         }
       }
