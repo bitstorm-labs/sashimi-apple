@@ -202,7 +202,7 @@ extension PlayerViewModel {
                 if self.airPlay.isShowing(self.player) || self.transitionState.isTransitioning || self.isLoading {
                     (withoutRoute, soundOnly) = (0, 0)
                 } else {
-                    withoutRoute = self.airPlay.routeIsAirPlay() ? 0 : withoutRoute + 1
+                    withoutRoute = self.airPlay.route() != nil ? 0 : withoutRoute + 1
                     soundOnly += 1
                 }
                 guard self.receiver.isRefused || withoutRoute >= 2 || soundOnly >= 10 else { continue }

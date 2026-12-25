@@ -31,7 +31,7 @@ final class AirPlayBackgroundTests: XCTestCase {
         XCTAssertEqual(play.reporter.stoppedReports, 0)
 
         play.route.isOnReceiver = false
-        play.route.isAirPlay = false
+        play.route.port = nil
         try await wait("the player closes") { !play.shown.isPresented }
         XCTAssertGreaterThan(play.reporter.stoppedReports, 0, "the position is saved")
     }
@@ -43,7 +43,7 @@ final class AirPlayBackgroundTests: XCTestCase {
         play.shown.phase = .active
         try await wait("the app is seen coming back") { !play.vm.airPlay.playsWithoutTheApp }
         play.route.isOnReceiver = false
-        play.route.isAirPlay = false
+        play.route.port = nil
         try await Task.sleep(for: .seconds(1))
         XCTAssertTrue(play.shown.isPresented)
     }
@@ -66,7 +66,7 @@ final class AirPlayBackgroundTests: XCTestCase {
 
     private final class Route {
         var isOnReceiver = false
-        var isAirPlay = false
+        var port: AirPlayRoute?
     }
 
     private final class Shown: ObservableObject {
@@ -100,11 +100,11 @@ final class AirPlayBackgroundTests: XCTestCase {
             $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "direct")
             $0.playbackURL = url
         }
-        (route.isOnReceiver, route.isAirPlay) = (isOnReceiver, isOnReceiver)
+        (route.isOnReceiver, route.port) = (isOnReceiver, isOnReceiver ? AirPlayRoute(id: "aa:bb-airplay", name: "Den") : nil)
         let vm = PlayerViewModel(client: client, reporter: reporter)
         vm.airPlay.pollInterval = .milliseconds(100)
         vm.airPlay.isShowing = { $0 != nil && route.isOnReceiver }
-        vm.airPlay.routeIsAirPlay = { route.isAirPlay }
+        vm.airPlay.route = { route.port }
         vm.airPlay.takesFullStream = { true }
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
