@@ -1,7 +1,7 @@
 # Releasing Sashimi
 
-How a build reaches TestFlight. One click — the **Release** workflow — bumps the
-version, tags and deploys tvOS, iOS and Mac. The rest of this page is what it does
+How a build reaches TestFlight. One click — the **Release** workflow — tags and
+deploys tvOS, iOS and Mac, and bumps the version when you start a new one. The rest of this page is what it does
 and what to do when it doesn't.
 
 For one-time account, certificate and App Store Connect setup, see
@@ -10,33 +10,62 @@ recurring release flow.
 
 ---
 
+## Version numbers
+
+One version covers a whole round of work, and its test builds count up inside it:
+1.7.0 beta 1, beta 2, beta 3 (#1147).
+
+- **Major** (2.0.0): only when the owner says so.
+- **Minor** (1.8.0): a round with new features.
+- **Patch** (1.7.1): a round with only fixes. If it gains a feature before it is
+  finished, the next build becomes the next minor version.
+
+A merge never raises the version; it ships as the next beta. Starting a round does:
+run Release with a new `version`.
+
+Settings > About shows both, "1.7.0 (beta 3)". The number comes from the release tag
+at deploy time (the `SASHIMI_BETA` build setting → `SashimiBeta` in Info.plist), and
+the deploy stops if the built app doesn't carry the tag's number. Local and CI builds
+and the App Store build show just the version. Servers are told the plain version.
+
+---
+
 ## The short version
 
 **Actions → Release → Run workflow** (on `main`), or:
 
 ```bash
-gh workflow run release.yml                                   # next patch, beta1, all platforms
-gh workflow run release.yml -f version=1.6.41 -f beta=1 \
+gh workflow run release.yml                                   # main's version, next beta, all platforms
+gh workflow run release.yml -f version=1.8.0                   # start a new version: 1.8.0 beta 1
+gh workflow run release.yml \
   -f notes='• Up Next countdown now plays the next episode\n• Home updates after watching elsewhere'
-gh workflow run release.yml -f version=1.6.36 -f beta=2 -f tvos=false -f macos=false   # iOS-only re-release
+gh workflow run release.yml -f tvos=false -f macos=false       # iOS only, next beta
 gh workflow run release.yml --ref <branch> -f dry_run=true     # rehearse: builds + signs, ships nothing
 ```
 
 | Input | Default | Meaning |
 |-------|---------|---------|
-| `version` | next patch after `main` | `X.Y.Z`. Equal to `main`'s version = re-release, no bump. |
-| `beta` | `1` | Tags end `-betaN`. |
+| `version` | `main`'s version | A new `X.Y.Z` starts that version (step 1 below). |
+| `beta` | the next one | Tags end `-betaN`. One above the highest beta any platform has for the version; 1 for a new version. |
 | `tvos` / `ios` / `macos` | all on | Platforms to ship. |
 | `notes` | generated | TestFlight "What to Test" for every platform, verbatim; `\n` = new line. |
 | `dry_run` | off | No PR, merge, tags or uploads. Bumps on a throwaway branch and builds + signs each platform. |
 
 What it does, in order:
 
-1. **Bump.** Runs `scripts/bump-version.sh X.Y.Z` (all three `MARKETING_VERSION`s),
+1. **Bump**, only for a new `version`. Runs `scripts/bump-version.sh X.Y.Z` (all three `MARKETING_VERSION`s),
    pushes `release/vX.Y.Z`, opens a PR and queues it (`gh pr merge --auto`). Waits
    for the merge — the PR goes through the same required checks and merge queue as
-   any other. Skipped when `main` is already at `X.Y.Z`.
-2. **Tag** the merge commit for the selected platforms: `vX.Y.Z-betaN` (tvOS),
+   any other. The wait
+   (`scripts/wait-for-merge.rb`) lasts up to 345 minutes: the PR's own CI plus the
+   240 the merge queue may take, within GitHub's 6-hour job limit. It stops at once
+   if the PR is closed, and after 15 minutes if its CI failed or it left the queue.
+   Failed CI first gets one fresh run per release run: after 5 minutes the same bump
+   is pushed again on current `main` (`scripts/refresh-bump.sh`), also when an earlier
+   release run left the PR open like that. A branch with somebody else's commits is
+   left alone. Re-run the workflow to resume: it queues the same PR again, or releases the bump
+   if that has merged.
+2. **Tag** that commit (or `main`'s newest, without a bump) for the selected platforms: `vX.Y.Z-betaN` (tvOS),
    `ios-vX.Y.Z-betaN`, `mac-vX.Y.Z-betaN`. Refuses tags that already exist.
 3. **Deploy** by *calling* `deploy.yml`, `deploy-ios.yml` and `deploy-mac.yml`
    (`workflow_call`) with that commit and tag, in parallel. Each shows up as a job
@@ -52,10 +81,16 @@ What it does, in order:
    `Package.*` count, so docs/tests/CI/fastlane changes ship nothing;
 2. waits 15 minutes — a newer merge cancels the wait and starts its own, so a
    burst of merges ships as one build;
-3. starts the Release workflow with the defaults (next patch, beta 1, all three
-   platforms, generated notes) and `only_if_changed`: if that run queues behind a
+3. starts the Release workflow with the defaults (`main`'s version, next beta, all
+   three platforms, generated notes) and `only_if_changed`: if that run queues behind a
    release already in progress, it checks again when it starts and stops quietly
    when the release ahead of it already shipped the change.
+
+Releases run one at a time and GitHub keeps only the newest waiting one. For
+automatic releases that loses nothing, since the run ships whatever is on `main`
+when it starts. A release **started by hand** while another is running can be
+replaced this way, along with its version, platforms and notes: check that it
+started.
 
 Both checks use `scripts/app-changed.sh`; only a `MARKETING_VERSION` change in
 `project.yml` doesn't count.
@@ -113,7 +148,7 @@ version in the tag — e.g. `ios-v1.6.41-beta1` on a commit still at 1.6.40.
 Hand-pushed tags ship **one platform each** — push every platform's tag (or use the
 Release workflow, which does). `release-parity.yml` warns (no longer fails) when a
 hand-pushed tvOS/iOS tag has no counterpart within 10 minutes; a deliberate
-one-platform re-release such as `ios-v1.6.36-beta2` is fine.
+one-platform re-release such as `ios-v1.7.0-beta4` is fine.
 
 A plain `vX.Y.Z` tag used to run an archive-only workflow and ship nothing (on
 2026-08-10 v1.2.14 was "released" that way and no TestFlight build appeared). That
@@ -191,13 +226,13 @@ One-time account setup (already done for 1.6.40):
 
 ---
 
-## Bumping the version — required every build
+## Bumping the version
 
 `MARKETING_VERSION` lives in **`project.yml` in three places** (tvOS, iOS, shared).
 `xcodegen` writes it into the `.pbxproj`, so **editing the pbxproj directly does
 nothing** — it gets regenerated.
 
-The Release workflow does this for you. By hand:
+The Release workflow does this for you when you start a new version. By hand:
 
 ```bash
 ./scripts/bump-version.sh patch    # or minor / major / 1.6.41
@@ -210,11 +245,11 @@ grep -c "MARKETING_VERSION: X.Y.Z" project.yml      # expect 3
 grep -o "MARKETING_VERSION = [0-9.]*;" Sashimi.xcodeproj/project.pbxproj | sort -u
 ```
 
-**Why it must be bumped by hand:** fastlane only increments the *build* number.
-Ship two builds under one marketing version and they are indistinguishable in
-TestFlight and in Jellyfin's `ApplicationVersion`. During a 2026-08-03 playback
-investigation three separate builds all reported `1.2.0`, so nobody could tell
-which code was running while a fix was being tested live.
+**Telling builds apart:** during a 2026-08-03 playback investigation three separate
+builds all reported `1.2.0`, so nobody could tell which code was running while a fix
+was being tested live. That is what the beta number in Settings is for. Jellyfin's
+`ApplicationVersion` still says only `1.7.0` for every beta, so ask for the number in
+Settings (or the build number in TestFlight).
 
 ### Build numbers are epoch seconds
 
@@ -252,13 +287,15 @@ Short on purpose. `scripts/release_notes.rb` (unit-tested in
 `scripts/test/release_notes_test.rb`, run by CI's *Release tooling* job):
 
 - the Release workflow's `notes` input, if given, verbatim for every platform;
-- otherwise the commits since the **previous tag of the same platform**
-  (`v[0-9]*`, `ios-v[0-9]*`, `mac-v[0-9]*`; `-beta2`/`-rc` re-releases count),
-  keeping only `feat`/`fix` subjects, dropping ones scoped to another platform
+- otherwise the **whole version so far, newest build first**: a "What to test in
+  beta 3:" part with the commits since the previous tag of the same platform
+  (`v[0-9]*`, `ios-v[0-9]*`, `mac-v[0-9]*`), then "Beta 2:" and "Beta 1:". A build
+  with nothing to tell is left out. Past TestFlight's 4000 characters the oldest
+  builds go, and the last line counts what was left out;
+- of the commits, keeping only `feat`/`fix` subjects, dropping ones scoped to another platform
   (`fix(tvOS):` is not in the iOS notes), stripping prefixes, scopes, `(#123)`
   and trailing version stamps, sentence-cased, de-duplicated, at most six bullets
-  plus "And N smaller fixes", under a "What to test:" line and TestFlight's 4000
-  characters.
+  per build plus "And N smaller fixes".
 
 Preview locally: `ruby scripts/release_notes.rb ios` (or `tvos ios-v1.6.36-beta1 main`).
 
@@ -316,24 +353,28 @@ invalidate the existing ones for everyone.
 tag by hand, which ships nothing. Use the Release workflow.
 
 **A job ended "cancelled" with no steps** ("not acquired by Runner of type
-hosted"). GitHub had no free macOS runner. `rerun-never-started.yml` re-runs such
-jobs, deploys included, up to twice. It leaves them alone, with a warning in its
-own run, when a newer run exists for the branch or two or more never started
-beside a real failure; then use "Re-run failed jobs", or ship the missing
-platform as below.
+hosted"). GitHub had no free macOS runner. `rerun-never-started.yml` re-runs such jobs,
+deploys included, up to twice (a release up to five times). It leaves them alone, with a
+warning in its own run, when a newer run exists for the branch (for a release: one that
+tagged a version or is still going) or two or more never started beside a real failure;
+then use "Re-run failed jobs", or ship the missing platform as below.
 
 **Only one platform got a build.** Hand-pushed tags ship one platform each. Push the
-others, or re-run Release with `version` = the current version, the next `beta`,
-and only the missing platforms.
+others, or run Release with only the missing platforms ticked: it takes the next beta
+number.
 
 **"Version/tag mismatch".** The tag's version isn't `project.yml`'s
 `MARKETING_VERSION`. The tag is on the wrong commit or the bump didn't merge.
 
-**Release stuck on "Bump, PR, wait for merge".** The bump PR's CI failed or the
-merge queue rejected it. Fix it; once it merges, re-run Release (a plain re-run
-of the failed jobs is fine). With no `version` input it ships the untagged
-version already on `main` instead of bumping again (`scripts/next-version.sh`,
-#851); before that fix a re-run skipped a version (1.6.83 was never released).
+**Release stuck on "Bump, PR, wait for merge".** The bump PR's CI failed twice,
+the second time on current `main`, or the merge queue rejected it. Fix it; once it
+merges, re-run Release (a plain re-run of the failed jobs is fine). It then ships the
+version now on `main` as beta 1 (`scripts/next-version.sh`).
+
+**The run says it gave the PR a fresh CI run, but no CI starts, or the PR isn't
+lined up to merge any more.** Close and reopen the bump PR as yourself: that starts
+its CI. Then `gh pr merge <number> --auto --squash`, and re-run Release if it has
+stopped meanwhile.
 
 **"bundle version must be higher than N".** Something reset the build number —
 historically caused by a stray `xcodegen generate` running *after*
@@ -352,8 +393,9 @@ codesign blocks waiting on a keychain prompt that will never be answered.
 
 ## Release checklist
 
-- [ ] Actions → **Release** → Run workflow on `main` (version, beta, platforms, notes)
-- [ ] Bump PR merged (link in the run summary), tags created
+- [ ] Actions → **Release** → Run workflow on `main` (a `version` only to start a new one)
+- [ ] New version: bump PR merged (link in the run summary)
+- [ ] Tags created
 - [ ] The run's **tvOS / iOS / macOS** deploy jobs green
 - [ ] Logs show `Successfully uploaded the new binary` for each
 - [ ] Builds visible in TestFlight after Apple processing

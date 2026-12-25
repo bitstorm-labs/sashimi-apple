@@ -50,7 +50,7 @@ struct PlexSignInFlowView: View {
 
     private var title: String {
         if case .choosing = model.state { return PlexPickerText.title }
-        if let server = model.reauthServer { return String(localized: "Sign in to \(server.displayName)") }
+        if let name = model.reauthServerName { return String(localized: "Sign in to \(name)") }
         return PlexPickerText.signInWithPlex
     }
 
@@ -85,9 +85,15 @@ struct PlexSignInFlowView: View {
                 Label(message, systemImage: "exclamationmark.triangle.fill")
                     .font(Typography.body)
                     .foregroundStyle(SashimiTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 30) {
                     ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", isPrimary: true) {
                         Task { await model.start() }
+                    }
+                    if let other = model.otherSavedServer {
+                        ActionButton(title: PlexPickerText.use(other), icon: "server.rack") {
+                            Task { await model.useOtherSavedServer() }
+                        }
                     }
                     ActionButton(title: String(localized: "Cancel"), icon: "xmark") { close() }
                 }

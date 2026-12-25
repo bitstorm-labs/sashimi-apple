@@ -32,18 +32,9 @@ final class TVSeamAuditTests: XCTestCase {
         "Shared/Services/SharedListsService.swift:default": "capabilities.lists",
         "Shared/Services/WrappedService.swift:default": "capabilities.wrapped",
         "Shared/Services/WrappedPosterLoader.swift:default": "capabilities.wrapped",
-        // Launch services: no Jellyfin call on a Plex-only install (Task 17,
-        // testPlexOnlyLaunchMakesNoJellyfinRequests).
-        "Shared/Services/RemoteControlCoordinator.swift:shared": "Task 17 launch gate: capabilities.remoteControl",
-        "Shared/Services/RemoteControlCoordinator.swift:registerRemoteControlCapabilities":
-            "Task 17 launch gate: capabilities.remoteControl",
         // Plex branch beside it: the Plex account's avatar on a Plex server.
         "Shared/Services/SessionManager+Avatar.swift:userImageURL": "kind == .plex uses PlexAccountStore.account.thumb",
-        // Not Plex-reachable: Jellyfin sign-in and the shared client's own
-        // lifecycle, or plumbing that carries no server identity.
-        "Shared/Services/SessionManager.swift:authenticate": "not Plex-reachable (Jellyfin sign-in)",
-        "Shared/Services/SessionManager.swift:authenticateWithQuickConnect": "not Plex-reachable (Jellyfin sign-in)",
-        "Shared/Services/SessionManager.swift:getPublicSystemInfo": "not Plex-reachable (Jellyfin sign-in)",
+        // Not Plex-reachable: the shared client's own lifecycle, or plumbing that carries no server identity.
         "Shared/Services/SessionManager.swift:configure": "not Plex-reachable (Jellyfin activation)",
         "Shared/Services/SessionManager.swift:clearCredentials": "not Plex-reachable (clears the Jellyfin client)",
         "Shared/Services/SessionManager.swift:startBandwidthMeasurement": "not Plex-reachable (Jellyfin activation)",
@@ -97,11 +88,11 @@ final class TVSeamAuditTests: XCTestCase {
         return String(tag[range.upperBound...].prefix { $0.isLetter || $0.isNumber })
     }
 
-    /// Carried from Task 15: every "capabilities.*" or "Task 17 launch gate"
-    /// tag names a gate listed in `gates`, and every gate there is a real
+    /// Carried from Task 15: every "capabilities.*" tag
+    /// names a gate listed in `gates`, and every gate there is a real
     /// ServerCapabilities flag that Plex turns off whose files check it.
     func testEveryCapabilityTagHasARealGate() throws {
-        for (entry, tag) in Self.allowlist where tag.hasPrefix("capabilities.") || tag.hasPrefix("Task 17 launch gate") {
+        for (entry, tag) in Self.allowlist where tag.hasPrefix("capabilities.") {
             let flag = try XCTUnwrap(Self.capabilityFlag(in: tag), "\(entry): tag names no capability")
             XCTAssertNotNil(Self.gates[flag], "\(entry): no gate listed for \(flag)")
         }
@@ -129,7 +120,7 @@ final class TVSeamAuditTests: XCTestCase {
         let uses: [String: [String]] = [
             "Sashimi/Views/Detail/MediaDetailView+Actions.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
             "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift": ["serverActions.delete", "serverActions.refreshMetadata"],
-            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: nil).refreshMetadata"]
+            "Sashimi/Views/Components/MediaRow.swift": ["itemServerActions(for: item, serverID: serverID).refreshMetadata"]
         ]
         for (file, checks) in uses {
             let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(file), encoding: .utf8)
@@ -165,10 +156,10 @@ final class TVSeamAuditTests: XCTestCase {
     /// LibraryView keeps asking a show library for series: Plex's Watched
     /// filter for shows (`type=2`, `unwatchedLeaves=0`) needs that type.
     func testLibraryGridAsksShowLibrariesForSeries() {
-        XCTAssertEqual(LibraryDetailView.includeTypes(for: "tvshows"), [.series])
-        XCTAssertEqual(LibraryDetailView.includeTypes(for: "movies"), [.movie])
-        XCTAssertNil(LibraryDetailView.includeTypes(for: "homevideos"))
-        XCTAssertNil(LibraryDetailView.includeTypes(for: nil))
+        XCTAssertEqual(LibraryGridLoader.includeTypes(for: "tvshows"), [.series])
+        XCTAssertEqual(LibraryGridLoader.includeTypes(for: "movies"), [.movie])
+        XCTAssertNil(LibraryGridLoader.includeTypes(for: "homevideos"))
+        XCTAssertNil(LibraryGridLoader.includeTypes(for: nil))
     }
 
     // MARK: - Scanner

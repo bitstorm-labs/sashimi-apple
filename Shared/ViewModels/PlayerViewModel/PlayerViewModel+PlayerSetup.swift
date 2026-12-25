@@ -40,7 +40,13 @@ extension PlayerViewModel {
         // width; the two 720p tiers differ only in bitrate, so a width
         // derived from the bitrate alone would not match the tier). With no
         // tier, the Settings cap's label is the width cap.
-        let maxWidth = requestWidth(maxBitrate: maxBitrate, maxWidth: maxWidth)
+        var maxWidth = requestWidth(maxBitrate: maxBitrate, maxWidth: maxWidth)
+        // An AirPlay receiver that needs the safe stream gets nothing else,
+        // whatever quality is picked or recovery tries.
+        let isForSafeReceiver = receiver.stream == .safe
+        let forceTranscode = forceTranscode || isForSafeReceiver
+        let allowVideoStreamCopy = allowVideoStreamCopy && !isForSafeReceiver
+        let allowAudioStreamCopy = audioStreamCopyAllowed && !isForSafeReceiver
 
         // The cap in force, and whether it came from a real measurement or a
         // default (the #341/#342 Auto-cap work). An unexplained transcode is
@@ -59,8 +65,10 @@ extension PlayerViewModel {
         }
         let bandwidth = await client.bandwidthStatus
         try requireCurrentPlaybackGeneration(expectedPlaybackGeneration)
+        (effectiveBitrate, maxWidth) = receiver.caps(bitrate: effectiveBitrate, width: maxWidth, linkCap: bandwidth.cap)
         diag(.playbackInfoRequest, [
             PlayerDiagnostics.field("item", item.id),
+            PlayerDiagnostics.field("receiver", receiver.stream?.rawValue),
             PlayerDiagnostics.field("itemType", item.type?.rawValue),
             PlayerDiagnostics.field("requestedBitrate", effectiveBitrate),
             PlayerDiagnostics.field("effectiveCap", effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)),
@@ -80,7 +88,7 @@ extension PlayerViewModel {
             // (jellyfin#16070, #4188) is handled by the error/stall recovery
             // fallback (attemptPlaybackRecovery), the official-client pattern.
             PlayerDiagnostics.field("allowVideoStreamCopy", allowVideoStreamCopy),
-            PlayerDiagnostics.field("allowAudioStreamCopy", audioStreamCopyAllowed)
+            PlayerDiagnostics.field("allowAudioStreamCopy", allowAudioStreamCopy)
         ])
 
         // Whether the server may answer with direct play: anything but a
@@ -119,7 +127,7 @@ extension PlayerViewModel {
                 forceDirectPlay: forcesDirectPlay && !tracks.carriesSubtitleInStream,
                 forceTranscode: forceTranscode,
                 allowVideoStreamCopy: allowVideoStreamCopy,
-                allowAudioStreamCopy: audioStreamCopyAllowed,
+                allowAudioStreamCopy: allowAudioStreamCopy,
                 tracks: tracks
             )
         }
@@ -211,6 +219,13 @@ extension PlayerViewModel {
         }
 
         activeBitrateCap = requestedBitrateCap ?? effectiveBitrate ?? (autoCapApplies ? bandwidth.cap : nil)
+        activeStreamShape = StreamShape(
+            // No width was asked for: the source's own says the same, and
+            // keeps the client from deriving one when the cap is spelled out.
+            maxWidth: lastCaps.maxWidth
+                ?? playbackInfo.mediaSources?.first?.mediaStreams?.first { $0.type == "Video" }?.width,
+            forceTranscode: forceTranscode, allowVideoStreamCopy: allowVideoStreamCopy
+        )
         activeCapIsUnmeasuredDefault = autoCapApplies && effectiveBitrate == nil && !bandwidth.isMeasured
 
         guard let mediaSource = playbackInfo.mediaSources?.first else {
@@ -250,7 +265,10 @@ extension PlayerViewModel {
         // DirectStreamUrl field at all (#608).
         if let transcodingPath = mediaSource.transcodingUrl, !transcodingPath.isEmpty {
             streamKind = .transcodeHLS
-            let resolution = await client.resolveHLSStreamURL(transcodingPath: transcodingPath)
+            let resolution = await client.resolveHLSStreamURL(
+                transcodingPath: isForSafeReceiver && client.kind == .jellyfin
+                    ? ReceiverStream.withoutImageStream(transcodingPath) : transcodingPath
+            )
             resolvedURL = resolution?.url
             pinnedHLSVariant = resolution?.pinnedVariant ?? false
             pinnedMultivariantPlaylist = resolution?.pinnedMultivariantPlaylist
@@ -325,6 +343,7 @@ extension PlayerViewModel {
         ])
 
         let generation = PlaybackGeneration(itemID: item.id, attempt: playbackAttempt)
+        followNetworkChanges(generation: generation)
         guard engine == .avFoundation else {
             try prepareEngine(engine, url: resolvedURL, generation: generation)
             if activeCapIsUnmeasuredDefault {
@@ -418,28 +437,32 @@ extension PlayerViewModel {
             request.subtitleStreamIndex = index
         }
         request.clearsStoredSubtitle = clearsStoredSubtitle
+        request.receiver = receiver.stream
         return request
     }
 
-    /// Plex only: with subtitles on and no pick this session, the Settings
+    /// Plex, and any server for an AirPlay receiver: with subtitles on and no pick this session, the Settings
     /// preference may land on an embedded text track, which only the stream
     /// can carry (a segmented WebVTT rendition, no re-encode). It is asked for
     /// in the first request, so "subtitles on" holds without a rebuild;
-    /// `applyPreferredSubtitles` then selects it. Never a burn-in, and never
-    /// on Jellyfin (its text tracks are sideloaded VTT). The audio-language
+    /// `applyPreferredSubtitles` then selects it. Never one that this device
+    /// could only show burned in, and otherwise never on Jellyfin (its text
+    /// tracks are sideloaded VTT). The audio-language
     /// hint matches `playingAudioLanguageHint` (the requested audio stream,
     /// else the source's default, else the first, as `activeAudioStreamIndex`
     /// resolves it), so both picks land on the same forced track.
     private func preferredInStreamTextSubtitle(in streams: [MediaStream], audioStreamIndex: Int?) -> Int? {
         let audio = streams.filter { $0.type == "Audio" }
         let audioLanguage = (audio.first { $0.index == audioStreamIndex } ?? audio.first)?.language
-        guard client.kind == .plex, sessionSubtitlePreference == nil, playbackSettings.subtitlesEnabled,
+        let isForReceiver = receiver.stream != nil && !clearsStoredSubtitle
+        guard isForReceiver || (client.kind == .plex && playbackSettings.subtitlesEnabled), sessionSubtitlePreference == nil,
               let preferred = PlaybackSelection.preferredSubtitleStream(
                 from: streams.filter { $0.type == "Subtitle" },
                 preferredLanguage: playbackSettings.preferredSubtitleLanguage,
-                subtitlesEnabled: true,
+                // Off still shows a forced track, as it does on this device.
+                subtitlesEnabled: playbackSettings.subtitlesEnabled,
                 audioLanguage: audioLanguage,
-                burnsIn: subtitleBurnsIn
+                burnsIn: hasNoTextForm
               ),
               subtitleTravelsInStream(preferred) else { return nil }
         return preferred.index

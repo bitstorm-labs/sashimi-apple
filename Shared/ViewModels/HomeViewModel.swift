@@ -33,24 +33,32 @@ final class HomeViewModel: ObservableObject {
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private var client: any MediaLibraryClient { clientProvider() }
     private let hideStore: ContinueWatchingHideStore
+    private let reportDelivery: PlaybackReportDelivery
 
-    /// `hideStore` nil means `ContinueWatchingHideStore.shared`.
+    /// `hideStore` and `reportDelivery`: nil means the shared one.
     init(
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
-        hideStore: ContinueWatchingHideStore? = nil
+        hideStore: ContinueWatchingHideStore? = nil,
+        reportDelivery: PlaybackReportDelivery? = nil
     ) {
         self.clientProvider = clientProvider
         self.hideStore = hideStore ?? .shared
+        self.reportDelivery = reportDelivery ?? .shared
     }
 
     /// Always this one client (tests, and screens tied to one server).
-    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil) {
-        self.init(clientProvider: { client }, hideStore: hideStore)
+    convenience init(
+        client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil, reportDelivery: PlaybackReportDelivery? = nil
+    ) {
+        self.init(clientProvider: { client }, hideStore: hideStore, reportDelivery: reportDelivery)
     }
 
     /// When Home last loaded successfully, so a return to Home (or to the
     /// app) can tell whether what it shows may be out of date.
     private(set) var lastLoadedAt: Date?
+    /// The server said which libraries there are, even if it was none:
+    /// `libraries` alone doesn't change then.
+    @Published private(set) var hasLibraryList = false
     /// Injectable clock for tests.
     var now: () -> Date = Date.init
     /// Older than this, Home reloads when it comes back on screen.
@@ -111,6 +119,7 @@ final class HomeViewModel: ObservableObject {
             }
             let loadedLibraries = try await librariesTask.value
             libraries = loadedLibraries
+            hasLibraryList = true
 
             #if os(tvOS)
             if continueWatchingLoaded { saveContinueWatchingForTopShelf(using: client) }
@@ -255,22 +264,10 @@ final class HomeViewModel: ObservableObject {
                 serverURL: URL(string: serverURL)
             ) else { return nil }
 
-            var subtitle = ""
-            if item.type == .episode {
-                let season = item.parentIndexNumber ?? 1
-                let episode = item.indexNumber ?? 1
-                subtitle = "S\(season):E\(episode)"
-                if let seriesName = item.seriesName {
-                    subtitle = "\(seriesName) • \(subtitle)"
-                }
-            }
-
             return TopShelfItem(
                 id: item.id,
                 name: item.type == .episode ? (item.seriesName ?? item.name) : item.name,
-                subtitle: subtitle,
                 imageURL: imageURL.absoluteString,
-                type: item.type?.rawValue ?? "unknown",
                 progress: item.progressPercent
             )
         }
@@ -443,7 +440,7 @@ final class HomeViewModel: ObservableObject {
 
     nonisolated private static func isMediaLibrary(_ library: JellyfinLibrary) -> Bool {
         guard let collectionType = library.collectionType?.lowercased() else { return true }
-        return ["movies", "tvshows", "music", "mixed", "homevideos"].contains(collectionType)
+        return ["movies", "tvshows", "mixed", "homevideos"].contains(collectionType)
     }
 }
 
@@ -452,7 +449,7 @@ private extension BaseItemDto {
     /// unknown type the server may add later — is given the benefit of the doubt.
     var isPlayable: Bool {
         switch type {
-        case .season, .series, .boxSet, .folder, .collectionFolder: return false
+        case .season, .series, .boxSet, .folder, .photoAlbum, .collectionFolder: return false
         default: return true
         }
     }
@@ -530,30 +527,28 @@ extension HomeViewModel {
     @discardableResult
     func removeFromContinueWatching(_ item: BaseItemDto) async -> ContinueWatchingRemovalReceipt? {
         let client = self.client
+        let serverID = reportDelivery.sessionManager.activeServerId
         continueWatchingItems.removeAll { $0.id == item.id }
         // A switch away before the server answers must not bring it back.
         await refreshSnapshot(using: client)
         let plan = ContinueWatchingRemoval.plan(for: item)
         var receipt = ContinueWatchingRemovalReceipt(item: item, plan: plan, hiddenEntry: nil)
 
-        if plan.clearsResume {
-            do {
-                try await client.setPlaybackPosition(itemId: item.id, ticks: 0)
-            } catch {
-                logger.error("Clearing the resume position failed: \(error.localizedDescription, privacy: .public)")
-                // A movie has nothing else to do: report it and put it back.
-                guard plan.hide != nil else {
-                    removalNotice = .failed(item)
-                    await reloadContinueWatching(using: client)
-                    return nil
-                }
-                // Nothing was cleared, so Undo has no position to restore.
-                receipt = ContinueWatchingRemovalReceipt(
-                    item: item,
-                    plan: ContinueWatchingRemoval.Plan(resumeTicks: nil, hide: plan.hide),
-                    hiddenEntry: nil
-                )
+        do {
+            // Undo brings back the last position watched to.
+            if let unsent = try await reportDelivery.clearPosition(of: item, on: serverID, through: client) {
+                receipt = ContinueWatchingRemovalReceipt(item: item, plan: .init(resumeTicks: unsent, hide: plan.hide), hiddenEntry: nil)
             }
+        } catch {
+            logger.error("Clearing the resume position failed: \(error.localizedDescription, privacy: .public)")
+            // A movie has nothing else to do: report it and put it back.
+            guard plan.hide != nil else {
+                removalNotice = .failed(item)
+                await reloadContinueWatching(using: client)
+                return nil
+            }
+            // Nothing was cleared, so Undo has no position to restore.
+            receipt = ContinueWatchingRemovalReceipt(item: item, plan: .init(resumeTicks: nil, hide: plan.hide), hiddenEntry: nil)
         }
 
         if let hide = plan.hide, let scope = await ContinueWatchingHideStore.scope(for: client) {

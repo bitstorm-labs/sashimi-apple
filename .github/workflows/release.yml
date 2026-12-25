@@ -2,9 +2,10 @@ name: Release
 
 # One click: Actions -> Release -> Run workflow (or `gh workflow run release.yml`).
 #
-#   1. bump    MARKETING_VERSION (project.yml x3) in a PR from release/vX.Y.Z,
-#              queued for merge (auto-merge / merge queue). Skipped when main
-#              is already at the version (beta2 / one-platform re-releases).
+#   1. bump    only for a new version: MARKETING_VERSION (project.yml x3) in a PR
+#              from release/vX.Y.Z, queued for merge (auto-merge / merge queue).
+#              Without one it ships main's version with the next beta number
+#              (scripts/next-version.sh, #1147).
 #   2. tag     the merge commit: vX.Y.Z-betaN (tvOS), ios-vX.Y.Z-betaN,
 #              mac-vX.Y.Z-betaN -- only for the platforms selected.
 #   3. deploy  by CALLING deploy.yml / deploy-ios.yml / deploy-mac.yml with
@@ -32,13 +33,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version X.Y.Z (blank = next patch after main)'
+        description: 'New version X.Y.Z (blank = keep main''s version)'
         type: string
         default: ''
       beta:
-        description: 'Beta number (tags end -betaN)'
+        description: 'Beta number (blank = the next one for the version)'
         type: string
-        default: '1'
+        default: ''
       tvos:
         description: 'tvOS'
         type: boolean
@@ -75,9 +76,10 @@ jobs:
   prepare:
     name: Bump version${{ inputs.dry_run && ' (dry run)' || '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120  # waits for the bump PR's CI + merge
+    timeout-minutes: 358  # the bump PR's CI + merge queue: scripts/wait-for-merge.rb waits up to 345
     permissions:
       contents: write   # dry run: push the throwaway release-dry-run/* branch
+      actions: read     # see whether the bump PR's CI failed
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.commit.outputs.sha }}
@@ -137,10 +139,11 @@ jobs:
           set -euo pipefail
           echo "Releasing from $GITHUB_REF @ $(git rev-parse --short HEAD)"
           current=$(grep -m1 -E '^\s*MARKETING_VERSION:' project.yml | sed -E 's/.*MARKETING_VERSION:[[:space:]]*"?([0-9.]+).*/\1/')
-          # main's version ships as-is if it was bumped but never tagged (#851).
-          version=$(scripts/next-version.sh "$current" "$VERSION_IN")
+          # main's version and its next beta number, unless a new version was asked for.
+          planned=$(scripts/next-version.sh "$current" "$VERSION_IN" "$BETA_IN")
+          read -r version beta <<< "$planned"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$version' is not X.Y.Z"; exit 1; }
-          [[ "$BETA_IN" =~ ^[0-9]+$ ]] || { echo "::error::beta '$BETA_IN' is not a number"; exit 1; }
+          [[ "$beta" =~ ^[1-9][0-9]*$ ]] || { echo "::error::beta '$beta' is not a number above 0"; exit 1; }
           lowest=$(printf '%s\n%s\n' "$current" "$version" | sort -V | head -1)
           if [ "$lowest" != "$current" ]; then
             echo "::error::version $version is lower than main's $current"; exit 1
@@ -149,7 +152,7 @@ jobs:
             echo "::error::select at least one platform"; exit 1
           fi
 
-          suffix="v$version-beta$BETA_IN"
+          suffix="v$version-beta$beta"
           tvos_tag=""; ios_tag=""; mac_tag=""
           [ "$WANT_TVOS" = true ] && tvos_tag="$suffix"
           [ "$WANT_IOS" = true ] && ios_tag="ios-$suffix"
@@ -174,7 +177,7 @@ jobs:
             echo "NOTES_EOF_$GITHUB_RUN_ID"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### Release $version (beta $BETA_IN)"
+            echo "### Release $version (beta $beta)"
             [ "$DRY_RUN" = true ] && echo "**Dry run** -- no PR, merge, tags or uploads."
             echo ""
             echo "| Platform | Tag |"
@@ -208,6 +211,7 @@ jobs:
           # admins may create branches here, and GITHUB_TOKEN can't be exempted
           # from that ruleset.
           PUSH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          CI_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -236,7 +240,9 @@ jobs:
             branch="release-dry-run/$GITHUB_RUN_ID"
             push_with_token "HEAD:refs/heads/$branch"
             echo "dry_run_branch=$branch" >> "$GITHUB_OUTPUT"
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            # Rehearse what a bump whose CI failed gets, with the real token.
+            scripts/refresh-bump.sh "$VERSION" "$branch" "$(git rev-parse HEAD)" "$GITHUB_REF_NAME"
+            echo "sha=$(git rev-parse "refs/remotes/origin/$branch")" >> "$GITHUB_OUTPUT"
             echo "Dry run: bump committed to $branch (no PR)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
@@ -261,21 +267,10 @@ jobs:
           # Queues the PR (merge queue) / enables auto-merge; merges on green.
           gh pr merge "$url" --auto --squash
 
-          # Wait up to ~110 min for the merge (CI is ~20 min, plus the queue).
-          for _ in $(seq 1 220); do
-            read -r state sha < <(gh pr view "$url" --json state,mergeCommit --jq '"\(.state) \(.mergeCommit.oid // "")"')
-            case "$state" in
-              MERGED)
-                echo "Merged as $sha"
-                echo "sha=$sha" >> "$GITHUB_OUTPUT"
-                exit 0 ;;
-              CLOSED)
-                echo "::error::$url was closed without merging"; exit 1 ;;
-            esac
-            sleep 30
-          done
-          echo "::error::$url did not merge in time; check its CI. Re-run this workflow once it merges (it releases the merged bump without bumping again)."
-          exit 1
+          # Up to 345 minutes; sooner if the PR is closed or can't merge. A PR
+          # whose CI failed, now or in an earlier run, gets one fresh CI run on
+          # current main.
+          ruby scripts/wait-for-merge.rb "$url" "$VERSION" >> "$GITHUB_OUTPUT"
 
   tag:
     name: Tag
@@ -375,4 +370,35 @@ jobs:
           # admins delete branches.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
           BRANCH: ${{ needs.prepare.outputs.dry_run_branch }}
-        run: gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
+        # Already gone when a restarted deploy ends: the first attempt deleted it.
+        run: |
+          found=$(gh api "repos/${{ github.repository }}/git/matching-refs/heads/$BRANCH" --jq '.[].ref')
+          if [ -z "$found" ]; then
+            echo "$BRANCH is already gone"
+            exit 0
+          fi
+          gh api -X DELETE "repos/${{ github.repository }}/git/refs/heads/$BRANCH"
+
+  # GitHub cancels a deploy that no macOS runner picks up. rerun-never-started.yml
+  # restarts those when a run ends, but GitHub doesn't tell it about runs started
+  # with GITHUB_TOKEN, as Auto release does (1.6.131's tvOS deploy was left that
+  # way), nor when such a run is restarted by hand. So this asks for it, whatever
+  # the results: a deploy without a runner is "abandoned" here, not "cancelled"
+  # (1.6.132), and the script finds out by itself whether there is one.
+  restart:
+    name: Restart jobs that never started
+    needs: [prepare, tag, deploy-tvos, deploy-ios, deploy-mac]
+    if: ${{ always() && github.actor == 'github-actions[bot]' && needs.prepare.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write   # start the workflow
+    steps:
+      - name: Start Re-run never-started jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          gh workflow run rerun-never-started.yml --ref main -f run_id="$GITHUB_RUN_ID"

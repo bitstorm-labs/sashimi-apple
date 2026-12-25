@@ -101,16 +101,19 @@ struct ServerSessionCard: View {
                 HStack(alignment: .top, spacing: 20) {
                     poster
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(title.title)
+                        Text(NamedSentence.stream(title: title.title))
                             .font(Typography.title)
                             .foregroundStyle(SashimiTheme.textPrimary)
                             .lineLimit(2)
                         titleLine
-                        viewer
-                        Text(ServerDashboardLogic.deviceLine(session))
-                            .font(Typography.caption)
-                            .foregroundStyle(SashimiTheme.textTertiary)
-                            .lineLimit(1)
+                        if let name = NamedSentence.named(session.userName) { viewer(name) }
+                        let device = ServerDashboardLogic.deviceLine(session)
+                        if !device.isEmpty {
+                            Text(device)
+                                .font(Typography.caption)
+                                .foregroundStyle(SashimiTheme.textTertiary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -145,7 +148,7 @@ struct ServerSessionCard: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
-        .accessibilityLabel("\(title.title), \(ServerDashboardLogic.viewerLine(session))")
+        .accessibilityLabel(ServerDashboardLogic.cardLabel(session))
     }
 
     private var poster: some View {
@@ -179,14 +182,14 @@ struct ServerSessionCard: View {
         .foregroundStyle(SashimiTheme.textSecondary)
     }
 
-    private var viewer: some View {
+    private func viewer(_ name: String) -> some View {
         HStack(spacing: 10) {
-            Text(ServerDashboardLogic.initial(of: session.userName))
+            Text(ServerDashboardLogic.initial(of: name))
                 .font(Typography.captionSmall.weight(.heavy))
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .frame(width: 36, height: 36)
                 .background(SashimiTheme.textTertiary.opacity(0.45), in: Circle())
-            Text(session.userName ?? "")
+            Text(name)
                 .font(Typography.bodySmall.weight(.semibold))
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .lineLimit(1)

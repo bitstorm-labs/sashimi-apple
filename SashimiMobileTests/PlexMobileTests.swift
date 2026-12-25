@@ -108,10 +108,10 @@ final class PlexCapabilityGatingTests: XCTestCase {
 
 /// Every request a Plex server's host receives, for the tests below.
 private final class PlexHostStub: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: String] = [:]
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    @Locked static var routes: [String: String] = [:]
+    @Locked static var requests: [URLRequest] = []
     /// Requests fail with no answer, as with the server gone.
-    nonisolated(unsafe) static var isUnreachable = false
+    @Locked static var isUnreachable = false
     private static let lock = NSLock()
 
     static func reset() { lock.withLock { routes = [:]; requests = []; isUnreachable = false } }
@@ -279,6 +279,28 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         return nil
     }
 
+    /// Two servers saved: a title page asks the server its title is on, not
+    /// the active one.
+    func testATitlePageCallsTheServerItsTitleIsOn() async throws {
+        let uri = try XCTUnwrap(URL(string: "https://cabin.stub.test:32400"))
+        let cabin = PlexServerChoice(
+            id: "cabin", name: "Cabin", isOwned: true, sourceTitle: nil, accessToken: "cabin-token",
+            connections: [PlexConnectionInfo(uri: uri, isLocal: true, isRelay: false)]
+        )
+        _ = try await session.addPlexServers([cabin], account: PlexAccount(uuid: "account", username: "owner", thumb: nil))
+        let cabinID = try XCTUnwrap(session.activeServerId)
+        addTeardownBlock { @MainActor in await SessionManager.shared.removeServer(id: cabinID) }
+        XCTAssertNotEqual(cabinID, plexID, "the server just added is the active one")
+        let episode = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Pilot","Type":"Episode"}"#.utf8))
+
+        for (serverID, host) in [(plexID, "plex.stub.test"), (cabinID, "cabin.stub.test"), (nil, "cabin.stub.test")] as [(String?, String)] {
+            PlexHostStub.requests = []
+            _ = await DetailContentModel(item: episode, serverID: serverID).loadedSeries(id: "7")
+            let asked = PlexHostStub.seen().filter { $0.url?.path == "/library/metadata/7" }
+            XCTAssertEqual(Set(asked.compactMap { $0.url?.host }), [host])
+        }
+    }
+
     func testSettingsShowsThePlexAccountRowForASignedInAccount() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "plex-row-\(UUID().uuidString)"))
         let account = PlexAccount(uuid: "account", username: "owner", thumb: nil)
@@ -303,6 +325,48 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         if #available(iOS 18.0, *) {
             XCTAssertTrue(SashimiMediaSpotlightIndexer.indexed(session.servers).isEmpty)
         }
+    }
+
+    // MARK: Keep Next (#1070)
+
+    /// The app's own wiring: the service watches the saved servers.
+    private func keepNextOnTwoServers() -> KeepNextEpisodesStore {
+        let store = KeepNextEpisodesStore.shared
+        store.set(count: 3, serverID: plexID, seriesId: "show")
+        store.set(count: 1, serverID: "another-server", seriesId: "show")
+        let ids = [plexID, "another-server"]
+        addTeardownBlock { @MainActor in ids.forEach { store.removeAll(serverID: $0) } }
+        return store
+    }
+
+    func testRemovingAServerTakesItsKeepNextSettingsWithIt() async {
+        let store = keepNextOnTwoServers()
+
+        await session.removeServer(id: plexID)
+
+        XCTAssertEqual(store.count(serverID: plexID, seriesId: "show"), 0)
+        XCTAssertEqual(store.count(serverID: "another-server", seriesId: "show"), 1)
+    }
+
+    func testSigningOutTakesTheServersKeepNextSettingsWithIt() async {
+        let store = keepNextOnTwoServers()
+
+        session.logout()
+        await session.pendingTeardown?.value
+
+        XCTAssertEqual(store.count(serverID: plexID, seriesId: "show"), 0)
+        XCTAssertEqual(store.count(serverID: "another-server", seriesId: "show"), 1)
+    }
+
+    /// An expired session keeps the server for signing in again, and what
+    /// was set up on it.
+    func testAnExpiredSessionKeepsTheKeepNextSettings() async {
+        let store = keepNextOnTwoServers()
+
+        session.logout(reason: .sessionExpired)
+        await session.pendingTeardown?.value
+
+        XCTAssertEqual(store.count(serverID: plexID, seriesId: "show"), 3)
     }
 
     /// Downloads' "Go to show" for a Jellyfin show while Plex is active opens
@@ -357,21 +421,93 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
     /// and asks Remove / Not now, in the same turn.
     func testTheNoLongerSharedQuestionFollowsTheSignInSheet() async throws {
         let server = try XCTUnwrap(session.servers.first)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: PromptHost().environmentObject(session))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true; session.dismissPlexServerUnavailable(); session.reauthServer = nil }
+        let window = try promptWindow()
+        let root = try XCTUnwrap(window.rootViewController)
 
         session.reauthServer = server
-        let root = try XCTUnwrap(window.rootViewController)
-        for _ in 0..<100 where root.presentedViewController == nil { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertNotNil(root.presentedViewController, "the sign-in sheet")
-        try await Task.sleep(for: .milliseconds(700))
+        // At rest: UIKit refuses a question asked over a moving sheet.
+        try await wait("the sign-in sheet") { Self.isAtRest(root) && root.presentedViewController != nil }
 
         session.reportPlexServerNoLongerShared(server)
-        for _ in 0..<80 where !(root.presentedViewController is UIAlertController) { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertTrue(root.presentedViewController is UIAlertController, "\(String(describing: root.presentedViewController))")
+        try await wait("the question") { root.presentedViewController is UIAlertController }
+        try await endPrompts(in: window)
+    }
+
+    /// A session that expires while a sign-in sheet is up takes the sheet's
+    /// presenter with it, and SwiftUI never reports that sheet dismissed. In
+    /// the app's own window: the question must still be asked afterwards. One
+    /// "sheet is up" flag on the session stayed set and held it back for good;
+    /// with two windows it is also a likely cause of the test above being
+    /// flaky (#1075).
+    func testTheQuestionIsAskedAfterTheSessionExpiredUnderTheSignInSheet() async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let app = try appRoot()
+        session.reauthServer = server
+        try await wait("the sign-in sheet") {
+            Self.isAtRest(app) && app.presentedViewController != nil && !(app.presentedViewController is UIAlertController)
+        }
+
+        session.logout(reason: .sessionExpired)
+        await session.pendingTeardown?.value
+        try await wait("the sheet to go with the signed-in app") { app.presentedViewController == nil }
+
+        session.reportPlexServerNoLongerShared(server)
+        try await wait("the question") { app.presentedViewController is UIAlertController }
+        try await endPrompts()
+    }
+
+    private func wait(
+        _ what: String, file: StaticString = #filePath, line: UInt = #line, for condition: () -> Bool
+    ) async throws {
+        let came = try await comes(condition)
+        XCTAssertTrue(came, "never came: \(what)", file: file, line: line)
+    }
+
+    private func comes(within seconds: Int = 10, _ condition: () -> Bool) async throws -> Bool {
+        for _ in 0..<(seconds * 50) where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        return condition()
+    }
+
+    /// Nothing over `root` is arriving or leaving.
+    private static func isAtRest(_ root: UIViewController) -> Bool {
+        guard let shown = root.presentedViewController else { return true }
+        return !shown.isBeingPresented && !shown.isBeingDismissed && shown.transitionCoordinator == nil
+    }
+
+    private var scene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+
+    /// The app's own window, which follows the same session.
+    private func appRoot() throws -> UIViewController {
+        try XCTUnwrap(scene?.windows.first { $0.rootViewController != nil }?.rootViewController)
+    }
+
+    private func promptWindow() throws -> UIWindow {
+        let window = UIWindow(windowScene: try XCTUnwrap(scene))
+        window.rootViewController = UIHostingController(
+            rootView: Text("app").reauthPrompts { _ in Text("sign in") }.environmentObject(session)
+        )
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    /// Takes the prompts back and returns once they have left every window
+    /// (the app's own asks too), so none is in the way of the next test.
+    /// SwiftUI leaves a question on screen when it is taken back while still
+    /// arriving: then it is asked again, and taken back at rest.
+    private func endPrompts(in window: UIWindow? = nil, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let server = try XCTUnwrap(session.servers.first)
+        let roots = [try appRoot(), window?.rootViewController].compactMap { $0 }
+        var gone = false
+        for _ in 0..<5 where !gone {
+            session.reportPlexServerNoLongerShared(server)
+            _ = try await comes(within: 3) { roots.allSatisfy { Self.isAtRest($0) && $0.presentedViewController != nil } }
+            session.dismissPlexServerUnavailable()
+            gone = try await comes(within: 3) { roots.allSatisfy { $0.presentedViewController == nil } }
+        }
+        XCTAssertTrue(gone, "a prompt is still on screen", file: file, line: line)
+        window?.isHidden = true
     }
 
     /// The cause of #987: the alert was asked for while the sheet was still
@@ -383,20 +519,6 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertTrue(PlexServerUnavailableAlert.isShown(unavailable: server, reauthSheetIsUp: false))
         XCTAssertFalse(PlexServerUnavailableAlert.isShown(unavailable: nil, reauthSheetIsUp: false))
     }
-
-    private struct PromptHost: View {
-        @EnvironmentObject var session: SessionManager
-        var body: some View {
-            // As the app presents it (SashimiMobileApp): the sheet reports
-            // when it is up and when its dismissal has finished.
-            Group {
-                Text("app").sheet(item: $session.reauthServer, onDismiss: session.reauthSheetDismissed) { _ in
-                    Text("sign in").onAppear { session.reauthSheetIsUp = true }
-                }
-            }
-                .plexServerUnavailableAlert()
-        }
-    }
 }
 
 /// `JellyfinClient.shared` in the mobile app is for Jellyfin-only features;
@@ -406,37 +528,21 @@ final class MobileSeamAuditTests: XCTestCase {
     /// "file:member" → what keeps it off a Plex server.
     private static let allowed: [String: String] = [
         "AppIntents/SashimiIntentMediaDestinationView.swift:getItem": "inside a Jellyfin server scope",
-        "Views/Auth/MobileAuthView.swift:configure": "Jellyfin sign-in",
-        "Views/Auth/MobileAuthView.swift:default": "Jellyfin sign-in (Connect's address check)",
         "Views/Home/MobileChannelsRow.swift:syncImageURL": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileGuideView.swift:getItem": "SashimiTV (capabilities.channels)",
         "Views/Home/MobileReminderBanner.swift:getItem": "SashimiTV (capabilities.channels)",
-        "Views/Lists/MobileListSpotlight.swift:syncImageURL": "capabilities.lists",
         "Views/Lists/MobileListDetailView.swift:getRandomItem": "capabilities.lists",
         "Views/Lists/MobileWatchlistView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
-        "Views/Detail/MobileDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Views/Detail/MobileDetailView.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Phone/PhoneDetailView.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Views/Phone/PhoneDetailView.swift:deleteItem": "capabilities.deleteItem",
+        "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
+        "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
         "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
         "Downloads/Views/BulkDownloadMenu.swift:getEpisodes": "capabilities.downloads",
         "Downloads/Views/BulkDownloadMenu.swift:getPlaybackInfo": "capabilities.downloads",
-        "Downloads/Views/DownloadButton.swift:getPlaybackInfo": "capabilities.downloads",
         "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
         "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
     ]
-
-    /// A season mark with no client goes to the active server, which is the
-    /// wrong one for a Jellyfin page opened from Siri while Plex is active.
-    func testTitlePagesMarkSeasonsOnTheirOwnServer() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        for path in ["Views/Phone/PhoneDetailView.swift", "Views/Detail/MobileDetailView.swift"] {
-            let source = try String(contentsOf: root.appendingPathComponent("SashimiMobile/\(path)"), encoding: .utf8)
-            XCTAssertTrue(source.contains(".apply(seasonId: request.season.id, using: client)"), path)
-        }
-    }
 
     func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

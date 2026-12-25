@@ -212,6 +212,7 @@ enum SashimiMediaPlaybackResolver {
         let url: URL
         let accessToken: String
         let userID: String
+        let deviceID: String
         let rank: Int
     }
 
@@ -333,6 +334,7 @@ enum SashimiMediaPlaybackResolver {
                 url: server.url,
                 accessToken: accessToken,
                 userID: server.userId,
+                deviceID: server.sentDeviceId,
                 rank: serverPreferenceRank(for: server.id, savedIndex: index, session: session)
             )
         }
@@ -352,7 +354,8 @@ enum SashimiMediaPlaybackResolver {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
         let client = ScopedJellyfinClients.client(
-            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID,
+            deviceId: connection.deviceID)
         do {
             let matches = try await exactTargets(
                 client: client,
@@ -377,7 +380,7 @@ enum SashimiMediaPlaybackResolver {
         // Only id, name and rank reach a candidate; the client is already configured.
         let connection = ServerConnection(
             id: serverID, name: serverName, url: URL(fileURLWithPath: "/"),
-            accessToken: "", userID: "", rank: 0
+            accessToken: "", userID: "", deviceID: "", rank: 0
         )
         return try await exactTargets(client: client, connection: connection, itemID: itemID, selection: selection)
     }
@@ -413,7 +416,8 @@ enum SashimiMediaPlaybackResolver {
         request: SashimiPlaybackRequest
     ) async -> ServerResponse {
         let client = ScopedJellyfinClients.client(
-            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID,
+            deviceId: connection.deviceID)
 
         do {
             let candidates: [Candidate]

@@ -54,9 +54,9 @@ struct AddToChannelView: View {
         // Opens with Cancel focused: a stray press of the remote must not
         // take a channel off air.
         .destructiveConfirmation(
-            String(localized: "Take \(channelName(pendingRemoval)) off air?"),
+            NamedSentence.takeOffAir(channel: channelName(pendingRemoval)),
             isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
-            message: String(localized: "\(target.title) is the last title on \(channelName(pendingRemoval)) and nothing else feeds it, so the channel will go off air."),
+            message: NamedSentence.lastTitle(target.title, channel: channelName(pendingRemoval)),
             confirmTitle: String(localized: "Remove")
         ) {
             if let option = pendingRemoval { apply(option, confirmed: true) }
@@ -196,8 +196,8 @@ struct AddToChannelView: View {
         }
     }
 
-    private func channelName(_ option: ChannelMenuOption?) -> String {
-        option.flatMap { model.channel(id: $0.channelId)?.name } ?? String(localized: "this channel")
+    private func channelName(_ option: ChannelMenuOption?) -> String? {
+        option.flatMap { model.channel(id: $0.channelId)?.name }
     }
 
     private var errorBinding: Binding<Bool> {

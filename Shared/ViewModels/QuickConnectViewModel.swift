@@ -37,20 +37,25 @@ final class QuickConnectViewModel: ObservableObject {
 
     private let service: QuickConnectService
     private let pollInterval: Duration
+    /// The wait between polls. Tests substitute one they end themselves.
+    private let sleep: @Sendable (Duration) async throws -> Void
     /// Polls that may fail in a row (a Wi-Fi blip, a server restart) before
     /// giving up. Expiry is not a failure: it ends the request immediately.
     private let maxConsecutiveFailures: Int
-    private var pollTask: Task<Void, Never>?
+    /// The running request; tests await its end.
+    private(set) var pollTask: Task<Void, Never>?
     private var serverURL: URL?
 
     init(
         service: QuickConnectService = LiveQuickConnectService.shared,
         pollInterval: Duration = .seconds(3),
-        maxConsecutiveFailures: Int = 5
+        maxConsecutiveFailures: Int = 5,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.service = service
         self.pollInterval = pollInterval
         self.maxConsecutiveFailures = maxConsecutiveFailures
+        self.sleep = sleep
     }
 
     /// True while the code screen should replace the login form.
@@ -103,21 +108,25 @@ final class QuickConnectViewModel: ObservableObject {
     }
 
     private func run(serverURL: URL) async {
-        let secret: String
+        let request: QuickConnectResult
         do {
-            let request = try await service.initiate(serverURL: serverURL)
-            guard !Task.isCancelled else { return }
-            secret = request.secret
-            phase = .waiting(code: request.code)
+            request = try await service.initiate(serverURL: serverURL)
         } catch {
             fail(with: error)
             return
         }
+        if !Task.isCancelled {
+            phase = .waiting(code: request.code)
+            await poll(serverURL: serverURL, secret: request.secret)
+        }
+        await service.forget(secret: request.secret)
+    }
 
+    private func poll(serverURL: URL, secret: String) async {
         var failures = 0
         while !Task.isCancelled {
             do {
-                try await Task.sleep(for: pollInterval)
+                try await sleep(pollInterval)
             } catch {
                 return  // cancelled while waiting
             }

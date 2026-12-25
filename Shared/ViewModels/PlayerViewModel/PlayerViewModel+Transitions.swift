@@ -27,7 +27,8 @@ extension PlayerViewModel {
             nextEpisode: transitionState.nextEpisode,
             autoPlayNextEpisode: playbackSettings.autoPlayNextEpisode,
             isOffline: isOfflinePlayback,
-            isPictureInPicture: isPictureInPictureActive,
+            // Nor does anyone see a card on a TV the app was left on.
+            isPictureInPicture: isPictureInPictureActive || airPlay.playsWithoutTheApp,
             now: upNextNow()
         ))
         switch decision {
@@ -73,7 +74,8 @@ extension PlayerViewModel {
                 // knows the finished position is about to be replaced. At
                 // least the runtime: it played to the end, so it counts as
                 // played even if the file runs a little short of the metadata.
-                offlineEpisodeSource.recordPosition(max(endTicks, item.runTimeTicks ?? 0), for: item)
+                offlineEpisodeSource.recordPosition(
+                    max(endTicks, item.runTimeTicks ?? 0), for: item, playID: playID, finished: true)
             }
 
             guard isCurrentPlaybackAttempt(itemID: item.id, attempt: attempt), !Task.isCancelled else { return }
@@ -269,6 +271,6 @@ extension PlayerViewModel {
         guard let item = currentItem,
               let offlineEpisodeSource,
               let ticks = livePositionTicks(), ticks > 0 else { return }
-        offlineEpisodeSource.recordPosition(ticks, for: item)
+        offlineEpisodeSource.recordPosition(ticks, for: item, playID: playID, finished: false)
     }
 }

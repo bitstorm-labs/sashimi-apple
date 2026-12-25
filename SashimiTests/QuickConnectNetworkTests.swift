@@ -1,7 +1,7 @@
 import XCTest
 @testable import Sashimi
 
-/// Answers from a path → (status, body) table and records each request.
+/// Answers from a "METHOD /path" → (status, body) table and records each request.
 private final class QuickConnectStubServer: URLProtocol {
     struct Recorded {
         let method: String
@@ -11,8 +11,8 @@ private final class QuickConnectStubServer: URLProtocol {
         let body: Data
     }
 
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var recorded: [Recorded] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var recorded: [Recorded] = []
     private static let lock = NSLock()
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -32,7 +32,7 @@ private final class QuickConnectStubServer: URLProtocol {
         )
         let (status, body) = Self.lock.withLock {
             Self.recorded.append(record)
-            return Self.routes[url.path] ?? (404, "")
+            return Self.routes["\(record.method) \(url.path)"] ?? (404, "")
         }
         if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -89,11 +89,11 @@ final class QuickConnectNetworkTests: XCTestCase {
         """
 
     func testEnabledReadsTheServersBool() async throws {
-        QuickConnectStubServer.routes["/QuickConnect/Enabled"] = (200, "true")
+        QuickConnectStubServer.routes["GET /QuickConnect/Enabled"] = (200, "true")
         let enabled = try await signedOutClient().isQuickConnectEnabled()
         XCTAssertTrue(enabled)
 
-        QuickConnectStubServer.routes["/QuickConnect/Enabled"] = (200, "false")
+        QuickConnectStubServer.routes["GET /QuickConnect/Enabled"] = (200, "false")
         let disabled = try await signedOutClient().isQuickConnectEnabled()
         XCTAssertFalse(disabled)
     }
@@ -105,7 +105,7 @@ final class QuickConnectNetworkTests: XCTestCase {
     }
 
     func testInitiatePostsWithoutATokenAndDecodesCodeAndSecret() async throws {
-        QuickConnectStubServer.routes["/QuickConnect/Initiate"] = (200, Self.initiateBody)
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (200, Self.initiateBody)
 
         let result = try await signedOutClient().initiateQuickConnect()
 
@@ -117,16 +117,45 @@ final class QuickConnectNetworkTests: XCTestCase {
         XCTAssertFalse(request.authorization.contains("Token="), "a signed-out device has no token to send")
     }
 
+    /// Jellyfin 10.8 has only GET here; the POST gets a 405.
+    func testInitiateFallsBackToGetWhereTheServerHasNoPost() async throws {
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (405, "")
+        QuickConnectStubServer.routes["GET /QuickConnect/Initiate"] = (200, Self.initiateBody)
+
+        let result = try await signedOutClient().initiateQuickConnect()
+
+        XCTAssertEqual(result.code, "482917")
+        XCTAssertEqual(QuickConnectStubServer.recorded.map(\.method), ["POST", "GET"])
+    }
+
+    /// Once, and only for a 405: any other answer is the server's own.
+    func testInitiateTriesNothingElse() async throws {
+        for (post, methods) in [(405, ["POST", "GET"]), (401, ["POST"]), (500, ["POST"])] {
+            QuickConnectStubServer.recorded = []
+            QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (post, "")
+            QuickConnectStubServer.routes["GET /QuickConnect/Initiate"] = (405, "")
+            do {
+                _ = try await signedOutClient().initiateQuickConnect()
+                XCTFail("expected an error for \(post)")
+            } catch {
+                XCTAssertEqual(QuickConnectStubServer.recorded.map(\.method), methods, "\(post)")
+            }
+        }
+    }
+
     func testPollingAsksWithTheSecretAndAGoneRequestReadsAsExpired() async throws {
-        QuickConnectStubServer.routes["/QuickConnect/Connect"] = (200, Self.initiateBody)
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (200, Self.initiateBody)
+        QuickConnectStubServer.routes["GET /QuickConnect/Connect"] = (200, Self.initiateBody)
         let service = LiveQuickConnectService()
         let url = try XCTUnwrap(serverURL)
+        // It only asks about a code it has asked for itself.
+        _ = try await service.initiate(serverURL: url)
 
         let pending = try await service.state(serverURL: url, secret: "abc123")
         XCTAssertFalse(pending.authenticated)
         XCTAssertEqual(QuickConnectStubServer.recorded.last?.query["secret"], "abc123")
 
-        QuickConnectStubServer.routes["/QuickConnect/Connect"] = (404, "\"Unknown secret\"")
+        QuickConnectStubServer.routes["GET /QuickConnect/Connect"] = (404, "\"Unknown secret\"")
         do {
             _ = try await service.state(serverURL: url, secret: "abc123")
             XCTFail("a 404 must end the request")
@@ -136,7 +165,7 @@ final class QuickConnectNetworkTests: XCTestCase {
     }
 
     func testDisabledServerRefusingInitiateIsReportedAsDisabled() async throws {
-        QuickConnectStubServer.routes["/QuickConnect/Initiate"] = (401, "\"Quick connect is disabled\"")
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (401, "\"Quick connect is disabled\"")
         do {
             _ = try await LiveQuickConnectService().initiate(serverURL: try XCTUnwrap(serverURL))
             XCTFail("expected an error")
@@ -146,7 +175,7 @@ final class QuickConnectNetworkTests: XCTestCase {
     }
 
     func testAuthenticateWithQuickConnectSendsTheSecretAndReturnsTheSessionResult() async throws {
-        QuickConnectStubServer.routes["/Users/AuthenticateWithQuickConnect"] = (200, """
+        QuickConnectStubServer.routes["POST /Users/AuthenticateWithQuickConnect"] = (200, """
             {"User":{"Id":"user-a","Name":"sl-test-a"},"AccessToken":"tok","ServerId":"srv"}
             """)
         let client = try await signedOutClient()
@@ -170,7 +199,7 @@ final class QuickConnectNetworkTests: XCTestCase {
     }
 
     func testAuthorizeSendsTheCodeWithThisDevicesToken() async throws {
-        QuickConnectStubServer.routes["/QuickConnect/Authorize"] = (200, "true")
+        QuickConnectStubServer.routes["POST /QuickConnect/Authorize"] = (200, "true")
 
         let approved = try await signedInClient().authorizeQuickConnect(code: "482917")
 
@@ -191,7 +220,7 @@ final class QuickConnectNetworkTests: XCTestCase {
     }
 
     func testA401FromAuthorizeDoesNotReadAsAnExpiredSession() async throws {
-        QuickConnectStubServer.routes["/QuickConnect/Authorize"] = (401, "\"Quick connect is disabled\"")
+        QuickConnectStubServer.routes["POST /QuickConnect/Authorize"] = (401, "\"Quick connect is disabled\"")
         do {
             _ = try await signedInClient().authorizeQuickConnect(code: "482917")
             XCTFail("expected an error")
@@ -199,6 +228,55 @@ final class QuickConnectNetworkTests: XCTestCase {
             // Quick Connect off: reported, and the phone's session survives.
         } catch {
             XCTFail("unexpected \(error)")
+        }
+    }
+
+    // MARK: - An account the server doesn't let in (#1134)
+
+    private let notAllowed = """
+        The server didn't allow this sign-in. The account may be restricted or disabled. \
+        Ask the server's administrator.
+        """
+
+    /// Jellyfin answers a wrong password with 401, and an account limited to
+    /// other devices, disabled or at its session limit with 403.
+    func testARefusedAccountIsNotToldItsPasswordIsWrong() async throws {
+        for (status, message) in [(401, "Wrong username or password."), (403, notAllowed)] {
+            QuickConnectStubServer.routes["POST /Users/AuthenticateByName"] = (status, "Error processing request.")
+            let client = JellyfinClient()
+            await client.configure(serverURL: try XCTUnwrap(serverURL))
+            do {
+                _ = try await client.authenticate(username: "me", password: "pw")
+                XCTFail("expected an error")
+            } catch {
+                XCTAssertEqual(SignInFailure.message(for: error), message, "\(status)")
+            }
+        }
+    }
+
+    /// The server checks the account as the code is approved, so the device
+    /// that approves gets the 403.
+    func testApprovingForARefusedAccountDoesNotBlameQuickConnect() async throws {
+        let off = "The server refused the approval. Quick Connect may be turned off."
+        for (status, message) in [(401, off), (403, notAllowed)] {
+            QuickConnectStubServer.routes["POST /QuickConnect/Authorize"] = (status, "Error processing request.")
+            do {
+                _ = try await signedInClient().authorizeQuickConnect(code: "482917")
+                XCTFail("expected an error")
+            } catch {
+                XCTAssertEqual(QuickConnectApprovalViewModel.message(for: error), message, "\(status)")
+            }
+        }
+    }
+
+    /// Asking for a code involves no account yet: a 403 there still means off.
+    func testA403ForTheCodeStillReadsAsTurnedOff() async throws {
+        QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (403, "")
+        do {
+            _ = try await LiveQuickConnectService().initiate(serverURL: try XCTUnwrap(serverURL))
+            XCTFail("expected an error")
+        } catch {
+            XCTAssertEqual(error as? QuickConnectError, .disabled)
         }
     }
 }

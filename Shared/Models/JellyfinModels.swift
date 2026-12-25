@@ -148,6 +148,8 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     /// the query asks for the CanDelete field. Gates More › Delete
     /// (`ItemServerActions`).
     var canDelete: Bool?
+    /// A library's type (`JellyfinLibrary.collectionType`); nil on other items.
+    var collectionType: String?
 
     /// Resolution chip for cover art: "4K", "HD", or "SD". Nil when the item
     /// has no video stream (series/season) or dimensions are unknown.
@@ -194,6 +196,7 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case remoteTrailers = "RemoteTrailers"
         case localTrailerCount = "LocalTrailerCount"
         case status = "Status"
+        case collectionType = "CollectionType"
         case parentBackdropItemId = "ParentBackdropItemId"
         case parentThumbItemId = "ParentThumbItemId"
         case parentThumbImageTag = "ParentThumbImageTag"
@@ -205,22 +208,11 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
         case canDelete = "CanDelete"
     }
 
+    /// Equality is the compiler's own and compares every field: SwiftUI skips
+    /// drawing for an equal value, so anything left out of it goes stale on
+    /// screen (#1129). Hashing stays on `id`; equal items still hash alike.
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
-    }
-
-    /// Identity plus the watch state a card or hero shows. Hashing stays on
-    /// `id` (equal items still hash alike), but id-only equality made
-    /// `.onChange` blind to a title being watched or its progress moving.
-    static func == (lhs: BaseItemDto, rhs: BaseItemDto) -> Bool {
-        guard lhs.id == rhs.id else { return false }
-        let left = lhs.userData
-        let right = rhs.userData
-        return left?.played == right?.played
-            && left?.playbackPositionTicks == right?.playbackPositionTicks
-            && left?.isFavorite == right?.isFavorite
-            && left?.playCount == right?.playCount
-            && left?.unplayedItemCount == right?.unplayedItemCount
     }
 
     var displayTitle: String {
@@ -261,6 +253,9 @@ enum ItemType: String, Codable {
     case video = "Video"
     case boxSet = "BoxSet"
     case folder = "Folder"
+    /// A folder with at least one photo in it. It holds videos and more
+    /// folders just the same.
+    case photoAlbum = "PhotoAlbum"
     case collectionFolder = "CollectionFolder"
     case playlist = "Playlist"
     case musicAlbum = "MusicAlbum"
@@ -286,15 +281,25 @@ enum ItemType: String, Codable {
     /// individual videos. Audio, Trailer and TvChannel have sources of their own.
     var isPlayableMediaType: Bool {
         switch self {
-        case .series, .season, .boxSet, .folder, .collectionFolder, .playlist, .musicAlbum, .person, .genre:
+        case .series, .season, .boxSet, .folder, .photoAlbum, .collectionFolder, .playlist, .musicAlbum, .person, .genre:
             return false
         case .movie, .episode, .video, .audio, .trailer, .tvChannel, .unknown:
             return true
         }
     }
+
+    /// Opens a page with the titles inside it (`ContainerPage`) instead of a
+    /// title page: there is nothing in it to play itself (#1160).
+    var opensItsContents: Bool {
+        switch self {
+        case .boxSet, .folder, .photoAlbum, .collectionFolder, .playlist: return true
+        case .movie, .series, .season, .episode, .video, .musicAlbum, .audio, .person, .genre, .trailer, .tvChannel,
+             .unknown: return false
+        }
+    }
 }
 
-struct UserItemDataDto: Codable {
+struct UserItemDataDto: Codable, Equatable {
     let playbackPositionTicks: Int64?
     let playCount: Int?
     let isFavorite: Bool?
@@ -615,6 +620,13 @@ struct JellyfinLibrary: Codable, Identifiable, Equatable {
     let collectionType: String?
     let imageTags: [String: String]?
 
+    /// Whether the app lists this library at all. Not Music: there is no
+    /// music player (#1163). Both servers' `getLibraryViews` go by this, so a
+    /// hidden library is missing everywhere: menus, Home, Settings, Siri.
+    var isListed: Bool { Self.isListed(collectionType: collectionType) }
+
+    static func isListed(collectionType: String?) -> Bool { collectionType?.lowercased() != "music" }
+
     enum CodingKeys: String, CodingKey {
         case id = "Id"
         case name = "Name"
@@ -633,7 +645,7 @@ struct LibraryViewsResponse: Codable {
 
 // MARK: - Chapters
 
-struct ChapterInfo: Codable {
+struct ChapterInfo: Codable, Equatable {
     let startPositionTicks: Int64
     let name: String?
     let imageTag: String?
@@ -646,6 +658,17 @@ struct ChapterInfo: Codable {
 
     var startSeconds: Double {
         Double(startPositionTicks) / 10_000_000.0
+    }
+}
+
+extension BaseItemDto {
+    /// The server's chapters in playing order, for a player that has no list
+    /// of its own. A single chapter is the whole title, so it is none.
+    var playerChapters: [EngineChapter] {
+        guard let chapters, chapters.count > 1 else { return [] }
+        return chapters
+            .map { EngineChapter(title: $0.name, startSeconds: $0.startSeconds) }
+            .sorted { $0.startSeconds < $1.startSeconds }
     }
 }
 

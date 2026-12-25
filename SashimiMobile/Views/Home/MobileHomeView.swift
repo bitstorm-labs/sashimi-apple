@@ -121,6 +121,11 @@ struct MobileHomeView: View {
         .onChange(of: viewModel.libraries) { _, libraries in
             rowSettings.updateLibraries(libraries)
         }
+        // A server with none (or only Music) never changes `libraries`; its
+        // saved rows still have to go.
+        .onChange(of: viewModel.hasLibraryList) { _, _ in
+            rowSettings.updateLibraries(viewModel.libraries)
+        }
         .sharedListHomeSync(rowSettings)
     }
 

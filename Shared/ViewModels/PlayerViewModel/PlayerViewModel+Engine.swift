@@ -127,7 +127,7 @@ extension PlayerViewModel {
 
     /// Hands the engine its stream at the pending resume point. Returns
     /// false on the AVPlayer path.
-    func loadEngineIfActive() -> Bool {
+    func loadEngineIfActive(startsPaused: Bool = false) -> Bool {
         guard let engine, let pending = pendingEngineURL else { return false }
         // The TV's mode first: mpv doesn't ask for one itself.
         applyDisplayCriteria()
@@ -137,7 +137,7 @@ extension PlayerViewModel {
             headers: pending.headers,
             subtitlesOff: engineSubtitlesOff
         )
-        engine.play()
+        if startsPaused { engine.pause() } else { engine.play() }
         // The menus from the source right away (a transcode's never change);
         // a direct play's ticks follow once the engine lists its tracks
         // (`engineTracksListed`).
@@ -167,6 +167,7 @@ extension PlayerViewModel {
             isPlayerReady = true
         }
         clearPendingResumeOnFirstFrame(state)
+        if state.isPlaying, state.hasRenderedFirstFrame { noteStreamPlays() }
         // `keep-open=yes` holds the last frame, and a seek back clears
         // `eof-reached`: only a rising edge ends the item.
         let endedNow = state.didEnd && !engineDidEnd

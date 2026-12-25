@@ -138,7 +138,7 @@ final class TrickplayTests: XCTestCase {
         XCTAssertNil(TrickplayChoice.info(for: itemWithoutTrickplay, mediaSourceId: "abc"))
 
         let fake = FakeMediaServerClient(kind: .plex)
-        let loader = MPVTrickplayLoader(client: fake) { _ in XCTFail("no sheet fetch"); return nil }
+        let loader = TrickplayLoader(client: fake) { _ in XCTFail("no sheet fetch"); return nil }
         loader.configure(itemId: "item1", mediaSourceId: "abc", info: nil)
         loader.show(headSeconds: 120)
         await loader.loadTask?.value
@@ -153,7 +153,7 @@ final class TrickplayTests: XCTestCase {
         await fake.configure { $0.trickplayRequest = URLRequest(url: URL(fileURLWithPath: "/sheet.jpg")) }
         var fetches = 0
         let sheet = try XCTUnwrap(Self.blankImage(width: 3_200, height: 1_800))
-        let loader = MPVTrickplayLoader(client: fake) { _ in fetches += 1; return sheet }
+        let loader = TrickplayLoader(client: fake) { _ in fetches += 1; return sheet }
         loader.configure(itemId: "item1", mediaSourceId: "abc", info: Self.info)
 
         for seconds in [0.0, 10, 250, 990] {   // thumbs 0, 1, 25, 99: all on sheet 0

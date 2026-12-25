@@ -3,9 +3,9 @@ import XCTest
 
 /// Answers for `audit.stub` only, so the host app's own client never lands here.
 private final class AuditStubServer: URLProtocol {
-    nonisolated(unsafe) static var asked: [URL] = []
+    @Locked static var asked: [URL] = []
     /// Path suffix -> (status, body). The longest matching suffix wins.
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    @Locked static var routes: [String: (Int, String)] = [:]
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "audit.stub" }
@@ -73,6 +73,17 @@ final class MobileAuditNetworkTests: XCTestCase {
     func testConnectAcceptsAJellyfinServer() async throws {
         AuditStubServer.routes = ["/System/Info/Public": (200, #"{"ServerName":"Home","Id":"abc","Version":"10.10.7"}"#)]
         try await MobileServerCheck.verify(stubURL, client: JellyfinClient())
+    }
+
+    /// The Connect step is also Add Server's: checking the address must not
+    /// point the signed-in session at it (#1105).
+    func testConnectLeavesTheLiveSessionAlone() async throws {
+        let live = try XCTUnwrap(URL(string: "http://live.stub"))
+        await JellyfinClient.shared.configure(serverURL: live, accessToken: "t", userId: "u")
+        try? await MobileServerCheck.verify(try XCTUnwrap(URL(string: "http://127.0.0.1:1")))
+        let url = await JellyfinClient.shared.currentServerURL
+        await JellyfinClient.shared.clearCredentials()
+        XCTAssertEqual(url, live)
     }
 
     // MARK: Recently Added badges

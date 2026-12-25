@@ -11,7 +11,13 @@ struct TVDeepLinkDestinationView: View {
         case .play(let item, let serverID):
             PlayerView(item: item, serverID: serverID, startFromBeginning: false)
         case .detail(let item):
-            MediaDetailView(item: item)
+            TVItemPage(item: item)
+        case .library(let library):
+            LibraryDetailView(library: LibraryView_Model(from: library))
+                .background(SashimiTheme.background.ignoresSafeArea())
+                .toastOverlay()
+        case .notice:
+            EmptyView()
         }
     }
 }

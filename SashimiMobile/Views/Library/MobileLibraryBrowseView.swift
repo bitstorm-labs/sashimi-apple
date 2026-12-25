@@ -1,27 +1,6 @@
 import SwiftUI
 import NukeUI
 
-/// Sort fields for library browsing (mirrors tvOS LibrarySortOption).
-private enum LibrarySort: String, CaseIterable, Identifiable {
-    case name = "SortName"
-    case dateAdded = "DateCreated"
-    case releaseDate = "PremiereDate"
-    case rating = "CommunityRating"
-    case runtime = "Runtime"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .name: return String(localized: "Name")
-        case .dateAdded: return String(localized: "Date Added")
-        case .releaseDate: return String(localized: "Release Date")
-        case .rating: return String(localized: "Rating")
-        case .runtime: return String(localized: "Runtime")
-        }
-    }
-}
-
 /// Watched/favorites filter (mirrors tvOS LibraryFilterOption).
 enum MobileLibraryFilter: String, CaseIterable, Identifiable {
     case all
@@ -68,8 +47,8 @@ struct MobileLibraryBrowseView: View {
 
     /// The grid's pages, shared with tvOS (see `LibraryGridLoader`).
     @StateObject private var grid: LibraryGridLoader
-    @State private var sort: LibrarySort = .name
-    @State private var sortAscending = true
+    @State private var sort = LibrarySortChoice()
+    @StateObject private var letterJump = LetterJump()
     @State private var filter: MobileLibraryFilter = .all
     /// This library's layout (#497), remembered per library on this device.
     @State private var viewMode: LibraryViewMode = .poster
@@ -91,8 +70,8 @@ struct MobileLibraryBrowseView: View {
         self.collectionType = collectionType
         // Failures show in the page (Retry), not as a toast.
         _grid = StateObject(wrappedValue: LibraryGridLoader(
-            parentId: libraryId,
-            includeTypes: Self.includeTypes(for: collectionType),
+            libraryId: libraryId,
+            collectionType: collectionType,
             pageSize: 100,
             showError: { _ in }
         ))
@@ -103,29 +82,20 @@ struct MobileLibraryBrowseView: View {
     /// What every page is asked for; the grid starts over when it changes.
     private var query: LibraryGridLoader.Query {
         LibraryGridLoader.Query(
-            sortBy: sort.rawValue,
-            sortOrder: sortAscending ? "Ascending" : "Descending",
+            sortBy: sort.option.rawValue,
+            sortOrder: sort.order.rawValue,
             isPlayed: filter.isPlayed,
             isFavorite: filter.isFavorite,
             searchTerm: appliedSearch.isEmpty ? nil : appliedSearch
         )
     }
 
-    private static func includeTypes(for collectionType: String?) -> [ItemType]? {
-        switch collectionType {
-        case "movies": return [.movie]
-        case "tvshows": return [.series]
-        default: return nil
-        }
-    }
-
     /// Shuffle: play one random item — a random movie for a movie library;
     /// for a TV library, what the TV Shuffle setting picks.
     private func shufflePlay() async {
-        let types: [ItemType] = collectionType == "tvshows" ? [.episode] : [.movie]
         if let item = try? await TVShuffle.pick(
             libraryId: libraryId,
-            itemTypes: types,
+            itemTypes: TVShuffle.itemTypes(for: collectionType),
             mode: PlaybackSettings.shared.tvShuffleMode,
             source: SessionManager.shared.currentClient
         ) {
@@ -152,6 +122,7 @@ struct MobileLibraryBrowseView: View {
 
     var body: some View {
         GeometryReader { geo in
+        ScrollViewReader { proxy in
         ScrollView {
             if grid.isLoading && items.isEmpty {
                 ProgressView()
@@ -228,6 +199,16 @@ struct MobileLibraryBrowseView: View {
                 .padding(.vertical, MobileSpacing.md)
             }
         }
+        // The letters are where the scroll bar would be.
+        .scrollIndicators(showsLetters ? .hidden : .automatic)
+        .overlay(alignment: .trailing) {
+            if showsLetters {
+                LetterIndex(letters: LibraryLetters.shown(sort.order)) { jump(to: $0, proxy) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            LetterJumpNotice(state: letterJump.state) { jump(to: $0, proxy) }
+        }
         .background(MobileColors.background)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic))
         .toolbar {
@@ -268,6 +249,17 @@ struct MobileLibraryBrowseView: View {
             Task { await grid.refreshItem(id: change.itemId) }
         }
         }
+        }
+    }
+
+    private var showsLetters: Bool {
+        !items.isEmpty && LibraryLetters.isOffered(sort, searchText: searchText, totalCount: grid.totalCount)
+    }
+
+    private func jump(to letter: String, _ proxy: ScrollViewProxy) {
+        letterJump.go(to: letter, in: grid, query: query, isCurrent: { $0 == query }, scroll: {
+            proxy.scrollTo($0, anchor: .top)
+        })
     }
 
     private func detail(for item: BaseItemDto) -> some View {
@@ -318,19 +310,16 @@ struct MobileLibraryBrowseView: View {
 
     private var sortMenu: some View {
         Menu {
-            Picker("Sort By", selection: $sort) {
-                ForEach(LibrarySort.allCases) { option in
-                    Text(option.label).tag(option)
+            Picker("Sort By", selection: $sort.option) {
+                ForEach(LibrarySortOption.allCases) { option in
+                    Text(option.displayName).tag(option)
                 }
             }
             Divider()
             Button {
-                sortAscending.toggle()
+                sort.toggleOrder()
             } label: {
-                Label(
-                    sortAscending ? "Ascending" : "Descending",
-                    systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                )
+                Label(sort.order.displayName, systemImage: sort.order.icon)
             }
         } label: {
             Image(systemName: "arrow.up.arrow.down")

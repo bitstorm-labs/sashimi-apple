@@ -57,7 +57,7 @@ struct SeerrRequestListSection: View {
         .destructiveConfirmation(
             "\(choice.followUp?.action.title ?? "")?",
             isPresented: Binding(get: { choice.followUp != nil }, set: { if !$0 { choice.followUp = nil } }),
-            message: choice.followUp.map { "\($0.row.displayTitle), requested by \($0.row.requesterName)." } ?? "",
+            message: choice.followUp.map { NamedSentence.requested(title: $0.row.displayTitle, by: $0.row.requesterName) } ?? "",
             confirmTitle: choice.followUp?.action.title ?? String(localized: "OK")
         ) {
             guard let confirming = choice.followUp else { return }
@@ -233,7 +233,7 @@ struct SeerrRequestListCard: View {
                 }
             }
             .frame(width: 30, height: 30)
-            Text(row.requesterName)
+            Text(row.requesterName ?? String(localized: "Unknown"))
                 .font(Typography.caption)
                 .foregroundStyle(SashimiTheme.textSecondary)
         }
@@ -241,7 +241,7 @@ struct SeerrRequestListCard: View {
 
     private var accessibilityText: String {
         var parts = [row.title, row.kindLabel, row.requestedLabel(), row.requestStatus.label]
-        if showsRequester { parts.insert("by \(row.requesterName)", at: 2) }
+        if showsRequester, let requested = NamedSentence.requested(by: row.requesterName) { parts.insert(requested, at: 2) }
         if let media = row.mediaStatus { parts.append(media.label) }
         return parts.joined(separator: ", ")
     }

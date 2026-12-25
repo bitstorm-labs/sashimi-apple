@@ -25,8 +25,7 @@ struct MediaPosterButton: View {
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
 
     private var isPlayed: Bool {
-        if let localMark, localMark.itemId == item.id { return localMark.played }
-        return item.userData?.played == true
+        Self.showsPlayed(item: item, localMark: localMark)
     }
 
     // Card dimensions
@@ -315,6 +314,7 @@ struct MediaPosterButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard(item.id)
         .onChange(of: isFocused) { _, focused in onFocusChange?(focused) }
         // Fresh state from the server replaces the local mark.
         .onChange(of: item.userData?.played) { _, _ in localMark = nil }
@@ -335,7 +335,7 @@ struct MediaPosterButton: View {
             }
 
             // Refresh metadata: administrators of a Jellyfin server only
-            if SessionManager.shared.itemServerActions(for: item, serverID: nil).refreshMetadata {
+            if SessionManager.shared.itemServerActions(for: item, serverID: serverID).refreshMetadata {
                 Button {
                     Task {
                         await refreshMetadata()
@@ -354,24 +354,31 @@ extension MediaPosterButton {
     @MainActor
     private func toggleWatched() async {
         let played = !isPlayed
-        if await Self.setPlayed(played, itemId: item.id, client: SessionManager.shared.currentClient) {
+        let client = SessionManager.shared.screenClient(forServerID: serverID)
+        if await Self.setPlayed(played, itemId: item.id, hasEpisodes: item.hasEpisodes, serverID: serverID, client: client) {
             localMark = PlayedStateChange(itemId: item.id, played: played)
         }
+    }
+
+    /// The card's own mark wins over the item it was given, which its row
+    /// refetches later or never; a mark for another item (a reused card) does not.
+    static func showsPlayed(item: BaseItemDto, localMark: PlayedStateChange?) -> Bool {
+        if let localMark, localMark.itemId == item.id { return localMark.played }
+        return item.userData?.played == true
     }
 
     /// Marks `itemId` watched or unwatched from the context menu. False when
     /// the server refused it.
     @MainActor
     @discardableResult
-    static func setPlayed(_ played: Bool, itemId: String, client: any MediaLibraryClient) async -> Bool {
+    static func setPlayed(
+        _ played: Bool, itemId: String, hasEpisodes: Bool = false, serverID: String? = nil, client: any MediaServerClient
+    ) async -> Bool {
         do {
-            if played {
-                try await client.markPlayed(itemId: itemId)
-                ToastManager.shared.show(String(localized: "Marked as watched"), type: .success)
-            } else {
-                try await client.markUnplayed(itemId: itemId)
-                ToastManager.shared.show(String(localized: "Marked as unwatched"), type: .success)
-            }
+            try await PlaybackReportDelivery.shared.mark(
+                itemId, played: played, hasEpisodes: hasEpisodes, on: serverID, through: client)
+            ToastManager.shared.show(
+                played ? String(localized: "Marked as watched") : String(localized: "Marked as unwatched"), type: .success)
             // Home, the library grid and any detail page follow this.
             PlayedStateChange(itemId: itemId, played: played).post()
             return true

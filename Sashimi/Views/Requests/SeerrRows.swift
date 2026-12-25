@@ -55,8 +55,9 @@ struct SeerrPosterButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard(posterPath ?? title)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(([title, tag?.label, subtitle.map { String(localized: "requested by \($0)") }] as [String?]).compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(([title, tag?.label, NamedSentence.requested(by: subtitle)] as [String?]).compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -164,21 +165,23 @@ struct SeerrHomeSection: View {
 }
 
 extension View {
-    /// Keeps Home's requests row loaded (on sign-in and after any request
-    /// changes) and presents the request page it opens (#861).
-    func seerrHomeRequests(_ requests: SeerrRequestsModel, target: Binding<SeerrTarget?>) -> some View {
-        modifier(SeerrHomeRequestsModifier(requests: requests, target: target))
+    /// Keeps Home's requests row loaded (on sign-in, after any request
+    /// changes and each time Home is shown again) and presents the request page it opens (#861).
+    func seerrHomeRequests(_ requests: SeerrRequestsModel, isShown: Bool = true, target: Binding<SeerrTarget?>) -> some View {
+        modifier(SeerrHomeRequestsModifier(requests: requests, session: requests.session, isShown: isShown, target: target))
     }
 }
 
 private struct SeerrHomeRequestsModifier: ViewModifier {
     @ObservedObject var requests: SeerrRequestsModel
+    @ObservedObject var session: SeerrSession
+    let isShown: Bool
     @Binding var target: SeerrTarget?
-    @ObservedObject private var session = SeerrSession.shared
 
     func body(content: Content) -> some View {
         content
-            .task(id: "\(session.isActive)-\(session.requestsRevision)") {
+            .task(id: "\(session.isActive)-\(session.requestsRevision)-\(isShown)") {
+                guard isShown else { return }
                 await requests.load()
             }
             .fullScreenCover(item: $target, onDismiss: {

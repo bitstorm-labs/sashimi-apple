@@ -114,6 +114,7 @@ struct TVWrappedCard: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard(String(year))
         .onChange(of: isFocused) { _, focused in
             if focused { onFocused() }
         }

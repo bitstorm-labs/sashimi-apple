@@ -692,7 +692,8 @@ actor JellyfinClient {
     private var accessToken: String?
     private var userId: String?
 
-    private let deviceId: String
+    /// What the server at `serverURL` knows this device by; set with it.
+    private var deviceId: String
     #if os(tvOS)
     private static let deviceName = "Sashimi tvOS"
     #else
@@ -702,14 +703,14 @@ actor JellyfinClient {
     private static let clientVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
 
     // Internal so SubtitleManager can use the same certificate trust config
-    let urlSession: URLSession
+    private(set) var urlSession: URLSession
     /// Shared with the image pipeline so both use one trust policy. When they
     /// disagreed, the API worked on a self-signed server while every image
     /// silently failed.
     let certificateDelegate: CertificateValidationDelegate
     /// Short-budget session for sign-in requests only (#476); see
     /// `SignInNetworking`.
-    private let signInSession: URLSession
+    private var signInSession: URLSession
     /// Session for reachability probes: never waits for connectivity (the
     /// API session does, which turns a dead server into a two-minute hang).
     /// Made on first use; `close()` invalidates it only if it exists.
@@ -751,7 +752,9 @@ actor JellyfinClient {
 
     static let shared = JellyfinClient()
 
-    nonisolated private static func deviceIdentifier() -> String {
+    /// This install's id: what a server saved without one of its own knows
+    /// this device by (`ServerConfig.sentDeviceId`). Kept from the first launch.
+    nonisolated static func installDeviceId() -> String {
         if let stored = UserDefaults.standard.string(forKey: "deviceId") {
             return stored
         }
@@ -809,6 +812,15 @@ actor JellyfinClient {
     /// in a test never reaches the network (#874).
     nonisolated(unsafe) static var testURLProtocolClasses: [AnyClass] = []
 
+    #if DEBUG
+    /// Tests only: `shared` is made at launch, before a test can set
+    /// `testURLProtocolClasses`; this makes it use them.
+    func remakeSessionsForTesting() {
+        urlSession = Self.makeURLSession(delegate: certificateDelegate)
+        signInSession = SignInNetworking.makeSession()
+    }
+    #endif
+
     private static func makeSocketSession(delegate: CertificateValidationDelegate) -> URLSession {
         let config = URLSessionConfiguration.default
         // Idle limit between frames; the keep-alive runs every 30 s.
@@ -841,10 +853,11 @@ actor JellyfinClient {
         scopedServerURL: URL?,
         accessToken: String?,
         userId: String?,
+        deviceId: String,
         pinned: Bool = false,
         bandwidthStore: BandwidthMeasurementStore = .shared
     ) {
-        self.deviceId = Self.deviceIdentifier()
+        self.deviceId = deviceId
         self.serverURL = scopedServerURL
         self.accessToken = accessToken
         self.userId = userId
@@ -858,7 +871,7 @@ actor JellyfinClient {
     }
 
     init() {
-        self.init(scopedServerURL: nil, accessToken: nil, userId: nil)
+        self.init(scopedServerURL: nil, accessToken: nil, userId: nil, deviceId: Self.installDeviceId())
     }
 
     /// Creates an immutable-in-practice client for one saved server. Unlike
@@ -868,20 +881,29 @@ actor JellyfinClient {
         serverURL: URL,
         accessToken: String,
         userId: String,
+        deviceId: String,
         bandwidthStore: BandwidthMeasurementStore = .shared
     ) {
         self.init(
             scopedServerURL: serverURL,
             accessToken: accessToken,
             userId: userId,
+            deviceId: deviceId,
             bandwidthStore: bandwidthStore
         )
     }
 
     /// The client `ScopedJellyfinClients` shares for one saved server: like
     /// the scoped init, and it refuses to be repointed.
-    static func pinned(serverURL: URL, accessToken: String, userId: String) -> JellyfinClient {
-        JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, pinned: true)
+    static func pinned(serverURL: URL, accessToken: String, userId: String, deviceId: String) -> JellyfinClient {
+        JellyfinClient(scopedServerURL: serverURL, accessToken: accessToken, userId: userId, deviceId: deviceId, pinned: true)
+    }
+
+    /// Only while the client is still on `refused`. Returns whether it cleared.
+    func clearCredentials(ifOn refused: String?) -> Bool {
+        guard accessToken == refused, !refusesRepoint() else { return false }
+        clearCredentials()
+        return true
     }
 
     func clearCredentials() {
@@ -892,16 +914,17 @@ actor JellyfinClient {
         self.userId = nil
     }
 
-    func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil) {
+    func configure(serverURL: URL, accessToken: String? = nil, userId: String? = nil, deviceId: String) {
         guard !refusesRepoint() else { return }
         scopedImageBase?.withLock { $0 = serverURL }
         self.serverURL = serverURL
         self.accessToken = accessToken
         self.userId = userId
+        self.deviceId = deviceId
         // Bandwidth state is keyed by server URL in `bandwidthStore`, so there
         // is nothing to reset here: a new server has its own entry, and
-        // repointing at the same server (a server-scoped route ending,
-        // restoreActiveClient) keeps its measurement. This used to wipe the
+        // repointing at the same server (a server-scoped route ending)
+        // keeps its measurement. This used to wipe the
         // measurement on every configure, same server or not, and nothing
         // re-probed afterwards (#631).
     }
@@ -1028,10 +1051,10 @@ actor JellyfinClient {
         }
     }
 
-    /// Starts a probe only when this server has never been probed in this
-    /// process (`ServerBandwidth.hasNeverProbed`).
-    func startBandwidthMeasurementIfNeverRun() {
-        guard bandwidth.hasNeverProbed else { return }
+    /// Starts a probe only when this server has none, or its last round
+    /// failed some minutes ago (`ServerBandwidth.isRoundDue`).
+    func startBandwidthMeasurementIfDue() {
+        guard bandwidth.isRoundDue else { return }
         startBandwidthMeasurement()
     }
 
@@ -1085,11 +1108,11 @@ actor JellyfinClient {
     /// Static so a request built without a client (`subtitleRequest`) sends
     /// exactly the same header. Jellyfin 12 accepts only this form on
     /// authorized routes; the legacy `X-Emby-Token` header gets 401.
-    nonisolated static func authorizationHeader(token: String?, deviceId: String? = nil) -> String {
+    nonisolated static func authorizationHeader(token: String?, deviceId: String) -> String {
         var parts = [
             "MediaBrowser Client=\"\(clientName)\"",
             "Device=\"\(deviceName)\"",
-            "DeviceId=\"\(deviceId ?? deviceIdentifier())\"",
+            "DeviceId=\"\(deviceId)\"",
             "Version=\"\(clientVersion)\""
         ]
         if let token {
@@ -1153,6 +1176,8 @@ actor JellyfinClient {
         let url = try Self.requestURL(
             base: serverURL, path: path, queryItems: queryItems, percentEncodedQueryItems: percentEncodedQueryItems)
         let request = apiRequest(url: url, method: method, body: body)
+        // This client may be given another token before the answer is in.
+        let sentToken = accessToken
 
         // Only idempotent requests are safe to retry: a timed-out-but-delivered
         // POST (e.g. reportPlaybackStopped) would otherwise be applied twice.
@@ -1169,23 +1194,15 @@ actor JellyfinClient {
                 throw JellyfinError.invalidResponse
             }
 
-            // A failed authentication can be reported as either 401 or 403.
+            // At sign-in a 401 is a wrong password (or Quick Connect turned
+            // off) and a 403 an account the server doesn't let in (#1134).
             // For normal requests, only 401 proves that the token is no
             // longer valid. A 403 is a permission response and must not delete
             // a healthy saved session from a read-only Jellyfin account.
-            if isAuthRequest && (httpResponse.statusCode == 401 || httpResponse.statusCode == 403) {
-                throw JellyfinError.invalidCredentials
-            }
+            if isAuthRequest && httpResponse.statusCode == 401 { throw JellyfinError.invalidCredentials }
+            if isAuthRequest && httpResponse.statusCode == 403 { throw JellyfinError.signInNotAllowed }
             if httpResponse.statusCode == 401 {
-                // Only treat as session expiry when the request was against the
-                // ACTIVE server. During an Add Server probe the shared client is
-                // briefly pointed at a different server; a 401 there must not
-                // nuke the live session (that stranded users with a saved-but-
-                // tokenless server they couldn't re-add).
-                let activeURL = await SessionManager.shared.serverURL
-                if let activeURL, self.serverURL == activeURL {
-                    await SessionManager.shared.logout(reason: .sessionExpired)
-                }
+                await SessionManager.shared.serverRefused(token: sentToken, serverURL: serverURL)
                 throw JellyfinError.sessionExpired
             }
 
@@ -1256,15 +1273,13 @@ actor JellyfinClient {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = body
+        let sentToken = accessToken
 
         do {
             let (data, response) = try await send(request, isSignInStep: false)
             guard let http = response as? HTTPURLResponse else { throw JellyfinError.invalidResponse }
             if http.statusCode == 401 {
-                let activeURL = await SessionManager.shared.serverURL
-                if let activeURL, self.serverURL == activeURL {
-                    await SessionManager.shared.logout(reason: .sessionExpired)
-                }
+                await SessionManager.shared.serverRefused(token: sentToken, serverURL: serverURL)
                 throw JellyfinError.sessionExpired
             }
             // A 5xx the caller handles is the route's own answer, not Jellyfin being down.
@@ -1385,14 +1400,18 @@ actor JellyfinClient {
     }
 
     /// Starts a request; the result carries the code to show and the secret
-    /// to poll with.
+    /// to poll with. Jellyfin 10.8 has only GET for this and newer servers
+    /// are dropping it, so a 405 to the POST is asked again once with GET.
     func initiateQuickConnect() async throws -> QuickConnectResult {
-        let data = try await request(
-            path: "/QuickConnect/Initiate",
-            method: "POST",
-            isAuthRequest: true,
-            isSignInStep: true
-        )
+        func initiate(_ method: String) async throws -> Data {
+            try await request(path: "/QuickConnect/Initiate", method: method, isAuthRequest: true, isSignInStep: true)
+        }
+        let data: Data
+        do {
+            data = try await initiate("POST")
+        } catch JellyfinError.httpError(statusCode: 405) {
+            data = try await initiate("GET")
+        }
         return try JSONDecoder().decode(QuickConnectResult.self, from: data)
     }
 
@@ -1690,7 +1709,29 @@ actor JellyfinClient {
 
         let data = try await request(path: "/Users/\(userId)/Views")
         let response = try JSONDecoder().decode(LibraryViewsResponse.self, from: data)
-        return response.items
+        return response.items.filter(\.isListed)
+    }
+
+    /// What a grid of posters needs.
+    /// SortName: the library A-Z jump matches letters against it.
+    private static let gridFields = "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,"
+        + "ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams,SortName"
+
+    /// Neither `Recursive` nor `IncludeItemTypes`: with either one the server
+    /// answers with everything below, a show's every episode included. Without
+    /// a `sort` no `SortBy` either: a collection has its own order, by date or
+    /// by name (Jellyfin 12.4, checked on a test server for #1160).
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        guard let userId else { throw JellyfinError.notConfigured }
+        let data = try await request(path: "/Users/\(userId)/Items", queryItems: [
+            URLQueryItem(name: "ParentId", value: containerId),
+            URLQueryItem(name: "ExcludeItemTypes", value: "Photo"),
+            URLQueryItem(name: "Fields", value: Self.gridFields),
+            URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb"),
+            URLQueryItem(name: "Limit", value: "\(limit)"),
+            URLQueryItem(name: "StartIndex", value: "\(startIndex)")
+        ] + (sort.map { [URLQueryItem(name: "SortBy", value: $0.by), URLQueryItem(name: "SortOrder", value: $0.order)] } ?? []))
+        return try JSONDecoder().decode(ItemsResponse.self, from: data)
     }
 
     func getItems(
@@ -1711,14 +1752,11 @@ actor JellyfinClient {
     ) async throws -> ItemsResponse {
         guard let userId else { throw JellyfinError.notConfigured }
 
-        // SortName: the library A-Z jump matches letters against it.
-        let fields = "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,"
-            + "ProductionYear,PremiereDate,UserData,ImageTags,Path,LibraryName,MediaStreams,SortName"
         var queryItems = [
             URLQueryItem(name: "SortBy", value: sortBy),
             URLQueryItem(name: "SortOrder", value: sortOrder),
             URLQueryItem(name: "Recursive", value: "true"),
-            URLQueryItem(name: "Fields", value: fields),
+            URLQueryItem(name: "Fields", value: Self.gridFields),
             URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb"),
             URLQueryItem(name: "Limit", value: "\(limit)"),
             URLQueryItem(name: "StartIndex", value: "\(startIndex)")
@@ -1829,15 +1867,20 @@ actor JellyfinClient {
         engine: PlaybackEngineKind,
         streamingBitrate: Int,
         maxWidth: Int?,
-        supportsDolbyVision: Bool = DeviceMediaCompatibility.deviceSupportsDolbyVision
+        supportsDolbyVision: Bool = DeviceMediaCompatibility.deviceSupportsDolbyVision,
+        receiver: ReceiverStream? = nil
     ) -> [String: Any] {
         switch engine {
         case .avFoundation:
-            return avFoundationDeviceProfile(
+            if receiver == .safe { return safeReceiverProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth) }
+            var profile = avFoundationDeviceProfile(
                 streamingBitrate: streamingBitrate,
                 maxWidth: maxWidth,
                 supportsDolbyVision: supportsDolbyVision
             )
+            // With no way to deliver one, the server burns the subtitle in.
+            if receiver != nil { profile["SubtitleProfiles"] = [[String: Any]]() }
+            return profile
         case .mpv:
             return directPlayEverythingProfile(streamingBitrate: streamingBitrate, maxWidth: maxWidth)
         }
@@ -1966,6 +2009,39 @@ actor JellyfinClient {
                 ["Format": "vtt", "Method": "External"],
                 ["Format": "srt", "Method": "External"]
             ]
+        ]
+    }
+
+    /// `ReceiverStream.safe`: one transcode every AirPlay receiver should
+    /// play, and nothing the server could offer instead.
+    private func safeReceiverProfile(streamingBitrate: Int, maxWidth: Int?) -> [String: Any] {
+        func condition(_ condition: String, _ property: String, _ value: String) -> [String: Any] {
+            ["Condition": condition, "Property": property, "Value": value, "IsRequired": false]
+        }
+        return [
+            "MaxStreamingBitrate": streamingBitrate,
+            "MaxStaticBitrate": streamingBitrate,
+            "MusicStreamingTranscodingBitrate": 384000,
+            "DirectPlayProfiles": [[String: Any]](),
+            "TranscodingProfiles": [[
+                "Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac",
+                "Protocol": "hls", "Context": "Streaming", "MaxAudioChannels": "2", "MinSegments": "2"
+            ]],
+            "ContainerProfiles": [[String: Any]](),
+            "CodecProfiles": widthCodecProfiles(maxWidth: min(maxWidth ?? ReceiverStream.safeWidth, ReceiverStream.safeWidth)) + [
+                ["Type": "Video", "Codec": "h264", "Conditions": [
+                    condition("LessThanEqual", "Height", "\(ReceiverStream.safeHeight)"),
+                    condition("EqualsAny", "VideoProfile", "high|main|baseline|constrained baseline"),
+                    condition("LessThanEqual", "VideoLevel", "42"),
+                    condition("LessThanEqual", "VideoBitDepth", "8"),
+                    condition("EqualsAny", "VideoRangeType", "SDR")
+                ]],
+                ["Type": "VideoAudio", "Codec": "aac", "Conditions": [
+                    condition("LessThanEqual", "AudioChannels", "2"),
+                    condition("LessThanEqual", "AudioSampleRate", "48000")
+                ]]
+            ],
+            "SubtitleProfiles": [[String: Any]]()
         ]
     }
 
@@ -2173,7 +2249,9 @@ actor JellyfinClient {
         // never take effect.
         let effectiveForceDirectPlay = forceDirectPlay && !forceTranscode
 
-        let deviceProfile = videoDeviceProfile(engine: engine, streamingBitrate: streamingBitrate, maxWidth: effectiveMaxWidth)
+        let deviceProfile = videoDeviceProfile(
+            engine: engine, streamingBitrate: streamingBitrate, maxWidth: effectiveMaxWidth, receiver: tracks?.receiver
+        )
 
         let body = Self.playbackInfoBody(
             userId: userId,
@@ -2820,7 +2898,7 @@ actor JellyfinClient {
             path: "/Users/\(userId)/Items/\(itemId)",
             queryItems: [
                 URLQueryItem(name: "Fields", value: "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,People,UserData,Chapters,ParentBackdropImageTags,RemoteTrailers,LocalTrailerCount,SeriesName,SeriesId,SeasonId,ParentId,IndexNumber,ParentIndexNumber,RunTimeTicks,ProductionYear,PremiereDate,LibraryName,MediaStreams,ProviderIds,Trickplay,CanDelete"),
-                URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb")
+                URLQueryItem(name: "EnableImageTypes", value: "Primary,Backdrop,Thumb,Logo")
             ]
         )
 
@@ -3456,7 +3534,7 @@ enum MultiServerSearchService {
                 group.addTask {
                     // The server's one scoped client, shared (#999).
                     let client = ScopedJellyfinClients.client(
-                        serverID: server.id, url: server.url, token: token, userId: server.userId)
+                        serverID: server.id, url: server.url, token: token, userId: server.userId, deviceId: server.sentDeviceId)
 
                     do {
                         let items = try await client.search(query: query, limit: limit)
@@ -3572,7 +3650,8 @@ enum MultiServerPeopleService {
         }
         let clientFactory = suppliedClientFactory ?? { server, token in
             // The server's one scoped client, shared (#999).
-            ScopedJellyfinClients.client(serverID: server.id, url: server.url, token: token, userId: server.userId)
+            ScopedJellyfinClients.client(
+                serverID: server.id, url: server.url, token: token, userId: server.userId, deviceId: server.sentDeviceId)
         }
         var attemptedServerCount = 0
 
@@ -3687,6 +3766,9 @@ enum JellyfinError: LocalizedError {
     case httpError(statusCode: Int)
     case decodingError
     case invalidCredentials
+    /// A 403 at sign-in: the account is limited to other devices, disabled, at
+    /// its session limit… The server doesn't say which.
+    case signInNotAllowed
     case sessionExpired
     case networkError(Error)
     case nonPlayableItem(ItemType)
@@ -3702,7 +3784,7 @@ enum JellyfinError: LocalizedError {
         case .notConfigured:
             return String(localized: "Not connected to a server. Please sign in.")
         case .nonPlayableItem(let type):
-            return String(localized: "This \(type.rawValue.lowercased()) can't be played directly. Pick an episode to play.")
+            return NamedSentence.cantPlay(type)
         case .invalidResponse:
             return String(localized: "The server returned an unexpected response. Try again.")
         case .invalidURL:
@@ -3724,6 +3806,8 @@ enum JellyfinError: LocalizedError {
             return String(localized: "Could not load content. Try again.")
         case .invalidCredentials:
             return String(localized: "Incorrect username or password.")
+        case .signInNotAllowed:
+            return SignInFailure.notAllowed.message
         case .sessionExpired:
             return String(localized: "Session expired. Please sign in again.")
         case .networkError(let underlying):
@@ -3743,17 +3827,20 @@ extension JellyfinClient {
     /// without a server or token.
     func subtitleRequest(itemId: String, mediaSourceId: String?, subtitleIndex: Int) -> URLRequest? {
         guard let serverURL, let accessToken else { return nil }
-        return Self.subtitleRequest(serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex)
+        return Self.subtitleRequest(
+            serverURL: serverURL, accessToken: accessToken, deviceId: deviceId, itemId: itemId, subtitleIndex: subtitleIndex)
     }
 
     /// The one builder of that request, for a known server and token.
     /// `SubtitleManager` uses it for the credential it resolves itself, so a
     /// subtitle load never has to construct a client (and its URLSessions).
-    nonisolated static func subtitleRequest(serverURL: URL, accessToken: String, itemId: String, subtitleIndex: Int) -> URLRequest {
+    nonisolated static func subtitleRequest(
+        serverURL: URL, accessToken: String, deviceId: String, itemId: String, subtitleIndex: Int
+    ) -> URLRequest {
         let url = serverURL
             .appendingPathComponent("Videos/\(itemId)/\(itemId)/Subtitles/\(subtitleIndex)/Stream.vtt")
         var request = URLRequest(url: url)
-        request.setValue(authorizationHeader(token: accessToken), forHTTPHeaderField: "Authorization")
+        request.setValue(authorizationHeader(token: accessToken, deviceId: deviceId), forHTTPHeaderField: "Authorization")
         return request
     }
 }

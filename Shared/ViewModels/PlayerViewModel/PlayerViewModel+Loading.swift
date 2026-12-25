@@ -19,6 +19,7 @@ extension PlayerViewModel {
         let attempt = playbackAttempt
         playbackAttemptItemID = item.id
         sameItemPlaybackAttempts = [playbackAttempt]
+        playID = UUID().uuidString
         pendingPlaybackEnd = nil
         navigationTask?.cancel()
         navigationTask = nil
@@ -29,10 +30,12 @@ extension PlayerViewModel {
         // Fresh item, fresh recovery budget; a watchdog armed for the old
         // player must not fire into the new one.
         resetRecoveryState()
+        receiver.startNewTitle()
         // A fallback refuses mpv for this play of this title only.
         engineFallback = EngineFallbackPolicy()
         lastEngineFallbackReason = nil
         autoSteppedDown = false
+        automaticSwitch = AutomaticSwitch()
         lastAdaptiveChangeAt = nil
         lastAdaptiveUpgradeAt = nil
         failedAdaptiveUpgrades = 0
@@ -377,7 +380,8 @@ extension PlayerViewModel {
     /// Starts playback and records the position it starts from, so a stream
     /// that begins at 0:00 when it should have resumed is visible in the log
     /// rather than only in the server's `-ss` argument.
-    func logAndPlay(positionTicks: Int64) {
+    /// `startsPaused`: the viewer paused while the stream was being replaced.
+    func logAndPlay(positionTicks: Int64, startsPaused: Bool = false) {
         diag(.play, [
             PlayerDiagnostics.field("resumeTargetSeconds", Double(positionTicks) / 10_000_000),
             PlayerDiagnostics.field("currentSeconds", player?.currentTime().seconds),
@@ -387,13 +391,14 @@ extension PlayerViewModel {
         ])
         // An engine starts at the resume point itself (`loadfile … start=`)
         // and has its own start deadline, not the AVPlayer watchdog.
-        if loadEngineIfActive() {
+        if loadEngineIfActive(startsPaused: startsPaused) {
             if let item = currentItem {
                 armEngineStartDeadline(generation: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt))
             }
             return
         }
-        player?.play()
+        startedAttempt = playbackAttempt
+        if !startsPaused { player?.play() }
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that
         // were playing and ran dry), so the stall-armed watchdog can't see
@@ -426,8 +431,9 @@ extension PlayerViewModel {
     /// server next-up first, then first unwatched episode, then first episode
     /// (fully-watched series). Playable items pass through untouched. Throws
     /// rather than letting a non-playable id reach PlaybackInfo, so the
-    /// failure is a visible "couldn't find an episode" instead of a silent
-    /// server 500 mid-startup.
+    /// failure is a visible "couldn't find an episode" (or, for a collection
+    /// or folder, "can't be played directly") instead of a silent server 500
+    /// mid-startup.
     func resolvePlayableItem(_ item: BaseItemDto) async throws -> BaseItemDto {
         guard let type = item.type, !type.isPlayableMediaType else {
             diag(.loadResolved, [
@@ -480,14 +486,16 @@ extension PlayerViewModel {
             }
         }
 
+        let hasEpisodes = type == .series || type == .season
         logger.error("Could not resolve \(type.rawValue, privacy: .public) \(item.id, privacy: .public) to a playable episode")
         diagFailure(.loadResolved, [
             PlayerDiagnostics.field("resolved", false),
             PlayerDiagnostics.field("item", item.id),
             PlayerDiagnostics.field("type", type.rawValue),
-            PlayerDiagnostics.field("outcome", "no-playable-episode")
+            PlayerDiagnostics.field("outcome", hasEpisodes ? "no-playable-episode" : "not-playable")
         ])
-        throw PlayerError.noPlayableEpisode(item.name)
+        if hasEpisodes { throw PlayerError.noPlayableEpisode(item.name) }
+        throw JellyfinError.nonPlayableItem(type)
     }
 
     private func logResolution(from container: BaseItemDto, to episode: BaseItemDto, via: String) {

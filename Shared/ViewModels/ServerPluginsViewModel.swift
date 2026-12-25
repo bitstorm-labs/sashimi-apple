@@ -37,13 +37,13 @@ final class ServerPluginsViewModel: ObservableObject {
 
     /// Loads once per server: reopening Settings doesn't ask again, a server
     /// switch (a new `key`) or an earlier failure does.
-    func loadIfNeeded(key: String, isAdministrator: Bool, fallbackServerName: String) async {
+    func loadIfNeeded(key: String, isAdministrator: Bool, fallbackServerName: String?) async {
         if loadedKey == key, case .loaded = state { return }
         if loadedKey == key, state == .loading { return }
         await refresh(key: key, isAdministrator: isAdministrator, fallbackServerName: fallbackServerName)
     }
 
-    func refresh(key: String, isAdministrator: Bool, fallbackServerName: String) async {
+    func refresh(key: String, isAdministrator: Bool, fallbackServerName: String?) async {
         loadedKey = key
         state = .loading
         let info = try? await client.getPublicServerInfo()
@@ -94,10 +94,10 @@ final class ServerPluginsViewModel: ObservableObject {
     }
 
     /// The Settings row subtitle.
-    func subtitle(fallbackServerName: String) -> String {
+    func subtitle(fallbackServerName: String?) -> String {
         switch state {
-        case .idle, .loading: return String(localized: "Checking \(fallbackServerName)…")
-        case .failed: return String(localized: "Couldn't check \(fallbackServerName)")
+        case .idle, .loading: return NamedSentence.checking(server: fallbackServerName)
+        case .failed: return NamedSentence.couldntCheck(server: fallbackServerName)
         case .loaded(let report): return ServerPluginCatalog.summary(for: report)
         }
     }
@@ -128,8 +128,8 @@ extension ServerPluginsViewModel {
         subtitle(fallbackServerName: Self.serverName(for: session))
     }
 
-    static func serverName(for session: SessionManager) -> String {
-        session.activeServer?.displayName ?? String(localized: "your server")
+    static func serverName(for session: SessionManager) -> String? {
+        session.activeServer?.displayName
     }
 
     /// Server, user and admin flag: a change in any of them changes the answer.

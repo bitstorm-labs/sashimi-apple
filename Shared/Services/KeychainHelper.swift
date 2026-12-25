@@ -15,28 +15,35 @@ enum KeychainHelper {
 #endif
 
 #if targetEnvironment(simulator)
-    private static func saveSimulatorFallback(_ value: String, forKey key: String) {
+    private static let simulatorFallbackMarkPrefix = "debug.simulator.mark."
+
+    private static func saveSimulatorFallback(_ value: String, forKey key: String, mark: Data?) {
+        if let mark { UserDefaults.standard.set(mark, forKey: simulatorFallbackMarkPrefix + key) }
         UserDefaults.standard.set(value, forKey: simulatorFallbackPrefix + key)
     }
 
     private static func clearSimulatorFallback(forKey key: String) {
         UserDefaults.standard.removeObject(forKey: simulatorFallbackPrefix + key)
+        UserDefaults.standard.removeObject(forKey: simulatorFallbackMarkPrefix + key)
     }
 #endif
 
-    /// Writes `value`. A token change also drops the image pipeline's
+    /// Writes `value`. A change of a token or device id also drops the image pipeline's
     /// cached credentials (`SashimiImagePipeline.credentialsChanged`).
-    static func save(_ value: String, forKey key: String) -> Bool {
+    ///
+    /// `mark` is kept on the same item and written together with the value
+    /// (`ServerToken`). Without one, whatever the item has stays.
+    static func save(_ value: String, forKey key: String, mark: Data? = nil) -> Bool {
         defer { noteChange(forKey: key) }
-        return write(value, forKey: key)
+        return write(value, forKey: key, mark: mark)
     }
 
     private static func noteChange(forKey key: String) {
-        guard key.hasPrefix("accessToken") else { return }
+        guard key.hasPrefix("accessToken") || key.hasPrefix(ServerDeviceID.keyPrefix) else { return }
         SashimiImagePipeline.credentialsChanged()
     }
 
-    private static func write(_ value: String, forKey key: String) -> Bool {
+    private static func write(_ value: String, forKey key: String, mark: Data?) -> Bool {
         guard let data = value.data(using: .utf8) else { return false }
 
         let query: [String: Any] = [
@@ -54,6 +61,7 @@ enum KeychainHelper {
         addAttributes[kSecValueData as String] = data
         addAttributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
+        addAttributes[kSecAttrGeneric as String] = mark
         let status = SecItemAdd(addAttributes as CFDictionary, nil)
         if status == errSecDuplicateItem {
             // Update in place rather than delete-then-add so a failed write
@@ -62,10 +70,11 @@ enum KeychainHelper {
             // Accessibility is restated here on purpose: an item created by an
             // older build carries the old class forever otherwise, so existing
             // installs would never pick up ThisDeviceOnly.
-            let update: [String: Any] = [
+            var update: [String: Any] = [
                 kSecValueData as String: data,
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             ]
+            update[kSecAttrGeneric as String] = mark
             let updateStatus = SecItemUpdate(query as CFDictionary, update as CFDictionary)
             if updateStatus == errSecSuccess {
 #if targetEnvironment(simulator)
@@ -75,7 +84,7 @@ enum KeychainHelper {
             }
 #if targetEnvironment(simulator)
             if updateStatus == errSecMissingEntitlement {
-                saveSimulatorFallback(value, forKey: key)
+                saveSimulatorFallback(value, forKey: key, mark: mark)
                 logger.debug("Keychain unavailable in simulator; saved credential in the local simulator store")
                 return true
             }
@@ -91,7 +100,7 @@ enum KeychainHelper {
         }
 #if targetEnvironment(simulator)
         if status == errSecMissingEntitlement {
-            saveSimulatorFallback(value, forKey: key)
+            saveSimulatorFallback(value, forKey: key, mark: mark)
             logger.debug("Keychain unavailable in simulator; saved credential in the local simulator store")
             return true
         }
@@ -111,25 +120,51 @@ enum KeychainHelper {
         case unavailable(OSStatus)
     }
 
-    static func lookup(forKey key: String) -> Lookup {
+    static func lookup(forKey key: String) -> Lookup { lookupWithMark(forKey: key).item }
+
+    /// One read, so a value never comes with another one's mark.
+    static func lookupWithMark(forKey key: String) -> (item: Lookup, mark: Data?) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
             kSecReturnData as String: true,
+            kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecSuccess, let data = result as? Data, let value = String(data: data, encoding: .utf8) {
-            return .found(value)
+        if status == errSecSuccess, let found = result as? [String: Any],
+           let data = found[kSecValueData as String] as? Data, let value = String(data: data, encoding: .utf8) {
+            return (.found(value), found[kSecAttrGeneric as String] as? Data)
         }
-        if let value = get(forKey: key) { return .found(value) } // the simulator's fallback store
-        if status == errSecItemNotFound { return .notFound }
 #if targetEnvironment(simulator)
-        if status == errSecMissingEntitlement { return .notFound }
+        if let value = UserDefaults.standard.string(forKey: simulatorFallbackPrefix + key) {
+            return (.found(value), UserDefaults.standard.data(forKey: simulatorFallbackMarkPrefix + key))
+        }
+        if status == errSecMissingEntitlement { return (.notFound, nil) }
 #endif
-        return .unavailable(status)
+        if status == errSecItemNotFound { return (.notFound, nil) }
+        return (.unavailable(status), nil)
+    }
+
+    /// The keys that start with `prefix`; none if the Keychain can't answer.
+    static func keys(withPrefix prefix: String) -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        SecItemCopyMatching(query as CFDictionary, &result)
+        var keys = (result as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
+#if targetEnvironment(simulator)
+        keys += UserDefaults.standard.dictionaryRepresentation().keys
+            .filter { $0.hasPrefix(simulatorFallbackPrefix) }
+            .map { String($0.dropFirst(simulatorFallbackPrefix.count)) }
+#endif
+        return keys.filter { $0.hasPrefix(prefix) }
     }
 
     static func get(forKey key: String) -> String? {
@@ -179,7 +214,7 @@ enum KeychainHelper {
         let status = SecItemDelete(query as CFDictionary)
         let deleted = status == errSecSuccess || status == errSecItemNotFound
 #if targetEnvironment(simulator)
-        UserDefaults.standard.removeObject(forKey: simulatorFallbackPrefix + key)
+        clearSimulatorFallback(forKey: key)
         if status == errSecMissingEntitlement {
             return true
         }

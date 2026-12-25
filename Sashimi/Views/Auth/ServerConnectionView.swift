@@ -73,7 +73,7 @@ struct ServerConnectionView: View {
     @FocusState private var focusedField: ServerConnectionField?
 
     var body: some View {
-        VStack(spacing: 60) {
+        VStack(spacing: 36) {
             VStack(spacing: 16) {
                 Text("Sashimi")
                     .font(.system(size: 76, weight: .bold))
@@ -83,17 +83,26 @@ struct ServerConnectionView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if quickConnect.isActive {
-                QuickConnectPanel(
-                    viewModel: quickConnect,
-                    focusedField: $focusedField,
-                    onCancel: cancelQuickConnect
-                )
-            } else {
-                signInForm
+            Group {
+                if quickConnect.isActive {
+                    QuickConnectPanel(
+                        viewModel: quickConnect,
+                        focusedField: $focusedField,
+                        onCancel: cancelQuickConnect
+                    )
+                } else {
+                    signInForm
+                }
             }
+            // The top-left Cancel is out of line with everything here: without
+            // a section as wide as the screen, no arrow press leads from it
+            // back into the form or the code screen.
+            .frame(maxWidth: .infinity)
+            .focusSection()
         }
-        .padding(80)
+        // No vertical padding, and tight gaps: with an error showing, the form
+        // needs the whole screen.
+        .padding(.horizontal, 80)
         // Opaque and full-screen: as a tvOS fullScreenCover (Add Server, re-auth)
         // the view is otherwise drawn straight over Settings (#791).
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -110,8 +119,15 @@ struct ServerConnectionView: View {
                     .font(.callout)
                 }
                 .padding(40)
+                // Across the top, so Up from the form reaches it.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
             }
         }
+        // Opened from the rail's server switcher, the closing dialog still
+        // owns focus in onAppear and the focus set there is lost, which left
+        // it on Cancel.
+        .defaultFocus($focusedField, prefillServerURL == nil ? .serverAddress : .password)
         .onAppear {
             if let prefillServerURL {
                 serverAddress = prefillServerURL.absoluteString
@@ -126,10 +142,12 @@ struct ServerConnectionView: View {
             }
             quickConnect.onSignedIn = { onComplete?() }
         }
-        // Leaving the screen (signed in, sheet dismissed) stops any poll
-        // and drops the typed password.
+        // Leaving the screen (signed in, sheet dismissed) stops any poll or
+        // sign-in under way and drops the typed password: a server must not
+        // be added, and switched to, after the user has left.
         .onDisappear {
             quickConnect.cancel()
+            cancelSignIn()
             password = ""
         }
         .alert(
@@ -183,22 +201,16 @@ struct ServerConnectionView: View {
 
     private func cancelQuickConnect() {
         quickConnect.cancel()
-        focusedField = quickConnect.isAvailable ? .quickConnectButton : .connectButton
+        let field: ServerConnectionField = quickConnect.isAvailable ? .quickConnectButton : .connectButton
+        // Next pass: this one brings the form, and its buttons, back.
+        DispatchQueue.main.async { focusedField = field }
     }
 
     /// Server, username and password, plus the Quick Connect entry point.
     private var signInForm: some View {
-    VStack(spacing: 40) {
+    VStack(spacing: 28) {
         if sessionManager.logoutReason == .sessionExpired {
-            HStack(spacing: 12) {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.yellow)
-                Text("Your session has expired. Please log in again.")
-                    .foregroundStyle(.secondary)
-            }
-            .padding()
-            .background(Color.yellow.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            SessionExpiredBanner()
         }
 
         VStack(spacing: 16) {
@@ -358,9 +370,8 @@ struct ServerConnectionView: View {
             .focused($focusedField, equals: .password)
 
         if let errorMessage {
-            Text(errorMessage)
+            SignInMessage(text: errorMessage)
                 .foregroundStyle(.red)
-                .font(.callout)
         }
 
         Button {
@@ -396,10 +407,8 @@ struct ServerConnectionView: View {
         } else if let reason = quickConnect.unavailableReason {
             // The server couldn't be asked (#999): say why rather than
             // leave the button silently missing.
-            Text(reason)
-                .font(.caption)
+            SignInMessage(text: reason, font: .caption)
                 .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
         }
     }
     .frame(maxWidth: 600)
@@ -507,6 +516,7 @@ struct ServerConnectionView: View {
         focusedField = .cancelSignInButton
 
         signInTask = Task {
+            var fieldToFix: ServerConnectionField?
             do {
                 try await sessionManager.login(serverURL: url, username: name, password: password)
                 guard !Task.isCancelled else { return }
@@ -515,10 +525,17 @@ struct ServerConnectionView: View {
             } catch {
                 // A cancelled attempt has already reset the form.
                 guard !Task.isCancelled else { return }
-                errorMessage = SignInFailure.message(for: error) ?? error.localizedDescription
+                let failure = SignInFailure.classify(error)
+                errorMessage = failure?.message ?? error.localizedDescription
+                // Cancel goes away with the attempt. If it has focus, send
+                // that to what needs fixing; a viewer already in a field stays.
+                if focusedField == .cancelSignInButton {
+                    fieldToFix = failure?.isAboutTheAddress == true ? .serverAddress : .password
+                }
             }
             isLoading = false
             signInTask = nil
+            if let fieldToFix { focusedField = fieldToFix }
         }
     }
 

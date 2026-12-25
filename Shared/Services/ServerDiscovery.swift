@@ -16,6 +16,9 @@ private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Se
 ///
 /// `NSBonjourServices` / `NSLocalNetworkUsageDescription` are still required in
 /// Info.plist: the local-network privacy gate covers UDP broadcast too.
+///
+/// Apple TV only. iPhone and iPad may not broadcast, and the Mac app may not
+/// read the replies, without entitlements we don't have: `LocalServerFinder`.
 @MainActor
 final class ServerDiscovery: ObservableObject {
     @Published private(set) var discoveredServers: [DiscoveredServer] = []
@@ -27,8 +30,8 @@ final class ServerDiscovery: ObservableObject {
     // constants inherit main-actor isolation, and `blockingProbe()` (which is
     // deliberately nonisolated, running on a global queue) can't read them.
     // Immutable `let`s of Sendable value types, so there is nothing to race on.
-    nonisolated private static let discoveryPort: UInt16 = 7359
-    nonisolated private static let probe = "Who is JellyfinServer?"
+    nonisolated static let discoveryPort: UInt16 = 7359
+    nonisolated static let probe = "Who is JellyfinServer?"
     /// Long enough for a busy server to answer, short enough that the UI does
     /// not feel hung when nothing is there.
     nonisolated private static let listenSeconds: TimeInterval = 3
@@ -143,23 +146,27 @@ final class ServerDiscovery: ObservableObject {
             }
             guard received > 0 else { continue }
 
-            guard let reply = try? JSONDecoder().decode(
-                DiscoveryReply.self,
-                from: Data(buffer[0..<received])
-            ) else { continue }
-
-            // Prefer the responder's source IP over the reply's `Address`: that
-            // field carries whatever the admin set as the public URL (often an
-            // external hostname), which is not what we want for a server we
-            // just found on the LAN.
             let sourceIP = String(cString: inet_ntoa(from.sin_addr))
-            let port = Self.port(fromAdvertised: reply.address) ?? 8096
+            guard let server = Self.server(fromReply: Data(buffer[0..<received]), sourceIP: sourceIP) else { continue }
 
-            if !found.contains(where: { $0.id == reply.id }) {
-                found.append(DiscoveredServer(id: reply.id, name: reply.name, address: sourceIP, port: port))
+            if !found.contains(where: { $0.id == server.id }) {
+                found.append(server)
             }
         }
         return found
+    }
+
+    /// Nil for an answer that isn't Jellyfin's.
+    ///
+    /// Prefers the responder's source IP over the reply's `Address`: that field
+    /// carries whatever the admin set as the public URL (often an external
+    /// hostname), which is not what we want for a server we just found on the
+    /// LAN.
+    nonisolated static func server(fromReply data: Data, sourceIP: String) -> DiscoveredServer? {
+        guard let reply = try? JSONDecoder().decode(DiscoveryReply.self, from: data) else { return nil }
+        return DiscoveredServer(
+            id: reply.id, name: reply.name, address: sourceIP, port: port(fromAdvertised: reply.address) ?? 8096
+        )
     }
 
     /// Pulls the port out of the advertised address, since the reply carries no

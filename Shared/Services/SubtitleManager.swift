@@ -124,6 +124,7 @@ class SubtitleManager: ObservableObject {
     ) async -> URLRequest? {
         let serverURL: URL?
         let accessToken: String?
+        let deviceId: String?
         if let serverID,
            let server = sessionManager.servers.first(where: { $0.id == serverID }) {
             if server.kind == .plex {
@@ -132,6 +133,7 @@ class SubtitleManager: ObservableObject {
             }
             serverURL = server.url
             accessToken = sessionManager.token(for: server)
+            deviceId = server.sentDeviceId
         } else if sessionManager.activeServer?.kind == .plex {
             return await sessionManager.currentClient.subtitleRequest(
                 itemId: itemId, mediaSourceId: mediaSourceId, subtitleIndex: subtitleIndex
@@ -139,10 +141,11 @@ class SubtitleManager: ObservableObject {
         } else {
             serverURL = sessionManager.serverURL
             accessToken = sessionManager.activeServer.flatMap { sessionManager.token(for: $0) }
+            deviceId = sessionManager.activeServer?.sentDeviceId
         }
-        guard let serverURL, let accessToken else { return nil }
+        guard let serverURL, let accessToken, let deviceId else { return nil }
         return JellyfinClient.subtitleRequest(
-            serverURL: serverURL, accessToken: accessToken, itemId: itemId, subtitleIndex: subtitleIndex
+            serverURL: serverURL, accessToken: accessToken, deviceId: deviceId, itemId: itemId, subtitleIndex: subtitleIndex
         )
     }
 

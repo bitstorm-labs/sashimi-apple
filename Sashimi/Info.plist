@@ -44,6 +44,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sashimi looks for Jellyfin and Plex servers on your local network.</string>
+	<key>SashimiBeta</key>
+	<string>$(SASHIMI_BETA)</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIUserInterfaceStyle</key>

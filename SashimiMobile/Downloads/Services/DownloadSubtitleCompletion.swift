@@ -39,6 +39,29 @@ enum DownloadSubtitleCompletion {
     }
 }
 
+/// Downloads known to have subtitles on the server that can be saved with
+/// them, by record ID, whether or not they have been fetched: what the
+/// Downloads screen needs to say they are still to come
+/// (`DownloadManager.subtitlesWaitingForWiFi`) without asking the server.
+/// A download the server has not described yet is not listed.
+enum DownloadSubtitlesOnServer {
+    static let defaultsKey = "downloadSubtitlesOnServerRecordIDs"
+
+    static func recordIDs(defaults: UserDefaults = .standard) -> Set<String> {
+        Set(defaults.stringArray(forKey: defaultsKey) ?? [])
+    }
+
+    static func set(_ hasSubtitles: Bool, recordID: String, defaults: UserDefaults = .standard) {
+        let ids = recordIDs(defaults: defaults)
+        guard ids.contains(recordID) != hasSubtitles else { return }
+        defaults.set(Array(hasSubtitles ? ids.union([recordID]) : ids.subtracting([recordID])), forKey: defaultsKey)
+    }
+
+    static func clearAll(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: defaultsKey)
+    }
+}
+
 /// Downloads whose artwork is settled, by record ID: each image is on disk or
 /// the server has none. The rest are asked for again (`backfillAssets`).
 enum DownloadArtworkCompletion {

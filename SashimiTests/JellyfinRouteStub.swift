@@ -1,5 +1,4 @@
-import XCTest
-@testable import Sashimi
+import Foundation
 
 /// Answers "METHOD /path" from a table and records every request with its body.
 final class JellyfinRouteStub: URLProtocol {
@@ -15,17 +14,17 @@ final class JellyfinRouteStub: URLProtocol {
         var headers: [String: String] = [:]
     }
 
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    @Locked static var routes: [String: (Int, String)] = [:]
     /// Answers given in turn, before `routes`; the last one repeats.
-    nonisolated(unsafe) static var sequences: [String: [(Int, String)]] = [:]
+    @Locked static var sequences: [String: [(Int, String)]] = [:]
     /// A status in `sequences` meaning "no response": the request fails at
     /// the transport level (a lost answer), as `transportFailures` does.
     static let transportFailure = 0
     /// Seconds to hold the answer to "METHOD /path", so a test can change state while a call is in flight.
-    nonisolated(unsafe) static var delays: [String: TimeInterval] = [:]
+    @Locked static var delays: [String: TimeInterval] = [:]
     /// "METHOD /path" routes that fail at the transport level (no response).
-    nonisolated(unsafe) static var transportFailures: Set<String> = []
-    nonisolated(unsafe) static var recorded: [Recorded] = []
+    @Locked static var transportFailures: Set<String> = []
+    @Locked static var recorded: [Recorded] = []
     private static let lock = NSLock()
 
     /// Clears every static; call from each test class's setUp.

@@ -127,7 +127,7 @@ struct MobileStreamDetailsView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(session.nowPlayingItem?.displayTitle ?? "")
+                    Text(NamedSentence.stream(title: session.nowPlayingItem?.displayTitle))
                         .font(.headline)
                     MobileStreamPills(session: session)
                     Text(ServerDashboardLogic.footerReason(session))
@@ -142,7 +142,7 @@ struct MobileStreamDetailsView: View {
             }
             if !session.supportsRemoteControl {
                 Section {
-                    Text("\(session.client ?? "This app") doesn't take remote commands, so it can't be stopped or messaged from here.")
+                    Text(NamedSentence.takesNoCommands(app: session.client))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

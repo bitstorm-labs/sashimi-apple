@@ -103,7 +103,8 @@ struct ListSpotlight: Equatable {
         let image = DetailHero.mobileImage(for: item, isYouTubeSeries: isYouTube && item.type == .series)
         backdrop = .library(itemId: image.itemId, imageType: image.type)
         tag = nil
-        action = .play(item)
+        // A folder in a folder: opened, never played.
+        action = item.type?.opensItsContents == true ? .none : .play(item)
         hasBackdropImage = true
     }
 
@@ -167,6 +168,7 @@ enum ListSpotlightText {
     static let request = String(localized: "Request")
     static let signInToRequests = String(localized: "Sign in to Requests")
     static let details = String(localized: "Details")
+    static let open = String(localized: "Open")
 }
 
 /// What a tap on a list page's poster does on iPhone, iPad and Mac, as a

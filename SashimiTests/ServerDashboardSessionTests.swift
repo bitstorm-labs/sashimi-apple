@@ -80,8 +80,13 @@ final class ServerDashboardSessionTests: XCTestCase {
         XCTAssertFalse(ServerDashboardLogic.detailRows(for: session(transcoding: audioOnly)).map(\.label).contains("Hardware"))
     }
 
+    func testAnEmptyAppNameLeavesNoGap() {
+        let rows = ServerDashboardLogic.detailRows(for: session(client: ""))
+        XCTAssertEqual(rows.first { $0.label == "App" }?.value, "10.11.0")
+    }
+
     func testDetailsNeverCarryAnAddress() {
-        let rows = ServerDashboardLogic.detailRows(for: session(client: "Kodi 192.168.86.20"))
+        let rows = ServerDashboardLogic.detailRows(for: session(client: "Kodi 192.0.2.20"))
         XCTAssertEqual(rows.first { $0.label == "App" }?.value, "Kodi 192.x.x.x 10.11.0")
     }
 }

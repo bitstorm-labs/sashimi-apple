@@ -49,7 +49,7 @@ struct MobilePlexSignInView: View {
     }
 
     private var title: String {
-        if let server = model.reauthServer { return String(localized: "Sign in to \(server.displayName)") }
+        if let name = model.reauthServerName { return String(localized: "Sign in to \(name)") }
         if case .choosing = model.state { return String(localized: "Plex Servers") }
         return PlexPickerText.signInWithPlex
     }
@@ -71,6 +71,9 @@ struct MobilePlexSignInView: View {
             } actions: {
                 Button { Task { await model.start() } } label: { Text("Try Again").onServerTint() }
                     .buttonStyle(.borderedProminent)
+                if let other = model.otherSavedServer {
+                    Button(PlexPickerText.use(other)) { Task { await model.useOtherSavedServer() } }
+                }
             }
         }
     }
@@ -134,7 +137,7 @@ struct MobilePlexSignInView: View {
     private func showPage(for pin: PlexPin) async {
         await PlexWebSignIn.run(
             poll: { await model.webPageFinished() },
-            showPage: { await page.show(model.webSignInURL(for: pin)) },
+            showPage: { await page.show(model.webSignInURL(for: pin), sharesCookies: !model.needsAnotherAccount) },
             closePage: { page.close() },
             isWaiting: { model.isAwaitingWebPage },
             cancelWaiting: { model.cancel() },
@@ -159,6 +162,6 @@ enum MobilePlexPickerText {
     static func owner(of choice: PlexServerChoice) -> String {
         if choice.isOwned { return PlexPickerText.yourServer }
         guard let owner = choice.sourceTitle, !owner.isEmpty else { return PlexPickerText.shared }
-        return String(localized: "Shared by \(owner)")
+        return String(localized: "Shared by \(AccountName.shown(owner))")
     }
 }

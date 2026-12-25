@@ -27,14 +27,22 @@ extension PlayerViewModel {
 
     // swiftlint:disable discouraged_optional_boolean
     /// Nil when nothing is loaded, so a report is skipped rather than sent
-    /// as playing or paused.
+    /// as playing or paused. During a change the viewer didn't ask for, what
+    /// they want the new stream to do.
     func playbackIsPaused() -> Bool? {
+        if automaticSwitch.isRunning { return automaticSwitch.isPaused }
         if let engine { return engine.state.isPaused }
         return player.map { $0.timeControlStatus == .paused }
     }
     // swiftlint:enable discouraged_optional_boolean
 
     func pausePlayback() {
+        notePause(true)
+        silencePlayer()
+    }
+
+    /// Pauses what is about to be replaced: not a pause by the viewer.
+    func silencePlayer() {
         if let engine {
             engine.pause()
         } else {
@@ -43,6 +51,9 @@ extension PlayerViewModel {
     }
 
     func resumePlayback() {
+        notePause(false)
+        // The change starts the new stream itself, once its tracks are set.
+        guard !automaticSwitch.isRunning else { return }
         if let engine {
             engine.play()
         } else {
@@ -50,14 +61,10 @@ extension PlayerViewModel {
         }
     }
 
-    /// Remote play/pause toggle on an engine.
-    func toggleEnginePlayback(_ engine: any PlaybackEngine) -> MPRemoteCommandHandlerStatus {
-        if engine.state.isPaused {
-            engine.play()
-        } else {
-            engine.pause()
-        }
-        return .success
+    /// Play/pause toggle on an engine, or while a change the viewer didn't
+    /// ask for is running.
+    func togglePlayback() {
+        if playbackIsPaused() == true { resumePlayback() } else { pausePlayback() }
     }
 
     /// Remote skip on an engine, from its clock. Fails while it has none

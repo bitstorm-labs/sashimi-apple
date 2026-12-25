@@ -264,9 +264,6 @@ final class SessionManagerPlexTests: XCTestCase {
         manager.plexConnectionPicker = PlexConnectionPicker(budget: .milliseconds(300)) { _ in true }
         _ = await manager.reresolvePlexConnection(serverID: plex.id)
         assertNoPlexInMirrors("after re-resolve")
-
-        await manager.restoreActiveClient()
-        assertNoPlexInMirrors("after restoreActiveClient")
     }
 
     func testMakeClientIsNilForPlexServer() async throws {
@@ -474,6 +471,35 @@ extension SessionManagerPlexTests {
         XCTAssertEqual(resources.last?.headers["X-Plex-Token"], "account-token")
     }
 
+    /// The app is signed in to Plex with another account than this entry's
+    /// (#1151): that account's token stays out of it, and it asks for a sign-in.
+    func testUnauthorizedDoesNotTakeAnotherAccountsToken() async throws {
+        let manager = makeManager()
+        let guest = PlexAccount(uuid: "guest-uuid", username: "guest", thumb: nil)
+        _ = try await manager.addPlexServers([choice(token: "guest-token")], account: guest)
+        let plex = try XCTUnwrap(manager.servers.first)
+        keychainToClean.insert("accessToken.\(plex.id)")
+        JellyfinRouteStub.routes["GET /api/v2/resources"] = (200, resourcesJSON(machineIdentifier: machineID, token: "owner-token"))
+
+        await manager.handlePlexFailure(.unauthorized, serverID: plex.id)
+
+        XCTAssertEqual(KeychainHelper.get(forKey: "accessToken.\(plex.id)"), "guest-token")
+        XCTAssertEqual(manager.reauthServer?.id, plex.id)
+        XCTAssertNil(manager.plexServerUnavailable)
+    }
+
+    /// A Plex account without a name (#1151): labels use their own word.
+    func testAnAccountWithoutANameHasNoNameToShow() async throws {
+        for (username, shown) in [("", nil), ("viewer@mail.example", "viewer")] as [(String, String?)] {
+            let manager = makeManager()
+            let account = PlexAccount(uuid: "nameless-uuid", username: username, thumb: nil)
+            _ = try await manager.addPlexServers([choice(token: "t")], account: account)
+            keychainToClean.insert("accessToken.\(try XCTUnwrap(manager.servers.first).id)")
+            XCTAssertNotNil(manager.currentUser)
+            XCTAssertEqual(manager.currentUserName, shown)
+        }
+    }
+
     func testUnauthorizedWithServerGoneMarksUnavailable() async throws {
         let manager = makeManager()
         let plex = try await addPlex(manager)
@@ -528,9 +554,8 @@ extension SessionManagerPlexTests {
         let plex = try await addPlex(manager)
         let scope = await manager.beginServerScope(for: plex.id)
         XCTAssertNil(scope)
-        await manager.restoreActiveClient()
         let sharedURL = await JellyfinClient.shared.currentServerURL
-        XCTAssertNil(sharedURL, "restoreActiveClient never points the Jellyfin client at a Plex server")
+        XCTAssertNil(sharedURL, "a refused scope never points the Jellyfin client at a Plex server")
     }
 
     // MARK: - Real /identity probe (Task 7 carry)

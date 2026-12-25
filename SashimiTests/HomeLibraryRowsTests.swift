@@ -53,7 +53,9 @@ final class HomeLibraryRowsTests: XCTestCase {
         // Wait on this Home's own libraries: the shared settings alone can be
         // filled by a Home an earlier run left loading (the nightly repeats
         // each test, and the repeat failed in under a second).
-        while viewModel.libraries.isEmpty || libraryRows().isEmpty, Date().timeIntervalSince(started) < 5 {
+        // The slow library stays held until the test lets it go, so the time
+        // limits here only end a hang.
+        while viewModel.libraries.isEmpty || libraryRows().isEmpty, Date().timeIntervalSince(started) < 30 {
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTAssertEqual(viewModel.libraries.map(\.id), ["lib-fast", "lib-slow"])
@@ -63,7 +65,7 @@ final class HomeLibraryRowsTests: XCTestCase {
         // Let this Home finish and take it down, so it writes nothing to the
         // shared settings after tearDown restores them.
         await fake.configure { $0.holdLatestFor = [] }
-        while viewModel.isLoading, Date().timeIntervalSince(started) < 10 {
+        while viewModel.isLoading, Date().timeIntervalSince(started) < 60 {
             try await Task.sleep(for: .milliseconds(20))
         }
         window.rootViewController = nil

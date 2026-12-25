@@ -72,6 +72,33 @@ final class PlayerLoadRaceTests: XCTestCase {
         XCTAssertNil(vm.errorMessage)
     }
 
+    // MARK: - Nothing to play itself
+
+    /// A collection's page has a Play button, and only a show has an episode
+    /// to look for (#1158).
+    func testPlayingACollectionSaysWhatToDo() async throws {
+        let messages = [
+            "BoxSet": "This collection can't be played directly. Pick a title to play.",
+            "Folder": "This folder can't be played directly. Pick a title to play.",
+            "Playlist": "This playlist can't be played directly. Pick a title to play.",
+            "MusicAlbum": "This can't be played directly. Pick a title to play.",
+            "Series": "Couldn't find an episode of \"Bond\" to play"
+        ]
+        for (type, message) in messages {
+            let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"c","Name":"Bond","Type":"\#(type)"}"#.utf8))
+            let fake = FakeMediaServerClient(kind: .jellyfin)
+            await fake.configure { $0.items = ["c": item] }
+            let vm = makeViewModel(client: fake, engine: FakePlaybackEngine(kind: .mpv))
+
+            await vm.loadMedia(item: item)
+
+            XCTAssertEqual(vm.errorMessage, message)
+            XCTAssertEqual(PlayerScreenPhase.resolve(for: vm), .error)
+            let calls = await fake.calls
+            XCTAssertFalse(calls.contains { $0.hasPrefix("getPlaybackInfo") }, type)
+        }
+    }
+
     // MARK: - A pick during a transition
 
     /// A quality pick while another transition holds the player is refused;

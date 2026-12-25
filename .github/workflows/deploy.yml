@@ -103,11 +103,12 @@ jobs:
     name: Deploy tvOS to ${{ inputs.environment || 'testflight' }}${{ inputs.dry_run && ' (dry run)' || '' }}
     needs: tag-origin
     # Runs for workflow_call / workflow_dispatch (tag-origin skipped) and for
-    # hand-pushed tags; stands down for the Release workflow's own tags.
-    if: ${{ !cancelled() && needs.tag-origin.result != 'failure' && needs.tag-origin.outputs.released_by_workflow != 'true' }}
+    # hand-pushed tags; stands down for the Release workflow's own tags, and when
+    # tag-origin failed or never got a runner ("abandoned").
+    if: ${{ !cancelled() && (needs.tag-origin.result == 'success' || needs.tag-origin.result == 'skipped') && needs.tag-origin.outputs.released_by_workflow != 'true' }}
     runs-on: xcode-27
     environment: ${{ inputs.environment || 'testflight' }}
-    timeout-minutes: 40
+    timeout-minutes: 60  # the slowest deploy took 31; resolving packages may take 25
     env:
       # Tag being shipped: the Release workflow's, or the pushed/selected tag.
       RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
@@ -154,6 +155,10 @@ jobs:
 
       - name: Generate Xcode Project
         run: xcodegen generate
+
+      - name: Resolve Dependencies
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh Sashimi
 
       - name: Install Fastlane
         run: bundle install

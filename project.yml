@@ -15,6 +15,9 @@ settings:
     # Extract String(localized:) and SwiftUI text into the String Catalog (#944).
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    # The beta number Settings shows ("1.7.0 (beta 3)"). Empty here; the deploy
+    # sets it from the release tag (fastlane/Fastfile, #1147).
+    SASHIMI_BETA: ""
 
 schemes:
   Sashimi:
@@ -59,6 +62,7 @@ targets:
         # a single source of truth (xcodegen otherwise hardcodes a default "1.0"),
         # and the Settings About row shows the real version.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        SashimiBeta: "$(SASHIMI_BETA)"
         # Dark-only theme: an Apple TV set to Light appearance otherwise draws
         # system surfaces (alerts, lists, menus) light behind the app's
         # fixed dark colours.
@@ -83,7 +87,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi
-        MARKETING_VERSION: 1.6.126
+        MARKETING_VERSION: 1.7.0
         CURRENT_PROJECT_VERSION: 83
         SWIFT_VERSION: 5.9
         SDKROOT: appletvos
@@ -143,6 +147,7 @@ targets:
         # Marketing version flows from the MARKETING_VERSION build setting so it's
         # a single source of truth (xcodegen otherwise hardcodes a default "1.0").
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        SashimiBeta: "$(SASHIMI_BETA)"
         # App uses only exempt encryption (standard HTTPS/TLS + Keychain) —
         # declares export compliance so TestFlight never prompts per-build.
         ITSAppUsesNonExemptEncryption: false
@@ -159,7 +164,10 @@ targets:
           NSAllowsLocalNetworking: true
         # Servers on the home network trigger the system's local-network
         # prompt; without this it gives no reason, and App Review may ask.
-        NSLocalNetworkUsageDescription: Sashimi connects to Jellyfin and Plex servers on your local network.
+        NSLocalNetworkUsageDescription: Sashimi looks for Jellyfin servers, connects to Jellyfin and Plex, and recognizes AirPlay devices on your local network.
+        # Without it iOS denies the browser that asks an AirPlay device's model.
+        NSBonjourServices:
+          - _airplay._tcp
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - sashimi
@@ -179,7 +187,7 @@ targets:
         # Shared bundle ID with the tvOS app for Universal Purchase (one "Sashimi"
         # app spanning Apple TV + iPhone + iPad). Distinguished by platform.
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi
-        MARKETING_VERSION: 1.6.126
+        MARKETING_VERSION: 1.7.0
         CURRENT_PROJECT_VERSION: 1
         SWIFT_VERSION: 5.9
         SDKROOT: iphoneos
@@ -223,6 +231,23 @@ targets:
       - path: SashimiMobileTests
         excludes:
           - "**/.DS_Store"
+      # Both apps' detail pages depend on it.
+      - path: SashimiTests/FullItemRedrawTests.swift
+      # The scriptable server client, shared with SashimiTests.
+      - path: SashimiTests/Plex/FakeMediaServerClient.swift
+      # The AVPlayer path, which is all iPhone, iPad and Mac ever use.
+      - path: SashimiTests/AutoQualityNetworkChangeAVPlayerTests.swift
+      # The stubbed server settings sync is tested against.
+      - path: SashimiTests/JellyfinRouteStub.swift
+      # What Play does on every series and season page.
+      - path: SashimiTests/PlayChoiceTests.swift
+      # The title pages' logo, one view for both apps.
+      - path: SashimiTests/DetailLogoWaitTests.swift
+      # What each app sends for a saved server.
+      - path: SashimiTests/RecordedRequestsTests.swift
+      - path: SashimiTests/InstallDeviceID.swift
+      # What a stub shares with the threads its requests run on.
+      - path: SashimiTests/Locked.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests
@@ -262,7 +287,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.topshelf
-        MARKETING_VERSION: 1.6.126
+        MARKETING_VERSION: 1.7.0
         CURRENT_PROJECT_VERSION: 83
         SWIFT_VERSION: 5.9
         SDKROOT: appletvos

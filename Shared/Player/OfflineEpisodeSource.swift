@@ -18,6 +18,7 @@ protocol OfflineEpisodeSource: AnyObject {
     func adjacentEpisodes(to item: BaseItemDto) -> (previous: BaseItemDto?, next: BaseItemDto?)
     /// The local file, subtitles and resume point for `item`, if downloaded.
     func media(for item: BaseItemDto) -> OfflinePlaybackMedia?
-    /// Saves where playback of `item` got to (synced to the server later).
-    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto)
+    /// Saves where this play of `item` got to (sent to the server later).
+    /// `finished`: it played to its end.
+    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto, playID: String, finished: Bool)
 }

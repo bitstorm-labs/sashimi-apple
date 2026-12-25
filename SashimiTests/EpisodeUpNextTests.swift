@@ -396,6 +396,48 @@ final class EpisodeUpNextPlayerTests: XCTestCase {
         XCTAssertTrue(harness.loader.loadedItemIDs.isEmpty)
     }
 
+    /// The app was left with the video on a TV (#1204): the card would wait on
+    /// a device nobody looks at.
+    func testLeftOnAnAirPlayReceiverTheNextEpisodeStartsStraightOn() async {
+        let harness = makeHarness(episodes: [upNextEpisode("e1", 1), upNextEpisode("e2", 2)])
+        harness.viewModel.airPlay.pollInterval = .seconds(60)
+        harness.viewModel.playOnWithoutTheApp {}
+        await finishFirstEpisode(harness)
+        XCTAssertNil(harness.viewModel.episodeUpNext)
+        XCTAssertEqual(harness.loader.loadedItemIDs, ["e2"])
+        harness.viewModel.appIsBack()
+    }
+
+    /// Left with the card already up, the countdown goes on. Neither it nor a
+    /// slow end of an episode counts as the TV having gone.
+    func testLeftOnAnAirPlayReceiverNothingStopsBetweenTwoEpisodes() async throws {
+        let harness = makeHarness(episodes: [upNextEpisode("e1", 1), upNextEpisode("e2", 2)])
+        let viewModel = harness.viewModel
+        await finishFirstEpisode(harness)
+        viewModel.pauseUpNextCountdown()
+        // Nothing was really loaded, and a load is another reason to wait.
+        viewModel.isLoading = false
+        viewModel.airPlay.pollInterval = .milliseconds(20)
+        viewModel.airPlay.isShowing = { _ in false }
+        viewModel.airPlay.route = { nil }
+        var hasStopped = false
+        viewModel.playOnWithoutTheApp { hasStopped = true }
+        XCTAssertEqual(viewModel.episodeUpNext?.isCountingDown, true)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(hasStopped, "during the countdown")
+
+        viewModel.isHandlingEnd = true
+        viewModel.playbackEnded = false
+        viewModel.pauseUpNextCountdown()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(hasStopped, "at the end of an episode")
+
+        viewModel.isHandlingEnd = false
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !hasStopped, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(hasStopped, "the TV is gone")
+    }
+
     func testBackgroundingPausesTheCountdown() async {
         let harness = makeHarness(episodes: [upNextEpisode("e1", 1), upNextEpisode("e2", 2)])
         await finishFirstEpisode(harness)
@@ -556,5 +598,5 @@ private final class UpNextOfflineSource: OfflineEpisodeSource {
     }
 
     func media(for item: BaseItemDto) -> OfflinePlaybackMedia? { nil }
-    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto) {}
+    func recordPosition(_ positionTicks: Int64, for item: BaseItemDto, playID: String, finished: Bool) {}
 }

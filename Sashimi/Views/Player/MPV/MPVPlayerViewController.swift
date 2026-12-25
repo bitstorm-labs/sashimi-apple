@@ -48,7 +48,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// own Menu dismissal (`MPVMenuPressRouter`).
     private(set) lazy var menuRouter = MPVMenuPressRouter { [weak self] in self?.send(.menu) }
     /// The scrub preview's thumbnails, from the server behind the view model.
-    let trickplay: MPVTrickplayLoader
+    let trickplay: TrickplayLoader
     /// The trickplay resolution picked for an item and source, so the 0.5 s
     /// tick doesn't search the item's map again.
     private var trickplayChoice: (key: String, info: TrickplayInfo?)?
@@ -100,7 +100,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         self.viewModes = viewModes
         self.onDismiss = onDismiss
         self.idleDelay = idleDelay
-        trickplay = MPVTrickplayLoader(client: viewModel.client)
+        trickplay = TrickplayLoader(client: viewModel.client)
         super.init(nibName: nil, bundle: nil)
         installDisplayCriteria()
     }

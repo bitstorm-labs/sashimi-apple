@@ -89,17 +89,21 @@ jobs:
         run: xcodegen generate
 
       - name: Cache SPM Dependencies
+        # Keyed by runner.environment: the archive holds paths relative to the
+        # workspace, which is one folder deeper on the Mac VM than on GitHub's
+        # runners, so neither can use what the other saved.
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.environment }}-spm-
 
       - name: Resolve Dependencies
-        run: xcodebuild -resolvePackageDependencies -project Sashimi.xcodeproj -scheme Sashimi
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh Sashimi
 
       - name: List Available Destinations
         run: xcodebuild -project Sashimi.xcodeproj -scheme Sashimi -showdestinations | head -30
@@ -168,6 +172,17 @@ jobs:
             exit 1
           fi
 
+      - name: Keep Crash Reports
+        # A crashed test is only a name in the log; the report has the stack.
+        # macOS may already have moved it to a subfolder (Retired).
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-tvos-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports/**/Sashimi*.ips
+          if-no-files-found: ignore
+          retention-days: 5
+
   build-ios:
     name: Build iOS App
     # TOOLCHAIN (iOS) = deploy-ios.yml: xcode-27 + Xcode 27.3. xcode-27 is a
@@ -196,12 +211,13 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.environment }}-spm-
 
       - name: Resolve Dependencies
-        run: xcodebuild -resolvePackageDependencies -project Sashimi.xcodeproj -scheme SashimiMobile
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh SashimiMobile
 
       - name: Build for iOS Simulator
         if: ${{ !inputs.tests_only }}
@@ -263,6 +279,17 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
 
+      - name: Keep Crash Reports
+        # A crashed test is only a name in the log; the report has the stack.
+        # macOS may already have moved it to a subfolder (Retired).
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports-ios-${{ github.run_attempt }}
+          path: ~/Library/Logs/DiagnosticReports/**/Sashimi*.ips
+          if-no-files-found: ignore
+          retention-days: 5
+
   build-mac:
     name: Build Mac Catalyst App
     # TOOLCHAIN (Mac) = deploy-mac.yml: xcode-27 + Xcode 27.3.
@@ -291,9 +318,13 @@ jobs:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
+          key: ${{ runner.os }}-${{ runner.environment }}-spm-${{ hashFiles('Package.resolved', 'project.yml') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-${{ runner.environment }}-spm-
+
+      - name: Resolve Dependencies
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh SashimiMobile
 
       - name: Build for Mac Catalyst (Debug and Release)
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
@@ -367,6 +398,10 @@ jobs:
       - name: Generate Xcode Project
         run: xcodegen generate
 
+      - name: Resolve Dependencies
+        timeout-minutes: 25
+        run: scripts/resolve-packages.sh Sashimi
+
       - name: Build tvOS and iOS (Simulator)
         shell: bash
         run: |
@@ -418,6 +453,15 @@ jobs:
 
       - name: Never-started job re-run tests
         run: ruby scripts/test/rerun_never_started_test.rb
+
+      - name: Release merge wait tests
+        run: ruby scripts/test/wait_for_merge_test.rb
+
+      - name: Failed version bump refresh tests
+        run: ruby scripts/test/refresh_bump_test.rb
+
+      - name: Package download retry tests
+        run: scripts/test/resolve_packages_test.sh
 
       - name: Version bump script tests
         run: scripts/test/bump_version_test.sh

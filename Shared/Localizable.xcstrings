@@ -137,6 +137,40 @@
         }
       }
     },
+    "Checking your server…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server wird geprüft…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprobando tu servidor…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification de votre serveur…"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを確認中…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificando seu servidor…"
+          }
+        }
+      }
+    },
     "Confirm the request server before signing in." : {
       "localizations" : {
         "de" : {
@@ -205,6 +239,40 @@
         }
       }
     },
+    "Couldn't check your server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server konnte nicht geprüft werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo comprobar tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを確認できませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível verificar seu servidor"
+          }
+        }
+      }
+    },
     "Couldn't reach the server. Check that it's running and try again." : {
       "localizations" : {
         "de" : {
@@ -235,6 +303,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível acessar o servidor. Verifique se ele está em execução e tente novamente."
+          }
+        }
+      }
+    },
+    "Message sent." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nachricht gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensaje enviado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message envoyé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージを送信しました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mensagem enviada."
           }
         }
       }
@@ -374,6 +476,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Decodificação"
+          }
+        }
+      }
+    },
+    "Delete this channel?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Sender löschen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar este canal?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer cette chaîne ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャンネルを削除しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir este canal?"
           }
         }
       }
@@ -552,6 +688,40 @@
         }
       }
     },
+    "No servers found on your network. Type the server's address above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Server in deinem Netzwerk gefunden. Gib die Adresse des Servers oben ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontraron servidores en tu red. Escribe la dirección del servidor arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun serveur trouvé sur votre réseau. Saisissez l’adresse du serveur ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ネットワーク上にサーバが見つかりません。上の欄にサーバのアドレスを入力してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum servidor encontrado na sua rede. Digite o endereço do servidor acima."
+          }
+        }
+      }
+    },
     "Play %@, starts automatically" : {
       "localizations" : {
         "de" : {
@@ -690,6 +860,108 @@
         }
       }
     },
+    "Sashimi can only look for servers on Wi-Fi or a wired network. Type the server's address above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi kann nur über WLAN oder ein kabelgebundenes Netzwerk nach Servern suchen. Gib die Adresse des Servers oben ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi solo puede buscar servidores por Wi-Fi o en una red por cable. Escribe la dirección del servidor arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi ne peut rechercher des serveurs qu’en Wi-Fi ou sur un réseau filaire. Saisissez l’adresse du serveur ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを検索できるのは、Wi-Fiまたは有線ネットワークに接続しているときだけです。上の欄にサーバのアドレスを入力してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sashimi só pode buscar servidores por Wi-Fi ou em uma rede com fio. Digite o endereço do servidor acima."
+          }
+        }
+      }
+    },
+    "Sashimi isn't allowed on your local network. Allow it in Settings, or type the server's address above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi darf nicht auf dein lokales Netzwerk zugreifen. Erlaube es in den Einstellungen oder gib die Adresse des Servers oben ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi no tiene permiso para acceder a tu red local. Permítelo en Ajustes o escribe la dirección del servidor arriba."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi n’est pas autorisé à accéder à votre réseau local. Autorisez-le dans Réglages ou saisissez l’adresse du serveur ci-dessus."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimiにローカルネットワークへのアクセスが許可されていません。設定で許可するか、上の欄にサーバのアドレスを入力してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sashimi não tem permissão para acessar sua rede local. Permita nos Ajustes ou digite o endereço do servidor acima."
+          }
+        }
+      }
+    },
+    "Shown on their screen for ten seconds." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird zehn Sekunden lang auf dem Bildschirm angezeigt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se muestra en su pantalla durante diez segundos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affiché sur son écran pendant dix secondes."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相手の画面に10秒間表示されます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exibido na tela da pessoa por dez segundos."
+          }
+        }
+      }
+    },
     "Sign in to %@?" : {
       "localizations" : {
         "de" : {
@@ -720,6 +992,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Entrar em %@?"
+          }
+        }
+      }
+    },
+    "Signs the TV in as %@ on this server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldet den Fernseher als %@ auf diesem Server an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en la TV como %@ en este servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecte le téléviseur en tant que %@ sur ce serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テレビをこのサーバの%@としてサインインします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta a TV como %@ neste servidor."
+          }
+        }
+      }
+    },
+    "Signs the TV in on %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldet den Fernseher auf %@ an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en la TV en %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecte le téléviseur à %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テレビを%@にサインインします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta a TV em %@."
+          }
+        }
+      }
+    },
+    "Signs the TV in on this server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldet den Fernseher auf diesem Server an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en la TV en este servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecte le téléviseur à ce serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テレビをこのサーバにサインインします。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conecta a TV neste servidor."
           }
         }
       }
@@ -789,6 +1163,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ainda trocando. Tente novamente em um momento."
+          }
+        }
+      }
+    },
+    "Take this channel off air?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Sender aus dem Programm nehmen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Sacar este canal de emisión?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer cette chaîne de l’antenne ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャンネルを放送終了にしますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tirar este canal do ar?"
+          }
+        }
+      }
+    },
+    "The AirPlay device couldn't play this video. Playing it here instead." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das AirPlay-Gerät konnte dieses Video nicht abspielen. Es wird stattdessen hier abgespielt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dispositivo AirPlay no pudo reproducir este video. Se reproduce aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’appareil AirPlay n’a pas pu lire cette vidéo. La lecture se poursuit ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AirPlayデバイスでこのビデオを再生できませんでした。代わりにここで再生します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O dispositivo AirPlay não conseguiu reproduzir este vídeo. A reprodução continua aqui."
+          }
+        }
+      }
+    },
+    "The downloaded file is missing." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die heruntergeladene Datei fehlt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Falta el archivo descargado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier téléchargé est introuvable."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードしたファイルが見つかりません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O arquivo baixado não foi encontrado."
+          }
+        }
+      }
+    },
+    "The server didn't send a video." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat kein Video gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no envió un vídeo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas envoyé de vidéo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバから動画が送られてきませんでした。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não enviou um vídeo."
           }
         }
       }
@@ -895,6 +1405,74 @@
         }
       }
     },
+    "This app doesn't take remote commands, so it can't be stopped or messaged from here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App nimmt keine Fernbefehle an und kann von hier aus nicht beendet oder angeschrieben werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta app no admite comandos remotos, así que no se puede detener ni enviarle mensajes desde aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette app n’accepte pas les commandes à distance : impossible de l’arrêter ou de lui envoyer un message d’ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリはリモートコマンドに対応していないため、ここから停止したりメッセージを送信したりできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este app não aceita comandos remotos, então não é possível interromper nem enviar mensagem a partir daqui."
+          }
+        }
+      }
+    },
+    "This server is no longer shared with you." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Server wird nicht mehr mit dir geteilt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor ya no se comparte contigo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur n’est plus partagé avec vous."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このサーバはあなたと共有されなくなりました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor não é mais compartilhado com você."
+          }
+        }
+      }
+    },
     "This server needs a secure (https://) address." : {
       "localizations" : {
         "de" : {
@@ -925,6 +1503,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este servidor precisa de um endereço seguro (https://)."
+          }
+        }
+      }
+    },
+    "This stream" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Stream"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta transmisión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce flux"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このストリーム"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta transmissão"
+          }
+        }
+      }
+    },
+    "This stream stops playing on %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Stream wird auf %@ beendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta transmisión deja de reproducirse en %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce flux s’arrête sur %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このストリームは%@で再生が停止します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta transmissão termina em %@."
+          }
+        }
+      }
+    },
+    "This stream stops playing." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Stream wird beendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta transmisión deja de reproducirse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce flux s’arrête."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このストリームの再生が停止します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta transmissão termina."
           }
         }
       }
@@ -960,6 +1640,148 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transcodificação"
+          }
+        }
+      }
+    },
+    "You signed in to Plex as %@, but “%@” uses another account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast dich bei Plex als %1$@ angemeldet, aber „%2$@“ verwendet ein anderes Konto."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You signed in to Plex as %1$@, but “%2$@” uses another account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has iniciado sesión en Plex como %1$@, pero “%2$@” usa otra cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous vous êtes connecté à Plex en tant que %1$@, mais « %2$@ » utilise un autre compte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plexに%1$@としてサインインしましたが、「%2$@」は別のアカウントを使用しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você entrou no Plex como %1$@, mas “%2$@” usa outra conta."
+          }
+        }
+      }
+    },
+    "You signed in to Plex, but “%@” uses another account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast dich bei Plex angemeldet, aber „%@“ verwendet ein anderes Konto."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has iniciado sesión en Plex, pero “%@” usa otra cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous vous êtes connecté à Plex, mais « %@ » utilise un autre compte."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plexにサインインしましたが、「%@」は別のアカウントを使用しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você entrou no Plex, mas “%@” usa outra conta."
+          }
+        }
+      }
+    },
+    "You've finished this series." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast diese Serie abgeschlossen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has terminado esta serie."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez terminé cette série."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシリーズを最後まで視聴しました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você terminou esta série."
+          }
+        }
+      }
+    },
+    "You've watched the latest from this channel." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast das Neueste von diesem Kanal gesehen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has visto lo último de este canal."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez vu les dernières vidéos de cette chaîne."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このチャンネルの最新をすべて視聴しました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você assistiu às últimas novidades deste canal."
           }
         }
       }
@@ -1301,6 +2123,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@"
+          }
+        }
+      }
+    },
+    "%@ is the last title on this channel and nothing else feeds it, so the channel will go off air." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist der letzte Titel auf diesem Sender. Nichts anderes speist ihn, deshalb geht er vom Netz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ es el último título de este canal y nada más lo alimenta, así que el canal dejará de emitir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est le dernier titre de cette chaîne et rien d’autre ne l’alimente : la chaîne cessera d’émettre."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@はこのチャンネルの最後の作品で、他に配信元がないため、チャンネルは放送終了になります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ é o último título neste canal e nada mais o alimenta, então o canal sairá do ar."
+          }
+        }
+      }
+    },
+    "%@ stops playing." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wird beendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ deja de reproducirse."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La lecture de %@ s’arrête."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@の再生が停止します。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A reprodução de %@ termina."
           }
         }
       }
@@ -4727,6 +5617,46 @@
         }
       }
     },
+    "%lld of %lld detected on your server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld auf deinem Server erkannt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld detected on your server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld detectados en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld sur %2$lld détectés sur votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバで%2$lld件中%1$lld件を検出"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld detectados no seu servidor"
+          }
+        }
+      }
+    },
     "%lld of %lld found on %@" : {
       "localizations" : {
         "de" : {
@@ -4763,6 +5693,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld de %2$lld encontrados em %3$@"
+          }
+        }
+      }
+    },
+    "%lld of %lld found on your server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$lld auf deinem Server gefunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld found on your server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld encontrados en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld sur %2$lld trouvés sur votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバで%2$lld件中%1$lld件が見つかりました"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$lld encontrados no seu servidor"
           }
         }
       }
@@ -5399,6 +6369,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld títulos adicionados"
+          }
+        }
+      }
+    },
+    "%lld unfinished downloads will be removed. Finished downloads stay on your device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld unfertige Downloads werden entfernt. Fertige Downloads bleiben auf deinem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminarán %lld descargas sin terminar. Las descargas terminadas se quedan en tu dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld téléchargements inachevés seront supprimés. Les téléchargements terminés restent sur votre appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のダウンロード%lld件が削除されます。完了したダウンロードはデバイスに残ります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld downloads não concluídos serão removidos. Os downloads concluídos ficam no seu dispositivo."
           }
         }
       }
@@ -6721,6 +7725,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 título adicionado"
+          }
+        }
+      }
+    },
+    "1 unfinished download will be removed. Finished downloads stay on your device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 unfertiger Download wird entfernt. Fertige Downloads bleiben auf deinem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se eliminará 1 descarga sin terminar. Las descargas terminadas se quedan en tu dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 téléchargement inachevé sera supprimé. Les téléchargements terminés restent sur votre appareil."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完了のダウンロード1件が削除されます。完了したダウンロードはデバイスに残ります。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 download não concluído será removido. Os downloads concluídos ficam no seu dispositivo."
           }
         }
       }
@@ -11194,6 +12232,40 @@
         }
       }
     },
+    "Chapters" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kapitel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chapitres"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャプター"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capítulos"
+          }
+        }
+      }
+    },
     "Check the connection and try again" : {
       "localizations" : {
         "de" : {
@@ -12727,6 +13799,40 @@
         }
       }
     },
+    "Converting this video to show these subtitles." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Video wird konvertiert, um diese Untertitel anzuzeigen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convirtiendo este vídeo para mostrar estos subtítulos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversion de cette vidéo pour afficher ces sous-titres."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この字幕を表示するため、ビデオを変換しています。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convertendo este vídeo para mostrar estas legendas."
+          }
+        }
+      }
+    },
     "Converting video" : {
       "localizations" : {
         "de" : {
@@ -13200,6 +14306,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível carregar os episódios"
+          }
+        }
+      }
+    },
+    "Couldn't reach your server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server ist nicht erreichbar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo conectar con tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de joindre votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバに接続できませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível acessar seu servidor"
+          }
+        }
+      }
+    },
+    "Couldn't search your server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server konnte nicht durchsucht werden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo buscar en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de rechercher sur votre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを検索できませんでした"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível pesquisar no seu servidor"
           }
         }
       }
@@ -22481,40 +23655,6 @@
         }
       }
     },
-    "It" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "それ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ele"
-          }
-        }
-      }
-    },
     "It syncs with %@ now." : {
       "localizations" : {
         "de" : {
@@ -22790,6 +23930,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Servidor Jellyfin"
+          }
+        }
+      }
+    },
+    "Jump to Letter" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Buchstaben springen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir a la letra"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aller à la lettre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字へ移動"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ir para a letra"
           }
         }
       }
@@ -28652,6 +29826,40 @@
         }
       }
     },
+    "Nothing to play here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier gibt es nichts abzuspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay nada que reproducir aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien à lire ici."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再生できるものがありません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não há nada para reproduzir aqui."
+          }
+        }
+      }
+    },
     "Nothing to report" : {
       "localizations" : {
         "de" : {
@@ -32049,6 +33257,40 @@
         }
       }
     },
+    "Playlist" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lista de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "プレイリスト"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlist"
+          }
+        }
+      }
+    },
     "Plays any episode in the library at random." : {
       "localizations" : {
         "de" : {
@@ -34875,6 +36117,40 @@
         }
       }
     },
+    "Remove Server?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server entfernen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Quitar servidor?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer le serveur ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバを削除しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover servidor?"
+          }
+        }
+      }
+    },
     "Remove watched (%@)" : {
       "localizations" : {
         "de" : {
@@ -36522,6 +37798,40 @@
         }
       }
     },
+    "Retry to download this as the current user." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen, um dies als aktueller Benutzer herunterzuladen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reintenta para descargarlo como el usuario actual."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réessayez pour télécharger ceci avec l’utilisateur actuel."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在のユーザーとしてダウンロードするには、再試行してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tente novamente para baixar com o usuário atual."
+          }
+        }
+      }
+    },
     "Retrying in %lld min" : {
       "localizations" : {
         "de" : {
@@ -37285,6 +38595,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O Sashimi não conseguiu salvar seu login do Plex. Tente novamente."
+          }
+        }
+      }
+    },
+    "Sashimi doesn't play music." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi spielt keine Musik ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi no reproduce música."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimi ne lit pas la musique."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sashimiでは音楽を再生できません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Sashimi não reproduz música."
           }
         }
       }
@@ -41701,6 +43045,40 @@
         }
       }
     },
+    "Sign Out?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abmelden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cerrar sesión?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déconnecter ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインアウトしますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sair?"
+          }
+        }
+      }
+    },
     "Sign Out of Plex" : {
       "localizations" : {
         "de" : {
@@ -41833,6 +43211,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conectado como %@"
+          }
+        }
+      }
+    },
+    "Signed in to Plex" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei Plex angemeldet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sesión iniciada en Plex"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté à Plex"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plexにサインイン済み"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado ao Plex"
           }
         }
       }
@@ -43286,6 +44698,40 @@
         }
       }
     },
+    "Stop this stream?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Stream beenden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Detener esta transmisión?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter ce flux ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このストリームを停止しますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parar esta transmissão?"
+          }
+        }
+      }
+    },
     "Storage Used" : {
       "localizations" : {
         "de" : {
@@ -43726,6 +45172,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Legendas incorporadas"
+          }
+        }
+      }
+    },
+    "Subtitles waiting for Wi-Fi" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel warten auf WLAN"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subtítulos esperando Wi-Fi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sous-titres en attente du Wi-Fi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕はWi-Fiを待機中"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legendas aguardando Wi-Fi"
           }
         }
       }
@@ -45396,40 +46876,6 @@
         }
       }
     },
-    "the server" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "der Server"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "el servidor"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "le serveur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "o servidor"
-          }
-        }
-      }
-    },
     "The server denied access to this request." : {
       "localizations" : {
         "de" : {
@@ -45494,6 +46940,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O servidor não aceitou essa alteração."
+          }
+        }
+      }
+    },
+    "The server didn't allow this sign-in. The account may be restricted or disabled. Ask the server's administrator." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat diese Anmeldung nicht zugelassen. Das Konto ist möglicherweise eingeschränkt oder deaktiviert. Wende dich an den Serveradministrator."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no permitió este inicio de sesión. Puede que la cuenta esté restringida o desactivada. Consulta al administrador del servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas autorisé cette connexion. Le compte est peut-être restreint ou désactivé. Contactez l’administrateur du serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバがこのサインインを許可しませんでした。アカウントが制限されているか、無効になっている可能性があります。サーバの管理者にお問い合わせください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não permitiu este login. A conta pode estar restrita ou desativada. Fale com o administrador do servidor."
           }
         }
       }
@@ -45838,40 +47318,6 @@
         }
       }
     },
-    "their screen" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ihren Bildschirm"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "su pantalla"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "son écran"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "相手の画面"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a tela da pessoa"
-          }
-        }
-      }
-    },
     "Theme music on show and movie pages" : {
       "localizations" : {
         "de" : {
@@ -46076,70 +47522,240 @@
         }
       }
     },
-    "this" : {
+    "This can't be played directly. Pick a title to play." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "dies"
+            "value" : "Das kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "este"
+            "value" : "Esto no se puede reproducir directamente. Elige un título para reproducir."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ceci"
+            "value" : "Ceci ne peut pas être lu directement. Choisissez un titre à lire."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "これ"
+            "value" : "これは直接再生できません。再生する作品を選択してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "isto"
+            "value" : "Isto não pode ser reproduzido diretamente. Escolha um título para reproduzir."
           }
         }
       }
     },
-    "This %@ can't be played directly. Pick an episode to play." : {
+    "This collection can't be played directly. Pick a title to play." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen."
+            "value" : "Diese Kollektion kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este %@ no se puede reproducir directamente. Elige un episodio para reproducir."
+            "value" : "Esta colección no se puede reproducir directamente. Elige un título para reproducir."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lecture directe impossible pour %@. Choisissez un épisode à lire."
+            "value" : "Cette collection ne peut pas être lue directement. Choisissez un titre à lire."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この%@は直接再生できません。再生するエピソードを選択してください。"
+            "value" : "このコレクションは直接再生できません。再生する作品を選択してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Este(a) %@ não pode ser reproduzido(a) diretamente. Escolha um episódio para reproduzir."
+            "value" : "Esta coleção não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This folder can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta carpeta no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce dossier ne peut pas être lu directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このフォルダは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta pasta não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This library can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Mediathek kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette bibliothèque ne peut pas être lue directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このライブラリは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta biblioteca não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This playlist can't be played directly. Pick a title to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Playlist kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta lista de reproducción no se puede reproducir directamente. Elige un título para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette playlist ne peut pas être lue directement. Choisissez un titre à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このプレイリストは直接再生できません。再生する作品を選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta playlist não pode ser reproduzida diretamente. Escolha um título para reproduzir."
+          }
+        }
+      }
+    },
+    "This season can't be played directly. Pick an episode to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Staffel kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta temporada no se puede reproducir directamente. Elige un episodio para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette saison ne peut pas être lue directement. Choisissez un épisode à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシーズンは直接再生できません。再生するエピソードを選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta temporada não pode ser reproduzida diretamente. Escolha um episódio para reproduzir."
+          }
+        }
+      }
+    },
+    "This series can't be played directly. Pick an episode to play." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Serie kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta serie no se puede reproducir directamente. Elige un episodio para reproducir."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette série ne peut pas être lue directement. Choisissez un épisode à lire."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このシリーズは直接再生できません。再生するエピソードを選択してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta série não pode ser reproduzida diretamente. Escolha um episódio para reproduzir."
           }
         }
       }
@@ -46246,36 +47862,36 @@
         }
       }
     },
-    "this channel" : {
+    "This download's server was removed." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "diesen Sender"
+            "value" : "Der Server dieses Downloads wurde entfernt."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "este canal"
+            "value" : "Se quitó el servidor de esta descarga."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "cette chaîne"
+            "value" : "Le serveur de ce téléchargement a été retiré."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このチャンネル"
+            "value" : "このダウンロードのサーバは削除されました。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "este canal"
+            "value" : "O servidor deste download foi removido."
           }
         }
       }
@@ -46450,6 +48066,40 @@
         }
       }
     },
+    "This Plex account doesn't have access to “%@”." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Plex-Konto hat keinen Zugriff auf „%@“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta cuenta de Plex no tiene acceso a “%@”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte Plex n’a pas accès à « %@ »."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexアカウントには「%@」へのアクセス権がありません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conta Plex não tem acesso a “%@”."
+          }
+        }
+      }
+    },
     "This Plex server can't be edited. Remove it and add it again from Plex." : {
       "localizations" : {
         "de" : {
@@ -46582,108 +48232,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Esta temporada não tem episódios."
-          }
-        }
-      }
-    },
-    "this series" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "diese Serie"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "esta serie"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "cette série"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このシリーズ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "esta série"
-          }
-        }
-      }
-    },
-    "this server" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "diesen Server"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "este servidor"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ce serveur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このサーバ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "este servidor"
-          }
-        }
-      }
-    },
-    "This server" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Server"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este servidor"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce serveur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このサーバ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este servidor"
           }
         }
       }
@@ -46922,40 +48470,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Isso encerra a sessão no servidor neste dispositivo."
-          }
-        }
-      }
-    },
-    "this stream" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "diesen Stream"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "esta transmisión"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ce flux"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このストリーム"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "esta transmissão"
           }
         }
       }
@@ -49172,6 +50686,40 @@
         }
       }
     },
+    "Use %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verwenden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utiliser %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を使用"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar %@"
+          }
+        }
+      }
+    },
     "Version" : {
       "localizations" : {
         "de" : {
@@ -50773,40 +52321,6 @@
         }
       }
     },
-    "you" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "du"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "tú"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "vous"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "あなた"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "você"
-          }
-        }
-      }
-    },
     "You're all caught up" : {
       "localizations" : {
         "de" : {
@@ -51245,40 +52759,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suas solicitações"
-          }
-        }
-      }
-    },
-    "your server" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "deinen Server"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "tu servidor"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "votre serveur"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "あなたのサーバ"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "seu servidor"
           }
         }
       }
@@ -52843,6 +54323,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O pulo automático usa os segmentos fornecidos pelo seu servidor: nativos a partir do Jellyfin 10.10 ou via plugin intro-skipper em versões anteriores."
+          }
+        }
+      }
+    },
+    "“%@” was added as a separate server because this is a different Plex account." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde als eigener Server hinzugefügt, weil dies ein anderes Plex-Konto ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” se añadió como servidor aparte porque esta es otra cuenta de Plex."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a été ajouté comme serveur distinct, car il s’agit d’un autre compte Plex."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "別のPlexアカウントのため、「%@」は別のサーバーとして追加されました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” foi adicionado como um servidor separado porque esta é outra conta Plex."
+          }
+        }
+      }
+    },
+    "This is no longer on the server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist nicht mehr auf dem Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto ya no está en el servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet élément n'est plus sur le serveur."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "これはサーバにはもうありません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isto não está mais no servidor."
           }
         }
       }

@@ -98,6 +98,10 @@ extension PlayerViewModel {
             return
         }
 
+        // Not mpv's fault, or not worth finding out: the stream that played
+        // a moment ago comes back, on mpv.
+        if await returnToEarlierStream(generation: generation) { return }
+
         let playedSeconds = engineFallback.playedSeconds
         let decision = engineFallback.decide(trigger)
         diag(.loadBegin, fallbackFields(trigger, generation) + [

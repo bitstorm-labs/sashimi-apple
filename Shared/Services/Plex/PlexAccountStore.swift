@@ -39,15 +39,18 @@ enum PlexAccountCheck: Equatable, Sendable {
     case unreachable
     /// plex.tv accepted it but the Keychain refused it. Nothing is saved.
     case notSaved
+    /// The person cancelled while plex.tv answered. Nothing changed.
+    case cancelled
 }
 
 protocol PlexAccountProviding: AnyObject {
     @MainActor var account: PlexAccount? { get }
     /// The shared token, only while an account goes with it.
     @MainActor func token() -> String?
-    /// Verifies the token against plex.tv, then keeps it. Nothing is saved
-    /// unless plex.tv accepts it.
-    @MainActor func adopt(token: String) async -> PlexAccountCheck
+    /// Verifies the token against plex.tv, then keeps it in place of the
+    /// account there was. Nothing changes unless plex.tv accepts it and
+    /// `isWanted` still holds by then.
+    @MainActor func adopt(token: String, isWanted: @MainActor () -> Bool) async -> PlexAccountCheck
     /// Asks plex.tv whether the saved token still works. A 401 signs out
     /// locally; no answer changes nothing.
     @MainActor func revalidate() async -> PlexAccountCheck
@@ -55,6 +58,10 @@ protocol PlexAccountProviding: AnyObject {
     @MainActor func servers() async throws -> [PlexServerChoice]
     /// Forgets the token and account on this device only.
     @MainActor func signOutLocally()
+}
+
+extension PlexAccountProviding {
+    @MainActor func adopt(token: String) async -> PlexAccountCheck { await adopt(token: token, isWanted: { true }) }
 }
 
 /// What "Sign out of Plex" would remove, for the confirmation to list.
@@ -108,7 +115,7 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
         return keychain.get()
     }
 
-    func adopt(token: String) async -> PlexAccountCheck {
+    func adopt(token: String, isWanted: @MainActor () -> Bool) async -> PlexAccountCheck {
         guard !token.isEmpty else { return .rejected }
         let verified: PlexAccount
         do {
@@ -118,6 +125,7 @@ final class PlexAccountStore: ObservableObject, PlexAccountProviding {
         } catch {
             return .unreachable
         }
+        guard isWanted() else { return .cancelled }
         return save(token: token, account: verified) ? .signedIn : .notSaved
     }
 

@@ -2,7 +2,8 @@ import Foundation
 
 /// The pages of one library grid: the first page, the next page as the grid
 /// scrolls, the rest of the library for an A-Z jump, and the single item
-/// refreshed after a detail view closes.
+/// refreshed after a detail view closes. Also what is inside one collection
+/// or folder (`init(contentsOf:type:)`).
 ///
 /// Lives outside the views (tvOS `LibraryDetailView`, iPhone/iPad/Mac
 /// `MobileLibraryBrowseView`) so the paging rules can be tested against a
@@ -22,6 +23,12 @@ final class LibraryGridLoader: ObservableObject {
 
         /// Marking an item watched or a favorite can take it out of this list.
         var filtersByUserState: Bool { isPlayed != nil || isFavorite != nil }
+
+        /// Asks for part of the library rather than for all of it.
+        var isNarrowed: Bool { filtersByUserState || searchTerm != nil }
+
+        /// For `init(contentsOf:type:)`, which has its own order.
+        static let contents = Query(sortBy: "", sortOrder: "")
     }
 
     @Published private(set) var items: [BaseItemDto] = []
@@ -32,6 +39,8 @@ final class LibraryGridLoader: ObservableObject {
     @Published private(set) var loadFailed = false
     /// The latest next page failed; what loaded before it stays.
     @Published private(set) var loadMoreFailed = false
+    /// The collection or folder isn't on the server any more.
+    @Published private(set) var isGone = false
 
     /// Where the next page starts in the server's list. Not `items.count`: an
     /// item the server moved between two pages comes twice and is kept once.
@@ -45,22 +54,97 @@ final class LibraryGridLoader: ObservableObject {
 
     private let parentId: String
     private let includeTypes: [ItemType]?
+    /// What is directly inside `parentId`, not everything below it.
+    private let isContents: Bool
+    private let contentsSort: ContentsSort?
+    /// The library shows its folders (`showsFolders(collectionType:)`).
+    private let showsFolders: Bool
     private let pageSize: Int
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private let showError: @MainActor (String) -> Void
 
+    /// A library's grid.
+    convenience init(
+        libraryId: String,
+        collectionType: String?,
+        pageSize: Int = 50,
+        clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
+        showError: @escaping @MainActor (String) -> Void
+    ) {
+        self.init(
+            parentId: libraryId, includeTypes: Self.includeTypes(for: collectionType),
+            showsFolders: Self.showsFolders(collectionType: collectionType),
+            pageSize: pageSize, clientProvider: clientProvider, showError: showError
+        )
+    }
+
     init(
         parentId: String,
         includeTypes: [ItemType]?,
+        showsFolders: Bool = false,
         pageSize: Int = 50,
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
         showError: @escaping @MainActor (String) -> Void
     ) {
         self.parentId = parentId
         self.includeTypes = includeTypes
+        isContents = false
+        contentsSort = nil
+        self.showsFolders = showsFolders
         self.pageSize = pageSize
         self.clientProvider = clientProvider
         self.showError = showError
+    }
+
+    /// What is inside a collection or folder, a level at a time.
+    init(
+        contentsOf containerId: String,
+        type: ItemType?,
+        pageSize: Int = 50,
+        clientProvider: @escaping @MainActor () -> any MediaLibraryClient,
+        showError: @escaping @MainActor (String) -> Void = { _ in }
+    ) {
+        parentId = containerId
+        includeTypes = nil
+        isContents = true
+        contentsSort = .inside(type)
+        showsFolders = false
+        self.pageSize = pageSize
+        self.clientProvider = clientProvider
+        self.showError = showError
+    }
+
+    /// `totalCount` once the server has answered.
+    var knownCount: Int? { isLoading || loadFailed ? nil : totalCount }
+
+    /// The item types a library grid asks for. A show library asks for
+    /// series, which Plex maps to `type=2`: its Watched filter
+    /// (`unwatchedLeaves=0`) only works with that type.
+    nonisolated static func includeTypes(for collectionType: String?) -> [ItemType]? {
+        switch collectionType {
+        case "tvshows": [.series]
+        case "movies": [.movie]
+        default: nil
+        }
+    }
+
+    /// Mixed libraries (Jellyfin gives those no type) and Home Videos open one
+    /// level at a time. Everything below at once put folders, their films, a
+    /// show and each of its episodes side by side (#1160).
+    nonisolated static func showsFolders(collectionType: String?) -> Bool {
+        [nil, "mixed", "homevideos"].contains(collectionType?.lowercased())
+    }
+
+    /// What a library with folders is asked for while a filter or search is
+    /// on: a flat list of the whole library. On one level, Watched doesn't
+    /// list a watched film inside a folder but does list an empty folder, and
+    /// Favorites leaves out everything inside one (Jellyfin 12.4).
+    nonisolated private static func flatTypes(_ query: Query) -> [ItemType] {
+        let titles: [ItemType] = [.movie, .series, .video, .audio]
+        // A favorite or a search match can be a folder or an episode too.
+        // Watched and Unwatched would list every episode next to its show.
+        guard query.isPlayed == nil else { return titles }
+        return titles + [.season, .episode, .folder, .photoAlbum]
     }
 
     var hasMore: Bool { nextIndex < totalCount && !reachedEnd }
@@ -71,9 +155,20 @@ final class LibraryGridLoader: ObservableObject {
     }
 
     private func page(_ query: Query, limit: Int, startIndex: Int) async throws -> ItemsResponse {
-        try await clientProvider().getItems(
+        if isContents {
+            return try await clientProvider().getContents(
+                of: parentId, sort: contentsSort, limit: limit, startIndex: startIndex
+            )
+        }
+        if showsFolders, !query.isNarrowed {
+            return try await clientProvider().getContents(
+                of: parentId, sort: ContentsSort(by: query.sortBy, order: query.sortOrder),
+                limit: limit, startIndex: startIndex
+            )
+        }
+        return try await clientProvider().getItems(
             parentId: parentId,
-            includeTypes: includeTypes,
+            includeTypes: showsFolders ? Self.flatTypes(query) : includeTypes,
             sortBy: query.sortBy,
             sortOrder: query.sortOrder,
             limit: limit,
@@ -128,20 +223,59 @@ final class LibraryGridLoader: ObservableObject {
         do {
             let response = try await page(query, limit: pageSize, startIndex: 0)
             guard generation == loadGeneration else { return }
-            loadFailed = false
-            items = response.items
-            nextIndex = response.items.count
-            reachedEnd = response.items.isEmpty
-            totalCount = response.totalRecordCount
-        } catch is CancellationError {
-            // Ignore
+            showFirstPage(response)
+        } catch where Task.isCancelled {
+            // No answer, so still loading: ending it here showed a full
+            // collection as empty. The view's task runs again if it comes back.
+            return
         } catch {
+            let gone = await isContainerGone()
             // Another load of the same page may have succeeded meanwhile.
             guard generation == loadGeneration, items.isEmpty else { return }
+            isGone = gone
             loadFailed = true
-            showError(String(localized: "Failed to load library items"))
+            // A collection's page says so itself.
+            if !isContents { showError(String(localized: "Failed to load library items")) }
         }
         isLoading = false
+    }
+
+    private func showFirstPage(_ response: ItemsResponse) {
+        loadFailed = false
+        isGone = false
+        items = response.items
+        nextIndex = response.items.count
+        reachedEnd = response.items.isEmpty
+        totalCount = response.totalRecordCount
+    }
+
+    /// Pull to refresh: what is shown stays until the new first page is here,
+    /// also when that fails. A task of its own, because SwiftUI may cancel the
+    /// refresh when the page redraws.
+    func refresh(_ query: Query) async {
+        await Task { await refreshFirstPage(query) }.value
+    }
+
+    private func refreshFirstPage(_ query: Query) async {
+        guard !items.isEmpty else { return await reload(query) }
+        // A next page in flight belongs to the old list; see `reload`.
+        loadGeneration &+= 1
+        isLoadingMore = false
+        loadMoreFailed = false
+        let generation = loadGeneration
+        do {
+            let response = try await page(query, limit: pageSize, startIndex: 0)
+            guard generation == loadGeneration else { return }
+            // Scrolling may have asked for the old list's next page meanwhile.
+            // Added after the new first page, it would leave a gap.
+            loadGeneration &+= 1
+            isLoadingMore = false
+            showFirstPage(response)
+        } catch {
+            let gone = await isContainerGone()
+            guard generation == loadGeneration else { return }
+            isGone = gone
+        }
     }
 
     /// Starts over from the first page in a new sort/filter.
@@ -155,6 +289,7 @@ final class LibraryGridLoader: ObservableObject {
         reachedEnd = false
         totalCount = 0
         loadFailed = false
+        isGone = false
         loadMoreFailed = false
         // The page in flight no longer counts: the new order pages by itself.
         isLoadingMore = false
@@ -188,9 +323,14 @@ final class LibraryGridLoader: ObservableObject {
 
     /// Everything not yet loaded, so an A-Z jump can reach any letter.
     func loadAllRemainingItems(_ query: Query) async {
-        guard !isLoadingMore && hasMore else { return }
-        isLoadingMore = true
         let generation = loadGeneration
+        // The grid's own next page may be on its way; the letter still counts.
+        while isLoadingMore, !Task.isCancelled {
+            for await isLoading in $isLoadingMore.values where !isLoading { break }
+        }
+        guard generation == loadGeneration, !Task.isCancelled, hasMore else { return }
+        isLoadingMore = true
+        loadMoreFailed = false
         defer { if generation == loadGeneration { isLoadingMore = false } } // see loadMoreItems
         do {
             // Normally one page; more only if the server gave less than asked.
@@ -200,8 +340,11 @@ final class LibraryGridLoader: ObservableObject {
                 guard generation == loadGeneration else { return }
                 append(rest)
             }
+        } catch where Task.isCancelled {
+            // Ignore
         } catch {
-            // Silent fail — alphabet jump is best-effort
+            // tvOS stays where it is; iPhone, iPad and Mac offer Retry.
+            if generation == loadGeneration { loadMoreFailed = true }
         }
     }
 
@@ -232,6 +375,18 @@ final class LibraryGridLoader: ObservableObject {
             // Deleted while it was open. Anything else is a non-critical
             // refresh that failed: the item stays as it was.
             if Self.isNotFound(error) { remove(id) }
+        }
+    }
+
+    /// Asked after a failed page: Jellyfin answers a deleted collection's
+    /// contents with 400, as it does other errors, and the item itself with 404.
+    private func isContainerGone() async -> Bool {
+        guard isContents else { return false }
+        do {
+            _ = try await clientProvider().getItem(itemId: parentId)
+            return false
+        } catch {
+            return Self.isNotFound(error)
         }
     }
 

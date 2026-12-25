@@ -174,15 +174,12 @@ struct ServerPluginRow: Identifiable, Equatable, Sendable {
 /// Everything the Server Plugins screen shows for one server.
 struct ServerPluginsReport: Equatable, Sendable {
     let isAdministrator: Bool
-    let serverName: String
+    let serverName: String?
     let serverVersion: String?
     let rows: [ServerPluginRow]
 
     /// "popcorn · Jellyfin 12.4.0"
-    var serverLine: String {
-        guard let serverVersion, !serverVersion.isEmpty else { return serverName }
-        return "\(serverName) · Jellyfin \(serverVersion)"
-    }
+    var serverLine: String { NamedSentence.serverLine(name: serverName, version: serverVersion) }
 }
 
 /// The pure rules behind Settings › Server Plugins, kept apart from the view
@@ -316,8 +313,8 @@ enum ServerPluginCatalog {
         let checkable = report.rows.filter { $0.badge != .adminOnly }
         let found = checkable.filter { $0.badge.isPresent }.count
         var text = report.isAdministrator
-            ? String(localized: "\(found) of \(checkable.count) found on \(report.serverName)")
-            : String(localized: "\(found) of \(checkable.count) detected on \(report.serverName)")
+            ? NamedSentence.pluginsFound(found, of: checkable.count, server: report.serverName)
+            : NamedSentence.pluginsDetected(found, of: checkable.count, server: report.serverName)
         let attention = report.rows.filter { $0.badge.needsAttention }.count
         if attention > 0 {
             text += " · " + (attention == 1 ? String(localized: "1 needs attention") : String(localized: "\(attention) need attention"))

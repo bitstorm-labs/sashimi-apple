@@ -12,6 +12,7 @@ final class SeasonDetailViewModel: ObservableObject {
     @Published private(set) var hasLoaded = false
     @Published private(set) var loadFailed = false
 
+    private var hasFetched = false
     private let clientOverride: (any MediaServerClient)?
     private let serverID: String?
     private var client: any MediaServerClient {
@@ -30,9 +31,19 @@ final class SeasonDetailViewModel: ObservableObject {
     /// The show's name: the page's title.
     var title: String { season.seriesName ?? series?.name ?? season.name }
 
-    var subtitle: String { SeasonPageText.subtitle(seasonName: season.name, episodes: episodes) }
+    /// The season's name alone until its episodes are known: "0 episodes" would be wrong.
+    var subtitle: String {
+        hasLoaded && !loadFailed ? SeasonPageText.subtitle(seasonName: season.name, episodes: episodes) : season.name
+    }
 
     var playTarget: SeasonPlayTarget? { SeasonPlayTarget.choose(from: episodes) }
+
+    /// What Play plays, or whether that is still being looked for.
+    var playChoice: PlayChoice<SeasonPlayTarget> {
+        if let playTarget { return .found(playTarget) }
+        if loadFailed { return isLoading ? .finding : .failed }
+        return hasLoaded ? .nothing : .finding
+    }
 
     /// Mark Season Watched, or Unwatched once every episode is watched.
     var watchAction: SeasonWatchAction {
@@ -60,8 +71,9 @@ final class SeasonDetailViewModel: ObservableObject {
         do {
             episodes = try await client.getEpisodes(seriesId: seriesId, seasonId: season.id)
             loadFailed = false
+            hasFetched = true
         } catch {
-            loadFailed = !hasLoaded
+            loadFailed = !hasFetched
         }
         hasLoaded = true
     }
@@ -70,7 +82,7 @@ final class SeasonDetailViewModel: ObservableObject {
     /// false when the server refused it.
     func applySeasonWatch(_ action: SeasonWatchAction) async -> Bool {
         do {
-            try await action.apply(seasonId: season.id, using: client)
+            try await action.apply(seasonId: season.id, on: serverID, using: client)
         } catch {
             return false
         }

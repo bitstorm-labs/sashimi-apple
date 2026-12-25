@@ -24,6 +24,10 @@ extension PlayerViewModel {
               !isOfflinePlayback,
               let item = currentItem,
               item.id == itemID else { return }
+        if let step = receiverStep(isStall: reason == Self.stallRecoveryReason) {
+            await take(step)
+            return
+        }
         // Read before teardown: the access log goes with the player.
         let throughput = currentThroughput()
         let streamBitrate = currentStreamBitrate(throughput: throughput)
@@ -38,6 +42,9 @@ extension PlayerViewModel {
         let allowVideoStreamCopy: Bool
         switch decision {
         case .giveUp:
+            // A smaller stream that never sent anything shows no error, only
+            // stalls: the one it replaced did play.
+            _ = await returnToEarlierStream(generation: sourceGeneration)
             return
         case .rebuild(let allowVideoCopy, let allowAudioCopy):
             recoveryAttempts += 1
@@ -125,7 +132,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("reason", PlayerDiagnostics.TeardownReason.recovery.rawValue),
             PlayerDiagnostics.field("item", item.id)
         ])
-        pausePlayback()
+        silencePlayer()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         cleanupSegmentTracking()
@@ -184,6 +191,7 @@ extension PlayerViewModel {
             scheduleStreamInfoRefresh(for: recoveryGeneration)
         } catch {
             guard isCurrentPlaybackGeneration(recoveryGeneration), !Task.isCancelled else { return }
+            if await replaceFailedLowering(of: item, error: error) { return }
             clearPlaybackNotice()
             diagFailure(.loadFailed, [
                 PlayerDiagnostics.field("phase", "recovery"),
@@ -260,6 +268,9 @@ extension PlayerViewModel {
     /// down and is re-armed when they resume (see `playbackPauseStateChanged`).
     func armStallWatchdog(for generation: PlaybackGeneration, grace: Double = 8) {
         guard isCurrentPlaybackGeneration(generation), let watchedPlayer = player else { return }
+        // A receiver that hasn't played yet starts with a cold conversion,
+        // fetched over its own link.
+        let grace = receiver.stream != nil && !receiver.hasPlayed ? max(grace, 20) : grace
         stallWatchdogTask?.cancel()
         stallWatchdogAwaitingResume = false
         let stalledAt = watchedPlayer.currentTime().seconds
@@ -343,6 +354,7 @@ extension PlayerViewModel {
                     guard let self, self.isCurrentPlaybackGeneration(generation),
                           self.resumeSeekIssued, self.pendingResumeTicks == ticks else { return }
                     self.pendingResumeTicks = 0
+                    if self.player?.timeControlStatus == .playing { self.noteStreamPlays() }
                 }
             }
             // The resume seek is the observed hang case: the segment request
@@ -351,6 +363,7 @@ extension PlayerViewModel {
             armStallWatchdog(for: generation, grace: 15)
         } else {
             pendingResumeTicks = 0
+            if player.timeControlStatus == .playing { noteStreamPlays() }
         }
     }
 }

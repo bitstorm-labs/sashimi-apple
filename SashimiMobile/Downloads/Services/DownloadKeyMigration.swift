@@ -13,6 +13,7 @@ enum DownloadKeyMigration {
     static let recordIDSetKeys = [
         DownloadEncodingAudit.fixedRecordsKey,
         DownloadSubtitleCompletion.defaultsKey,
+        DownloadSubtitlesOnServer.defaultsKey,
         DownloadArtworkCompletion.defaultsKey,
         DownloadManager.recoveredKey
     ]
@@ -30,6 +31,13 @@ enum DownloadKeyMigration {
             ids.remove(at: index)
             if !ids.contains(new) { ids.append(new) }
             defaults.set(ids, forKey: key)
+        }
+
+        if let owner = DownloadOwner.userID(recordID: old, defaults: defaults) {
+            if DownloadOwner.userID(recordID: new, defaults: defaults) == nil {
+                DownloadOwner.set(owner, recordID: new, defaults: defaults)
+            }
+            DownloadOwner.set(nil, recordID: old, defaults: defaults)
         }
 
         if let input = DownloadEstimateStore.input(recordID: old, defaults: defaults) {

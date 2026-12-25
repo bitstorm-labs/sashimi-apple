@@ -53,11 +53,25 @@ struct SubtitleTrackOption: Identifiable, Hashable {
     }
 }
 
+extension PlayerViewModel {
+    struct PendingPlaybackEnd {
+        let itemID: String
+        let attempt: Int
+    }
+    struct PlaybackGeneration {
+        let itemID: String
+        let attempt: Int
+    }
+}
+
 @MainActor
 final class PlayerViewModel: ObservableObject {
     typealias RecoverySetup = @MainActor (BaseItemDto, Int?, Int?, Bool) async throws -> Void
 
     let serverID: String?
+    /// Who the server was signed in as when this player opened: what is
+    /// watched here is theirs.
+    let userID: String?
     let playbackReporter: any PlayerPlaybackReporting
 
     /// Set when this player was opened by tuning to a channel rather than by
@@ -101,9 +115,10 @@ final class PlayerViewModel: ObservableObject {
         channelContext: ChannelPlaybackContext? = nil
     ) {
         self.serverID = serverID
+        let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
+        userID = SessionManager.shared.servers.first { $0.id == resolvedServerID }?.userId
         self.channelContext = channelContext
         keepsScreenAwake = channelContext != nil
-        let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         let resolvedClient: any MediaServerClient = client
             ?? resolvedServerID.flatMap { SessionManager.shared.makeMediaClient(for: $0) }
             // A known server must never fall back to the mutable shared client:
@@ -119,6 +134,7 @@ final class PlayerViewModel: ObservableObject {
                 ? ChannelPlaybackReporter()
                 : PlaybackSessionReporter(
                     serverID: resolvedServerID,
+                    userID: userID,
                     client: resolvedClient,
                     delivery: reportDelivery
                 ))
@@ -244,11 +260,10 @@ final class PlayerViewModel: ObservableObject {
     /// Filled by `loadSeasonEpisodes()` (in `+EpisodeNavigation`, which is
     /// why the setter is not private).
     @Published var seasonEpisodes: [BaseItemDto] = []
-    /// The speed picked in the mpv Speed menu or the iPhone/iPad Speed pill
-    /// (both through `setPlaybackSpeed`), for the rest of this player: a
-    /// rebuilt stream, a retry, a fallback or the next episode starts at it
-    /// (as a view-mode pick does). The Apple TV menus set AVPlayer directly
-    /// and leave it at 1.
+    /// The speed picked in any player's Speed menu (all of them go through
+    /// `setPlaybackSpeed`), for the rest of this player: a rebuilt stream, a
+    /// retry, a fallback or the next episode starts at it (as a view-mode
+    /// pick does).
     var sessionPlaybackSpeed: Float = 1
     /// Items that played to their end in this presentation, in order, each
     /// once. Downloads act on it (Delete after watching) once the player goes.
@@ -280,14 +295,6 @@ final class PlayerViewModel: ObservableObject {
     @Published var tracksVersion = 0
     /// Re-entrancy guard for end-of-playback handling (see handlePlaybackEnded).
     var isHandlingEnd = false
-    struct PendingPlaybackEnd {
-        let itemID: String
-        let attempt: Int
-    }
-    struct PlaybackGeneration {
-        let itemID: String
-        let attempt: Int
-    }
     var pendingPlaybackEnd: PendingPlaybackEnd?
     var isChangingQuality = false
     var playbackAttemptItemID: String?
@@ -318,6 +325,27 @@ final class PlayerViewModel: ObservableObject {
     var bandwidthUpgradeTask: Task<Void, Never>?
     /// The one upward rebuild this player session allows has run.
     var bandwidthUpgradeDone = false
+    /// Follows the network under the current stream (`+NetworkChange`).
+    var networkFollowTask: Task<Void, Never>?
+    /// How often the network is looked at, and how long a change must last
+    /// before a stream follows it. Injectable for tests.
+    var networkPollInterval: Duration = .seconds(2)
+    var networkSettleTime: Duration = .seconds(10)
+    /// What the server was asked for to get the current stream, besides its
+    /// cap (`activeBitrateCap`).
+    var activeStreamShape = StreamShape()
+    /// A stream change the viewer didn't ask for, and how to undo it. Reset
+    /// per item in loadMedia.
+    var automaticSwitch = AutomaticSwitch()
+    /// The AirPlay receiver the video is on, if any (`+AirPlay`).
+    var receiver = ReceiverPlayback()
+    var airPlay = AirPlayWatch()
+    /// The attempt whose player was last told to play, from its position.
+    var startedAttempt: Int?
+    /// The audio option on AVPlayer that this app knows about: the one the
+    /// item started on, or the last one selected. Another one means a pick in
+    /// Apple's own Audio tab (`notePlayerAudioSelection`).
+    var knownAudioOption: Int?
     /// When the last stall/error recovery began. An upward rebuild waits out
     /// a quiet period after it.
     var lastRecoveryAt: Date?
@@ -425,7 +453,7 @@ final class PlayerViewModel: ObservableObject {
     /// Whether the error/stall fallback can still fire for this item.
     var canAttemptRecovery: Bool {
         !transitionState.isTransitioning && !isRecovering && !isOfflinePlayback && currentItem != nil
-            && recoveryDecision(isStall: false) != .giveUp
+            && (recoveryDecision(isStall: false) != .giveUp || receiverStep(isStall: false) != nil)
     }
 
     /// Subtitles that came down with a download. Injected by the iOS player,
@@ -437,6 +465,9 @@ final class PlayerViewModel: ObservableObject {
     /// Injected by the iOS player (the download store lives in the app
     /// target); nil keeps local playback without episode navigation.
     var offlineEpisodeSource: (any OfflineEpisodeSource)?
+    /// This play of the loaded item, on this device only: tells two plays of
+    /// a download apart.
+    var playID = UUID().uuidString
 
     // Media source info for subtitle/audio selection
     var currentMediaSource: MediaSourceInfo?

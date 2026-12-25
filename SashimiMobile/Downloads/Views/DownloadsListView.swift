@@ -145,7 +145,7 @@ struct DownloadsListView: View {
                 server: watchStore.serverStates[item.recordID],
                 runTimeTicks: item.runTimeTicks,
                 localPositionTicks: item.lastPlaybackPositionTicks,
-                localNeedsSync: item.needsProgressSync
+                localNeedsSync: downloadManager.hasUnsentPosition(item)
             )
         }
         return states
@@ -408,6 +408,7 @@ struct DownloadsListView: View {
             communityRating: showReviewRatings ? watchStore.serverStates[item.recordID]?.communityRating : nil,
             isEditing: isEditing,
             isSelected: selection.contains(item.recordID),
+            subtitlesWaitForWiFi: downloadManager.subtitlesWaitingForWiFi.contains(item.recordID),
             needsRedownload: needsRedownload,
             onRedownload: {
                 let target = (itemId: item.itemId, serverID: item.serverID)

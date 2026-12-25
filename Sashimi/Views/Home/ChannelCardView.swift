@@ -67,6 +67,7 @@ struct ChannelCard_View: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .homeCard(card.channel.id)
         .opacity(card.isOffAir ? 0.5 : 1)
         // Not disabled while tuning: disabling the focused card makes the
         // focus engine move focus off it. ChannelTuner ignores the repeat

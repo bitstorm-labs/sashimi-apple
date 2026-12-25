@@ -107,16 +107,16 @@ enum WatchlistText {
     static let addToList = String(localized: "Add to List")
     static let switchButton = String(localized: "Switch")
 
-    static func connectedAs(_ username: String) -> String { String(localized: "Connected as \(username)") }
+    static func connectedAs(_ username: String) -> String { String(localized: "Connected as \(AccountName.shown(username))") }
 
     static func summary(count: Int) -> String { String(localized: "Private · \(ListText.titles(count))") }
 
-    static func switchMessage(currentUsername: String) -> String { String(localized: "It syncs with \(currentUsername) now.") }
+    static func switchMessage(currentUsername: String) -> String { String(localized: "It syncs with \(AccountName.shown(currentUsername)) now.") }
 
-    static func keep(_ currentUsername: String) -> String { String(localized: "Keep \(currentUsername)") }
+    static func keep(_ currentUsername: String) -> String { String(localized: "Keep \(AccountName.shown(currentUsername))") }
 
     static func switchQuestion(newUsername: String?) -> String {
         guard let newUsername else { return String(localized: "Sync your Watchlist with this Plex account instead?") }
-        return String(localized: "Sync your Watchlist with Plex account \(newUsername) instead?")
+        return String(localized: "Sync your Watchlist with Plex account \(AccountName.shown(newUsername)) instead?")
     }
 }

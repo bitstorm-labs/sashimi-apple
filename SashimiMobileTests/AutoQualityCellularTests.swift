@@ -4,7 +4,7 @@ import XCTest
 
 /// Answers for `auto.stub` only and keeps what was asked.
 private final class AutoQualityStub: URLProtocol {
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    @Locked static var requests: [URLRequest] = []
     private static let lock = NSLock()
 
     static func reset() { lock.withLock { requests = [] } }
@@ -163,7 +163,7 @@ final class AutoQualityCellularTests: XCTestCase {
             return 200_000_000
         }
         XCTAssertNil(store.measurement(for: try server()))
-        XCTAssertTrue(try bandwidth().hasNeverProbed, "nothing was measured: Wi-Fi gets a round of its own")
+        XCTAssertTrue(try bandwidth().isRoundDue, "nothing was measured: Wi-Fi gets a round of its own")
     }
 
     /// A failed attempt is retried after a wait; on cellular by then, it isn't.

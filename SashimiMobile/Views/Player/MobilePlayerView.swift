@@ -21,7 +21,7 @@ struct MobilePlayerView: View {
     @StateObject private var viewModel: PlayerViewModel
     @ObservedObject private var playbackSettings = PlaybackSettings.shared
     @ObservedObject private var viewModes = VideoViewModeStore.shared
-    @StateObject private var pictureInPicture = PictureInPictureModel()
+    @StateObject private var pictureInPicture: PictureInPictureModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var showCustomOverlay = true
@@ -53,6 +53,8 @@ struct MobilePlayerView: View {
         serverID: String? = nil,
         startFromBeginning: Bool = false,
         channelContext: ChannelPlaybackContext? = nil,
+        viewModel: PlayerViewModel? = nil,
+        pictureInPicture: PictureInPictureModel? = nil,
         onPlaybackReady: (() -> Void)? = nil,
         onPlaybackFailed: (() -> Void)? = nil
     ) {
@@ -62,10 +64,11 @@ struct MobilePlayerView: View {
         self.channelContext = channelContext
         self.onPlaybackReady = onPlaybackReady
         self.onPlaybackFailed = onPlaybackFailed
-        _viewModel = StateObject(wrappedValue: PlayerViewModel(
+        _viewModel = StateObject(wrappedValue: viewModel ?? PlayerViewModel(
             serverID: serverID,
             channelContext: channelContext
         ))
+        _pictureInPicture = StateObject(wrappedValue: pictureInPicture ?? PictureInPictureModel())
     }
 
     private var localFileURL: URL? {
@@ -164,7 +167,7 @@ struct MobilePlayerView: View {
             } else {
                 // A download rolls into the next downloaded episode of its
                 // show, with the same Up Next / end card as online.
-                viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID)
+                viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID, userID: viewModel.userID)
                 await viewModel.loadMedia(
                     item: item,
                     localFileURL: localFileURL,
@@ -399,8 +402,10 @@ struct MobilePlayerView: View {
         // zero over the stored position (#593).
         guard localFileURL != nil, !viewModel.playbackEnded, viewModel.player != nil,
               let ticks = viewModel.livePositionTicks() else { return nil }
-        DownloadManager.shared.savePlaybackPosition(itemId: displayedItem.id, serverID: serverID, positionTicks: ticks)
-        let stopped = StoppedDownload(itemID: displayedItem.id, positionTicks: ticks)
+        DownloadManager.shared.savePlaybackPosition(
+            itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, playID: viewModel.playID,
+            positionTicks: ticks, finished: false)
+        let stopped = StoppedDownload(itemID: displayedItem.id, playID: viewModel.playID, positionTicks: ticks)
         stoppedDownload = stopped
         return stopped
     }
@@ -411,6 +416,7 @@ struct MobilePlayerView: View {
 /// A downloaded item and where its playback stopped.
 struct StoppedDownload: Equatable {
     let itemID: String
+    let playID: String
     let positionTicks: Int64
 }
 
@@ -431,14 +437,16 @@ extension MobilePlayerView {
             for itemId in finishedDownloads {
                 await DownloadManager.shared.handleOfflinePlaybackFinished(
                     itemId: itemId,
-                    serverID: serverID
+                    serverID: serverID,
+                    userID: viewModel.userID
                 )
             }
             if let stopped {
                 await DownloadManager.shared.handleOfflinePlaybackFinished(
                     itemId: stopped.itemID,
                     serverID: serverID,
-                    stoppedAtTicks: stopped.positionTicks
+                    userID: viewModel.userID,
+                    stopped: stopped
                 )
             }
             NotificationCenter.default.post(name: .playbackDidStop, object: nil)
@@ -591,17 +599,27 @@ extension MobilePlayerView {
         // The Up Next countdown only runs while the app is in front.
         if newPhase == .active {
             viewModel.resumeUpNextCountdown()
+            viewModel.appIsBack()
         } else {
             viewModel.pauseUpNextCountdown()
         }
-        // Picture in Picture is the one way to keep watching outside the
-        // app on iPhone and iPad; leaving the app otherwise stops playback.
+        // Picture in Picture and AirPlay are the ways to keep watching
+        // outside the app on iPhone and iPad; leaving it otherwise stops
+        // playback, and so does the end of AirPlay after that.
         // The Mac keeps the player (see PlayerBackgroundPolicy).
         guard PlayerBackgroundPolicy.stopsPlayback(
             phase: newPhase,
             isPictureInPictureActive: pictureInPicture.isActive,
+            isOnReceiver: viewModel.videoIsOnReceiver,
             isMac: MacPlatform.isMac
-        ) else { return }
+        ) else {
+            // With Picture in Picture on as well, the end of AirPlay leaves
+            // that to go on.
+            if newPhase == .background, viewModel.videoIsOnReceiver, !pictureInPicture.isActive, !MacPlatform.isMac {
+                viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+            }
+            return
+        }
         stopForLeavingTheApp()
     }
 
@@ -612,10 +630,14 @@ extension MobilePlayerView {
     private func pictureInPictureDidEnd() {
         guard PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
             restored: pictureInPicture.endedByRestore,
-            appIsInBackground: UIApplication.shared.applicationState == .background,
+            appIsInBackground: pictureInPicture.appIsInBackground(),
             isMac: MacPlatform.isMac
         ) else { return }
-        stopForLeavingTheApp()
+        if viewModel.videoIsOnReceiver {
+            viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+        } else {
+            stopForLeavingTheApp()
+        }
     }
 
     private func stopForLeavingTheApp() {
@@ -635,8 +657,10 @@ extension MobilePlayerView {
 /// and audio picks were gone when they came back. A Mac player, like
 /// QuickTime's, carries on behind other windows.
 enum PlayerBackgroundPolicy {
-    static func stopsPlayback(phase: ScenePhase, isPictureInPictureActive: Bool, isMac: Bool) -> Bool {
-        phase == .background && !isPictureInPictureActive && !isMac
+    static func stopsPlayback(
+        phase: ScenePhase, isPictureInPictureActive: Bool, isOnReceiver: Bool = false, isMac: Bool
+    ) -> Bool {
+        phase == .background && !isPictureInPictureActive && !isOnReceiver && !isMac
     }
 
     /// PiP just stopped. Only its X, with the app in the background, leaves

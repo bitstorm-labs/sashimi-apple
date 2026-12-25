@@ -22,6 +22,11 @@ final class LocalizationTests: XCTestCase {
             "Couldn't delete the list": ["es": "No se pudo eliminar la lista", "de": "Liste konnte nicht gelöscht werden",
                                          "fr": "Impossible de supprimer la liste", "pt-BR": "Não foi possível excluir a lista",
                                          "ja": "リストを削除できませんでした"],
+            // #1095: the note on a finished download's row.
+            "Subtitles waiting for Wi-Fi": [
+                "es": "Subtítulos esperando Wi-Fi", "de": "Untertitel warten auf WLAN", "fr": "Sous-titres en attente du Wi-Fi",
+                "pt-BR": "Legendas aguardando Wi-Fi", "ja": "字幕はWi-Fiを待機中"
+            ],
             // #999: transport failures say what failed.
             "Can't find the server. Check the server address.": [
                 "es": "No se encuentra el servidor. Revisa la dirección del servidor.",
@@ -37,6 +42,102 @@ final class LocalizationTests: XCTestCase {
                 XCTAssertEqual(bundle.localizedString(forKey: key, value: nil, table: nil), value, "\(language): \(key)")
             }
         }
+    }
+
+    /// #1127: put in a name's place, these could only be right for some of the
+    /// sentences: German said "deinen Server konnte nicht geprüft werden".
+    func testNoFragmentStandsInForAName() throws {
+        let fragments = [
+            "your server", "the server", "this server", "This server", "this channel", "this series",
+            "their screen", "this stream", "It", "this", "you"
+        ]
+        for language in languages {
+            for fragment in fragments {
+                XCTAssertNil(try translation(of: fragment, in: language), "\(language): \(fragment)")
+            }
+        }
+    }
+
+    func testEachUnnamedSentenceIsTranslatedWhole() throws {
+        let german = [
+            "Checking your server…": "Dein Server wird geprüft…",
+            "Couldn't check your server": "Dein Server konnte nicht geprüft werden",
+            "Couldn't reach your server": "Dein Server ist nicht erreichbar",
+            "Couldn't search your server": "Dein Server konnte nicht durchsucht werden",
+            "%lld of %lld found on your server": "%1$lld von %2$lld auf deinem Server gefunden",
+            "%lld of %lld detected on your server": "%1$lld von %2$lld auf deinem Server erkannt",
+            "Signs the TV in as %@ on this server.": "Meldet den Fernseher als %@ auf diesem Server an.",
+            "Signs the TV in on %@.": "Meldet den Fernseher auf %@ an.",
+            "Signs the TV in on this server.": "Meldet den Fernseher auf diesem Server an.",
+            "This server is no longer shared with you.": "Dieser Server wird nicht mehr mit dir geteilt.",
+            "Take this channel off air?": "Diesen Sender aus dem Programm nehmen?",
+            "Delete this channel?": "Diesen Sender löschen?",
+            "%@ is the last title on this channel and nothing else feeds it, so the channel will go off air.":
+                "%@ ist der letzte Titel auf diesem Sender. Nichts anderes speist ihn, deshalb geht er vom Netz.",
+            "You've watched the latest from this channel.": "Du hast das Neueste von diesem Kanal gesehen.",
+            "You've finished this series.": "Du hast diese Serie abgeschlossen.",
+            "Stop this stream?": "Diesen Stream beenden?",
+            "%@ stops playing.": "%@ wird beendet.",
+            "This stream stops playing on %@.": "Dieser Stream wird auf %@ beendet.",
+            "This stream stops playing.": "Dieser Stream wird beendet.",
+            "This stream": "Dieser Stream",
+            "Shown on their screen for ten seconds.": "Wird zehn Sekunden lang auf dem Bildschirm angezeigt.",
+            "Message sent.": "Nachricht gesendet.",
+            "This series can't be played directly. Pick an episode to play.":
+                "Diese Serie kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen.",
+            "This season can't be played directly. Pick an episode to play.":
+                "Diese Staffel kann nicht direkt abgespielt werden. Wähle eine Folge zum Abspielen.",
+            "This collection can't be played directly. Pick a title to play.":
+                "Diese Kollektion kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This folder can't be played directly. Pick a title to play.":
+                "Dieser Ordner kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This library can't be played directly. Pick a title to play.":
+                "Diese Mediathek kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This playlist can't be played directly. Pick a title to play.":
+                "Diese Playlist kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This can't be played directly. Pick a title to play.":
+                "Das kann nicht direkt abgespielt werden. Wähle einen Titel zum Abspielen.",
+            "This app doesn't take remote commands, so it can't be stopped or messaged from here.":
+                "Diese App nimmt keine Fernbefehle an und kann von hier aus nicht beendet oder angeschrieben werden."
+        ]
+        for (key, value) in german {
+            XCTAssertEqual(try translation(of: key, in: "de"), value)
+            for language in languages {
+                let text = try translation(of: key, in: language)
+                XCTAssertNotNil(text, "\(language): \(key)")
+                XCTAssertNotEqual(text, key, language)
+                if let first = text?.first { XCTAssertFalse(first.isLowercase, "\(language): \(text ?? "")") }
+            }
+        }
+    }
+
+    /// #1158: the server's own word for the type was filled in: German said
+    /// "series kann nicht direkt abgespielt werden."
+    func testATypeThatCantBePlayedHasAWholeSentence() throws {
+        XCTAssertNil(try translation(of: "This %@ can't be played directly. Pick an episode to play.", in: "de"))
+        let sentences: [(ItemType, String)] = [
+            (.series, "This series can't be played directly. Pick an episode to play."),
+            (.season, "This season can't be played directly. Pick an episode to play."),
+            (.boxSet, "This collection can't be played directly. Pick a title to play."),
+            (.folder, "This folder can't be played directly. Pick a title to play."),
+            (.collectionFolder, "This library can't be played directly. Pick a title to play."),
+            (.playlist, "This playlist can't be played directly. Pick a title to play."),
+            (.musicAlbum, "This can't be played directly. Pick a title to play."),
+            (.person, "This can't be played directly. Pick a title to play."),
+            (.genre, "This can't be played directly. Pick a title to play.")
+        ]
+        for (type, sentence) in sentences {
+            XCTAssertFalse(type.isPlayableMediaType)
+            XCTAssertEqual(JellyfinError.nonPlayableItem(type).errorDescription, sentence)
+        }
+    }
+
+    /// Nil if the language has none.
+    private func translation(of key: String, in language: String) throws -> String? {
+        let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+        let missing = "\u{0}missing"
+        let text = try XCTUnwrap(Bundle(path: path)).localizedString(forKey: key, value: missing, table: nil)
+        return text == missing ? nil : text
     }
 
     func testCodeBuiltTextIsLocalized() {

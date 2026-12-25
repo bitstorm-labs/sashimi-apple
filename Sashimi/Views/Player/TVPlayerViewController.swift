@@ -484,13 +484,22 @@ struct TVPlayerTopInfoBar: View {
                     tagSource: item
                 )
             case .seriesLogo(let seriesId):
-                AsyncItemImage(
-                    itemId: seriesId,
-                    imageType: "Logo",
-                    maxWidth: ImageSizing.pixelWidth(points: PlayerInfoBarMetrics.tv.logoMaxWidth),
-                    contentMode: .fit,
-                    fallbackImageTypes: [],
-                    tagSource: item
+                DetailLogo(
+                    id: seriesId,
+                    url: AsyncItemImage.url(
+                        itemId: seriesId, imageType: "Logo",
+                        maxWidth: ImageSizing.pixelWidth(points: PlayerInfoBarMetrics.tv.logoMaxWidth),
+                        serverID: nil, tagSource: item
+                    ),
+                    isReported: item.imageTag(for: "Logo", itemId: seriesId) != nil,
+                    serverID: nil,
+                    maxSize: CGSize(width: PlayerInfoBarMetrics.tv.logoMaxWidth, height: PlayerInfoBarMetrics.tv.logoMaxHeight),
+                    title: item.seriesName,
+                    font: .system(size: PlayerInfoBarMetrics.tv.seriesNameFont, weight: .semibold),
+                    color: .white.opacity(0.9),
+                    // The bar is up for seconds, starts over each time, and
+                    // names the series nowhere else.
+                    patience: .milliseconds(300)
                 )
             }
         }

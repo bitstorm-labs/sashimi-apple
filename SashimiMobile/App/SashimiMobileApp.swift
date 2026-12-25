@@ -175,17 +175,16 @@ struct ContentView: View {
                 }
                 // Re-auth a saved server whose session expired: tapping it in
                 // the switcher raises reauthServer; present its own sign-in.
-                .sheet(item: $sessionManager.reauthServer, onDismiss: sessionManager.reauthSheetDismissed) { server in
+                // Also a Plex server plex.tv no longer lists: Remove or Not now.
+                .reauthPrompts { server in
                     MobileReauthSheet(server: server)
                         .dismissesOnOutsideTap()
-                        .onAppear { sessionManager.reauthSheetIsUp = true }
                 }
             } else {
                 MobileSignedOutRoot()
+                    .plexServerUnavailableAlert()
             }
         }
-        // A Plex server plex.tv no longer lists: Remove or Not now.
-        .plexServerUnavailableAlert()
         .task {
             // A saved Seerr session is checked once at launch; without one,
             // nothing about requests shows anywhere.
@@ -315,16 +314,17 @@ struct ContentView: View {
             case .play(let item, let serverID):
                 MobilePlayerView(item: item, serverID: serverID)
             case .detail(let item):
-                NavigationStack {
-                    AdaptiveDetailView(item: item)
-                        // Modal root has no back button and fullScreenCover has
-                        // no swipe-to-dismiss — without this the user is stuck.
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button("Done") { deepLinkDestination = nil }
-                            }
-                        }
+                deepLinkedPage { AdaptiveDetailView(item: item) }
+            case .library(let library):
+                deepLinkedPage {
+                    MobileLibraryBrowseView(
+                        libraryId: library.id, libraryName: library.name, collectionType: library.collectionType
+                    )
+                    .navigationTitle(library.name)
+                    .navigationBarTitleDisplayMode(.inline)
                 }
+            case .notice:
+                EmptyView()
             }
         }
         .fullScreenCover(
@@ -401,6 +401,19 @@ struct ContentView: View {
         }
     }
 
+    private func deepLinkedPage(@ViewBuilder _ page: () -> some View) -> some View {
+        NavigationStack {
+            page()
+                // Modal root has no back button and fullScreenCover has
+                // no swipe-to-dismiss — without this the user is stuck.
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Done") { deepLinkDestination = nil }
+                    }
+                }
+        }
+    }
+
     @MainActor
     private func replayPendingDeepLink() {
         guard let link = deepLinkInbox.replay(isAuthenticated: sessionManager.isAuthenticated) else { return }
@@ -416,11 +429,14 @@ struct ContentView: View {
             let client = serverID.flatMap { sessionManager.makeMediaClient(for: $0) } ?? sessionManager.currentClient
             guard let item = try? await client.getItem(itemId: link.itemId),
                   !Task.isCancelled else { return }
-            switch link.action {
-            case .play:
-                deepLinkDestination = .play(item, serverID: serverID)
-            case .item:
-                deepLinkDestination = .detail(item)
+            let destination = await DeepLinkDestination.resolve(link.action, item: item, serverID: serverID) {
+                try await client.getLibraryViews()
+            }
+            guard !Task.isCancelled else { return }
+            if case .notice(let message) = destination {
+                itemActions.failureMessage = message
+            } else {
+                deepLinkDestination = destination
             }
         }
     }

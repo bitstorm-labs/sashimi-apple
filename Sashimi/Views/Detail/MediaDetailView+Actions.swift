@@ -74,7 +74,9 @@ extension MediaDetailView {
 
     /// Optimistic favorite toggle (reverts on failure), matching toggleWatched.
     func toggleFavorite() async {
-        guard capabilities.favorites else { return }
+        guard capabilities.favorites, !isSendingFavorite else { return }
+        isSendingFavorite = true
+        defer { isSendingFavorite = false }
         let newState = !isFavorite
         isFavorite = newState
         do {
@@ -104,6 +106,7 @@ extension MediaDetailView {
             try await Task.sleep(for: .seconds(2))
 
             // Reload content to pick up new metadata/images
+            DetailLogo.forgetMissing()
             await loadContent()
 
             // Force image views to reload by changing the refresh ID
@@ -152,19 +155,22 @@ extension MediaDetailView {
         HStack(spacing: 30) {
             ForEach(mainRowActions, id: \.self) { action in
                 actionButton(action)
+                    .focused($rowFocus, equals: action)
             }
             Spacer()
         }
     }
 
-    private var mainRowActions: [DetailRowAction] {
+    var mainRowActions: [DetailRowAction] {
         DetailRowAction.mainRow(
             for: item.type,
             hasProgress: isSeries ? (nextEpisodeToPlay?.userData?.playbackPositionTicks ?? 0) > 0 : hasProgress,
             hasTrailer: (item.localTrailerCount ?? 0) > 0,
             supportsDownloads: false,
             // Lists live on the active server only.
-            supportsLists: (serverID == nil || serverID == session.activeServerId) && capabilities.lists
+            supportsLists: (serverID == nil || serverID == session.activeServerId) && capabilities.lists,
+            // Stays until the focus is off it.
+            offersPlay: !isSeries || nextPlay.offersPlay || rowFocus == .play
         )
     }
 
@@ -214,21 +220,13 @@ extension MediaDetailView {
     @ViewBuilder
     private var playButton: some View {
         if isSeries {
-            if let nextEp = nextEpisodeToPlay {
-                let epHasProgress = (nextEp.userData?.playbackPositionTicks ?? 0) > 0
-                let seasonNum = nextEp.parentIndexNumber ?? 1
-                let epNum = nextEp.indexNumber ?? 1
-                ActionButton(
-                    title: epHasProgress ? String(localized: "Resume S\(String(seasonNum)):E\(String(epNum))")
-                        : String(localized: "Play S\(String(seasonNum)):E\(String(epNum))"),
-                    icon: "play.fill",
-                    isPrimary: true
-                ) {
-                    selectedEpisode = nextEp
-                    startFromBeginning = false
-                    DetailAmbience.stopForPlayback()
-                    showingPlayer = true
-                }
+            ActionButton(
+                title: seriesPlayTitle,
+                icon: "play.fill",
+                isPrimary: true,
+                expectedTitle: nextPlay == .finding ? String(localized: "Play S\(String(1)):E\(String(1))") : nil
+            ) {
+                finishPlayPress(playPress.press(nextPlay))
             }
         } else {
             ActionButton(title: hasProgress ? String(localized: "Resume") : String(localized: "Play"), icon: "play.fill", isPrimary: true) {
@@ -236,6 +234,32 @@ extension MediaDetailView {
                 DetailAmbience.stopForPlayback()
                 showingPlayer = true
             }
+        }
+    }
+
+    /// "Play S1:E1" or "Resume S1:E1"; "Play" until the episode is known.
+    private var seriesPlayTitle: String {
+        guard let episode = nextEpisodeToPlay else { return String(localized: "Play") }
+        let season = String(episode.parentIndexNumber ?? 1)
+        let number = String(episode.indexNumber ?? 1)
+        return (episode.userData?.playbackPositionTicks ?? 0) > 0
+            ? String(localized: "Resume S\(season):E\(number)")
+            : String(localized: "Play S\(season):E\(number)")
+    }
+
+    func finishPlayPress(_ outcome: PlayPress.Outcome<BaseItemDto>) {
+        switch outcome {
+        case .wait: break
+        case .tell(let message): ToastManager.shared.show(message)
+        case .lookAgain:
+            // By the page's own task, which Back ends.
+            nextPlay = .finding
+            loadAttempt += 1
+        case .play(let episode):
+            selectedEpisode = episode
+            startFromBeginning = false
+            DetailAmbience.stopForPlayback()
+            showingPlayer = true
         }
     }
 
@@ -248,11 +272,8 @@ extension MediaDetailView {
             hasProgress = false
         }
         do {
-            if newState {
-                try await client.markPlayed(itemId: item.id)
-            } else {
-                try await client.markUnplayed(itemId: item.id)
-            }
+            try await PlaybackReportDelivery.shared.mark(
+                item.id, played: newState, hasEpisodes: item.hasEpisodes, on: serverID, through: client)
         } catch {
             isWatched = !newState
             hasProgress = previousProgress

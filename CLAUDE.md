@@ -81,7 +81,7 @@ Each one must keep a fallback; never make the app depend on them.
 - **Channels plugin**: `/VirtualChannels` and `/VirtualChannels/Guide` drive the channels row, guide and admin channel management. The route is not `/Channels`, which Jellyfin already owns.
 - **Theme Songs plugin**: `theme.mp3` per series, played by `ThemeSongPlayer`.
 - **Intro Skipper**: skip segments come from Jellyfin's native `/MediaSegments`; the plugin's private route is only a fallback for servers older than 10.10.
-- **Sashimi Lists Wrapped**: `GET /SashimiLists/Wrapped` (the viewer's year in review). A 404 means a server without it, so every Wrapped entry point stays hidden. Home's Wrapped row (one wide card, pinned above every other row, never the default focus) and the Settings row show when `window.open && eligible`, with no client admin check (the server's open flag already covers admins; `preview` only adds a "Preview" capsule). "Hide Wrapped" in the card's context menu hides the Home row per year per device under `wrappedDismissed.<year>`; the Settings row is never hidden. Debug builds play a canned story with `SASHIMI_WRAPPED_DEMO=full|noshows|small` (add `SASHIMI_WRAPPED_DEMO_HOME=1` to open on a stand-in Home with the Wrapped row instead).
+- **Sashimi Lists Wrapped**: `GET /SashimiLists/Wrapped` (the viewer's year in review). A 404 means a server without it, so every Wrapped entry point stays hidden. Home's Wrapped row (one wide card, pinned above every other row, and on tvOS Home's default focus while it shows, so launch never scrolls the rows over the hero's text) and the Settings row show when `window.open && eligible`, with no client admin check (the server's open flag already covers admins; `preview` only adds a "Preview" capsule). "Hide Wrapped" in the card's context menu hides the Home row per year per device under `wrappedDismissed.<year>`; the Settings row is never hidden. Debug builds play a canned story with `SASHIMI_WRAPPED_DEMO=full|noshows|small` (add `SASHIMI_WRAPPED_DEMO_HOME=1` to open on a stand-in Home with the Wrapped row instead).
 - **Trailarr**: local trailers (`LocalTrailerCount > 0`) feed the trailer button and `HeroTrailerController`.
 - **Administrator-only**: the Server dashboard (Stop, Send message) and channel management show only for admin users.
 
@@ -281,14 +281,15 @@ magick source.png -trim +repage -resize 780x -background '#1a1a2e' \
 ## Releasing: use the Release workflow
 
 Merging app code to `main` releases automatically: `auto-release.yml` waits 15
-minutes for more merges, then runs Release with its defaults. Run Release by hand
-only for a specific version, notes, or a single-platform re-release.
+minutes for more merges, then runs Release with its defaults: `main`'s version
+with the next beta number (1.7.0 beta 1, 2, 3). Run Release by hand only to start
+a new version, for notes, or for a single-platform re-release.
 
 **Actions → Release → Run workflow** on `main` (`gh workflow run release.yml`, or
-`-f dry_run=true` from any branch to rehearse). It bumps `MARKETING_VERSION` (the
-three entries in `project.yml`) via an auto-merged PR, tags the merge commit
-(`vX.Y.Z-betaN`, `ios-v…`, `mac-v…` for the selected platforms) and calls the
-three deploy workflows directly. Full details, inputs and troubleshooting:
+`-f dry_run=true` from any branch to rehearse). Only when given a new
+`version` does it bump `MARKETING_VERSION` (the three entries in `project.yml`) via
+an auto-merged PR. It then tags the commit (`vX.Y.Z-betaN`, `ios-v…`, `mac-v…` for
+the selected platforms) and calls the three deploy workflows directly. Full details, inputs and troubleshooting:
 [docs/RELEASING.md](docs/RELEASING.md).
 
 Every TestFlight build needs a new `MARKETING_VERSION` (or a new beta number of

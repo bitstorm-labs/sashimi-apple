@@ -34,8 +34,12 @@ extension PlayerViewModel {
         // Toggle play/pause (what most Bluetooth headsets use)
         commandCenter.togglePlayPauseCommand.isEnabled = true
         registration.add(to: commandCenter.togglePlayPauseCommand) { [weak self] _ in
-            if let engine = self?.engine { return self?.toggleEnginePlayback(engine) ?? .commandFailed }
-            guard let self = self, let player = self.player else { return .commandFailed }
+            guard let self else { return .commandFailed }
+            if self.engine != nil || self.automaticSwitch.isRunning {
+                self.togglePlayback()
+                return .success
+            }
+            guard let player = self.player else { return .commandFailed }
             if player.timeControlStatus == .playing {
                 player.pause()
             } else {
@@ -48,6 +52,7 @@ extension PlayerViewModel {
         commandCenter.skipForwardCommand.isEnabled = true
         commandCenter.skipForwardCommand.preferredIntervals = [15]
         registration.add(to: commandCenter.skipForwardCommand) { [weak self] _ in
+            if self?.skipDuringSwitch(by: 15) == true { return .success }
             if let engine = self?.engine { return self?.skipEngine(engine, by: 15) ?? .commandFailed }
             guard let self = self, let player = self.player else { return .commandFailed }
             let currentTime = player.currentTime().seconds
@@ -59,6 +64,7 @@ extension PlayerViewModel {
         commandCenter.skipBackwardCommand.isEnabled = true
         commandCenter.skipBackwardCommand.preferredIntervals = [15]
         registration.add(to: commandCenter.skipBackwardCommand) { [weak self] _ in
+            if self?.skipDuringSwitch(by: -15) == true { return .success }
             if let engine = self?.engine { return self?.skipEngine(engine, by: -15) ?? .commandFailed }
             guard let self = self, let player = self.player else { return .commandFailed }
             let currentTime = player.currentTime().seconds

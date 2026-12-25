@@ -21,10 +21,21 @@ enum StreamChange: Equatable {
     /// Auto started on an unmeasured default and a measurement has since
     /// landed that carries a better stream (#631).
     case bandwidthMeasured
+    /// The device moved to cellular (or another metered network) under an
+    /// Auto stream (#1089).
+    case meteredNetwork
+    /// The smaller stream asked for on a metered network didn't work.
+    case earlierStream(EarlierStream)
     /// mpv failed and the item is rebuilt on mpv again or on AVPlayer
     /// (`EngineFallbackPolicy`). Nothing is shown: the viewer only sees the
     /// picture come back.
     case engineFallback(reason: String)
+    /// An AirPlay receiver has taken the video and needs its own stream.
+    case airPlay(ReceiverStream, afterFailure: Bool)
+    /// It didn't play that one either: the video goes on here.
+    case airPlayRefused
+    /// AirPlay was turned off.
+    case airPlayEnded
 
     /// Shown while the rebuild is in flight. Nil shows nothing.
     func startNotice(quality: QualityOption) -> String? {
@@ -34,7 +45,8 @@ enum StreamChange: Equatable {
         case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Loading subtitles: \(name)…")
         case .removeBurnedInSubtitle, .removeStreamSubtitle: return String(localized: "Switching subtitles…")
         case .bandwidthMeasured: return String(localized: "Improving quality for your connection…")
-        case .engineFallback: return nil
+        case .meteredNetwork: return String(localized: "Lowering quality for your connection")
+        case .earlierStream, .engineFallback, .airPlay, .airPlayRefused, .airPlayEnded: return nil
         }
     }
 
@@ -53,7 +65,12 @@ enum StreamChange: Equatable {
         case .removeBurnedInSubtitle: return "subtitle-burn-in-removed"
         case .removeStreamSubtitle: return "subtitle-in-stream-removed"
         case .bandwidthMeasured: return "bandwidth-upgrade"
+        case .meteredNetwork: return "metered-network"
+        case .earlierStream: return "earlier-stream"
         case .engineFallback: return "engine-fallback"
+        case .airPlay(let stream, let afterFailure): return "airplay-\(stream.rawValue)\(afterFailure ? "-after-failure" : "")"
+        case .airPlayRefused: return "airplay-refused"
+        case .airPlayEnded: return "airplay-ended"
         }
     }
 }
@@ -79,7 +96,7 @@ extension PlayerViewModel {
     /// position. Returns false when a transition was already in flight and
     /// nothing was done.
     @discardableResult
-    func rebuildStream(for change: StreamChange) async -> Bool { // swiftlint:disable:this function_body_length
+    func rebuildStream(for change: StreamChange) async -> Bool {
         guard !transitionState.isTransitioning, let item = currentItem else { return false }
         // Stream rebuilds replace the same mutable player as episode
         // transitions. Claim the shared lock before the first await so two
@@ -91,11 +108,31 @@ extension PlayerViewModel {
             isChangingQuality = false
             finishTransition()
         }
+        if change == .meteredNetwork { beginLowering() } else { automaticSwitch.earlier = nil }
+        await replaceStream(for: change, item: item)
+        return true
+    }
+
+    /// `rebuildStream` for a caller that already holds the transition.
+    func replaceStream(for change: StreamChange, item: BaseItemDto) async { // swiftlint:disable:this function_body_length
+        let earlier = change.earlierStream
+        if let earlier {
+            // One try per title: whatever was wrong would only interrupt it
+            // again ten seconds from now.
+            automaticSwitch.loweringFailed = true
+            automaticSwitch.earlier = nil
+            selectedQuality = earlier.quality
+            autoSteppedDown = earlier.autoSteppedDown
+        } else {
+            automaticSwitch.isPaused = (change.keepsPause || automaticSwitch.isRunning) && playbackIsPaused() == true
+        }
+        automaticSwitch.isRunning = change.isAutomatic
+        defer { automaticSwitch.isRunning = false }
 
         // Where the viewer is. Not the item's clock alone: a second change
         // made while the first rebuild is still loading reads zero there, and
         // the real position is the pending resume point (#593).
-        let positionTicks = livePositionTicks() ?? 0
+        let positionTicks = change.followsReceiverFailure ? receiver.placeTicks : livePositionTicks() ?? 0
 
         advancePlaybackAttemptForSameItem(itemID: item.id)
         diag(.qualityChange, [
@@ -112,7 +149,7 @@ extension PlayerViewModel {
         let attempt = playbackAttempt
         // Visible confirmation: the rebuild takes seconds and, without this,
         // nothing on screen said the pick had registered.
-        if let notice = change.startNotice(quality: quality) {
+        if let notice = conversionNotice(for: change) ?? change.startNotice(quality: quality) {
             showPlaybackNotice(notice, duration: nil)
         }
 
@@ -122,7 +159,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("change", change.diagnosticName),
             PlayerDiagnostics.field("item", item.id)
         ])
-        pausePlayback()
+        silencePlayer()
         progressReportTask?.cancel()
         subtitleLoadTask?.cancel()
         // Episode ordering belongs to the item, not the stream. Leave its
@@ -164,7 +201,7 @@ extension PlayerViewModel {
         await stopActiveEncodingIfNeeded(reason: .qualityChange)
         guard playbackAttempt == attempt, !Task.isCancelled else {
             retireRebuildIfStillOwned(attempt: attempt)
-            return true
+            return
         }
         // Done during the rebuild bumps the attempt; without the generation
         // setupPlayer would go on to build a player (and a server transcode)
@@ -183,21 +220,24 @@ extension PlayerViewModel {
             try await withLoadDeadline {
                 try await self.setupPlayer(
                     for: item,
-                    maxBitrate: quality.maxBitrate,
-                    maxWidth: quality.maxWidth,
+                    maxBitrate: earlier?.bitrateCap ?? quality.maxBitrate,
+                    maxWidth: earlier?.shape.maxWidth ?? quality.maxWidth,
                     // An engine fallback plays the item the way AVPlayer
                     // would have from the start: the normal profile.
-                    forceTranscode: Self.rebuildForcesTranscode(quality: quality, change: change),
+                    forceTranscode: earlier?.shape.forceTranscode
+                        ?? Self.rebuildForcesTranscode(quality: quality, change: change),
+                    allowVideoStreamCopy: earlier?.shape.allowVideoStreamCopy ?? true,
                     expectedPlaybackGeneration: generation
                 )
             }
             guard playbackAttempt == attempt, !Task.isCancelled else {
                 retireRebuildIfStillOwned(attempt: attempt)
-                return true
+                return
             }
+            if let earlier { activeCapIsUnmeasuredDefault = earlier.capIsUnmeasuredDefault }
             isLoading = false
-            if let notice = finishNotice(for: change) {
-                showPlaybackNotice(notice)
+            if let notice = conversionNotice(for: change) ?? finishNotice(for: change) {
+                showPlaybackNotice(notice, duration: change == .airPlayRefused ? .seconds(8) : .seconds(4))
             } else {
                 clearPlaybackNotice()
             }
@@ -229,18 +269,19 @@ extension PlayerViewModel {
             // timer or play() for a player that has already been retired.
             guard playbackAttempt == attempt, !Task.isCancelled else {
                 retireRebuildIfStillOwned(attempt: attempt)
-                return true
+                return
             }
             startProgressReporting()
             setupSegmentTracking()
-            logAndPlay(positionTicks: positionTicks)
+            logAndPlay(positionTicks: positionTicks, startsPaused: change.isAutomatic && automaticSwitch.isPaused)
             scheduleStreamInfoRefresh(for: PlaybackGeneration(itemID: item.id, attempt: attempt))
         } catch {
             // Overtaken (Done, a newer load): not this rebuild's error to show.
             guard playbackAttempt == attempt, !Task.isCancelled else {
                 retireRebuildIfStillOwned(attempt: attempt)
-                return true
+                return
             }
+            if await replaceFailedStream(of: item, after: change, error: error) { return }
             clearPlaybackNotice()
             diagFailure(.loadFailed, [
                 PlayerDiagnostics.field("phase", "stream-change"),
@@ -251,7 +292,6 @@ extension PlayerViewModel {
             self.errorMessage = error.localizedDescription
             isLoading = false
         }
-        return true
     }
 
     /// The stale exit of a rebuild. Still this rebuild's attempt means only
@@ -287,12 +327,22 @@ extension PlayerViewModel {
         }
     }
 
+    /// The viewer asked for "Always Play Original", and the subtitle just
+    /// picked can only be shown by converting the video. Says so for the whole
+    /// switch and a moment after, in place of the subtitle's name. Plex's text
+    /// subtitles travel beside the video, so they don't count.
+    private func conversionNotice(for change: StreamChange) -> String? {
+        guard playbackSettings.forceDirectPlay, case .burnInSubtitle = change else { return nil }
+        return String(localized: "Converting this video to show these subtitles.")
+    }
+
     private func finishNotice(for change: StreamChange) -> String? {
         switch change {
-        case .quality, .bandwidthMeasured: return String(localized: "Quality: \(qualityStatusLabel)")
+        case .quality, .bandwidthMeasured, .meteredNetwork: return String(localized: "Quality: \(qualityStatusLabel)")
         case .audio(let name): return String(localized: "Audio: \(name)")
         case .burnInSubtitle(let name), .streamSubtitle(let name): return String(localized: "Subtitles: \(name)")
-        case .removeBurnedInSubtitle, .removeStreamSubtitle, .engineFallback: return nil
+        case .airPlayRefused: return String(localized: "The AirPlay device couldn't play this video. Playing it here instead.")
+        case .removeBurnedInSubtitle, .removeStreamSubtitle, .earlierStream, .engineFallback, .airPlay, .airPlayEnded: return nil
         }
     }
 }
@@ -311,10 +361,13 @@ extension PlayerViewModel {
         // Only where Auto adapts (Jellyfin and Plex both measure their link).
         guard client.capabilities.adaptiveQuality, !bandwidthUpgradeDone else { return }
         let client = self.client
+        let hasStalled = recoveryAttempts > 0 || qualityStepDowns > 0
         bandwidthUpgradeTask = Task { [weak self] in
             // A player on a server the session never probed (another saved
-            // server) still gets one measurement.
-            await client.startBandwidthMeasurementIfNeverRun()
+            // server) still gets one measurement, and a round that failed some
+            // minutes ago gets another go (#1090). Not under a stream that
+            // stalled: the sample would take what the link has left.
+            if !hasStalled { await client.startBandwidthMeasurementIfDue() }
             await client.waitForAnyBandwidthMeasurement(upTo: Self.bandwidthUpgradeWaitLimit)
             while !Task.isCancelled {
                 guard let self, self.isCurrentPlaybackGeneration(generation) else { return }
@@ -400,7 +453,7 @@ extension PlayerViewModel {
                 sourceBitrate: self.currentMediaSource?.bitrate,
                 sustainedBitrate: sustained,
                 isTranscoding: self.currentMediaSource?.transcodingUrl?.isEmpty == false,
-                isBusy: self.isRecovering || self.transitionState.isTransitioning || self.stallWatchdogTask != nil,
+                isBusy: self.automaticRebuildMustWait,
                 secondsSinceRecovery: self.lastRecoveryAt.map { now.timeIntervalSince($0) },
                 secondsSinceQualityChange: self.lastAdaptiveChangeAt.map { now.timeIntervalSince($0) },
                 failedUpgrades: self.failedAdaptiveUpgrades
@@ -440,7 +493,7 @@ extension PlayerViewModel {
             alreadyRenegotiated: bandwidthUpgradeDone,
             isTranscoding: currentMediaSource?.transcodingUrl?.isEmpty == false,
             sourceBitrate: currentMediaSource?.bitrate,
-            isBusy: isRecovering || transitionState.isTransitioning || stallWatchdogTask != nil,
+            isBusy: automaticRebuildMustWait,
             secondsSinceRecovery: lastRecoveryAt.map { now.timeIntervalSince($0) }
         ))
     }
@@ -450,6 +503,33 @@ private extension StreamChange {
     var newQuality: QualityOption? {
         if case .quality(let quality) = self { return quality }
         return nil
+    }
+
+    var earlierStream: EarlierStream? {
+        if case .earlierStream(let earlier) = self { return earlier }
+        return nil
+    }
+
+    /// The viewer didn't ask for it, so what they press meanwhile counts.
+    var isAutomatic: Bool {
+        self == .bandwidthMeasured || self == .meteredNetwork || earlierStream != nil || isAirPlay
+    }
+
+    private var isAirPlay: Bool {
+        if case .airPlay = self { return true }
+        return self == .airPlayRefused || self == .airPlayEnded
+    }
+
+    var followsReceiverFailure: Bool {
+        if case .airPlay(_, let afterFailure) = self { return afterFailure }
+        return self == .airPlayRefused
+    }
+
+    /// Paused before the change, the new stream waits too. After a failure
+    /// the player always says paused, whatever the viewer did.
+    var keepsPause: Bool {
+        if case .airPlay(_, let afterFailure) = self { return !afterFailure }
+        return self == .airPlayEnded
     }
 
     var isEngineFallback: Bool {

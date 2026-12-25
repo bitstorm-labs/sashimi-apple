@@ -10,9 +10,9 @@ final class PlaybackClampAndThrottleTests: XCTestCase {
     // MARK: - Conversions that used to trap
 
     func testHugeFiniteValuesDoNotTrap() {
-        XCTAssertFalse(MPVTransportText.elapsed(1e300).isEmpty)
-        XCTAssertEqual(MPVTransportText.elapsed(.infinity), "0:00")
-        XCTAssertEqual(MPVTransportText.elapsed(-5), "0:00")
+        XCTAssertFalse(PlayerTransportText.elapsed(1e300).isEmpty)
+        XCTAssertEqual(PlayerTransportText.elapsed(.infinity), "0:00")
+        XCTAssertEqual(PlayerTransportText.elapsed(-5), "0:00")
 
         let huge = ChannelPlaybackContext(channelID: "c", startPositionSeconds: 1e300, endsAt: Date(), nextItemID: nil)
         XCTAssertGreaterThan(huge.startPositionTicks, 0)

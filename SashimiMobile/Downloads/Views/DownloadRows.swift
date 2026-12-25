@@ -48,13 +48,57 @@ extension DownloadedItem {
 }
 
 /// "[720p]  42 min · TMDb 7.6 · 777 MB": the quality as the poster cards'
-/// chip, then runtime, community rating (when known) and size.
+/// chip, then runtime, community rating (when known) and size. Where that is
+/// too wide (an episode on an iPhone) rating and size go on a second line,
+/// and at large text sizes each part gets its own: nothing is cut.
 struct DownloadMetadataLine: View {
     let item: DownloadedItem
     let communityRating: Double?
 
+    private enum Part: Hashable {
+        case quality, runtime(String), rating(Double), size
+    }
+
+    private var parts: [Part] {
+        var parts: [Part] = [.quality]
+        if let runtime = item.runtimeLabel { parts.append(.runtime(runtime)) }
+        if let communityRating, communityRating > 0 { parts.append(.rating(communityRating)) }
+        return parts + [.size]
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
+        let parts = parts
+        let split = parts.firstIndex { if case .rating = $0 { true } else { $0 == .size } } ?? parts.endIndex
+        ViewThatFits(in: .horizontal) {
+            lines([parts])
+            lines([Array(parts[..<split]), Array(parts[split...])])
+            lines(parts.map { [$0] })
+        }
+        .font(MobileTypography.scaled(12))
+        .foregroundStyle(MobileColors.textTertiary)
+        .lineLimit(1)
+    }
+
+    private func lines(_ lines: [[Part]]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(lines, id: \.self) { line in
+                HStack(spacing: 4) {
+                    ForEach(line, id: \.self) { part in
+                        view(for: part)
+                        if part != .quality, part != line.last { separator }
+                    }
+                }
+                // Only a line that fits is shown; one that just fits could
+                // still lose a fraction of a point and cut its chip.
+                .fixedSize()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func view(for part: Part) -> some View {
+        switch part {
+        case .quality:
             QualityBadge(
                 label: item.downloadQuality.shortLabel,
                 fontSize: 10,
@@ -62,25 +106,17 @@ struct DownloadMetadataLine: View {
                 verticalPadding: 2,
                 cornerRadius: 4
             )
-
-            HStack(spacing: 4) {
-                if let runtime = item.runtimeLabel {
-                    Text(runtime)
-                    separator
-                }
-                if let communityRating, communityRating > 0 {
-                    Image("TMDBLogo", label: Text("TMDb rating"))
-                        .resizable().scaledToFit()
-                        .frame(height: 10)
-                        .accessibilityLabel("TMDb")
-                    Text(String(format: "%.1f", communityRating))
-                    separator
-                }
-                Text(item.formattedSize)
-            }
-            .font(MobileTypography.scaled(12))
-            .foregroundStyle(MobileColors.textTertiary)
-            .lineLimit(1)
+            .padding(.trailing, 2)
+        case .runtime(let runtime):
+            Text(runtime)
+        case .rating(let rating):
+            Image("TMDBLogo", label: Text("TMDb rating"))
+                .resizable().scaledToFit()
+                .frame(height: 10)
+                .accessibilityLabel("TMDb")
+            Text(String(format: "%.1f", rating))
+        case .size:
+            Text(item.formattedSize)
         }
     }
 
@@ -255,57 +291,71 @@ struct CompletedDownloadRow: View {
     var communityRating: Double?
     let isEditing: Bool
     let isSelected: Bool
+    /// Its subtitles are on the server and come with the next Wi-Fi.
+    var subtitlesWaitForWiFi = false
     /// Made by the pre-fix transcode URL (1 kbps video): offer to replace it.
     var needsRedownload = false
     var onRedownload: () -> Void = {}
     let onPlay: () -> Void
 
     var body: some View {
-        HStack(spacing: MobileSpacing.md) {
-            if isEditing {
-                DownloadSelectionMark(isSelected: isSelected)
-            }
-
-            if isEpisode {
-                DownloadEpisodeThumbnail(item: item)
-                    .modifier(DownloadWatchMarks(state: watchState))
-            } else {
-                DownloadPoster(item: item)
-                    .modifier(DownloadWatchMarks(state: watchState, checkSize: 14))
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isEpisode ? episodeLabel : item.displayTitle)
-                    .font(MobileTypography.scaled(15, weight: .medium))
-                    .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(isEpisode ? 1 : 2)
-
-                if !isEpisode, item.seriesName != nil {
-                    Text(item.name)
-                        .font(MobileTypography.caption)
-                        .foregroundStyle(MobileColors.textSecondary)
-                        .lineLimit(1)
+        VStack(alignment: .leading, spacing: MobileSpacing.xs) {
+            HStack(spacing: MobileSpacing.md) {
+                if isEditing {
+                    DownloadSelectionMark(isSelected: isSelected)
                 }
 
-                DownloadMetadataLine(item: item, communityRating: communityRating)
+                if isEpisode {
+                    DownloadEpisodeThumbnail(item: item)
+                        .modifier(DownloadWatchMarks(state: watchState))
+                } else {
+                    DownloadPoster(item: item)
+                        .modifier(DownloadWatchMarks(state: watchState, checkSize: 14))
+                }
 
-                if needsRedownload, !isEditing {
-                    LowQualityDownloadBadge(onRedownload: onRedownload)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(isEpisode ? episodeLabel : item.displayTitle)
+                        .font(MobileTypography.scaled(15, weight: .medium))
+                        .foregroundStyle(MobileColors.textPrimary)
+                        .lineLimit(isEpisode ? 1 : 2)
+
+                    if !isEpisode, item.seriesName != nil {
+                        Text(item.name)
+                            .font(MobileTypography.caption)
+                            .foregroundStyle(MobileColors.textSecondary)
+                            .lineLimit(1)
+                    }
+
+                    DownloadMetadataLine(item: item, communityRating: communityRating)
+
+                    if needsRedownload, !isEditing {
+                        LowQualityDownloadBadge(onRedownload: onRedownload)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                // Downloads are for watching: play right here, from the local file,
+                // instead of leaving to search for the title (iPad feedback).
+                if !isEditing {
+                    Button(action: onPlay) {
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(MobileColors.accent)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Play \(item.displayTitle)")
                 }
             }
 
-            Spacer(minLength: 0)
-
-            // Downloads are for watching: play right here, from the local file,
-            // instead of leaving to search for the title (iPad feedback).
-            if !isEditing {
-                Button(action: onPlay) {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 30))
-                        .foregroundStyle(MobileColors.accent)
+            if subtitlesWaitForWiFi {
+                HStack(spacing: 6) {
+                    Image(systemName: "wifi")
+                        .accessibilityHidden(true)
+                    Text("Subtitles waiting for Wi-Fi")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Play \(item.displayTitle)")
+                .font(MobileTypography.scaled(12))
+                .foregroundStyle(MobileColors.textSecondary)
             }
         }
         .padding(.horizontal, MobileSpacing.md)
@@ -432,7 +482,7 @@ struct FailedDownloadRow: View {
                 Text(item.errorMessage ?? String(localized: "Download failed"))
                     .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.error)
-                    .lineLimit(1)
+                    .lineLimit(2)
 
                 if let retryNote {
                     HStack(spacing: 4) {

@@ -4,11 +4,13 @@ import AVFoundation
 /// and the menu bar / keyboard commands so both act identically.
 extension PlayerViewModel {
     func togglePlayPause() {
+        if automaticSwitch.isRunning { return togglePlayback() }
         guard let player else { return }
         if player.timeControlStatus == .paused { player.play() } else { player.pause() }
     }
 
     func skip(by seconds: Double) {
+        if skipDuringSwitch(by: seconds) { return }
         guard let player else { return }
         let current = player.currentTime().seconds
         guard current.isFinite else { return }
@@ -16,6 +18,7 @@ extension PlayerViewModel {
     }
 
     func seek(to seconds: Double) {
+        if seekDuringSwitch(to: seconds) { return }
         player?.seek(
             to: CMTime(seconds: seconds, preferredTimescale: 600),
             toleranceBefore: .zero,

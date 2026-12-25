@@ -26,6 +26,9 @@ struct SettingsSyncBinding {
     let key: SettingsSync.Key
     let localKey: String
     let defaultValue: SettingsSync.Value
+    /// Unset means "as the device has it", which is neither on nor off: the
+    /// first explicit choice is a change even when it equals `defaultValue`.
+    var unsetFollowsDevice = false
     /// Runs after a remote value is written, for stores that cache it.
     var didApply: (@MainActor () -> Void)?
 
@@ -51,19 +54,28 @@ struct SettingsSyncBinding {
         defaults.object(forKey: localKey) != nil
     }
 
+    /// The value as the last-known snapshot keeps it, for spotting changes.
+    func snapshotValue(_ defaults: UserDefaults) -> String {
+        if unsetFollowsDevice, !isExplicit(defaults) { return Self.followingDevice }
+        return SettingsSync.encodeValue(read(defaults))
+    }
+
+    static let followingDevice = "device"
+
     /// Nil for a name missing from the key table: that setting just does not
     /// sync, rather than the app crashing at launch.
     static func binding(_ name: String, local: String? = nil, _ fallback: SettingsSync.Value,
+                        unsetFollowsDevice: Bool = false,
                         didApply: (@MainActor () -> Void)? = nil) -> SettingsSyncBinding? {
         guard let key = SettingsSync.key(name) else {
             logger.error("Settings sync: no key named \(name, privacy: .public); skipped")
             return nil
         }
-        return SettingsSyncBinding(key: key, localKey: local ?? name, defaultValue: fallback, didApply: didApply)
+        return SettingsSyncBinding(key: key, localKey: local ?? name, defaultValue: fallback,
+                                   unsetFollowsDevice: unsetFollowsDevice, didApply: didApply)
     }
 
-    /// This platform's scalar settings. 24-Hour Time syncs on tvOS only:
-    /// iPhone, iPad and Mac follow the system clock format.
+    /// This platform's scalar settings.
     @MainActor static var platform: [SettingsSyncBinding] {
         var bindings: [SettingsSyncBinding?] = [
             binding("autoPlayNextEpisode", .bool(true)),
@@ -83,7 +95,12 @@ struct SettingsSyncBinding {
             binding("useEpisodeRatings", .bool(false)),
         ]
         #if os(tvOS)
-        bindings.append(binding("use24HourTime", .bool(false)))
+        bindings.append(binding(ClockTime.settingKey, .bool(false)))
+        #else
+        bindings.append(binding(ClockTime.settingKey, .bool(false), unsetFollowsDevice: true) {
+            // Written straight to the defaults: redraw the times on screen.
+            PlaybackSettings.shared.objectWillChange.send()
+        })
         #endif
         return bindings.compactMap { $0 }
     }
@@ -219,7 +236,7 @@ final class SettingsSyncService {
         var stamps = self.stamps
         var changed = false
         for binding in bindings {
-            let encoded = SettingsSync.encodeValue(binding.read(defaults))
+            let encoded = binding.snapshotValue(defaults)
             guard let previous = snapshot[binding.key.name] else {
                 // First sighting (an upgrade, or a key added later): an
                 // explicitly set value gets the seed stamp, a default none.

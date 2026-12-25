@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 @testable import Sashimi
 
@@ -239,7 +240,8 @@ final class MPVFallbackTests: XCTestCase {
         now += 31
         first.emit { $0.time = 2431 }
         first.emit { $0.failure = .playbackError("late") }
-        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last }
+        // The load follows the new engine: wait for it, not the engine.
+        await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last && engines.made.last?.loads.isEmpty == false }
 
         XCTAssertEqual(engines.kinds, [.mpv, .mpv])
         XCTAssertNil(vm.player)
@@ -261,6 +263,41 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertNotNil(vm.player)
         let calls = await fake.calls.filter { $0.hasPrefix("getPlaybackInfo") }
         XCTAssertTrue(calls.last?.contains("engine:avFoundation") == true, "\(calls)")
+    }
+
+    /// The retry makes its engine, then waits for the server's segments, and
+    /// only then loads. A slow Mac stopped the test above in that gap, where
+    /// nothing is loaded yet (#1075); held there, the viewer's position is
+    /// already kept and is where the load starts.
+    func testTheRetryKeepsThePositionWhileTheServerIsSlow() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        var now = Date(timeIntervalSinceReferenceDate: 0)
+        vm.engineNow = { now }
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let first = try XCTUnwrap(engines.made.first)
+        await fake.configure { $0.holds = ["getMediaSegments"] }
+
+        first.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        now += 31
+        first.emit { $0.time = 2431 }
+        first.emit { $0.failure = .playbackError("late") }
+        for _ in 0..<1500 {
+            if await fake.isHolding("getMediaSegments") { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let second = try XCTUnwrap(engines.made.last)
+        XCTAssertFalse(second === first)
+        XCTAssertTrue(vm.engine === second)
+        XCTAssertTrue(second.loads.isEmpty, "the engine is there before its load")
+        XCTAssertEqual(vm.pendingResumeTicks, 24_310_000_000)
+
+        await fake.release("getMediaSegments")
+        await waitUntil { !second.loads.isEmpty }
+        XCTAssertEqual(second.loads.map(\.start), [2431])
     }
 
     /// Review focus 5: a fallback whose title the viewer has already left
@@ -319,6 +356,54 @@ final class MPVFallbackTests: XCTestCase {
         engine.emit { $0.time = 16 }
 
         XCTAssertEqual(engine.seeks, [70, 70])
+    }
+
+    // MARK: - Speed
+
+    /// The Speed pick lasts the session (#1070): AVPlayer taking over from
+    /// mpv plays at it, not at 1x.
+    func testASpeedPickSurvivesTheFallbackToAVPlayer() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+
+        vm.setPlaybackSpeed(1.5)
+        XCTAssertEqual(engines.made.first?.rate, 1.5)
+        engines.made.first?.emit { $0.failure = .loadFailed("bad file") }
+
+        await assertAVPlayerPlaysAt(1.5, in: vm)
+    }
+
+    /// A quality change rebuilds the player (#1070).
+    func testASpeedPickSurvivesAQualityChange() async throws {
+        setPlayerEngine(.apple)
+        let fake = try await makeClient()
+        let vm = makeViewModel(client: fake, engines: EngineMaker())
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        await waitUntil { vm.player != nil }
+        let before = vm.player
+
+        vm.setPlaybackSpeed(1.5)
+        await vm.changeQuality(.quality720p)
+
+        await assertAVPlayerPlaysAt(1.5, in: vm, otherThan: before)
+    }
+
+    /// Reads the speed of the first player that is not `old`, in the turn it
+    /// is seen: the fake's file does not exist, so AVPlayer's own recovery
+    /// can replace (and briefly nil) the player at any await after that.
+    private func assertAVPlayerPlaysAt(
+        _ speed: Float, in vm: PlayerViewModel, otherThan old: AVPlayer? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        var seen: Float?
+        await waitUntil {
+            guard let player = vm.player, player !== old else { return false }
+            seen = PlaybackSpeed.current(of: player)
+            return true
+        }
+        XCTAssertEqual(seen, speed, file: file, line: line)
     }
 
     // MARK: - Helpers

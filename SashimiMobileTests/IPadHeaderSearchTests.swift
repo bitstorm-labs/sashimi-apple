@@ -23,6 +23,10 @@ final class IPadHeaderSearchTests: XCTestCase {
 
         XCTAssertTrue(AppCommandCenter.shared.isEnabled(.search), "the rail should offer Search")
         AppCommandCenter.shared.perform(.search)
+        // A busy runner took longer than the half second this used to wait.
+        for _ in 0..<100 where hosted.view.allSubviews(ofType: UITextField.self).isEmpty {
+            spinRunLoop(seconds: 0.1)
+        }
         spinRunLoop(seconds: 0.5)
 
         let fields = hosted.view.allSubviews(ofType: UITextField.self)

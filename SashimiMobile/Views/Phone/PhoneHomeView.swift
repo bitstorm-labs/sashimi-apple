@@ -102,6 +102,11 @@ struct PhoneHomeView: View {
         .onChange(of: viewModel.libraries) { _, libraries in
             rowSettings.updateLibraries(libraries)
         }
+        // A server with none (or only Music) never changes `libraries`; its
+        // saved rows still have to go.
+        .onChange(of: viewModel.hasLibraryList) { _, _ in
+            rowSettings.updateLibraries(viewModel.libraries)
+        }
         .sharedListHomeSync(rowSettings)
     }
 
@@ -166,13 +171,13 @@ struct PhoneHomeView: View {
                 collectionType: library?.collectionType,
                 cardWidth: PhoneSizing.posterWidth
             ) { item in
-                PhoneDetailView(item: item, libraryName: libraryName)
+                AdaptiveDetailView(item: item, libraryName: libraryName)
             }
 
         case .list(let listId, _):
             if SessionManager.shared.activeCapabilities.lists, let row = sharedLists.rows[listId], !row.contents.items.isEmpty {
                 MobileSharedListRow(row: row, cardWidth: PhoneSizing.posterWidth) { item in
-                    PhoneDetailView(item: item, libraryName: item.libraryName)
+                    AdaptiveDetailView(item: item, libraryName: item.libraryName)
                 }
             }
         }

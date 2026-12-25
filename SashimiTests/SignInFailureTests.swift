@@ -178,6 +178,14 @@ final class SignInFailureTests: XCTestCase {
         }
     }
 
+    /// Decides which field gets focus after a failed attempt on Apple TV.
+    func testOnlyWrongCredentialsPointAwayFromTheAddress() {
+        for failure in [SignInFailure.unreachable, .connectionRefused, .certificateRejected, .timedOut] {
+            XCTAssertTrue(failure.isAboutTheAddress, "\(failure)")
+        }
+        XCTAssertFalse(SignInFailure.wrongCredentials.isAboutTheAddress)
+    }
+
     // MARK: - The sign-in session
 
     func testSignInSessionFailsFastInsteadOfWaiting() {

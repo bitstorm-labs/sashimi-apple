@@ -51,7 +51,7 @@ struct MobileServerPluginsView: View {
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Couldn't reach \(ServerPluginsViewModel.serverName(for: sessionManager))")
+                                Text(NamedSentence.couldntReach(server: ServerPluginsViewModel.serverName(for: sessionManager)))
                                     .foregroundStyle(MobileColors.textPrimary)
                                 Text("Plugin status is unknown until it answers. Tap to try again.")
                                     .font(.caption)

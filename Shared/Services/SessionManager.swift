@@ -47,8 +47,8 @@ enum SessionError: LocalizedError {
     }
 }
 
-/// A saved Jellyfin or Plex server + account. Tokens live in the Keychain under
-/// "accessToken.<id>"; everything else persists as JSON in UserDefaults.
+/// A saved Jellyfin or Plex server + account. Tokens live in the Keychain
+/// (`ServerToken`); everything else persists as JSON in UserDefaults.
 struct ServerConfig: Codable, Identifiable, Equatable {
     let id: String
     var name: String
@@ -99,6 +99,9 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         kind = try container.decodeIfPresent(ServerKind.self, forKey: .kind) ?? .jellyfin
         plex = try container.decodeIfPresent(PlexServerInfo.self, forKey: .plex)
     }
+
+    /// The id every request for this entry carries (`ServerDeviceID`).
+    var sentDeviceId: String { ServerDeviceID.sent(to: id) }
 
     /// The address for showing on screen: never any user name or password
     /// saved inside it (`https://user:pass@host`).
@@ -277,6 +280,10 @@ final class SessionManager: ObservableObject {
     /// Changes only when the active server's connection identity changes, so
     /// the app can rebuild content view models without refreshing for aliases.
     @Published private(set) var serverConnectionRevision = 0
+    /// Changes when a sign-in gives the active server a new token while its
+    /// session goes on. For the remote-control socket alone: the content on
+    /// screen stays as it is.
+    @Published private(set) var activeTokenRevision = 0
     @Published var logoutReason: LogoutReason?
     /// Set when the user picks a saved server whose token was dropped by a past
     /// session expiry — the UI presents a prefilled re-auth for it. Cleared on
@@ -303,6 +310,9 @@ final class SessionManager: ObservableObject {
     private let legacyUserDefaultsTokenKey = "accessToken"
 
     private let clientConfigurationMutex = AsyncMutex()
+    /// The servers an edit is signing in anew, once per edit.
+    private var serversBeingEdited: [String] = []
+    weak var offlinePositions: (any OfflinePositionKeeping)?
     /// Coalesces app-start restoration with App Intent readiness. An intent
     /// can arrive before the root view's task has finished restoring the
     /// persisted server and credentials, so both entry points must await the
@@ -332,6 +342,8 @@ final class SessionManager: ObservableObject {
     /// server scopes and Add Server probes don't change it.
     private var watchlistSessionServerID: String?
     private var clientScopeStack = ServerClientScopeStack()
+    /// `activate` calls that haven't finished.
+    private var activationsUnderWay = 0
     /// Bumped on every activation and sign-out, so a policy lookup that
     /// returns after the user switched servers cannot grant the new server's
     /// session the old one's admin rights.
@@ -351,16 +363,9 @@ final class SessionManager: ObservableObject {
     /// A Plex server plex.tv no longer lists for this account ("no longer
     /// shared with you"). The UI shows it and calls `dismissPlexServerUnavailable()`.
     @Published private(set) var plexServerUnavailable: ServerConfig?
-    /// A re-auth sheet / full-screen cover is on screen, from its content
-    /// appearing until its dismissal has finished (set by the presenters).
-    /// The "no longer shared" alert waits for it: asked for while the sheet
-    /// was still animating away, UIKit refused the alert and it never showed.
-    @Published var reauthSheetIsUp = false
-
-    /// A re-auth presentation's `onDismiss`: runs once it has fully gone.
-    func reauthSheetDismissed() {
-        reauthSheetIsUp = false
-    }
+    /// The name of a server that signing in again added as its own entry,
+    /// because it was with another Plex account. The UI says so once.
+    @Published var plexServerAddedSeparately: String?
     /// Seam for tests; the default builds a `PlexClient` for the saved server.
     var plexClientFactory: (ServerConfig, String) -> PlexClient = SessionManager.makePlexClient
     /// Seam for tests. Nil (the app) builds a picker per server whose probe is
@@ -377,8 +382,17 @@ final class SessionManager: ObservableObject {
     }
     /// Clock for the failure debounce; tests move it.
     var plexNow: () -> Date = Date.init
-    /// Saves a credential (value, Keychain key); tests make it fail.
-    var saveCredential: (String, String) -> Bool = { KeychainHelper.save($0, forKey: $1) }
+    /// Saves a server's token; tests make it fail.
+    var saveCredential: (String, ServerConfig) -> Bool = { ServerToken.save($0, for: $1) }
+    /// Saves the device id (value, server id) that goes with a token; tests make it fail.
+    var saveDeviceID: (String, String) -> Bool = { ServerDeviceID.save($0, for: $1) }
+    /// The saved list; tests make it fail.
+    var encodeServers: ([ServerConfig]) -> Data? = { try? JSONEncoder().encode($0) }
+    /// Whether the Keychain can be read; tests say no.
+    var keychainAnswers: () -> Bool = {
+        if case .unavailable = KeychainHelper.lookup(forKey: "accessToken") { return false }
+        return true
+    }
     /// The launch re-resolve running behind the activation; tests await or
     /// cancel it.
     private(set) var plexLaunchResolveTask: Task<Void, Never>?
@@ -432,9 +446,14 @@ final class SessionManager: ObservableObject {
     /// (#723). A new value means the old socket speaks for the wrong session.
     /// Nil too on a server without remote control (Plex): no socket.
     var remoteControlIdentity: String? {
-        Self.remoteControlIdentity(isAuthenticated: isAuthenticated, session: activeSessionIdentity,
+        Self.remoteControlIdentity(isAuthenticated: isAuthenticated,
+                                   session: "\(activeSessionIdentity):\(activeTokenRevision)",
                                    capabilities: activeCapabilities)
     }
+
+    /// The active server's own client: `JellyfinClient.shared` may be on
+    /// another server just now, for a title page (`beginServerScope`).
+    var remoteControlClient: JellyfinClient? { activeServerId.flatMap(makeClient) }
 
     static func remoteControlIdentity(isAuthenticated: Bool, session: String,
                                       capabilities: ServerCapabilities) -> String? {
@@ -469,12 +488,30 @@ final class SessionManager: ObservableObject {
 
     // MARK: - Persistence
 
+    /// The saved servers, also before the launch restore has loaded them.
+    /// Nil if there is no saved list, or one that can't be read: neither says
+    /// that a server was removed (that saves a list without it).
+    var savedServers: [ServerConfig]? {
+        servers.isEmpty ? readServers() : servers
+    }
+
+    private func readServers() -> [ServerConfig]? {
+        guard let data = UserDefaults.standard.data(forKey: serversKey) else { return nil }
+        do {
+            return try JSONDecoder().decode([ServerConfig].self, from: data)
+        } catch {
+            logger.error("Could not decode saved server metadata: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     private func loadServers() {
-        if let data = UserDefaults.standard.data(forKey: serversKey) {
-            do {
-                servers = try JSONDecoder().decode([ServerConfig].self, from: data)
-            } catch {
-                logger.error("Could not decode saved server metadata: \(error.localizedDescription, privacy: .public)")
+        if let saved = readServers() {
+            servers = saved
+            // Not for an empty list: that could be one that lost its servers.
+            if !saved.isEmpty {
+                ServerDeviceID.forgetAll(except: saved)
+                ServerToken.forgetAll(except: saved)
             }
         }
         activeServerId = UserDefaults.standard.string(forKey: activeServerIdKey)
@@ -483,7 +520,7 @@ final class SessionManager: ObservableObject {
 
     @discardableResult
     private func saveServers() -> Bool {
-        guard let data = try? JSONEncoder().encode(servers) else {
+        guard let data = encodeServers(servers) else {
             logger.error("Could not encode saved server metadata")
             return false
         }
@@ -516,17 +553,15 @@ final class SessionManager: ObservableObject {
         return false
     }
 
-    private func tokenKey(_ id: String) -> String { "accessToken.\(id)" }
-
     /// Rebuild active content after a successful URL or credential change.
     /// Alias-only edits intentionally leave this untouched.
     func markActiveConnectionChanged() {
         serverConnectionRevision += 1
     }
 
-    /// The saved server's own token, from its server-scoped Keychain key.
+    /// The saved server's own token (`ServerToken`).
     func token(for server: ServerConfig) -> String? {
-        KeychainHelper.get(forKey: tokenKey(server.id))
+        ServerToken.get(for: server)
     }
 
     /// The client whose URL, token, and user ID are permanently tied to one
@@ -548,7 +583,8 @@ final class SessionManager: ObservableObject {
             serverID: server.id,
             url: server.url,
             token: token,
-            userId: server.userId
+            userId: server.userId,
+            deviceId: server.sentDeviceId
         )
     }
 
@@ -556,12 +592,14 @@ final class SessionManager: ObservableObject {
     /// failures the simulator's Keychain cannot produce.
     struct LegacySlotKeychain {
         var lookup: (String) -> KeychainHelper.Lookup
-        var save: (String, String) -> Bool
+        var lookupToken: (ServerConfig) -> ServerToken.Lookup
+        var save: (String, ServerConfig) -> Bool
         var delete: (String) -> Bool
 
         static let live = LegacySlotKeychain(
             lookup: { KeychainHelper.lookup(forKey: $0) },
-            save: { KeychainHelper.save($0, forKey: $1) },
+            lookupToken: { ServerToken.lookup(for: $0) },
+            save: { ServerToken.save($0, for: $1) },
             delete: { KeychainHelper.delete(forKey: $0) }
         )
     }
@@ -597,11 +635,11 @@ final class SessionManager: ObservableObject {
             return
         }
         if let owner = legacyTokenOwner() {
-            switch keychain.lookup(tokenKey(owner.id)) {
-            case .found:
+            switch keychain.lookupToken(owner) {
+            case .found, .forAnother:
                 break
             case .notFound:
-                guard keychain.save(legacyToken, tokenKey(owner.id)) else {
+                guard keychain.save(legacyToken, owner) else {
                     logger.error("Could not move the legacy credential to its server; will retry next launch")
                     return
                 }
@@ -783,7 +821,8 @@ final class SessionManager: ObservableObject {
                 activeServerId = nil
                 persistenceChanged = true
             }
-            if persistenceChanged {
+            // Never an empty list over one that couldn't be read.
+            if persistenceChanged, savedServers != nil || UserDefaults.standard.data(forKey: serversKey) == nil {
                 saveServers()
             }
             reauthServer = nil
@@ -865,7 +904,7 @@ final class SessionManager: ObservableObject {
             username: UserDefaults.standard.string(forKey: "userName") ?? "User",
             userId: userId
         )
-        guard KeychainHelper.save(token, forKey: tokenKey(config.id)) else {
+        guard ServerToken.save(token, for: config) else {
             logger.error("Keychain save failed while migrating legacy session; will retry next launch")
             return
         }
@@ -883,6 +922,8 @@ final class SessionManager: ObservableObject {
     }
 
     private func activate(_ server: ServerConfig, token: String) async {
+        activationsUnderWay += 1
+        defer { activationsUnderWay -= 1 }
         // Another account: the Watchlist forgets the last one's list, card,
         // Plex link and any held Plex token, and Wrapped its year and open
         // story, before a view can read them.
@@ -903,7 +944,8 @@ final class SessionManager: ObservableObject {
         // the outermost scope re-mirrors the restored server, and a Plex server
         // never mirrors (the keys only describe a Jellyfin server).
         await clientConfigurationMutex.lock()
-        await configureClient(for: server, token: token, mirrorDefaults: true)
+        // Read again: a sign-in may have replaced it while this waited.
+        await configureClient(for: server, token: self.token(for: server) ?? token, mirrorDefaults: true)
         await clientConfigurationMutex.unlock()
         // Measure the connection in the background so the first play uses a
         // bandwidth-appropriate Auto bitrate (no stall on remote links). Runs
@@ -912,7 +954,7 @@ final class SessionManager: ObservableObject {
         await JellyfinClient.shared.startBandwidthMeasurement()
 
         self.serverURL = server.url
-        self.currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        self.currentUser = UserDto(id: server.userId, name: AccountName.shown(server.username), serverID: nil, primaryImageTag: nil)
         self.isAuthenticated = true
         refreshAdministratorFlag(for: server)
     }
@@ -949,114 +991,281 @@ final class SessionManager: ObservableObject {
 
     /// Signs into a server and ADDS it to the saved list (making it active).
     func login(serverURL: URL, username: String, password: String) async throws {
-        await noteUserChoseServer()
-        await JellyfinClient.shared.configure(serverURL: serverURL)
-        let result = try await JellyfinClient.shared.authenticate(username: username, password: password)
-        try await saveSignIn(result, serverURL: serverURL)
+        try await signIn(to: serverURL) {
+            try await Self.passwordSignIn(on: $0, at: serverURL, username: username, password: password)
+        }
     }
 
     /// Signs in with an approved Quick Connect request. After the token
     /// exchange this is the password path exactly: same Keychain token, saved
     /// server and active user, so nothing afterwards can tell them apart.
-    func loginWithQuickConnect(serverURL: URL, secret: String) async throws {
+    /// `deviceId` is the one the code was asked for with.
+    func loginWithQuickConnect(serverURL: URL, secret: String, deviceId: String) async throws {
+        try await signIn(to: serverURL) { client in
+            let result = try await Self.attempt(on: client, at: serverURL, deviceId: deviceId) {
+                try await client.authenticateWithQuickConnect(secret: secret)
+            }
+            return (result, deviceId)
+        }
+    }
+
+    /// A token as the server issued it: to this id, at this address, for this user.
+    private struct IssuedToken {
+        let token: String
+        let deviceId: String
+        let url: URL
+        let userId: String
+    }
+
+    /// What a new token took the place of, to end it or put it back.
+    private struct ReplacedCredential {
+        let server: ServerConfig
+        let token: String?
+        let deviceId: String?
+
+        var issued: IssuedToken? {
+            token.map {
+                IssuedToken(token: $0, deviceId: deviceId ?? JellyfinClient.installDeviceId(), url: server.url, userId: server.userId)
+            }
+        }
+
+        func putBack() -> Bool {
+            let id = deviceId.map { ServerDeviceID.save($0, for: server.id) }
+            if deviceId == nil { ServerDeviceID.forget(server.id) }
+            let saved = token.map { ServerToken.save($0, for: server) } ?? ServerToken.delete(serverID: server.id)
+            return saved && id != false
+        }
+    }
+
+    /// Runs on a client of its own: the shared one keeps serving the live
+    /// session until the new one is ready (#1105).
+    ///
+    /// It ends no other entry's session (#1109). What is no longer needed is
+    /// ended here: the entry's old token once the new one is in use, or the
+    /// new one if it isn't kept.
+    private func signIn(
+        to serverURL: URL,
+        authenticate: (JellyfinClient) async throws -> (result: AuthenticationResult, deviceId: String)
+    ) async throws {
         await noteUserChoseServer()
-        await JellyfinClient.shared.configure(serverURL: serverURL)
-        let result = try await JellyfinClient.shared.authenticateWithQuickConnect(secret: secret)
-        try await saveSignIn(result, serverURL: serverURL)
+        // No token is asked for that couldn't be saved.
+        guard keychainAnswers() else { throw SessionError.credentialStorageFailed }
+        let tapped = reauthServer?.id
+        let candidate = JellyfinClient()
+        defer { Task { await candidate.close() } }
+        let (result, deviceId) = try await authenticate(candidate)
+        let issued = IssuedToken(token: result.accessToken, deviceId: deviceId, url: serverURL, userId: result.user.id)
+        do {
+            try await saveSignIn(issued, username: result.user.name, tapped: tapped, candidate: candidate)
+        } catch {
+            // Thrown only before the token is saved.
+            await giveUp(issued)
+            throw error
+        }
+        await LiveQuickConnectService.shared.signedIn()
+    }
+
+    /// With an id of its own, so that it ends no other entry's session. An
+    /// account limited to certain devices is tried once more with the
+    /// install's id. Only after a 403: a wrong password (401) is never sent
+    /// again.
+    private static func passwordSignIn(
+        on client: JellyfinClient, at serverURL: URL, username: String, password: String
+    ) async throws -> (result: AuthenticationResult, deviceId: String) {
+        func signIn(as deviceId: String) async throws -> (result: AuthenticationResult, deviceId: String) {
+            let result = try await attempt(on: client, at: serverURL, deviceId: deviceId) {
+                try await client.authenticate(username: username, password: password)
+            }
+            return (result, deviceId)
+        }
+        do {
+            return try await signIn(as: ServerDeviceID.fresh())
+        } catch JellyfinError.signInNotAllowed {
+            do {
+                return try await signIn(as: JellyfinClient.installDeviceId())
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // The first answer says more than a second one that got lost.
+                throw JellyfinError.signInNotAllowed
+            }
+        }
+    }
+
+    /// Backing out doesn't stop a sign-in the server already has: its answer
+    /// is the token to end. At most `SignInNetworking.budget`.
+    private static func attempt(
+        on client: JellyfinClient, at serverURL: URL, deviceId: String,
+        _ signIn: @escaping @Sendable () async throws -> AuthenticationResult
+    ) async throws -> AuthenticationResult {
+        await client.configure(serverURL: serverURL, deviceId: deviceId)
+        try Task.checkCancellation()
+        return try await Task { try await signIn() }.value
+    }
+
+    /// Saves a new token and its id for `server`, in the place of what
+    /// `current`, the same entry as it is saved now, has. Both or neither;
+    /// the caller saves the list after it, without a pause. The order matters:
+    /// the id, the token, the list (the tests stop after each).
+    private func save(_ issued: IssuedToken, for server: ServerConfig, replacing current: ServerConfig) throws -> ReplacedCredential {
+        let oldToken = ServerToken.lookup(for: current), oldID = ServerDeviceID.lookup(current.id)
+        if case .unavailable = oldID { throw SessionError.credentialStorageFailed }
+        guard oldToken != .unavailable, saveDeviceID(issued.deviceId, server.id) else { throw SessionError.credentialStorageFailed }
+
+        var token: String?, deviceId: String?
+        if case .found(let found) = oldToken { token = found }
+        if case .found(let found) = oldID { deviceId = found }
+        guard saveCredential(issued.token, server) else {
+            logger.error("Could not save the token of a new sign-in")
+            // The token item is as it was.
+            if let deviceId { _ = ServerDeviceID.save(deviceId, for: server.id) } else { ServerDeviceID.forget(server.id) }
+            throw SessionError.credentialStorageFailed
+        }
+        return ReplacedCredential(server: current, token: token, deviceId: deviceId)
+    }
+
+    /// Ends a session nothing here uses any more: one try, at the address that
+    /// issued it, on a client of its own, so the entry's new one stays open.
+    /// Nobody waits for it. Not while a saved server has the same token, or
+    /// might have it.
+    private func endSession(_ issued: IssuedToken?) {
+        guard let issued, !isHeld(issued.token) else { return }
+        let client = JellyfinClient.pinned(
+            serverURL: issued.url, accessToken: issued.token, userId: issued.userId, deviceId: issued.deviceId)
+        lastSessionRevocation = Task {
+            await client.revokeSession()
+            await client.close()
+        }
+    }
+
+    /// A new token that isn't kept. One issued to the id an entry has there
+    /// takes the place of that entry's token, so the entry takes it over. Any
+    /// other is ended.
+    private func giveUp(_ issued: IssuedToken?) async {
+        guard let issued else { return }
+        let takers = servers.filter {
+            $0.kind == .jellyfin && $0.url == issued.url && $0.userId == issued.userId
+                && token(for: $0) != nil && hasID($0, issued.deviceId) && saveCredential(issued.token, $0)
+        }
+        endSession(issued)
+        for server in takers { await refreshLiveToken(of: server) }
+    }
+
+    /// False when the Keychain can't say.
+    private func hasID(_ server: ServerConfig, _ deviceId: String) -> Bool {
+        switch ServerDeviceID.lookup(server.id) {
+        case .found(let own): own == deviceId
+        case .notFound: deviceId == JellyfinClient.installDeviceId()
+        case .unavailable: false
+        }
+    }
+
+    /// Whether a saved server besides `serverID` has this token, or the
+    /// Keychain can't say.
+    private func isHeld(_ token: String, besides serverID: String? = nil) -> Bool {
+        servers.contains { $0.id != serverID && $0.kind == .jellyfin && ServerToken.mayHold(token, serverID: $0.id) }
+    }
+
+    /// Puts the shared client on a server's newly saved token if it is on that
+    /// server, active or only scoped to, and changes nothing else. Not
+    /// `activate`: the user may have signed out or switched servers by now.
+    /// Whoever points the client at it next reads the saved token.
+    private func refreshLiveToken(of server: ServerConfig) async {
+        await clientConfigurationMutex.lock()
+        if isAuthenticated, configuredServerID == server.id, let token = token(for: server) {
+            await configureClient(for: server, token: token, mirrorDefaults: false)
+        }
+        await clientConfigurationMutex.unlock()
+        // The open socket belongs to the token that was replaced.
+        if isAuthenticated, activeServerId == server.id { activeTokenRevision += 1 }
+    }
+
+    /// A request sent with `token` got a 401. That ends the session only if it
+    /// is the active one's current token: not another saved server's, and not
+    /// one a new sign-in has replaced, which is ended after it (#1105).
+    func serverRefused(token: String?, serverURL: URL) async {
+        func isCurrent() -> Bool {
+            guard self.serverURL == serverURL else { return false }
+            // Its new sign-in is on the way: no sign-out from under the form.
+            if let activeServerId, serversBeingEdited.contains(activeServerId) { return false }
+            guard let current = activeServer.flatMap({ self.token(for: $0) }) else { return true }
+            return current == token
+        }
+        guard isCurrent() else { return }
+        logout(reason: .sessionExpired, refused: token)
     }
 
     /// Persists a fresh sign-in and activates it — shared by every way of
-    /// signing in.
-    private func saveSignIn(_ result: AuthenticationResult, serverURL: URL) async throws {
-        try await abandonIfCancelled()
+    /// signing in. Throws only while nothing is saved.
+    private func saveSignIn(_ issued: IssuedToken, username: String, tapped: String?, candidate: JellyfinClient) async throws {
+        try Task.checkCancellation()
 
         if ensureDefaultServer() {
             saveServers()
         }
 
-        if let existing = servers.first(where: { $0.url == serverURL && $0.userId == result.user.id }) {
-            // Server is already saved. If there's a live session for it, this is
-            // a genuine duplicate add — restore the active client and report it.
-            // Otherwise the entry survived a session-expiry/sign-out (token was
-            // dropped but the entry kept), so the user is re-authenticating:
-            // recover by re-saving the fresh token and reactivating, instead of
-            // stranding them on "already connected to that one".
-            let hasLiveSession = isAuthenticated
-                && activeServerId == existing.id
-                && KeychainHelper.get(forKey: tokenKey(existing.id)) != nil
-            if hasLiveSession {
-                if let current = activeServer, let token = KeychainHelper.get(forKey: tokenKey(current.id)) {
-                    await activate(current, token: token)
-                }
-                throw SessionError.duplicateServer
+        var serverName = issued.url.host ?? "Jellyfin"
+        if entry(for: issued, tapped: tapped) == nil {
+            if let info = try? await candidate.getPublicSystemInfo(), let name = info.serverName {
+                serverName = name
             }
-            guard KeychainHelper.save(result.accessToken, forKey: tokenKey(existing.id)) else {
-                await JellyfinClient.shared.clearCredentials()
-                throw SessionError.credentialStorageFailed
-            }
-            activeServerId = existing.id
-            saveServers()
-            await activate(existing, token: result.accessToken)
-            return
+            try Task.checkCancellation()
         }
 
-        var serverName = serverURL.host ?? "Jellyfin"
-        if let info = try? await JellyfinClient.shared.getPublicSystemInfo(), let name = info.serverName {
-            serverName = name
+        // Looked for again: another sign-in may have added it meanwhile.
+        if let existing = entry(for: issued, tapped: tapped) {
+            // With a live session this is a genuine duplicate add: the entry
+            // keeps the token it has. Otherwise it survived a session-expiry
+            // (token dropped, entry kept), so the user is re-authenticating:
+            // it takes the new token over.
+            let hasLiveSession = isAuthenticated && activeServerId == existing.id && token(for: existing) != nil
+            if hasLiveSession { throw SessionError.duplicateServer }
+            let replaced = try save(issued, for: existing, replacing: existing)
+            if activeServerId == existing.id { activeTokenRevision += 1 }
+            await activate(existing, token: issued.token)
+            publishSignIn(to: existing)
+            endSession(replaced.issued)
+            return
         }
-        try await abandonIfCancelled()
 
         let config = ServerConfig(
             id: UUID().uuidString,
             name: serverName,
-            url: serverURL,
-            username: result.user.name,
-            userId: result.user.id
+            url: issued.url,
+            username: username,
+            userId: issued.userId
         )
 
         // Persist the token first: if the Keychain rejects it, fail the login
         // visibly rather than leaving a session that vanishes on next launch.
-        guard KeychainHelper.save(result.accessToken, forKey: tokenKey(config.id)) else {
-            logger.error("Keychain save for access token failed during login")
-            await JellyfinClient.shared.clearCredentials()
-            throw SessionError.credentialStorageFailed
-        }
+        _ = try save(issued, for: config, replacing: config)
 
         servers.append(config)
         if defaultServerId == nil {
             defaultServerId = config.id
         }
-        activeServerId = config.id
         saveServers()
 
         self.logoutReason = nil
-        await activate(config, token: result.accessToken)
+        await activate(config, token: issued.token)
+        publishSignIn(to: config)
     }
 
-    /// The user cancelled sign-in after the server accepted the credentials:
-    /// drop the fresh token rather than save a server they backed out of.
-    private func abandonIfCancelled() async throws {
-        guard Task.isCancelled else { return }
-        await JellyfinClient.shared.clearCredentials()
-        throw CancellationError()
+    /// The saved server a sign-in is for. An edit can leave two entries with
+    /// one address and user: the one whose "Sign in again" was tapped, then
+    /// the active one, then the first.
+    private func entry(for issued: IssuedToken, tapped: String?) -> ServerConfig? {
+        let same = servers.filter { $0.kind == .jellyfin && $0.url == issued.url && $0.userId == issued.userId }
+        return same.first { $0.id == tapped } ?? same.first { $0.id == activeServerId } ?? same.first
     }
 
-    /// Switch the active server (no-op if already active or unknown).
-    /// Re-point the shared client at the active server + token. Call after an
-    /// Add Server probe (which repoints the shared client at the candidate
-    /// server) so the live session keeps working when the sheet closes.
-    func restoreActiveClient() async {
-        await clientConfigurationMutex.lock()
-        guard clientScopeStack.isEmpty,
-              let server = activeServer,
-              server.kind == .jellyfin,
-              let token = token(for: server) else {
-            await clientConfigurationMutex.unlock()
-            return
-        }
+    /// Only once the client is on the new server: the authenticated root is
+    /// keyed on `activeServerId` and reloads as it changes (apple#422). The
+    /// app would also raise a leftover re-auth prompt over it.
+    private func publishSignIn(to server: ServerConfig) {
         reauthServer = nil
-        await configureClient(for: server, token: token, mirrorDefaults: true)
-        await clientConfigurationMutex.unlock()
+        activeServerId = server.id
+        saveServers()
     }
 
     /// Begins a temporary server-client scope without changing the selected
@@ -1075,7 +1284,8 @@ final class SessionManager: ObservableObject {
         let scope = clientScopeStack.begin(
             previousServerID: configuredServerID ?? activeServerId
         )
-        await configureClient(for: server, token: token, mirrorDefaults: false)
+        // Read again: a sign-in may have replaced it while this waited.
+        await configureClient(for: server, token: self.token(for: server) ?? token, mirrorDefaults: false)
         await clientConfigurationMutex.unlock()
         return scope
     }
@@ -1106,7 +1316,7 @@ final class SessionManager: ObservableObject {
     func switchServer(to id: String) async {
         await noteUserChoseServer()
         guard id != activeServerId, let server = servers.first(where: { $0.id == id }) else { return }
-        guard let token = KeychainHelper.get(forKey: tokenKey(server.id)) else {
+        guard let token = token(for: server) else {
             // Token was dropped by a past session expiry (the entry was kept so
             // the user could re-authenticate). Prompt a prefilled re-auth
             // instead of silently doing nothing when they tap this server.
@@ -1169,7 +1379,8 @@ final class SessionManager: ObservableObject {
         if mirrorDefaults {
             mirrorServerDefaults(server)
         }
-        await JellyfinClient.shared.configure(serverURL: server.url, accessToken: token, userId: server.userId)
+        await JellyfinClient.shared.configure(
+            serverURL: server.url, accessToken: token, userId: server.userId, deviceId: server.sentDeviceId)
         configuredServerID = server.id
     }
 
@@ -1190,7 +1401,8 @@ final class SessionManager: ObservableObject {
         guard let idx = servers.firstIndex(where: { $0.id == id }) else { return }
         let removedDefault = defaultServerId == id
         revokeServerSession(id)
-        KeychainHelper.delete(forKey: tokenKey(id))
+        ServerToken.delete(serverID: id)
+        ServerDeviceID.forget(id)
         let removed = servers.remove(at: idx)
         forgetPlexServerState(id)
         forgetLocalTraces(of: removed)
@@ -1201,7 +1413,7 @@ final class SessionManager: ObservableObject {
             // session expired (kept on purpose for re-auth) must not turn
             // "remove this server" into a sign-out while others are usable.
             if let (next, token) = servers.lazy
-                .compactMap({ server in KeychainHelper.get(forKey: self.tokenKey(server.id)).map { (server, $0) } })
+                .compactMap({ server in self.token(for: server).map { (server, $0) } })
                 .first {
                 // Client first, then the id the authenticated root is keyed
                 // on (as in switchServer, apple#422).
@@ -1256,7 +1468,9 @@ final class SessionManager: ObservableObject {
     /// The result was an app that looked signed in but threw notConfigured on
     /// every request until it was force-quit. Sign-out also silently became
     /// "switch to my other server", which is not what the button says.
-    func logout(reason: LogoutReason = .userInitiated) {
+    ///
+    /// `refused`: the token the server refused; without it, the one saved now.
+    func logout(reason: LogoutReason = .userInitiated, refused: String? = nil) {
         forgetSessionStores()
         plexLaunchResolveTask?.cancel()
         let plexClient = activePlexClient
@@ -1268,7 +1482,15 @@ final class SessionManager: ObservableObject {
         self.logoutReason = reason
         self.reauthServer = nil
         self.isAuthenticated = false
-        pendingTeardown = Task { await teardownSession(reason: reason) }
+        guard reason == .sessionExpired else {
+            pendingTeardown = Task { await teardownSession() }
+            return
+        }
+        // Taken now: a new sign-in may save another token, or be to another
+        // server, before the teardown runs.
+        let expired = activeServer
+        let expiredToken = refused ?? expired.flatMap { token(for: $0) }
+        pendingTeardown = Task { await teardownExpiredSession(on: expired, refused: expiredToken) }
     }
 
     /// Ends a Jellyfin server's session on the server before its token is
@@ -1280,8 +1502,11 @@ final class SessionManager: ObservableObject {
     ///
     /// The server's scoped client leaves the cache here and is closed once
     /// the revocation has been sent, so nothing of it outlives the server.
+    ///
+    /// Not a token another saved server has too: that one stays signed in.
     private func revokeServerSession(_ serverID: String) {
-        guard let client = makeClient(for: serverID) else {
+        let token = servers.first { $0.id == serverID }.flatMap { self.token(for: $0) }
+        guard let token, !isHeld(token, besides: serverID), let client = makeClient(for: serverID) else {
             ScopedJellyfinClients.remove(serverID: serverID)
             return
         }
@@ -1315,33 +1540,62 @@ final class SessionManager: ObservableObject {
         watchlistSessionServerID = nil
     }
 
-    private func teardownSession(reason: LogoutReason) async {
+    /// Keeps the entry so the user can sign in to it again, and its queued
+    /// playback reports, which go out after that. Only what belongs to the
+    /// refused token goes: a sign-in may finish meanwhile, to this server or
+    /// another one (#1171).
+    private func teardownExpiredSession(on expired: ServerConfig?, refused: String?) async {
+        migrateLegacyTokenSlot()
+        if let expired {
+            if newerToken(of: expired, than: refused) == nil { ServerToken.delete(serverID: expired.id) }
+            ScopedJellyfinClients.remove(serverID: expired.id)
+        }
+        // As when signing out.
+        KeychainHelper.delete(forKey: keychainAccessTokenKey)
+        await clientConfigurationMutex.lock()
+        // Two entries of one account can have the same token: the other one's
+        // own 401 sees to that.
+        if configuredServerID == nil || configuredServerID == expired?.id,
+           await JellyfinClient.shared.clearCredentials(ifOn: refused) { configuredServerID = nil }
+        await clientConfigurationMutex.unlock()
+
+        // Straight back in with the newer token, unless a sign-in or a switch
+        // is seeing to it, or the user has signed out.
+        guard let expired, let server = servers.first(where: { $0.id == expired.id }),
+              let newer = newerToken(of: server, than: refused),
+              !isAuthenticated, activationsUnderWay == 0,
+              activeServerId == server.id, logoutReason == .sessionExpired else { return }
+        activeTokenRevision += 1
+        reauthServer = nil
+        await activateSaved(server, token: newer)
+        logoutReason = nil
+    }
+
+    private func newerToken(of server: ServerConfig, than refused: String?) -> String? {
+        token(for: server).flatMap { $0 == refused ? nil : $0 }
+    }
+
+    /// The user signed out.
+    private func teardownSession() async {
         // A legacy slot left by a launch whose Keychain was locked reaches its
         // owner server first, while that server is still in the list; the
         // slot itself is deleted below.
         migrateLegacyTokenSlot()
         if let active = activeServerId {
-            if reason == .sessionExpired {
-                // Keep the entry so the user can re-authenticate; just drop
-                // the dead token and session state. Its queued playback
-                // reports stay: they go out after the re-sign-in.
-                KeychainHelper.delete(forKey: tokenKey(active))
-                ScopedJellyfinClients.remove(serverID: active)
-            } else {
-                // Drop the entry WITHOUT removeServer's successor-activation.
-                // That behaviour is right for "remove this server" in Settings,
-                // but signing out should sign out, not hop to another account.
-                if let idx = servers.firstIndex(where: { $0.id == active }) {
-                    revokeServerSession(active)
-                    KeychainHelper.delete(forKey: tokenKey(active))
-                    let removed = servers.remove(at: idx)
-                    forgetPlexServerState(active)
-                    forgetLocalTraces(of: removed)
-                }
-                _ = ensureDefaultServer()
-                activeServerId = nil
-                saveServers()
+            // Drop the entry WITHOUT removeServer's successor-activation.
+            // That behaviour is right for "remove this server" in Settings,
+            // but signing out should sign out, not hop to another account.
+            if let idx = servers.firstIndex(where: { $0.id == active }) {
+                revokeServerSession(active)
+                ServerToken.delete(serverID: active)
+                ServerDeviceID.forget(active)
+                let removed = servers.remove(at: idx)
+                forgetPlexServerState(active)
+                forgetLocalTraces(of: removed)
             }
+            _ = ensureDefaultServer()
+            activeServerId = nil
+            saveServers()
         }
         // Nothing writes the legacy slot any more, but one an old build left
         // behind (its migration waiting on a locked Keychain) plus the
@@ -1356,6 +1610,45 @@ final class SessionManager: ObservableObject {
 }
 
 extension SessionManager {
+    private var editAuthenticator: ServerEditCoordinator.Authenticator {
+        { url, username, password in
+            let client = JellyfinClient()
+            // A one-off client: its sessions go when the check is done.
+            defer { Task { await client.close() } }
+            let (result, deviceId) = try await Self.passwordSignIn(on: client, at: url, username: username, password: password)
+            let serverName = try? await client.getPublicSystemInfo().serverName
+            return ServerEditAuthentication(
+                accessToken: result.accessToken,
+                deviceId: deviceId,
+                username: result.user.name,
+                userId: result.user.id,
+                serverName: serverName
+            )
+        }
+    }
+
+    /// The token, its id and the entry, or none of them. Returns what the new
+    /// token replaced.
+    private func saveEdit(_ prepared: PreparedServerEdit, issued: IssuedToken?, at index: Int) throws -> ReplacedCredential? {
+        let current = servers[index]
+        // First: if the app is killed before the rest is saved, what is unsent
+        // already carries the name of the user it belongs to.
+        keepUnsentReports(of: current, nowSignedInAs: prepared.server.userId)
+        let replaced = try issued.map { try save($0, for: prepared.server, replacing: current) }
+
+        servers[index] = prepared.server
+        guard saveServers() else {
+            // Roll back all of the record if metadata cannot be
+            // persisted after a successful credential write.
+            servers[index] = current
+            if let replaced, !replaced.putBack() {
+                logger.error("Could not restore the previous credential after server edit rollback")
+            }
+            throw SessionError.credentialStorageFailed
+        }
+        return replaced
+    }
+
     /// Edits a saved server without disturbing the active shared client until
     /// any changed connection credentials have been verified. Alias-only
     /// changes remain local and do not contact Jellyfin.
@@ -1367,14 +1660,13 @@ extension SessionManager {
         password: String?,
         authenticate: ServerEditCoordinator.Authenticator? = nil
     ) async throws {
-        guard let index = servers.firstIndex(where: { $0.id == id }) else {
+        guard let current = servers.first(where: { $0.id == id }) else {
             throw SessionError.serverNotFound
         }
         // The edit flow signs in to Jellyfin; a Plex server's address and
         // account come from plex.tv.
-        guard servers[index].kind == .jellyfin else { throw SessionError.serverNotEditable }
+        guard current.kind == .jellyfin else { throw SessionError.serverNotEditable }
 
-        let current = servers[index]
         let request = ServerEditRequest(
             nameOverride: nameOverride,
             serverURL: serverURL,
@@ -1382,50 +1674,50 @@ extension SessionManager {
             password: password
         )
         let connectionChanged = request.changesConnection(from: current)
-
-        let authenticator: ServerEditCoordinator.Authenticator = authenticate ?? { url, loginUsername, loginPassword in
-            let client = JellyfinClient()
-            // A one-off client: its sessions go when the check is done.
-            defer { Task { await client.close() } }
-            await client.configure(serverURL: url)
-            let result = try await client.authenticate(username: loginUsername, password: loginPassword)
-            let serverName = try? await client.getPublicSystemInfo().serverName
-            return ServerEditAuthentication(
-                accessToken: result.accessToken,
-                username: result.user.name,
-                userId: result.user.id,
-                serverName: serverName
-            )
+        guard !connectionChanged || keychainAnswers() else { throw SessionError.credentialStorageFailed }
+        if connectionChanged { serversBeingEdited.append(id) }
+        defer {
+            if connectionChanged, let index = serversBeingEdited.firstIndex(of: id) { serversBeingEdited.remove(at: index) }
         }
+        // Made now: another window may change the entry's user meanwhile.
+        let client = makeClient(for: id)
+        // Before the old session is ended.
+        let newName = request.username != current.username && request.password != nil
+        if newName { await sendUnsentReports(of: current, using: client) }
+
         let prepared = try await ServerEditCoordinator.prepare(
             current: current,
             request: request,
-            authenticate: authenticator
+            authenticate: authenticate ?? editAuthenticator
         )
-
-        let previousToken = token(for: current)
-        if let newToken = prepared.accessToken {
-            guard KeychainHelper.save(newToken, forKey: tokenKey(id)) else {
-                throw SessionError.credentialStorageFailed
-            }
+        if !newName, prepared.server.userId != current.userId {
+            await sendUnsentReports(of: current, using: client)
         }
 
-        servers[index] = prepared.server
-        guard saveServers() else {
-            // Roll back both pieces of the record if metadata cannot be
-            // persisted after a successful credential write.
-            servers[index] = current
-            if let previousToken {
-                if !KeychainHelper.save(previousToken, forKey: tokenKey(id)) {
-                    logger.error("Could not restore the previous credential after server edit rollback")
-                }
-            } else if !KeychainHelper.delete(forKey: tokenKey(id)) {
-                logger.error("Could not remove the replacement credential after server edit rollback")
-            }
-            throw SessionError.credentialStorageFailed
+        var issued: IssuedToken?
+        if let token = prepared.accessToken, let deviceId = prepared.deviceId {
+            issued = IssuedToken(token: token, deviceId: deviceId, url: prepared.server.url, userId: prepared.server.userId)
         }
+        let previousUserID: String, replaced: ReplacedCredential?
+        do {
+            try Task.checkCancellation()
+            // The list may have changed while the server answered.
+            guard let index = servers.firstIndex(where: { $0.id == id }) else { throw SessionError.serverNotFound }
+            previousUserID = servers[index].userId
+            replaced = try saveEdit(prepared, issued: issued, at: index)
+        } catch {
+            await giveUp(issued)
+            throw error
+        }
+        // Last, whichever way this ends.
+        defer { endSession(replaced?.issued) }
 
-        guard activeServerId == id else { return }
+        if prepared.server.userId != previousUserID { sendReportsKept(for: prepared.server) }
+        guard activeServerId == id else {
+            // A title page may be open on it.
+            if connectionChanged { await refreshLiveToken(of: prepared.server) }
+            return
+        }
 
         // Alias-only edits are local presentation changes. Do not reactivate
         // the shared client or start another bandwidth probe for them.
@@ -1535,8 +1827,8 @@ extension SessionManager {
 
         var savedIDs: [String] = []
         for entry in pending {
-            guard saveCredential(entry.token, tokenKey(entry.config.id)) else {
-                for id in savedIDs { KeychainHelper.delete(forKey: tokenKey(id)) }
+            guard saveCredential(entry.token, entry.config) else {
+                for id in savedIDs { ServerToken.delete(serverID: id) }
                 logger.error("Keychain save for a Plex server token failed")
                 throw SessionError.credentialStorageFailed
             }
@@ -1570,7 +1862,7 @@ extension SessionManager {
         await noteUserChoseServer()
         guard let index = servers.firstIndex(where: { $0.id == id }), servers[index].kind == .plex,
               let match = choices.first(where: { $0.id == servers[index].plex?.machineIdentifier }) else { return false }
-        guard saveCredential(match.accessToken, tokenKey(id)) else {
+        guard saveCredential(match.accessToken, servers[index]) else {
             logger.error("Keychain save for a re-authorized Plex server token failed")
             return false
         }
@@ -1675,7 +1967,7 @@ extension SessionManager {
             await client.repoint(baseURL: picked.uri)
             // A new connection is a new link (a phone that left home Wi-Fi
             // now goes over the internet): measure it for Auto.
-            await client.startBandwidthMeasurementIfNeverRun()
+            await client.startBandwidthMeasurementIfDue()
         }
         return true
     }
@@ -1731,7 +2023,9 @@ extension SessionManager {
     /// The server refused its token: ask plex.tv with the account token
     /// whether this account still reaches the server.
     private func refreshPlexServerAccess(_ server: ServerConfig) async {
-        guard plexAccountStore.token() != nil else {
+        // Another account's access says nothing about this entry's, and its
+        // token must not end up in it (#1151).
+        guard plexAccountStore.token() != nil, Self.isAccount(plexAccountStore.account, of: server) else {
             reauthServer = server
             return
         }
@@ -1766,7 +2060,7 @@ extension SessionManager {
         guard let index = servers.firstIndex(where: { $0.id == server.id }) else { return }
         // The refreshed token is saved even if the user switched away: it is
         // this server's credential for its next activation.
-        guard KeychainHelper.save(match.accessToken, forKey: tokenKey(server.id)) else {
+        guard ServerToken.save(match.accessToken, for: servers[index]) else {
             logger.error("Keychain save for a refreshed Plex server token failed")
             return
         }
@@ -1806,7 +2100,7 @@ extension SessionManager {
         #endif
 
         serverURL = server.url
-        currentUser = UserDto(id: server.userId, name: server.username, serverID: nil, primaryImageTag: nil)
+        currentUser = UserDto(id: server.userId, name: AccountName.shown(server.username), serverID: nil, primaryImageTag: nil)
         isAuthenticated = true
         clearAdministratorFlag()
     }
@@ -1898,6 +2192,7 @@ extension SessionManager {
     private func refreshPlexConnections(serverID: String) async {
         guard plexAccountStore.token() != nil,
               let machineIdentifier = servers.first(where: { $0.id == serverID })?.plex?.machineIdentifier else { return }
+        let account = plexAccountStore.account
         let choices: [PlexServerChoice]
         do {
             guard let answered = try await plexTVServers(within: plexTVRefreshDeadline) else {
@@ -1908,7 +2203,7 @@ extension SessionManager {
         } catch PlexError.unauthorized {
             logger.info("plex.tv refused the Plex account token during a connection refresh; signed out of Plex")
             if !Task.isCancelled, activeServerId == serverID,
-               let server = servers.first(where: { $0.id == serverID }) {
+               let server = servers.first(where: { $0.id == serverID }), Self.isAccount(account, of: server) {
                 reauthServer = server
             }
             return
@@ -1920,6 +2215,8 @@ extension SessionManager {
               let match = choices.first(where: { $0.id == machineIdentifier }),
               !match.connections.isEmpty,
               let index = servers.firstIndex(where: { $0.id == serverID }),
+              // Another account's list isn't this entry's (#1151).
+              Self.isAccount(account, of: servers[index]),
               servers[index].plex?.connections != match.connections else { return }
         servers[index].plex?.connections = match.connections
         saveServers()

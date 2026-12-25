@@ -32,20 +32,14 @@ extension MediaDetailView {
                     }
                 }
             } else {
-                // Regular TV: series logo
+                // Regular TV: series logo. The show's name is nowhere else on
+                // the page, so it stands in for a logo that doesn't come.
                 if let seriesId = item.seriesId {
-                    AsyncItemImage(
-                        itemId: seriesId,
-                        imageType: "Logo",
-                        maxWidth: 1400,
-                        contentMode: .fit,
-                        fallbackImageTypes: [],
-                        serverID: serverID,
-                        tagSource: item
+                    DetailLogo(
+                        id: seriesId, url: logoURL(seriesId), isReported: item.imageTag(for: "Logo", itemId: seriesId) != nil,
+                        serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160),
+                        title: item.seriesName ?? "", font: .system(size: 36, weight: .bold), color: SashimiTheme.textSecondary
                     )
-                    .frame(maxHeight: 160, alignment: .leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipped()
                 } else if let seriesName = item.seriesName {
                     // Fallback: show series name as text if no logo
                     Text(seriesName)
@@ -58,6 +52,12 @@ extension MediaDetailView {
         }
     }
 
+    /// The page's logo, its own or its show's; nil when it is known to have none.
+    private func logoURL(_ seriesId: String) -> URL? {
+        if hasFullItem, client.kind == .jellyfin, item.saysNoLogo { return nil }
+        return AsyncItemImage.url(itemId: seriesId, imageType: "Logo", maxWidth: 1400, serverID: serverID, tagSource: item)
+    }
+
     // MARK: - Series Header (with logo above info)
     var seriesHeaderSection: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -65,19 +65,11 @@ extension MediaDetailView {
                 // YouTube channel: logo is shown inline with title in infoSection
                 EmptyView()
             } else {
-                // Regular series: logo
-                AsyncItemImage(
-                    itemId: item.id,
-                    imageType: "Logo",
-                    maxWidth: 1400,
-                    contentMode: .fit,
-                    fallbackImageTypes: [],
-                    serverID: serverID,
-                    tagSource: item
+                // Regular series: logo. The name is below it either way.
+                DetailLogo(
+                    id: item.id, url: logoURL(item.id), isReported: item.imageTag(for: "Logo", itemId: item.id) != nil,
+                    serverID: serverID, maxSize: CGSize(width: CGFloat.infinity, height: 160), title: nil
                 )
-                .frame(maxHeight: 160, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .clipped()
             }
 
             infoSection

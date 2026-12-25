@@ -139,7 +139,10 @@ extension MediaDetailView {
                     .onAppear {
                         scrollToCurrentEpisode(proxy: proxy)
                     }
-                    .onChange(of: episodes) { _, _ in
+                    // By id: a refresh of the same episodes (one marked
+                    // watched, say) must not pull the strip back from where
+                    // the viewer moved it (#1129).
+                    .onChange(of: episodes.map(\.id)) { _, _ in
                         scrollToCurrentEpisode(proxy: proxy)
                     }
                 }
@@ -165,7 +168,7 @@ extension MediaDetailView {
 
     func applySeasonWatch(_ request: SeasonWatchRequest) async {
         do {
-            try await request.action.apply(seasonId: request.season.id)
+            try await request.action.apply(seasonId: request.season.id, on: serverID, using: client)
         } catch {
             ToastManager.shared.show(SeasonWatchAction.failureMessage)
             return
@@ -188,9 +191,6 @@ extension MediaDetailView {
             seasons = reloaded
             selectedSeason = reloaded.first { $0.id == selectedSeason?.id } ?? selectedSeason
         }
-        // findNextEpisodeToPlay only ever assigns, so a fully watched series
-        // would otherwise keep pointing Play at the old Next Up.
-        nextEpisodeToPlay = nil
         await findNextEpisodeToPlay()
         if let season = selectedSeason {
             await loadEpisodesForSeason(seriesId: item.id, season: season)
@@ -200,19 +200,13 @@ extension MediaDetailView {
 
     func loadEpisodesForSeason(seriesId: String, season: BaseItemDto) async {
         isLoadingEpisodes = true
-        do {
-            let loaded = try await client.getEpisodes(seriesId: seriesId, seasonId: season.id)
-            // Two quick tab presses race: if S1 resolves after S2 was selected,
-            // assigning here would show S1's episodes under a highlighted S2
-            // tab, and playing "S2E1" would start S1E1. Drop the stale result,
-            // and leave the spinner up for the request still in flight.
-            guard selectedSeason?.id == season.id else { return }
-            episodes = loaded
-        } catch {
-            guard selectedSeason?.id == season.id else { return }
-            ToastManager.shared.show(String(localized: "Failed to load episodes"))
+        switch await SeasonLoad.run(seriesId: seriesId, season: season, client: client, selectedSeasonID: { selectedSeason?.id }) {
+        case .loaded(let loaded): episodes = loaded
+        case .failed:
+            // Cancelled by Back, or by Play loading again: no news.
+            if !Task.isCancelled { ToastManager.shared.show(String(localized: "Failed to load episodes")) }
+        case .superseded: return // Leave the spinner up for the request still in flight.
         }
-        guard selectedSeason?.id == season.id else { return }
         isLoadingEpisodes = false
     }
 
@@ -230,5 +224,29 @@ extension MediaDetailView {
             client: client
         ), selectedSeason?.id == seasonId else { return }
         episodes = fresh
+    }
+}
+
+/// How loading a season's episodes ended.
+enum SeasonLoad: Equatable {
+    case loaded([BaseItemDto])
+    case failed
+    /// Another season was selected meanwhile, whose own load fills the list.
+    /// Two quick tab presses race: if S1 resolves after S2 was selected,
+    /// showing it would put S1's episodes under a highlighted S2 tab, and
+    /// playing "S2E1" would start S1E1.
+    case superseded
+
+    @MainActor
+    static func run(
+        seriesId: String, season: BaseItemDto, client: any MediaLibraryClient, selectedSeasonID: () -> String?
+    ) async -> SeasonLoad {
+        let outcome: SeasonLoad
+        do {
+            outcome = .loaded(try await client.getEpisodes(seriesId: seriesId, seasonId: season.id))
+        } catch {
+            outcome = .failed
+        }
+        return selectedSeasonID() == season.id ? outcome : .superseded
     }
 }

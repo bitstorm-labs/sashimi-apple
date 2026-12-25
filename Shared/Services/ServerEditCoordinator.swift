@@ -54,6 +54,8 @@ struct ServerEditRequest: Equatable {
 
 struct ServerEditAuthentication: Equatable {
     let accessToken: String
+    /// The id this sign-in used: the token belongs to it.
+    let deviceId: String
     let username: String
     let userId: String
     let serverName: String?
@@ -62,6 +64,7 @@ struct ServerEditAuthentication: Equatable {
 struct PreparedServerEdit: Equatable {
     let server: ServerConfig
     let accessToken: String?
+    let deviceId: String?
 }
 
 enum ServerEditCoordinator {
@@ -94,7 +97,8 @@ enum ServerEditCoordinator {
                     userId: current.userId,
                     nameOverride: request.nameOverride
                 ),
-                accessToken: nil
+                accessToken: nil,
+                deviceId: nil
             )
         }
 
@@ -116,6 +120,7 @@ enum ServerEditCoordinator {
             userId: authentication.userId,
             nameOverride: request.nameOverride
         )
-        return PreparedServerEdit(server: updatedServer, accessToken: authentication.accessToken)
+        return PreparedServerEdit(
+            server: updatedServer, accessToken: authentication.accessToken, deviceId: authentication.deviceId)
     }
 }

@@ -1,8 +1,5 @@
 import SwiftUI
 
-// swiftlint:disable file_length
-// Library browsing with filter/sort UI - splitting would fragment related UI code
-
 struct LibraryView_Model: Identifiable, Hashable {
     let id: String
     let name: String
@@ -12,55 +9,6 @@ struct LibraryView_Model: Identifiable, Hashable {
         self.id = library.id
         self.name = library.name
         self.collectionType = library.collectionType
-    }
-}
-
-// MARK: - Sort Options
-
-enum LibrarySortOption: String, CaseIterable {
-    case name = "SortName"
-    case dateAdded = "DateCreated"
-    case releaseDate = "PremiereDate"
-    case rating = "CommunityRating"
-    case runtime = "Runtime"
-
-    var displayName: String {
-        switch self {
-        case .name: return String(localized: "Name")
-        case .dateAdded: return String(localized: "Date Added")
-        case .releaseDate: return String(localized: "Release Date")
-        case .rating: return String(localized: "Rating")
-        case .runtime: return String(localized: "Runtime")
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .name: return "textformat.abc"
-        case .dateAdded: return "calendar.badge.plus"
-        case .releaseDate: return "calendar"
-        case .rating: return "star.fill"
-        case .runtime: return "clock"
-        }
-    }
-}
-
-enum SortOrder: String, CaseIterable {
-    case ascending = "Ascending"
-    case descending = "Descending"
-
-    var displayName: String {
-        switch self {
-        case .ascending: return String(localized: "Ascending")
-        case .descending: return String(localized: "Descending")
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .ascending: return "arrow.up"
-        case .descending: return "arrow.down"
-        }
     }
 }
 
@@ -98,8 +46,7 @@ struct LibraryDetailView: View {
     @State private var selectedItem: BaseItemDto?
     @State private var selectedItemIsYouTube = false
     @State private var selectedLetter: String?
-    @State private var sortOption: LibrarySortOption = .name
-    @State private var sortOrder: SortOrder = .ascending
+    @State private var sort = LibrarySortChoice()
     @State private var filterOption: LibraryFilterOption = .all
     /// This library's layout (#497), remembered per library on this device.
     @State private var viewMode: LibraryViewMode = .poster
@@ -117,8 +64,8 @@ struct LibraryDetailView: View {
     init(library: LibraryView_Model) {
         self.library = library
         _grid = StateObject(wrappedValue: LibraryGridLoader(
-            parentId: library.id,
-            includeTypes: Self.includeTypes(for: library.collectionType),
+            libraryId: library.id,
+            collectionType: library.collectionType,
             showError: { ToastManager.shared.show($0) }
         ))
     }
@@ -129,7 +76,7 @@ struct LibraryDetailView: View {
     private var isLoadingMore: Bool { grid.isLoadingMore }
 
     // Alphabet for fast scroll
-    private let alphabet = ["#"] + "ABCDEFGHIJKLMNOPQRSTUVWXYZ".map { String($0) }
+    private let alphabet = LibraryLetters.ascending
 
     // Detect YouTube library by name
     private var isYouTubeLibrary: Bool {
@@ -141,7 +88,7 @@ struct LibraryDetailView: View {
     /// The current sort and filter, as every page asks for them.
     private var query: LibraryGridLoader.Query {
         let filter = filterParams
-        return LibraryGridLoader.Query(sortBy: sortOption.rawValue, sortOrder: sortOrder.rawValue,
+        return LibraryGridLoader.Query(sortBy: sort.option.rawValue, sortOrder: sort.order.rawValue,
                                        isPlayed: filter.isPlayed, isFavorite: filter.isFavorite)
     }
 
@@ -198,19 +145,19 @@ struct LibraryDetailView: View {
                             }
 
                             SortMenuButton(
-                                currentOption: sortOption,
+                                currentOption: sort.option,
                                 onSelect: { option in
-                                    if sortOption != option {
-                                        sortOption = option
+                                    if sort.option != option {
+                                        sort.option = option
                                         Task { await grid.reload(query) }
                                     }
                                 }
                             )
 
                             SortOrderButton(
-                                sortOrder: sortOrder,
+                                sortOrder: sort.order,
                                 onToggle: {
-                                    sortOrder = sortOrder == .ascending ? .descending : .ascending
+                                    sort.toggleOrder()
                                     Task { await grid.reload(query) }
                                 }
                             )
@@ -307,8 +254,9 @@ struct LibraryDetailView: View {
                 .focusSection()
             }
 
-            // Alphabet fast scroll bar (right side, aligned with grid)
-            if !isLoading && !items.isEmpty {
+            // Alphabet fast scroll bar (right side, aligned with grid). In any
+            // other order a letter's titles are all over the grid.
+            if !isLoading && !items.isEmpty && sort.option == .name {
                 ScrollView(showsIndicators: false) {
                     AlphabetScrollBar(
                         alphabet: alphabet,
@@ -352,7 +300,7 @@ struct LibraryDetailView: View {
             await grid.loadItems(query)
         }
         .fullScreenCover(item: $selectedItem) { item in
-            MediaDetailView(item: item, forceYouTubeStyle: selectedItemIsYouTube)
+            TVItemPage(item: item, forceYouTubeStyle: selectedItemIsYouTube)
         }
         .onChange(of: selectedItem) { oldValue, newValue in
             // Refresh only the item that was open, not the whole grid.
@@ -394,10 +342,12 @@ struct LibraryDetailView: View {
         // (not focus) so holding Down through the bar can't kick a full fetch
         // at every unloaded letter.
         guard items.count < totalCount else { return }
+        let query = query
         Task {
             isJumping = true
             await grid.loadAllRemainingItems(query)
-            if let item = findItem(for: letter) {
+            // Sorted or filtered otherwise since: that list keeps its place.
+            if query == self.query, let item = findItem(for: letter) {
                 focusGridItem(item, proxy: proxy)
             }
             isJumping = false
@@ -412,49 +362,15 @@ struct LibraryDetailView: View {
     }
 
     private func findItem(for letter: String) -> BaseItemDto? {
-        Self.jumpTarget(for: letter, in: items)
-    }
-
-    /// The first item filed under `letter` ("#" = anything not starting with
-    /// a letter). Matches the server's sort title, not the display name: a
-    /// name-sorted grid files "The Ultimate Gift" under U, so matching `name`
-    /// sent T to the first "The ..." near the top and found nothing for U.
-    static func jumpTarget(for letter: String, in items: [BaseItemDto]) -> BaseItemDto? {
-        func sortKey(_ item: BaseItemDto) -> String {
-            guard let sortName = item.sortName, !sortName.isEmpty else { return item.name }
-            return sortName
-        }
-        if letter == "#" {
-            return items.first { item in
-                guard let firstChar = sortKey(item).first else { return false }
-                return !firstChar.isLetter
-            }
-        }
-        return items.first { sortKey($0).uppercased().hasPrefix(letter) }
-    }
-
-    /// The item types a library grid asks for. A show library asks for
-    /// series, which Plex maps to `type=2`: its Watched filter
-    /// (`unwatchedLeaves=0`) only works with that type.
-    static func includeTypes(for collectionType: String?) -> [ItemType]? {
-        switch collectionType {
-        case "tvshows": [.series]
-        case "movies": [.movie]
-        default: nil
-        }
+        LibraryLetters.target(for: letter, in: grid, order: sort.order)
     }
 
     /// Shuffle: play one random item from this library — a random movie for a
     /// movie library; for a TV library, what the TV Shuffle setting picks.
     private func shufflePlay() async {
-        let types: [ItemType] = switch library.collectionType {
-        case "tvshows": [.episode]
-        case "movies": [.movie]
-        default: [.movie, .episode]
-        }
         if let item = try? await TVShuffle.pick(
             libraryId: library.id,
-            itemTypes: types,
+            itemTypes: TVShuffle.itemTypes(for: library.collectionType),
             mode: PlaybackSettings.shared.tvShuffleMode,
             source: SessionManager.shared.currentClient
         ) {

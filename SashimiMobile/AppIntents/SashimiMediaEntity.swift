@@ -366,7 +366,8 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
         }
 
         let client = ScopedJellyfinClients.client(
-            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID)
+            serverID: connection.id, url: connection.url, token: connection.accessToken, userId: connection.userID,
+            deviceId: connection.deviceID)
 
         do {
             let item = try await client.getItem(itemId: identifier.itemID)
@@ -398,7 +399,8 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
                 name: server.displayName,
                 url: server.url,
                 accessToken: accessToken,
-                userID: server.userId
+                userID: server.userId,
+                deviceID: server.sentDeviceId
             )
         )
     }
@@ -535,4 +537,5 @@ private struct SashimiMediaServerConnection: Sendable {
     let url: URL
     let accessToken: String
     let userID: String
+    let deviceID: String
 }

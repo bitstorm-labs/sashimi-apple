@@ -141,7 +141,7 @@ final class PlexHomeSnapshotTests: XCTestCase {
             let load = Task { await home.loadContent() }
 
             let started = Date()
-            while home.libraries.isEmpty, Date().timeIntervalSince(started) < 3 {
+            while home.libraries.isEmpty, Date().timeIntervalSince(started) < 30 {
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertEqual(home.libraries.map(\.id), ["1", "2"], "\(kind): rows are up while one library is slow")

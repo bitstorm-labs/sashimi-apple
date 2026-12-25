@@ -1,5 +1,11 @@
 import Foundation
+// Compiled into both test targets (project.yml lists it under
+// SashimiMobileTests' sources too).
+#if os(tvOS)
 @testable import Sashimi
+#else
+@testable import SashimiMobile
+#endif
 
 // swiftlint:disable discouraged_optional_boolean function_parameter_count
 // The fake implements the protocol requirements, whose parameter lists mirror
@@ -20,8 +26,12 @@ actor FakeMediaServerClient: MediaServerClient {
     var error: Error?
     /// Thrown by `getPlaybackInfo` alone when set.
     var playbackInfoError: Error?
+    /// Answers `getPlaybackInfo` by the bitrate asked for (nil = Auto), before
+    /// `playbackInfo`: a server that sends one stream and not another.
+    var playbackInfoForBitrate: (@Sendable (Int?) throws -> PlaybackInfoResponse)?
     /// The `tracks` of the last `getPlaybackInfo`.
     private(set) var lastTracks: StreamTrackRequest?
+    private(set) var lastTranscodingPath: String?
 
     var serverURL: URL?
     var userId: String?
@@ -34,8 +44,16 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Continue Watching row fails while the rest of Home loads.
     var continueWatchingError: Error?
     var items: [String: BaseItemDto] = [:]
+    /// What `getContents` pages through, by container id; one missing here
+    /// fails as `contentsError`, as a deleted container does on Jellyfin (400).
+    var contents: [String: [BaseItemDto]] = [:]
+    var contentsError: Error = JellyfinError.httpError(statusCode: 400)
+    /// Thrown by `getItem` for an id `items` doesn't have.
+    var missingItemError: Error = Failure()
     var seasons: [BaseItemDto] = []
     var episodes: [BaseItemDto] = []
+    /// Per-season answers for `getEpisodes`; `episodes` otherwise.
+    var episodesBySeason: [String: [BaseItemDto]] = [:]
     var nextUp: [BaseItemDto] = []
     var resumeItems: [BaseItemDto] = []
     var continueWatching: [BaseItemDto]?
@@ -51,6 +69,8 @@ actor FakeMediaServerClient: MediaServerClient {
     var themeSongs: [BaseItemDto] = []
     var audioStreamURL: URL?
     var hideFromContinueWatchingResult = false
+    /// What `setPlaybackPosition` does, besides being noted.
+    var positionSet: (@Sendable (Int64) async throws -> Void)?
     var playbackInfo = PlaybackInfoResponse(mediaSources: nil, playSessionId: nil)
     var hlsResolution: JellyfinClient.HLSStreamResolution?
     var playbackURL: URL?
@@ -68,10 +88,10 @@ actor FakeMediaServerClient: MediaServerClient {
     var holdResumeUntilLatest = false
     private(set) var holdTimedOut = false
     private var latestCalled = false
-    /// Libraries whose `getLatestMedia` doesn't answer until removed from
-    /// this set (or 5 s pass): a slow library.
+    /// Libraries whose `getLatestMedia` doesn't answer until the test
+    /// removes them from this set: a slow library.
     var holdLatestFor: Set<String> = []
-    /// Calls named here ("getItem", "getPlaybackInfo") wait at their start
+    /// Calls named here ("getItem", "getContents", "getPlaybackInfo", "getEpisodes(<season>)") wait at their start
     /// until `release(_:)`, so a test can act while one is in flight.
     var holds: Set<String> = []
     private var held: [String: [CheckedContinuation<Void, Never>]] = [:]
@@ -92,6 +112,14 @@ actor FakeMediaServerClient: MediaServerClient {
     /// Whether a call named in `holds` is waiting.
     func isHolding(_ call: String) -> Bool {
         !(held[call] ?? []).isEmpty
+    }
+
+    func waitingCount(_ call: String) -> Int { held[call]?.count ?? 0 }
+
+    /// Lets the longest waiting `call` go on; the others and new ones wait.
+    func releaseFirst(_ call: String) {
+        guard waitingCount(call) > 0 else { return }
+        held[call]?.removeFirst().resume()
     }
 
     /// Lets every waiting `call` go on, and stops holding new ones.
@@ -146,10 +174,19 @@ actor FakeMediaServerClient: MediaServerClient {
         return itemsResponse
     }
 
+    func getContents(of containerId: String, sort: ContentsSort?, limit: Int, startIndex: Int) async throws -> ItemsResponse {
+        let order = sort.map { "sort:\($0.by) \($0.order) " } ?? ""
+        try record("getContents(\(containerId) \(order)limit:\(limit) startIndex:\(startIndex))")
+        await holdIfAsked("getContents")
+        try Task.checkCancellation()
+        guard let all = contents[containerId] else { throw contentsError }
+        return ItemsResponse(items: Array(all.dropFirst(startIndex).prefix(limit)), totalRecordCount: all.count)
+    }
+
     func getItem(itemId: String) async throws -> BaseItemDto {
         await holdIfAsked("getItem")
         try record("getItem(\(itemId))")
-        guard let item = items[itemId] else { throw Failure() }
+        guard let item = items[itemId] else { throw missingItemError }
         return item
     }
 
@@ -159,8 +196,9 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getEpisodes(seriesId: String, seasonId: String?) async throws -> [BaseItemDto] {
+        await holdIfAsked("getEpisodes(\(Self.text(seasonId)))")
         try record("getEpisodes(seriesId:\(seriesId) seasonId:\(Self.text(seasonId)))")
-        return episodes
+        return seasonId.flatMap { episodesBySeason[$0] } ?? episodes
     }
 
     func getNextUp(seriesId: String?, limit: Int) async throws -> [BaseItemDto] {
@@ -194,8 +232,7 @@ actor FakeMediaServerClient: MediaServerClient {
         parentId: String?, limit: Int, includeWatched: Bool, collectionType: String?, groupItems: Bool
     ) async throws -> [BaseItemDto] {
         latestCalled = true
-        let heldSince = Date()
-        while let parentId, holdLatestFor.contains(parentId), Date().timeIntervalSince(heldSince) < 5 {
+        while let parentId, holdLatestFor.contains(parentId) {
             try await Task.sleep(for: .milliseconds(10))
         }
         try record(
@@ -242,11 +279,15 @@ actor FakeMediaServerClient: MediaServerClient {
 
     func markPlayed(itemId: String) async throws { try record("markPlayed(\(itemId))") }
     func markUnplayed(itemId: String) async throws { try record("markUnplayed(\(itemId))") }
-    func markFavorite(itemId: String) async throws { try record("markFavorite(\(itemId))") }
+    func markFavorite(itemId: String) async throws {
+        await holdIfAsked("markFavorite")
+        try record("markFavorite(\(itemId))")
+    }
     func removeFavorite(itemId: String) async throws { try record("removeFavorite(\(itemId))") }
 
     func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
         try record("setPlaybackPosition(\(itemId) ticks:\(ticks))")
+        try await positionSet?(ticks)
     }
 
     func hideFromContinueWatching(episodeId: String) async throws -> Bool {
@@ -285,11 +326,12 @@ actor FakeMediaServerClient: MediaServerClient {
         try record("getPlaybackInfo(\(args.joined(separator: " ")))")
         lastTracks = tracks
         if let playbackInfoError { throw playbackInfoError }
-        return playbackInfo
+        return try playbackInfoForBitrate?(maxBitrate) ?? playbackInfo
     }
 
     func resolveHLSStreamURL(transcodingPath: String) async -> JellyfinClient.HLSStreamResolution? {
         calls.append("resolveHLSStreamURL")
+        lastTranscodingPath = transcodingPath
         return hlsResolution
     }
 
@@ -299,6 +341,7 @@ actor FakeMediaServerClient: MediaServerClient {
     }
 
     func getMediaSegments(itemId: String) async throws -> [MediaSegmentDto] {
+        await holdIfAsked("getMediaSegments")
         try record("getMediaSegments(\(itemId))")
         return mediaSegments
     }
@@ -326,8 +369,8 @@ actor FakeMediaServerClient: MediaServerClient {
         calls.append("startBandwidthMeasurement")
     }
 
-    func startBandwidthMeasurementIfNeverRun() async {
-        calls.append("startBandwidthMeasurementIfNeverRun")
+    func startBandwidthMeasurementIfDue() async {
+        calls.append("startBandwidthMeasurementIfDue")
     }
 
     func recordSustainedThroughput(bitsPerSecond: Double, bytesTransferred: Int64) async {

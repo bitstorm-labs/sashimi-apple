@@ -5,7 +5,8 @@ import SwiftData
 /// Owns a dedicated serial DispatchQueue and ModelContext to keep
 /// all database work off the main actor.
 final class DownloadPersistence {
-    struct PendingPlaybackSync {
+    struct NotedPosition {
+        let recordID: String
         let itemID: String
         let positionTicks: Int64
         let serverID: String?
@@ -13,6 +14,8 @@ final class DownloadPersistence {
 
     private let queue = DispatchQueue(label: "com.mondominator.sashimi.downloadPersistence")
     private var modelContext: ModelContext?
+    /// Tests make it fail.
+    var saveForgotten: (ModelContext) throws -> Void = { try $0.save() }
 
     func setModelContainer(_ container: ModelContainer) {
         queue.sync {
@@ -81,8 +84,10 @@ final class DownloadPersistence {
         }
     }
 
-    /// One row per track: a track fetched again updates its row, and drops
-    /// any further ones earlier builds stored for it.
+    /// One row per track: a track fetched again updates its row, and any
+    /// further ones earlier builds stored for it. Those stay (the menus list a
+    /// track once): the main context may still hold one, and SwiftData traps
+    /// when a download is deleted with a row that is gone.
     func addSubtitle(
         itemId: String,
         serverID: String? = nil,
@@ -95,15 +100,12 @@ final class DownloadPersistence {
             guard let self, let context = self.modelContext,
                   let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
             let stored = record.subtitles.filter { $0.subtitleIndex == subtitleIndex }
-            if let row = stored.first {
+            for row in stored {
                 row.language = language
                 row.displayTitle = displayTitle
                 row.fileName = fileName
-                for extra in stored.dropFirst() {
-                    record.subtitles.removeAll { $0 === extra }
-                    context.delete(extra)
-                }
-            } else {
+            }
+            if stored.isEmpty {
                 record.subtitles.append(DownloadedSubtitle(
                     language: language,
                     displayTitle: displayTitle,
@@ -119,28 +121,33 @@ final class DownloadPersistence {
 
     /// `didSave` runs on the persistence queue once the position is stored,
     /// so the offline screens can re-read it (they fetch on their own context).
+    /// `isUnsent`: no server to queue it for yet, so the download keeps note.
     func savePlaybackPosition(
         itemId: String,
         serverID: String? = nil,
         positionTicks: Int64,
+        isUnsent: Bool,
         didSave: (@Sendable () -> Void)? = nil
     ) {
         queue.async { [weak self] in
             guard let self, let context = self.modelContext,
                   let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
             record.lastPlaybackPositionTicks = positionTicks
-            record.needsProgressSync = true
+            record.needsProgressSync = isUnsent
             try? context.save()
             didSave?()
         }
     }
 
-    func fetchPendingSync() -> [PendingPlaybackSync] {
+    /// The positions noted as unsent on the downloads.
+    func notedPositions() -> [NotedPosition] {
         queue.sync {
             guard let context = modelContext,
-                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return [] }
-            return items.filter(\.needsProgressSync).map {
-                PendingPlaybackSync(
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.needsProgressSync }))
+            else { return [] }
+            return items.map {
+                NotedPosition(
+                    recordID: $0.recordID,
                     itemID: $0.itemId,
                     positionTicks: $0.lastPlaybackPositionTicks,
                     serverID: $0.serverID
@@ -149,22 +156,44 @@ final class DownloadPersistence {
         }
     }
 
-    /// Clears the flag only if the stored position is still the one that was
-    /// reported: a position saved while the report was in flight stays
-    /// pending and is reported next time, instead of being lost.
-    func clearSyncFlag(
-        itemId: String,
-        serverID: String? = nil,
-        reportedTicks: Int64,
-        didSave: (@Sendable () -> Void)? = nil
-    ) {
-        queue.async { [weak self] in
-            guard let self, let context = self.modelContext,
-                  let record = self.record(itemId: itemId, serverID: serverID, in: context),
-                  record.lastPlaybackPositionTicks == reportedTicks else { return }
-            record.needsProgressSync = false
+    /// The queue has these: they are no longer noted on the downloads.
+    func forgetNotes(of recordIDs: Set<String>) {
+        queue.sync {
+            guard let context = modelContext,
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.needsProgressSync }))
+            else { return }
+            for item in items where recordIDs.contains(item.recordID) { item.needsProgressSync = false }
             try? context.save()
-            didSave?()
+        }
+    }
+
+    /// The positions of these downloads, sent or not, by record ID.
+    func positions(where isIncluded: (DownloadedItem) -> Bool) -> [String: Int64] {
+        queue.sync {
+            guard let context = modelContext,
+                  let items = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return [:] }
+            let kept = items.filter { ($0.lastPlaybackPositionTicks > 0 || $0.needsProgressSync) && isIncluded($0) }
+            return Dictionary(kept.map { ($0.recordID, $0.lastPlaybackPositionTicks) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// Forgets these positions, by record ID; one saved since stays.
+    /// False if that could not be stored.
+    func forgetPositions(_ positions: [String: Int64]) -> Bool {
+        queue.sync {
+            guard let context = modelContext else { return false }
+            do {
+                for item in try context.fetch(FetchDescriptor<DownloadedItem>())
+                where positions[item.recordID] == item.lastPlaybackPositionTicks {
+                    item.lastPlaybackPositionTicks = 0
+                    item.needsProgressSync = false
+                }
+                try saveForgotten(context)
+                return true
+            } catch {
+                context.rollback()
+                return false
+            }
         }
     }
 

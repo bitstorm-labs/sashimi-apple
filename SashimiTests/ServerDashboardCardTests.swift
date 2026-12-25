@@ -161,6 +161,27 @@ final class ServerDashboardCardTests: XCTestCase {
         XCTAssertEqual(ServerDashboardLogic.initial(of: nil), "?")
     }
 
+    /// Nothing is shown, or read out, for what the server didn't say (#1158).
+    func testLinesLeaveOutWhatIsMissing() {
+        func session(user: String?, client: String?, device: String?) -> DashboardSession {
+            DashboardSession(
+                id: "s", userName: user, client: client, applicationVersion: nil, deviceName: device, supportsRemoteControl: false,
+                nowPlayingItem: nil, playState: nil, transcodingInfo: nil
+            )
+        }
+        for none in [nil, "", "  "] {
+            let unnamed = session(user: none, client: none, device: none)
+            XCTAssertEqual(ServerDashboardLogic.cardLabel(unnamed), "This stream")
+            XCTAssertEqual(ServerDashboardLogic.deviceLine(unnamed), "")
+            XCTAssertEqual(ServerDashboardLogic.viewerAndDeviceLine(unnamed), "")
+            XCTAssertEqual(ServerDashboardLogic.cardLabel(session(user: "mom", client: none, device: none)), "This stream, mom")
+        }
+        let known = session(user: "mom", client: "Sashimi", device: "iPad")
+        XCTAssertEqual(ServerDashboardLogic.cardLabel(known), "This stream, mom · iPad")
+        XCTAssertEqual(ServerDashboardLogic.viewerAndDeviceLine(known), "mom · Sashimi · iPad")
+        XCTAssertEqual(ServerDashboardLogic.initial(of: "  "), "?")
+    }
+
     func testPercent() {
         XCTAssertEqual(ServerDashboardLogic.percentText(session()), "18%")
         let bare = DashboardNowPlaying(
@@ -353,7 +374,7 @@ final class ServerDashboardCardTests: XCTestCase {
 
     func testLocalAddresses() {
         let locals = [
-            "192.168.86.30", "10.0.0.5", "10.255.255.255", "172.16.0.1", "172.31.255.255", "127.0.0.1",
+            "192.168.1.30", "10.0.0.5", "10.255.255.255", "172.16.0.1", "172.31.255.255", "127.0.0.1",
             "169.254.10.1", "::1", "fe80::1", "FE80::ABCD", "febf::1", "fd12:3456::1", "fc00::1",
             "::ffff:192.168.1.5", "[fe80::1]:8096", "192.168.1.5:54321", " 10.1.2.3 "
         ]
@@ -386,7 +407,7 @@ final class ServerDashboardCardTests: XCTestCase {
             json += "}"
             return try JSONDecoder().decode(DashboardSession.self, from: Data(json.utf8))
         }
-        XCTAssertEqual(try decode("192.168.86.30").network, .local)
+        XCTAssertEqual(try decode("192.168.1.30").network, .local)
         XCTAssertEqual(try decode("100.70.1.2").network, .remote)
         XCTAssertEqual(try decode("72.14.3.99").network, .remote)
         XCTAssertNil(try decode("").network)

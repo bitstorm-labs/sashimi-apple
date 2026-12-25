@@ -26,10 +26,13 @@ struct MobileSettingsView: View {
     @AppStorage(DownloadNetworkPolicy.allowCellularKey) private var downloadOverCellular = false
     @State private var showAddServer: Bool
     @State private var serverBeingEdited: ServerConfig?
+    @State private var removalQuestion: ServerRemovalQuestion?
 
-    /// `showAddServer` opens the Add Server sheet at once; tests use it.
-    init(showAddServer: Bool = false) {
+    /// `showAddServer` opens the Add Server sheet at once, and
+    /// `removalQuestion` that question; tests use them.
+    init(showAddServer: Bool = false, removalQuestion: ServerRemovalQuestion? = nil) {
         _showAddServer = State(initialValue: showAddServer)
+        _removalQuestion = State(initialValue: removalQuestion)
     }
 
     var body: some View {
@@ -62,8 +65,8 @@ struct MobileSettingsView: View {
                         NavigationLink {
                             MobileQuickConnectApprovalView(
                                 model: quickConnectApproval,
-                                userName: sessionManager.currentUser?.name ?? String(localized: "you"),
-                                serverName: sessionManager.activeServer?.displayName ?? String(localized: "this server")
+                                userName: sessionManager.currentUserName,
+                                serverName: sessionManager.activeServer?.displayName
                             )
                         } label: {
                             Label("Sign In a TV", systemImage: "tv")
@@ -96,7 +99,7 @@ struct MobileSettingsView: View {
             MobilePlexSettingsSection(model: plexSettings)
 
             // Servers (multi-server switcher; swipe to remove)
-            MobileServersSection(showAddServer: $showAddServer, serverBeingEdited: $serverBeingEdited)
+            MobileServersSection(showAddServer: $showAddServer, serverBeingEdited: $serverBeingEdited, removalQuestion: $removalQuestion)
 
             // Settings sync lives in Jellyfin's display preferences.
             if sessionManager.activeCapabilities.settingsSync {
@@ -118,6 +121,7 @@ struct MobileSettingsView: View {
 
             // Display Section
             Section("Display") {
+                Toggle("24-Hour Time", isOn: $playbackSettings.shows24HourTime)
                 Toggle("Show Quality Badges", isOn: $playbackSettings.showQualityBadges)
                 Toggle("Show Review Ratings", isOn: $playbackSettings.showReviewRatings)
                 Toggle("Use Episode Ratings", isOn: $playbackSettings.useEpisodeRatings)
@@ -205,14 +209,14 @@ struct MobileSettingsView: View {
 
             // About Section
             Section("About") {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "Unknown")
+                LabeledContent("Version", value: AppVersion.current.label)
                 LabeledContent("Build", value: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "Unknown")
             }
 
             // Sign Out
             Section {
                 Button("Sign Out", role: .destructive) {
-                    sessionManager.logout()
+                    ServerRemoval.signOut.request(asking: $removalQuestion)
                 }
             }
         }
@@ -240,6 +244,7 @@ struct MobileSettingsView: View {
             await plexSettings.load()
         }
         .task { downloadStorage = await DownloadStorageSummary.load() }
+        .serverRemovalQuestion($removalQuestion)
         .confirmationDialog("Delete All Downloads?", isPresented: $showingDeleteAllDownloads) {
             Button("Delete All", role: .destructive) {
                 Task {

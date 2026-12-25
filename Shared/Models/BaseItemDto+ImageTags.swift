@@ -38,6 +38,14 @@ extension BaseItemDto {
         }
     }
 
+    /// Whether a full item (`getItem`) says there is no logo, its own or its
+    /// show's. Only a full item from Jellyfin does: it fills in every image type
+    /// there, while the lists ask for a few and leave the logo out.
+    var saysNoLogo: Bool {
+        guard let imageTags else { return false }
+        return imageTags["Logo"] == nil && parentLogoImageTag == nil
+    }
+
     /// Whether `itemId` is the parent a `Parent…ImageTag` field describes.
     /// Jellyfin names that parent in `Parent…ItemId`; older responses that
     /// omit it describe the series.

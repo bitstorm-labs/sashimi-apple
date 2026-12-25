@@ -16,6 +16,10 @@ enum PlaybackReportKind: String, Codable, Hashable, Sendable {
 struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     var id: UUID
     let serverID: String
+    /// Who watched: Edit Server can sign the same server in as someone else,
+    /// and a report is only sent as its own user (#1150). Nil in a report
+    /// queued before this was kept, until `claimReports`.
+    var userID: String?
     let itemID: String
     let playSessionID: String?
     let kind: PlaybackReportKind
@@ -40,12 +44,41 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     /// Its check then writes no resume point from that position. Optional so
     /// reports persisted before it decode (nil = not superseded).
     var superseded: Bool? // swiftlint:disable:this discouraged_optional_boolean
+    /// Its place among the reports of one title: the order they were watched
+    /// in, whatever the clock says. Given by the store (nil until then, and
+    /// in a report queued before this was kept).
+    var number: Int?
+    /// One play of a download on this device, never sent. Two plays of it
+    /// would otherwise be one report, and the first one's watched mark lost.
+    /// Nil for a stream, which has its play session.
+    let playID: String?
+    /// The server has it, but an older report of the title still waits: it
+    /// goes again after that one, or the older position would be the last.
+    var sentAhead: Bool? // swiftlint:disable:this discouraged_optional_boolean
+    /// When this device last tried to send this report or an older one of the
+    /// title. That may have moved the server's last played date, so only a
+    /// later one tells of another device.
+    var comparedFrom: Date?
+    /// The server's own position, to be written back once the title is marked
+    /// watched for this report (that clears it). From before `comparedFrom`.
+    var positionToRestore: Int64?
+    /// How often the server refused it, counted once a day (`countRefusal`).
+    var refusals: Int?
+    var lastRefusal: Date?
+    /// Seasons and series the user marked watched or unwatched after this was
+    /// made, while the server didn't say whether the title belongs to them:
+    /// it is only sent once that is known (`settleMarks`).
+    var undecidedMarks: [String]?
+    /// How often it was sent without an answer.
+    var unansweredTries: Int?
 
     init(
         id: UUID = UUID(),
         serverID: String,
+        userID: String? = nil,
         itemID: String,
         playSessionID: String?,
+        playID: String? = nil,
         kind: PlaybackReportKind,
         playMethod: String? = nil,
         positionTicks: Int64,
@@ -56,8 +89,10 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
     ) {
         self.id = id
         self.serverID = serverID
+        self.userID = userID
         self.itemID = itemID
         self.playSessionID = playSessionID
+        self.playID = playID
         self.kind = kind
         self.playMethod = playMethod
         self.positionTicks = positionTicks
@@ -67,13 +102,43 @@ struct PendingPlaybackReport: Codable, Hashable, Identifiable, Sendable {
         self.completionMarkedPlayed = completionMarkedPlayed
     }
 
+    /// The reports of one title are sent in one line.
+    var line: PlaybackReportLine {
+        PlaybackReportLine(serverID: serverID, userID: userID, itemID: itemID)
+    }
+
+    private func isSamePlay(as other: PendingPlaybackReport) -> Bool {
+        line == other.line && playSessionID == other.playSessionID && playID == other.playID
+    }
+
+    func isOlder(than other: PendingPlaybackReport) -> Bool {
+        (number ?? 0) < (other.number ?? 0)
+    }
+
+    /// Nothing left to say once `end`, a stop or completion, is queued: a
+    /// start, or a sample of the same play. Another play's last sample (the
+    /// app was killed) stays, it may be what marks the title watched.
+    func isEnded(by end: PendingPlaybackReport) -> Bool {
+        guard line == end.line, isOlder(than: end) else { return false }
+        return kind == .start || (kind == .progress && isSamePlay(as: end))
+    }
+
     /// Events of one kind for one server-local item/session coalesce. This is
     /// what keeps a reconnect from replaying every five-second progress sample.
     var deduplicationKey: String {
-        [serverID, itemID, playSessionID ?? "", kind.rawValue].joined(separator: "|")
+        [serverID, userID ?? "", itemID, playSessionID ?? "", playID ?? "", kind.rawValue].joined(separator: "|")
     }
 }
 
+/// One user's reports of one title on one server.
+struct PlaybackReportLine: Hashable, Sendable {
+    let serverID: String
+    let userID: String?
+    let itemID: String
+}
+
+/// Kept in the order the reports are numbered in, which is the order they
+/// were made in.
 @MainActor
 final class PlaybackReportStore {
     static let shared = PlaybackReportStore()
@@ -100,21 +165,34 @@ final class PlaybackReportStore {
     /// is written at most once per `coalescingDelay`.
     private var coalescedPersist: Task<Void, Never>?
     private let coalescingDelay: Duration
+    private var nextNumber = 1
 
     init(defaults: UserDefaults = .standard, now: Date = Date(), coalescingDelay: Duration = .seconds(30)) {
         self.defaults = defaults
         self.coalescingDelay = coalescingDelay
         persistedData = defaults.data(forKey: Self.storageKey)
         reports = Self.loadReports(from: defaults)
+        numberReports()
         pruneExpiredReports(now: now)
+    }
+
+    /// Reports queued by an earlier version have only their date to go by.
+    private func numberReports() {
+        nextNumber = (reports.compactMap(\.number).max() ?? 0) + 1
+        for index in reports.indices where reports[index].number == nil {
+            reports[index].number = nextNumber
+            nextNumber += 1
+        }
     }
 
     /// Pruning on load prevents a permanently unreachable server from
     /// accumulating report data in UserDefaults forever. The store remains
     /// independent of SessionManager, so this is based only on report age.
+    /// A download's position stays: it may have been watched on a long
+    /// journey, and Keep Next goes by whether the server knows.
     private func pruneExpiredReports(now: Date) {
         let cutoff = now.addingTimeInterval(-Self.staleReportInterval)
-        let retainedReports = reports.filter { $0.createdAt >= cutoff }
+        let retainedReports = reports.filter { $0.playID != nil || $0.createdAt >= cutoff }
         guard retainedReports.count != reports.count else { return }
         reports = retainedReports
         persist()
@@ -130,14 +208,22 @@ final class PlaybackReportStore {
     @discardableResult
     func enqueue(_ report: PendingPlaybackReport, durable: Bool = true) -> PendingPlaybackReport {
         var stored = report
+        if stored.number == nil {
+            stored.number = nextNumber
+            nextNumber += 1
+        }
         var replacedDurable = false
         if let index = reports.firstIndex(where: { $0.deduplicationKey == report.deduplicationKey }) {
             let existing = reports[index]
             stored.id = existing.id
+            // The server took a stop at its own position, not at this one.
             stored.completionStoppedDelivered = existing.completionStoppedDelivered
+                && (stored.kind != .stopped || stored.positionTicks == existing.positionTicks)
             stored.completionMarkedPlayed = existing.completionMarkedPlayed
             stored.completionStopRefused = existing.completionStopRefused
             stored.superseded = existing.superseded
+            // Only the same report: a newer one was made after the mark.
+            stored.undecidedMarks = stored.number == existing.number ? existing.undecidedMarks : nil
             reports[index] = stored
             replacedDurable = !volatileIDs.contains(existing.id)
             if durable { volatileIDs.remove(existing.id) }
@@ -148,7 +234,7 @@ final class PlaybackReportStore {
         let supersededStops = markSupersededStops(by: stored)
         let droppedProgress = dropProgressEnded(by: stored)
         let changedOthers = supersededStops || droppedProgress
-        reports.sort { $0.createdAt < $1.createdAt }
+        reports.sort { $0.isOlder(than: $1) }
         if !durable, replacedDurable, !changedOthers {
             schedulePersist()
         } else {
@@ -171,8 +257,7 @@ final class PlaybackReportStore {
         var changed = false
         for index in reports.indices {
             let queued = reports[index]
-            guard queued.kind == .stopped, queued.serverID == report.serverID, queued.itemID == report.itemID,
-                  queued.deduplicationKey != report.deduplicationKey, queued.createdAt < report.createdAt,
+            guard queued.kind == .stopped, queued.line == report.line, queued.isOlder(than: report),
                   queued.superseded != true else { continue }
             reports[index].superseded = true
             changed = true
@@ -180,25 +265,99 @@ final class PlaybackReportStore {
         return changed
     }
 
-    /// A stop or completion ends the item's play: start and progress samples
-    /// queued before it (sends that failed on a flaky link) are dropped. A
-    /// flush replaying them after the stop would show the title playing again
-    /// and overwrite the resume point with an older position.
+    /// A stop or completion ends the item's play: its samples queued before
+    /// it (sends that failed on a flaky link) are dropped. A flush replaying
+    /// them after the stop would show the title playing again and overwrite
+    /// the resume point with an older position.
     /// Returns whether it dropped anything.
     private func dropProgressEnded(by report: PendingPlaybackReport) -> Bool {
         guard report.kind == .stopped || report.kind == .completion else { return false }
-        let before = reports.count
-        reports.removeAll { queued in
-            (queued.kind == .start || queued.kind == .progress) && queued.serverID == report.serverID
-                && queued.itemID == report.itemID && queued.createdAt <= report.createdAt
+        let ended = reports.filter { $0.isEnded(by: report) }.map(\.id)
+        guard !ended.isEmpty else { return false }
+        reports.removeAll { ended.contains($0.id) }
+        volatileIDs.subtract(ended)
+        return true
+    }
+
+    /// One for each title something waits for, the oldest report's first.
+    /// But one that got no answer comes after those tried less often: were it
+    /// always first, a title the server never answers for would hold up all.
+    var lines: [PlaybackReportLine] {
+        var tries: [PlaybackReportLine: Int] = [:]
+        var inOrder: [PlaybackReportLine] = []
+        for report in reports {
+            if tries[report.line] == nil { inOrder.append(report.line) }
+            tries[report.line] = max(tries[report.line] ?? 0, report.unansweredTries ?? 0)
         }
-        return reports.count != before
+        return inOrder.enumerated()
+            .sorted { (tries[$0.element] ?? 0, $0.offset) < (tries[$1.element] ?? 0, $1.offset) }
+            .map(\.element)
+    }
+
+    /// Whether an older position of the title still waits.
+    func hasOlderPosition(than report: PendingPlaybackReport) -> Bool {
+        reports.contains { $0.line == report.line && $0.kind != .start && $0.isOlder(than: report) }
+    }
+
+    /// Whose plays of the download are still to be sent.
+    func usersOfUnsentDownload(itemID: String, serverID: String) -> [String?] {
+        reports.filter { $0.playID != nil && $0.itemID == itemID && $0.serverID == serverID }.map(\.userID)
+    }
+
+    /// Changes the report as it is now, if it still waits.
+    func update(id: UUID, _ change: (inout PendingPlaybackReport) -> Void) {
+        guard let index = reports.firstIndex(where: { $0.id == id }) else { return }
+        change(&reports[index])
+        persist()
+    }
+
+    /// See `undecidedMarks`. Not for one that replaced `report` meanwhile.
+    func noteMark(on container: String, for report: PendingPlaybackReport) {
+        guard reports.contains(where: { $0.id == report.id && $0.number == report.number }) else { return }
+        update(id: report.id) { $0.undecidedMarks = ($0.undecidedMarks ?? []) + [container] }
+    }
+
+    /// `report` starts on its way, and may move the server's last played date
+    /// (see `comparedFrom`). A report just made needs no note: the next ones
+    /// are no older than it.
+    func noteAttempt(of report: PendingPlaybackReport, now: Date = Date()) {
+        guard abs(now.timeIntervalSince(report.createdAt)) > 60 else { return }
+        noteChange(after: report, now: now)
+        update(id: report.id) { $0.comparedFrom = now }
+    }
+
+    /// The same for the reports after `report`, which itself isn't sent.
+    func noteChange(after report: PendingPlaybackReport, now: Date = Date()) {
+        for index in reports.indices where reports[index].line == report.line && report.isOlder(than: reports[index]) {
+            reports[index].comparedFrom = now
+        }
+        persist()
+    }
+
+    /// The server has `report`, but an older one still waits: it stays, to go
+    /// again after that. Unless it was replaced by a newer one meanwhile.
+    func markSentAhead(_ report: PendingPlaybackReport) {
+        guard let index = reports.firstIndex(where: { $0.id == report.id && $0.number == report.number }) else { return }
+        reports[index].sentAhead = true
+        reports[index].completionStoppedDelivered = false
+        reports[index].completionMarkedPlayed = false
+        if volatileIDs.remove(report.id) == nil, report.kind == .progress {
+            schedulePersist()
+        } else {
+            persist()
+        }
     }
 
     func remove(id: UUID) {
         reports.removeAll { $0.id == id }
         volatileIDs.remove(id)
         persist()
+    }
+
+    /// Removes the report unless it was replaced by a newer one meanwhile.
+    func removeUnlessReplaced(_ report: PendingPlaybackReport) {
+        guard reports.contains(where: { $0.id == report.id && $0.number == report.number }) else { return }
+        remove(id: report.id)
     }
 
     /// Removes a report only if it is still the snapshot that was delivered.
@@ -231,6 +390,24 @@ final class PlaybackReportStore {
         persist()
     }
 
+    /// The server took the stop at this position. A newer one that replaced
+    /// it meanwhile is still to be sent.
+    func markStopDelivered(_ report: PendingPlaybackReport) {
+        guard reports.contains(where: { $0.id == report.id && $0.number == report.number }) else { return }
+        markCompletionPhase(id: report.id, stoppedDelivered: true)
+    }
+
+    /// Reports for `serverID` that an earlier version queued without a user
+    /// are this one's.
+    func claimReports(ofServer serverID: String, for userID: String) {
+        var claimed = false
+        for index in reports.indices where reports[index].serverID == serverID && reports[index].userID == nil {
+            reports[index].userID = userID
+            claimed = true
+        }
+        if claimed { persist() }
+    }
+
     /// Drops every queued report for `serverID`: the server was removed or
     /// signed out, so they could never be delivered.
     func removeReports(forServer serverID: String) {
@@ -241,13 +418,30 @@ final class PlaybackReportStore {
         persist()
     }
 
-    /// A decode failure drops every queued report, so it must not be silent:
-    /// the server would simply never learn about those sessions.
+    /// Nil for an entry that can't be read, so that only that one is lost.
+    private struct Entry: Decodable {
+        let report: PendingPlaybackReport?
+
+        init(from decoder: Decoder) {
+            do {
+                report = try PendingPlaybackReport(from: decoder)
+            } catch {
+                playbackReportLogger.error("Discarding an unreadable playback report: \(error.localizedDescription, privacy: .public)")
+                report = nil
+            }
+        }
+    }
+
+    /// What can't be read is dropped, so it must not be silent: the server
+    /// would simply never learn about those sessions.
     private static func loadReports(from defaults: UserDefaults) -> [PendingPlaybackReport] {
         guard let data = defaults.data(forKey: storageKey) else { return [] }
         do {
-            return try JSONDecoder().decode([PendingPlaybackReport].self, from: data)
-                .sorted { $0.createdAt < $1.createdAt }
+            return try JSONDecoder().decode([Entry].self, from: data).compactMap(\.report)
+                .sorted {
+                    guard let first = $0.number, let second = $1.number else { return $0.createdAt < $1.createdAt }
+                    return first < second
+                }
         } catch {
             playbackReportLogger.error(
                 "Discarding unreadable pending playback reports: \(error.localizedDescription, privacy: .public)"
@@ -325,9 +519,38 @@ protocol PlaybackReportingClient: Sendable {
     func confirmPlaybackStopped(
         itemId: String, positionTicks: Int64, playSessionId: String?, reportedAt: Date, superseded: Bool
     ) async throws
+    /// What the server has for the title now. Nil if it can't tell.
+    func playState(of itemId: String) async throws -> ServerPlayState?
+    /// Sets the resume point alone; the watched mark stays.
+    func setPlaybackPosition(itemId: String, ticks: Int64) async throws
+}
+
+/// Where a title stands on the server, for the signed-in user.
+struct ServerPlayState: Equatable, Sendable {
+    var positionTicks: Int64
+    var isPlayed: Bool
+    var lastPlayed: Date?
+    var runTimeTicks: Int64?
+    var seriesID: String?
+    var seasonID: String?
+}
+
+extension ServerPlayState {
+    init(_ item: BaseItemDto) {
+        positionTicks = item.userData?.playbackPositionTicks ?? 0
+        isPlayed = item.userData?.played ?? false
+        lastPlayed = DateFormatting.parseDate(item.userData?.lastPlayedDate)
+        runTimeTicks = item.runTimeTicks
+        seriesID = item.seriesId
+        seasonID = item.seasonId
+    }
 }
 
 extension PlaybackReportingClient {
+    /// Test fakes.
+    func playState(of itemId: String) async throws -> ServerPlayState? { nil }
+    func setPlaybackPosition(itemId: String, ticks: Int64) async throws {}
+
     /// Jellyfin and test fakes: the stopped report never marks the item
     /// played, so a completion always sends `markPlayed`.
     func completionNeedsMarkPlayed(itemId: String, positionTicks: Int64) async throws -> Bool { true }
@@ -338,7 +561,11 @@ extension PlaybackReportingClient {
     ) async throws {}
 }
 
-extension JellyfinClient: PlaybackReportingClient {}
+extension JellyfinClient: PlaybackReportingClient {
+    func playState(of itemId: String) async throws -> ServerPlayState? {
+        try await getItemsWithUserData(itemIds: [itemId]).first.map(ServerPlayState.init)
+    }
+}
 
 /// The view model only needs the lifecycle operations, not the persistence
 /// details. Keeping this small seam lets transition tests drive the real view
@@ -373,216 +600,3 @@ private let playbackReportLogger = Logger(
     subsystem: "com.mondominator.sashimi",
     category: "PlaybackReportStore"
 )
-
-/// Sends reports immediately and retains failed events until a later active,
-/// connected lifecycle. A report is written before its network attempt, so a
-/// process termination during the attempt cannot discard the latest state.
-@MainActor
-final class PlaybackReportDelivery {
-    static let shared = PlaybackReportDelivery()
-
-    let store: PlaybackReportStore
-    private let injectedSessionManager: SessionManager?
-    private var sessionManager: SessionManager { injectedSessionManager ?? .shared }
-    private var isFlushing = false
-    private var inFlightReportIDs = Set<UUID>()
-
-    init(store: PlaybackReportStore? = nil, sessionManager: SessionManager? = nil) {
-        self.store = store ?? PlaybackReportStore.shared
-        self.injectedSessionManager = sessionManager
-    }
-
-    @discardableResult
-    func enqueue(_ report: PendingPlaybackReport) -> PendingPlaybackReport {
-        guard !report.serverID.isEmpty else { return report }
-        return store.enqueue(report)
-    }
-    func sendStart(
-        _ report: PendingPlaybackReport,
-        playMethod: String,
-        client: any PlaybackReportingClient
-    ) async {
-        var report = report
-        report.playMethod = playMethod
-        await send(report, client: client, action: { client in
-            try await client.reportPlaybackStart(
-                itemId: report.itemID,
-                positionTicks: report.positionTicks,
-                playSessionId: report.playSessionID,
-                playMethod: playMethod
-            )
-        })
-    }
-
-    func sendProgress(
-        _ report: PendingPlaybackReport,
-        client: any PlaybackReportingClient
-    ) async {
-        await send(report, durable: false, client: client, action: { client in
-            try await client.reportPlaybackProgress(
-                itemId: report.itemID,
-                positionTicks: report.positionTicks,
-                isPaused: report.isPaused,
-                playSessionId: report.playSessionID
-            )
-        })
-    }
-
-    /// - Returns: whether the server accepted the stopped report. Its
-    /// follow-up check (`confirmPlaybackStopped`) may still be queued.
-    @discardableResult
-    func sendStopped(
-        _ report: PendingPlaybackReport,
-        client: any PlaybackReportingClient
-    ) async -> Bool {
-        guard !report.serverID.isEmpty else {
-            return await sendStoppedWithoutServer(report, client: client)
-        }
-        let stored = store.enqueue(report)
-        guard inFlightReportIDs.insert(stored.id).inserted else { return false }
-        defer { inFlightReportIDs.remove(stored.id) }
-        return await deliverStopped(stored, using: client)
-    }
-
-    func sendCompletion(
-        _ report: PendingPlaybackReport,
-        client: any PlaybackReportingClient
-    ) async {
-        if !report.serverID.isEmpty {
-            let stored = store.enqueue(report)
-            _ = await deliver(stored, using: client)
-        } else {
-            do {
-                try await client.reportPlaybackStopped(
-                    itemId: report.itemID,
-                    positionTicks: report.positionTicks,
-                    playSessionId: report.playSessionID
-                )
-                if try await client.completionNeedsMarkPlayed(itemId: report.itemID, positionTicks: report.positionTicks) {
-                    try await client.markPlayed(itemId: report.itemID)
-                }
-            } catch {
-                playbackReportLogger.error(
-                    "Online completion report failed without a server identity: \(error.localizedDescription, privacy: .public)"
-                )
-            }
-        }
-    }
-
-    /// Flushes all persisted reports through the clients bound to each
-    /// report's saved server: one per server per flush (it used to build one
-    /// per queued report, #999). It never repoints JellyfinClient.shared.
-    func flush() async {
-        guard !isFlushing else { return }
-        isFlushing = true
-        defer { isFlushing = false }
-
-        await sessionManager.restoreSession()
-
-        var clients: [String: any MediaServerClient] = [:]
-        for report in store.reports {
-            // The report's own server: a scoped JellyfinClient, or that Plex
-            // server's PlexClient (ratingKeys repeat across Plex servers).
-            guard !report.serverID.isEmpty,
-                  let client = clients[report.serverID] ?? sessionManager.makeMediaClient(for: report.serverID) else {
-                continue
-            }
-            clients[report.serverID] = client
-            _ = await deliver(report, using: client)
-        }
-    }
-
-    /// Delivers the queued report as the store holds it now. A flush works
-    /// from a copy of the queue, and a live send may have delivered the
-    /// report (or a phase of it) since the copy was taken: a report that is
-    /// gone is skipped, and the stored phase flags are the ones that count.
-    @discardableResult
-    func deliver(
-        _ snapshot: PendingPlaybackReport,
-        using client: any PlaybackReportingClient
-    ) async -> Bool {
-        guard inFlightReportIDs.insert(snapshot.id).inserted else { return false }
-        defer { inFlightReportIDs.remove(snapshot.id) }
-        guard let report = store.reports.first(where: { $0.id == snapshot.id }) else { return false }
-
-        do {
-            switch report.kind {
-            case .start:
-                try await client.reportPlaybackStart(
-                    itemId: report.itemID,
-                    positionTicks: report.positionTicks,
-                    playSessionId: report.playSessionID,
-                    playMethod: report.playMethod ?? "DirectStream"
-                )
-            case .progress:
-                try await client.reportPlaybackProgress(
-                    itemId: report.itemID,
-                    positionTicks: report.positionTicks,
-                    isPaused: report.isPaused,
-                    playSessionId: report.playSessionID
-                )
-            case .stopped:
-                return await deliverStopped(report, using: client)
-            case .completion:
-                try await deliverCompletion(report, using: client)
-            }
-            if report.kind == .completion {
-                if let current = store.reports.first(where: { $0.id == report.id }) {
-                    store.remove(current)
-                }
-            } else {
-                store.remove(report)
-            }
-            return true
-        } catch where Self.isPermanentRejection(error) {
-            Self.logRefused(report, error: error)
-            if let current = store.reports.first(where: { $0.id == report.id }) { store.remove(current) }
-            return false
-        } catch {
-            store.markDurable(id: report.id)
-            playbackReportLogger.error(
-                "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
-            )
-            return false
-        }
-    }
-
-    @discardableResult
-    private func send(
-        _ report: PendingPlaybackReport,
-        durable: Bool = true,
-        client: any PlaybackReportingClient,
-        action: @escaping (any PlaybackReportingClient) async throws -> Void
-    ) async -> Bool {
-        if !report.serverID.isEmpty {
-            let stored = store.enqueue(report, durable: durable)
-            guard inFlightReportIDs.insert(stored.id).inserted else { return false }
-            defer { inFlightReportIDs.remove(stored.id) }
-            do {
-                try await action(client)
-                store.remove(stored)
-                return true
-            } catch where Self.isPermanentRejection(error) {
-                Self.logRefused(report, error: error)
-                store.remove(stored)
-                return false
-            } catch {
-                store.markDurable(id: stored.id)
-                playbackReportLogger.error(
-                    "Playback \(report.kind.rawValue, privacy: .public) report queued for retry: \(error.localizedDescription, privacy: .public)"
-                )
-                return false
-            }
-        } else {
-            do {
-                try await action(client)
-                return true
-            } catch {
-                playbackReportLogger.error(
-                    "Online \(report.kind.rawValue, privacy: .public) report failed without a server identity: \(error.localizedDescription, privacy: .public)"
-                )
-                return false
-            }
-        }
-    }
-}

@@ -14,12 +14,19 @@ expect() { # expect <want> <description> <args...>
   if [ "$got" = "$want" ]; then echo "ok   $desc"; else echo "FAIL $desc (got $got, want $want)"; fails=1; fi
 }
 
-git tag v1.6.82-beta1; git tag ios-v1.6.82-beta1; git tag mac-v1.6.82-beta1
-expect 1.6.83 "released version: next patch" 1.6.82
-expect 1.6.83 "bump merged but never tagged: ship it, don't bump again" 1.6.83
-git tag ios-v1.6.83-beta1
-expect 1.6.84 "any platform tagged counts as released" 1.6.83
-expect 2.0.0 "a requested version wins" 1.6.83 2.0.0
-expect 1.6.83 "a requested re-release of main's version" 1.6.83 1.6.83
+git tag v1.7.0-beta1; git tag ios-v1.7.0-beta1; git tag mac-v1.7.0-beta1
+expect "1.7.0 2" "an automatic release keeps the version and takes the next beta" 1.7.0
+expect "1.7.0 2" "empty inputs, as the workflow passes them" 1.7.0 "" ""
+expect "1.7.1 1" "a version on main that was never tagged starts at beta 1 (#851)" 1.7.1
+git tag ios-v1.7.0-beta2
+expect "1.7.0 3" "one above the highest beta of any platform" 1.7.0
+git tag mac-v1.7.0-beta9; git tag mac-v1.7.0-beta10
+expect "1.7.0 11" "beta 10 is above beta 9" 1.7.0
+git tag v1.7.01-beta40; git tag v11.7.0-beta50; git tag v1.7.0-rc60; git tag v1.7.0-beta.1789578839
+expect "1.7.0 11" "other versions' tags and other kinds of tag don't count" 1.7.0
+expect "1.8.0 1" "a new version starts at beta 1" 1.7.0 1.8.0
+expect "1.8.0 4" "a new version with a beta number" 1.7.0 1.8.0 4
+expect "1.7.0 11" "a single-platform re-release of main's version" 1.7.0 1.7.0
+expect "1.7.0 12" "a requested beta number wins" 1.7.0 "" 12
 
 exit $fails

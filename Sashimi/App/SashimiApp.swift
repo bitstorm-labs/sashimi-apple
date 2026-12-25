@@ -106,6 +106,9 @@ struct ContentView: View {
     // Counts finished dismissals of the deep-link cover, so Home can take
     // focus back once the cover is fully gone (#725).
     @State private var deepLinkDismissals = 0
+    // A sign-in or an alert after it is over the app: Home, rebuilt for the
+    // new server under it, takes focus once it has gone, as after a deep link.
+    @State private var promptIsCovering = false
 
     var body: some View {
         Group {
@@ -114,7 +117,7 @@ struct ContentView: View {
                 // changes or its connection credentials are edited — every
                 // view model reloads against the current server.
                 MainTabView(
-                    deepLinkCovering: deepLinkDestination != nil,
+                    deepLinkCovering: deepLinkDestination != nil || promptIsCovering,
                     deepLinkDismissals: deepLinkDismissals
                 )
                 // A Connect Plex the app was relaunched in the middle of; again
@@ -129,6 +132,14 @@ struct ContentView: View {
                 // deep link that closed it presents once it has gone.
                 .wrappedStoryCover(onDismiss: replayPendingDeepLink)
                 .id(sessionManager.activeSessionIdentity)
+                // Re-auth a saved server whose session expired, and a Plex
+                // server that is no longer shared. Outside the id: signing in
+                // changes the active server, and prompts rebuilt with the tabs
+                // forget that the sign-in is still going away (#987).
+                .serverPrompts(isCovering: $promptIsCovering)
+                .onChange(of: promptIsCovering) { _, isCovering in
+                    if !isCovering { coverHasClosed() }
+                }
             } else {
                 SignedOutRootView()
             }
@@ -149,9 +160,15 @@ struct ContentView: View {
         }
         .fullScreenCover(
             item: $deepLinkDestination,
-            onDismiss: { deepLinkDismissals += 1 },
+            onDismiss: coverHasClosed,
             content: { TVDeepLinkDestinationView(destination: $0) }
         )
+    }
+
+    /// Home is told once nothing is over it: a prompt can close over a deep
+    /// link, and the other way round.
+    private func coverHasClosed() {
+        if deepLinkDestination == nil, !promptIsCovering { deepLinkDismissals += 1 }
     }
 
     @MainActor
@@ -192,11 +209,14 @@ struct ContentView: View {
                 let client = serverID.flatMap { sessionManager.makeMediaClient(for: $0) } ?? sessionManager.currentClient
                 let item = try await client.getItem(itemId: link.itemId)
                 guard !Task.isCancelled else { return }
-                switch link.action {
-                case .play:
-                    deepLinkDestination = .play(item, serverID: serverID)
-                case .item:
-                    deepLinkDestination = .detail(item)
+                let destination = await DeepLinkDestination.resolve(link.action, item: item, serverID: serverID) {
+                    try await client.getLibraryViews()
+                }
+                guard !Task.isCancelled else { return }
+                if case .notice(let message) = destination {
+                    ToastManager.shared.show(message)
+                } else {
+                    deepLinkDestination = destination
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -211,7 +231,7 @@ struct ContentView: View {
 
 struct MainTabView: View {
     @EnvironmentObject private var sessionManager: SessionManager
-    /// A deep-linked player or detail is presented over everything.
+    /// A deep-linked player or detail, or a server prompt, is over everything.
     var deepLinkCovering = false
     /// Bumped each time that cover has finished closing.
     var deepLinkDismissals = 0
@@ -228,11 +248,11 @@ struct MainTabView: View {
     @Environment(\.resetFocus) private var resetFocus
     @State private var selection: NavID = .home
     @State private var libraries: [JellyfinLibrary] = []
-    /// Home's rows, kept while another rail section is shown. The content
-    /// switch below rebuilds HomeView on the way back, and with its own view
-    /// model that meant a full reload under the loading overlay every time.
-    /// MainTabView itself is rebuilt per session, so this is per server too.
+    /// Home's rows. MainTabView is rebuilt per session, so these are per
+    /// server too.
     @StateObject private var homeViewModel = HomeViewModel()
+    /// The card Home gives focus back to after another section.
+    @StateObject private var homeReturn = HomeReturn()
     // The rail's order comes from here; HomeView owns the same singleton.
     @ObservedObject private var homeSettings = HomeScreenSettings.shared
     /// What the user took out of the rail (#753); the rail follows it live.
@@ -251,9 +271,10 @@ struct MainTabView: View {
     /// Whether the hero handoff is still due, done, or waiting for a
     /// deep-link cover to close (#725).
     @State private var focusHandoff = HomeFocusHandoff()
-    /// Between a hero handoff and the edge guard arming: focus that drifts
+    /// From a hero handoff until a card on Home has focus: focus that drifts
     /// into the rail without a press goes back to the hero.
     @State private var heroFocusPending = false
+    @State private var heroFocusTask: Task<Void, Never>?
     /// Set the moment an arrow press lands while focus is in the rail. The
     /// hero handoff below reads it: a viewer who has started moving through the
     /// rail before the hero finished loading must not have focus yanked back.
@@ -277,32 +298,19 @@ struct MainTabView: View {
         ZStack(alignment: .topLeading) {
             // Content sits to the right of the slim rail and never moves —
             // the expanded panel overlays it. Kept bright/unblurred so the
-            // previewed section reads clearly as you roam the rail.
-            content
-                .railSectionFrame(height: screenHeight)
-                .padding(.leading, railWidth)
-                // Content wins initial focus so the app opens with the rail
-                // resting (collapsed), not auto-expanded onto Home.
-                .prefersDefaultFocus(true, in: mainScope)
+            // previewed section reads clearly as you roam the rail. It wins
+            // initial focus (see RailSections) so the app opens with the rail
+            // resting (collapsed), not auto-expanded onto Home.
+            content(height: screenHeight)
 
-            // Invisible focus buffer at the rail/content seam. From content,
-            // one left press lands here (nothing visible happens); a second
-            // left press crosses into the rail — so the nav takes a deliberate
-            // double-press, not a single accidental swipe. Inert until the
-            // initial Home focus resolves, and only live while focus is in
-            // content, so exiting the rail stays a single right press.
-            Color.clear
-                .frame(width: 6)
-                .frame(maxHeight: .infinity)
-                .focusable(didInitialHomeFocus && focusedNav == nil)
-                .focusEffectDisabled()
+            RailEdgeStrip(isLive: didInitialHomeFocus && !heroFocusPending && focusedNav == nil)
                 .padding(.leading, railWidth)
                 // Its own focus section so it competes on equal footing with
                 // the rail's section for the leftward beam.
                 .focusSection()
 
             sidebar
-                .onMoveCommand { _ in viewerNavigatedRail = true }
+                .onMoveCommand { _ in viewerMovedInRail() }
         }
         .stationReminders()
         .ignoresSafeArea()
@@ -314,12 +322,15 @@ struct MainTabView: View {
         // Back from a deep-linked player that opened over Home before the
         // hero had loaded: the handoff was held for this moment.
         .onChange(of: deepLinkDismissals) { _, _ in
-            if focusHandoff.coverDismissed(onHome: selection == .home || selection == .avatar) {
+            if focusHandoff.coverDismissed(onHome: selection == .home || selection == .avatar) || heroFocusPending {
                 focusHero()
             } else if focusHandoff.isDone {
                 didInitialHomeFocus = true
             }
         }
+        .onChange(of: showsHome) { _, shows in if !shows { endHeroHandoff() } }
+        // The hero was there before any row had a card to focus.
+        .onReceive(homeReturn.firstCardAppeared) { if heroFocusPending, !focusHandoff.isCovered { focusHero() } }
         .task { await loadLibraries() }
         // Signed out of Seerr, or no longer an administrator, while on that
         // page: it has left the rail, so go Home.
@@ -336,7 +347,7 @@ struct MainTabView: View {
             // engine settling after a cover closes, or the rail claiming focus
             // while content loads); that is not the viewer's choice, so the
             // hero gets it back. A viewer's own press in the rail ends this.
-            if heroFocusPending, !viewerNavigatedRail {
+            if heroFocusPending, !viewerNavigatedRail, homeReturn.hasCards {
                 focusedNav = nil
                 DispatchQueue.main.async { resetFocus(in: mainScope) }
                 return
@@ -351,13 +362,13 @@ struct MainTabView: View {
                 if newValue != selection { focusedNav = selection }
                 return
             }
+            // Not the snap above, which goes to the selection. A swipe, say,
+            // that came without a move command.
+            if newValue != selection { viewerMovedInRail() }
             // Moving within the rail: focus is selection. The avatar is the
             // one row that is not a destination.
             if newValue != .avatar { selection = newValue }
         }
-        // Re-auth a saved server whose session expired, and a Plex server
-        // that is no longer shared.
-        .serverPrompts()
     }
 
     private func loadLibraries() async {
@@ -380,59 +391,35 @@ struct MainTabView: View {
         }
     }
 
-    /// Rebuilt by the switch below whenever Home comes back; its rows live in
-    /// `homeViewModel`. Scroll position and focus still start over.
-    private var homeView: some View {
-        HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
-                 deepLinkCovering: deepLinkCovering, viewModel: homeViewModel)
+    /// Home is what the rail falls back to for a library that has gone.
+    private var showsHome: Bool {
+        switch selection {
+        case .home, .avatar: return true
+        case .library(let id): return !libraries.contains { $0.id == id }
+        case .finTV, .search, .lists, .requests, .dashboard, .watchlist, .settings: return false
+        }
     }
 
-    @ViewBuilder
-    private var content: some View {
-        switch selection {
-        case .home, .avatar:
-            homeView
-        case .finTV:
-            GuideView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .search:
-            SearchView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .lists:
-            ListsView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .requests:
-            RequestsPageView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .dashboard:
-            ServerDashboardView()
-        case .watchlist:
-            WatchlistPageView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .settings:
-            SettingsView(onBackAtRoot: { selection = .home }, focusNamespace: mainScope)
-        case .library(let id):
-            if let lib = libraries.first(where: { $0.id == id }) {
-                LibraryDetailView(library: LibraryView_Model(from: lib))
-                    .id(id)  // rebuild the grid when switching libraries
-            } else {
-                homeView
-            }
+    private func content(height: CGFloat) -> some View {
+        RailSections(
+            showsHome: showsHome,
+            // The avatar's dialog and sheet are still the rail.
+            railHasFocus: focusedNav != nil || showServerSwitcher || showAddServer,
+            homeReturn: homeReturn,
+            focusScope: mainScope,
+            height: height,
+            railWidth: railWidth
+        ) {
+            HomeView(focusNamespace: mainScope, onHeroReady: handleHeroReady, onFocusHomeDefault: focusHomeDefault,
+                     deepLinkCovering: deepLinkCovering, isShown: showsHome, homeReturn: homeReturn, viewModel: homeViewModel)
+        } section: {
+            RailSectionView(selection: selection, libraries: libraries, focusNamespace: mainScope) { selection = .home }
         }
     }
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 30) {
-            // Sushi mark is always visible; the "Sashimi" wordmark unfolds
-            // beside it only when the rail is pulled out.
-            HStack(spacing: 14) {
-                Image("SidebarLogoMark")
-                    .resizable().scaledToFit()
-                    .frame(width: expanded ? 76 : 56, height: expanded ? 76 : 56)
-                if expanded {
-                    Text("Sashimi")
-                        .font(.system(size: 32, weight: .heavy, design: .rounded))
-                        .foregroundStyle(.white)
-                        .fixedSize()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-            .frame(height: 76)
+            RailLogo(expanded: expanded)
 
             // Balanced spacers put the logo at the top, avatar at the foot,
             // and the nav group vertically centered between them.
@@ -513,8 +500,10 @@ struct MainTabView: View {
         // rail row — so the Right press falls through here; resetFocus then
         // lands on the content's prefersDefaultFocus target (search field /
         // Servers row) instead of leaving focus stranded in the rail.
+        // Home is left alone once the press has moved focus onto one of its
+        // cards: a reset would take it from the card `homeReturn` gives it to.
         .onMoveCommand { direction in
-            if direction == .right {
+            if direction == .right, !(showsHome && focusedNav == nil) {
                 resetFocus(in: mainScope)
             }
         }
@@ -584,7 +573,7 @@ struct MainTabView: View {
                 .frame(width: 44)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(sessionManager.currentUser?.name ?? String(localized: "Account"))
+                        Text(sessionManager.currentUserName ?? String(localized: "Account"))
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(.white)
                         Text("Switch server")
@@ -624,10 +613,7 @@ struct MainTabView: View {
     /// to the system (suspends the app). The previous exit(0) flow is Apple-
     /// prohibited — see issue #174.
     private var exitCommandAction: (() -> Void)? {
-        if selection != .home {
-            return { selection = .home }
-        }
-        return nil
+        selection == .home ? nil : { selection = .home }
     }
 }
 
@@ -663,22 +649,47 @@ extension MainTabView {
     }
 
     /// Hands focus from wherever the engine parked it to the hero, the
-    /// mainScope default-focus target, then arms the edge guard a beat later
-    /// so it can't interfere with this handoff.
+    /// mainScope default-focus target, then arms the edge guard once a card
+    /// has it, so that it can't interfere with this handoff.
     private func focusHero() {
         heroFocusPending = true
-        focusedNav = nil
-        // Clearing focusedNav drops the rail button but the engine keeps focus
-        // parked on the rail — it never re-evaluates the mainScope default. Kick
-        // it (next runloop, so the hero is in the tree) so the hero, the
-        // mainScope prefersDefaultFocus target, actually claims focus.
-        DispatchQueue.main.async {
-            resetFocus(in: mainScope)
+        heroFocusTask?.cancel()
+        guard showsHome else { return endHeroHandoff() }
+        let earlier = homeReturn.cardFocuses
+        heroFocusTask = Task {
+            // A reset is lost while an alert over Home is still closing, and
+            // nothing tells when that is over. Twelve seconds at most.
+            for _ in 0..<20 {
+                // Nothing to focus (any more): again with the first card (`firstCardAppeared`).
+                guard homeReturn.hasCards else { return }
+                focusedNav = nil
+                // Clearing focusedNav drops the rail button but the engine keeps focus
+                // parked on the rail — it never re-evaluates the mainScope default. Kick
+                // it (next runloop, so the hero is in the tree) so the hero, the
+                // mainScope prefersDefaultFocus target, actually claims focus.
+                DispatchQueue.main.async { resetFocus(in: mainScope) }
+                try? await Task.sleep(for: .milliseconds(600))
+                if Task.isCancelled { return }
+                // It may have been opened since, which takes the focus away.
+                if homeReturn.focusedCard != nil || homeReturn.cardFocuses != earlier { break }
+                // A cover: `deepLinkDismissals` goes on from here.
+                if focusHandoff.isCovered { return }
+            }
+            endHeroHandoff()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            heroFocusPending = false
-            didInitialHomeFocus = true
-        }
+    }
+
+    /// Focus is the viewer's from here: a card that loads later must not take it.
+    private func viewerMovedInRail() {
+        viewerNavigatedRail = true
+        endHeroHandoff()
+    }
+
+    private func endHeroHandoff() {
+        guard heroFocusPending else { return }
+        heroFocusTask?.cancel()
+        heroFocusPending = false
+        didInitialHomeFocus = true
     }
 }
 

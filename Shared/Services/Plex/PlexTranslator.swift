@@ -91,17 +91,20 @@ enum PlexTranslator {
 
     // MARK: - Libraries
 
-    /// Movie and show sections become libraries. Music, photo and
-    /// other-video sections return nil: they are hidden in v1.
+    /// Movie and show sections become libraries. Photo and other-video
+    /// sections return nil: they are hidden in v1. Music is hidden by
+    /// `JellyfinLibrary.isListed`, as on Jellyfin.
     static func library(_ d: PlexDirectory) -> JellyfinLibrary? {
         guard let key = d.key, !key.isEmpty else { return nil }
         let collectionType: String
         switch d.type {
         case "movie": collectionType = "movies"
         case "show": collectionType = "tvshows"
+        case "artist": collectionType = "music"
         default: return nil
         }
-        return JellyfinLibrary(id: sectionIdPrefix + key, name: d.title ?? "", collectionType: collectionType, imageTags: nil)
+        let library = JellyfinLibrary(id: sectionIdPrefix + key, name: d.title ?? "", collectionType: collectionType, imageTags: nil)
+        return library.isListed ? library : nil
     }
 
     // MARK: - User data

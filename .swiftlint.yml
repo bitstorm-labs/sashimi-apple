@@ -79,3 +79,17 @@ custom_rules:
     regex: '^\s*print\s*\('
     message: "Use proper logging instead of print statements"
     severity: warning
+  server_token_elsewhere:
+    name: "Server Token Outside ServerToken"
+    regex: '"accessToken\.'
+    match_kinds:
+      - string
+    excluded: "Shared/Services/ServerToken\\.swift"
+    message: "Read and write a server's token through ServerToken: it checks whose token it is (#1109)"
+    severity: error
+  keychain_elsewhere:
+    name: "Keychain Outside KeychainHelper"
+    regex: '\bSecItem(CopyMatching|Add|Update|Delete)\b'
+    excluded: "Shared/Services/KeychainHelper\\.swift"
+    message: "Use KeychainHelper, or ServerToken for a server's token"
+    severity: error

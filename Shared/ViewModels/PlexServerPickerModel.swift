@@ -39,6 +39,19 @@ final class PlexServerPickerModel: ObservableObject {
     /// A saved Plex server that needs Plex sign-in again: after sign-in its
     /// token is refreshed and it becomes active, with no list to choose from.
     let reauthServer: ServerConfig?
+    /// Its name for the title; with the account when the server is saved for
+    /// more than one. Settled up front: adding an entry would change it
+    /// while the screen goes away.
+    let reauthServerName: String?
+    /// The person has just signed in here: Try Again keeps that sign-in, also
+    /// when it is another account than `reauthServer`'s.
+    private var hasJustSignedIn = false
+    /// The last sign-in was no use for `reauthServer`. Plex's page then opens
+    /// without the browser's sign-in, which would give the same account again.
+    private(set) var needsAnotherAccount = false
+    /// That sign-in was for this saved server: offered instead of trying again.
+    private(set) var otherSavedServer: ServerConfig?
+    private var otherChoice: PlexServerChoice?
     /// Bumped by `cancel()` and each `start()`, so a flow that was waiting on
     /// plex.tv when the person cancelled changes nothing.
     private var epoch = 0
@@ -51,6 +64,7 @@ final class PlexServerPickerModel: ObservableObject {
          pollInterval: Duration = .seconds(2), pinLifetime: Duration = .seconds(900),
          reauthServer: ServerConfig? = nil, signIn: SignInStyle = .code) {
         self.reauthServer = reauthServer
+        reauthServerName = reauthServer.map { ServerSwitcherText.name(of: $0, among: session.servers) }
         self.account = account
         self.session = session
         self.pinClient = pinClient
@@ -60,7 +74,7 @@ final class PlexServerPickerModel: ObservableObject {
     }
 
     /// The account's name, once signed in ("Signed in as …").
-    var accountName: String? { account.account?.username }
+    var accountName: String? { account.account.map(\.username).flatMap { $0.isEmpty ? nil : $0 } }
 
     /// With the shared account: straight to its servers. Otherwise the
     /// plex.tv/link code, polled until it is linked, adopted as the shared
@@ -69,7 +83,11 @@ final class PlexServerPickerModel: ObservableObject {
         epoch += 1
         let current = epoch
         selected = []
-        if account.token() != nil {
+        otherSavedServer = nil
+        // Not for an entry of another account: skipping the sign-in would
+        // leave no way back into that one.
+        if account.token() != nil,
+           hasJustSignedIn || reauthServer.map({ SessionManager.isAccount(account.account, of: $0) }) ?? true {
             await loadServers(epoch: current, codeOnRevoked: true)
             return
         }
@@ -82,10 +100,13 @@ final class PlexServerPickerModel: ObservableObject {
         guard case .choosing(let choices) = state, let owner = account.account else { return }
         let chosen = choices.filter { selected.contains($0.id) }
         guard !chosen.isEmpty else { return }
-        let current = epoch
+        await add(chosen, epoch: epoch) { [session] in try await session.addPlexServers(chosen, account: owner) }
+    }
+
+    private func add(_ chosen: [PlexServerChoice], epoch current: Int,
+                     with adding: @escaping @MainActor () async throws -> Int) async {
         state = .adding
-        let session = session
-        let task = Task { try await session.addPlexServers(chosen, account: owner) }
+        let task = Task { try await adding() }
         addTask = task
         defer { if current == epoch { addTask = nil } }
         do {
@@ -104,6 +125,7 @@ final class PlexServerPickerModel: ObservableObject {
         epoch += 1
         addTask?.cancel()
         addTask = nil
+        hasJustSignedIn = false
         state = .idle
         selected = []
     }
@@ -146,7 +168,7 @@ final class PlexServerPickerModel: ObservableObject {
 
     static func label(for choice: PlexServerChoice) -> String {
         guard !choice.isOwned, let owner = choice.sourceTitle, !owner.isEmpty else { return choice.name }
-        return String(localized: "\(choice.name) · Shared by \(owner)")
+        return String(localized: "\(choice.name) · Shared by \(AccountName.shown(owner))")
     }
 
     // MARK: Flow
@@ -175,15 +197,14 @@ final class PlexServerPickerModel: ObservableObject {
             return
         }
         state = .loadingServers
-        let check = await account.adopt(token: token)
-        guard current == epoch else {
-            // Cancelled while plex.tv checked the token: don't keep a sign-in
-            // the person walked away from.
-            if check == .signedIn, account.token() == token { account.signOutLocally() }
-            return
-        }
+        // Cancelled while plex.tv checks the token: the account there was stays.
+        let check = await account.adopt(token: token, isWanted: { self.epoch == current })
+        guard current == epoch else { return }
         switch check {
+        case .cancelled:
+            return
         case .signedIn:
+            hasJustSignedIn = true
             await loadServers(epoch: current, codeOnRevoked: false)
         case .rejected:
             state = .failed(PlexPickerText.rejected)
@@ -247,7 +268,48 @@ final class PlexServerPickerModel: ObservableObject {
         return saved.first(where: { $0.id == session.defaultServer?.id }) ?? saved.first
     }
 
+    /// Signed in again for `server`, but with another account.
+    private func signIn(as other: PlexAccount, insteadOf server: ServerConfig, from choices: [PlexServerChoice],
+                        epoch current: Int) async {
+        guard let choice = choices.first(where: { $0.id == server.plex?.machineIdentifier }) else {
+            askForAnotherAccount(PlexPickerText.accountHasNoAccess(server.displayName))
+            return
+        }
+        // Nothing to add: often the browser's own sign-in, which nobody chose.
+        if let saved = session.savedPlexServer(sameAs: server, of: other) {
+            otherSavedServer = saved
+            otherChoice = choice
+            let name = ServerSwitcherText.name(of: server, among: session.servers)
+            askForAnotherAccount(PlexPickerText.otherAccountUsed(other.username, name))
+            return
+        }
+        await add([choice], epoch: current) { [session] in
+            try await session.addPlexServer(choice, of: other, insteadOf: server) ? 1 : 0
+        }
+    }
+
+    /// Goes on with the server the sign-in was for; `reauthServer` stays signed out.
+    func useOtherSavedServer() async {
+        guard case .failed = state, let saved = otherSavedServer, let choice = otherChoice else { return }
+        let current = epoch
+        state = .adding
+        let refreshed = await session.reauthorizePlexServer(id: saved.id, from: [choice])
+        if refreshed, session.reauthServer?.id == reauthServer?.id { session.reauthServer = nil }
+        guard current == epoch else { return }
+        state = refreshed ? .done : .failed(PlexPickerText.notSaved)
+    }
+
+    private func askForAnotherAccount(_ message: String) {
+        hasJustSignedIn = false
+        needsAnotherAccount = true
+        state = .failed(message)
+    }
+
     private func reauthorize(_ server: ServerConfig, from choices: [PlexServerChoice], epoch current: Int) async {
+        if let other = account.account, !SessionManager.isAccount(other, of: server) {
+            await signIn(as: other, insteadOf: server, from: choices, epoch: current)
+            return
+        }
         guard choices.contains(where: { $0.id == server.plex?.machineIdentifier }) else {
             // Signing in again can't bring it back: ask Remove / Not now.
             session.reportPlexServerNoLongerShared(server)
@@ -285,5 +347,21 @@ enum PlexPickerText {
         return String(localized: "Couldn't reach those Plex servers. Check that they're on and try again.")
     }
 
-    static func noLongerShared(_ name: String) -> String { String(localized: "\(name) is no longer shared with you.") }
+    static func accountHasNoAccess(_ name: String) -> String { String(localized: "This Plex account doesn't have access to “\(name)”.") }
+
+    static func otherAccountUsed(_ account: String, _ server: String) -> String {
+        let account = AccountName.shown(account)
+        guard !account.isEmpty else {
+            return String(localized: "You signed in to Plex, but “\(server)” uses another account.")
+        }
+        return String(localized: "You signed in to Plex as \(account), but “\(server)” uses another account.")
+    }
+
+    static func use(_ server: ServerConfig) -> String {
+        String(localized: "Use \(ServerSwitcherText.label(for: server))")
+    }
+
+    static func addedSeparately(_ name: String) -> String {
+        String(localized: "“\(name)” was added as a separate server because this is a different Plex account.")
+    }
 }
