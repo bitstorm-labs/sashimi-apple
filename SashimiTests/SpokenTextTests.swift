@@ -39,6 +39,21 @@ final class SpokenTextTests: XCTestCase {
                        "no number, no invented one")
     }
 
+    func testATitleOnAPersonsPage() throws {
+        let show = try item(#"{"Id":"s1","Name":"Harbour","Type":"Series","ProductionYear":2024,"OfficialRating":"TV-14"}"#)
+        XCTAssertEqual(SpokenText.filmography(show, rating: 7.8, quality: nil, servers: ["Den", "Attic"]),
+                       "Harbour, 2024, Show, TV-14, TMDB rating 7.8, Den, Attic")
+    }
+
+    func testAnEpisodeCardSaysWhatItsMarksShow() throws {
+        let episode = try item(#"{"Id":"e","Name":"Rain","Type":"Episode","IndexNumber":4,"PremiereDate":"2024-11-08T00:00:00.0000000Z","UserData":{"Played":true}}"#)
+        XCTAssertEqual(
+            SpokenText.episodeCard(episode, isYouTube: false, isCurrent: true, showsDate: true, isDownloaded: true, isWaitingToSync: true),
+            "Episode 4, Rain, November 8, 2024, watched, Downloaded, Progress will sync when online, current episode"
+        )
+        XCTAssertEqual(SpokenText.episodeCard(episode, isYouTube: true, isCurrent: false), "Rain, watched")
+    }
+
     func testTimeLeft() {
         XCTAssertEqual(SpokenText.timeLeft(600_000_000), "1 minute left")
         XCTAssertEqual(SpokenText.timeLeft(300_000_000), "less than a minute left")
@@ -53,7 +68,7 @@ final class SpokenTextTests: XCTestCase {
     }
 
     func testWhiteTextOnABadgeIsReadable() {
-        for (name, color) in [("3 new", BadgeColors.newCount), ("NEW", BadgeColors.new)] {
+        for (name, color) in [("3 new", BadgeColors.newCount), ("NEW", BadgeColors.new), ("4K", BadgeColors.fourK(for: .jellyfin))] {
             let ratio = 1.05 / (Self.luminance(color) + 0.05)
             XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(name): \(ratio)")
         }

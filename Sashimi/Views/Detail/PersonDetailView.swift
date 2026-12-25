@@ -59,6 +59,7 @@ struct PersonDetailView: View {
                 Text(person.name)
                     .font(.system(size: 42, weight: .bold))
                     .foregroundStyle(SashimiTheme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(person.displayRole ?? String(localized: "Cast & Crew"))
                     .font(.title3)
@@ -116,6 +117,7 @@ struct PersonDetailView: View {
             Text("Filmography Across Servers")
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(SashimiTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             switch viewModel.state {
             case .idle, .loading:
@@ -262,16 +264,11 @@ private struct PersonFilmographyRow: View {
     }
 
     private var accessibilityDescription: String {
-        var parts = [item.displayTitle]
-        if let year = item.displayYear {
-            parts.append(String(year))
-        }
-        if let rating = item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) {
-            parts.append("rating \(String(format: "%.1f", rating))")
-        }
-        if let quality = item.qualityBadge {
-            parts.append(quality)
-        }
-        return parts.joined(separator: ", ")
+        SpokenText.filmography(
+            item,
+            rating: showReviewRatings ? item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) : nil,
+            quality: showQualityBadges ? item.qualityBadge : nil,
+            servers: SessionManager.shared.servers.count > 1 ? group.sources.map(\.serverName) : []
+        )
     }
 }

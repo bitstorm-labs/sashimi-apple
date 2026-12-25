@@ -16,6 +16,8 @@ struct DetailRatingsRow: View {
                         Text(String(format: "%.1f", community))
                             .font(MobileTypography.scaled(14, weight: .bold))
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(SpokenText.tmdbRating(community))
                 }
 
                 if let critic {
@@ -25,6 +27,8 @@ struct DetailRatingsRow: View {
                         Text("\(critic)%")
                             .font(MobileTypography.scaled(14, weight: .bold))
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(SpokenText.criticRating(critic))
                 }
             }
             .foregroundStyle(MobileColors.textPrimary)
@@ -88,6 +92,9 @@ struct DetailMediaBadges: View {
             .padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 4).fill(MobileColors.cardBackground))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.3), lineWidth: 1))
+            // The format's name, not its logo's file name.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([DetailText.codec(codec), DetailText.channels(channels)].joined(separator: " "))
         } else {
             Self.badge("\(DetailText.codec(codec)) \(DetailText.channels(channels))")
         }

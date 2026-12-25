@@ -29,7 +29,8 @@ struct SeasonTab: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
-        .accessibilityLabel("\(season.name)\(isSelected ? ", selected" : "")")
+        .accessibilityLabel(season.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityHint("Shows its episodes")
     }
 }

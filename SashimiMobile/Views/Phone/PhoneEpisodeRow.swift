@@ -47,6 +47,7 @@ struct PhoneEpisodeRow: View {
             }
         }
         .buttonStyle(.plain)
+        .episodeSpokenLabel(episode, isYouTube: isYouTube, isCurrent: isCurrentEpisode, serverID: serverID)
         .contextMenu {
             // Long-press: the episode download menu (#744) and the usual
             // item actions. The menu acts on the active server.
@@ -70,7 +71,7 @@ struct PhoneEpisodeRow: View {
             if episode.userData?.played == true {
                 Image(systemName: "checkmark.circle.fill")
                     .font(MobileTypography.scaled(14))
-                    .foregroundStyle(.white, Color(red: 0.29, green: 0.73, blue: 0.47))
+                    .foregroundStyle(.black, Color(red: 0.29, green: 0.73, blue: 0.47))
                     .padding(3)
             }
 

@@ -13,16 +13,19 @@ struct QualityBadge: View {
     var verticalPadding: CGFloat = 3
     var cornerRadius: CGFloat = 6
 
+    /// Grows with the text size on iPhone and iPad.
+    @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
+
     private var isTopTier: Bool { label == "4K" }
 
     var body: some View {
         Text(label)
-            .font(.system(size: fontSize, weight: .bold))
+            .font(.system(size: fontSize * scale, weight: .bold))
             .foregroundStyle(isTopTier ? ServerAccent.activeForeground : .white)
             .padding(.horizontal, horizontalPadding)
             .padding(.vertical, verticalPadding)
-            // The logo purple (#BD3EED) on Jellyfin, gold on Plex.
-            .background(isTopTier ? ServerAccent.logoColor(for: ServerAccent.activeKind) : Color.black.opacity(0.78))
+            // Purple on Jellyfin, gold on Plex.
+            .background(isTopTier ? BadgeColors.fourK(for: ServerAccent.activeKind) : Color.black.opacity(0.78))
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
     }

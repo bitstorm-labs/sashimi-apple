@@ -58,17 +58,65 @@ enum SpokenText {
         return joined(parts + [item.name])
     }
 
+    /// An episode's card on a title page: number, name, then what the card
+    /// shows. `isCurrent` is the one Play starts, or the one the page is for.
+    static func episodeCard(
+        _ item: BaseItemDto,
+        isYouTube: Bool,
+        isCurrent: Bool,
+        showsDate: Bool = false,
+        isDownloaded: Bool = false,
+        isWaitingToSync: Bool = false
+    ) -> String {
+        var parts: [String] = []
+        if !isYouTube, !item.hasDatedEpisodeNumbers, let number = item.indexNumber {
+            parts.append(String(localized: "Episode \(String(number))"))
+        }
+        parts.append(item.name)
+        if showsDate, let date = DateFormatting.formatLongDate(item.premiereDate) { parts.append(date) }
+        if let length = item.runTimeTicks.flatMap(duration) { parts.append(length) }
+        if item.userData?.played == true {
+            parts.append(String(localized: "watched"))
+        } else if let watched = percentWatched(item) {
+            parts.append(watched)
+        }
+        if isDownloaded { parts.append(String(localized: "Downloaded")) }
+        if isWaitingToSync { parts.append(String(localized: "Progress will sync when online")) }
+        if isCurrent { parts.append(String(localized: "current episode")) }
+        return joined(parts)
+    }
+
+    /// A title on a person's page. `servers`: only when the row names them.
+    static func filmography(_ item: BaseItemDto, rating: Double?, quality: String?, servers: [String]) -> String {
+        var parts = [item.displayTitle]
+        if let year = item.displayYear { parts.append(String(year)) }
+        if let type = item.type { parts.append(type == .series ? String(localized: "Show") : type.displayName) }
+        if let certificate = item.officialRating { parts.append(certificate) }
+        if let rating { parts.append(tmdbRating(rating)) }
+        if let quality { parts.append(quality) }
+        return joined(parts + servers)
+    }
+
     /// "1 hour, 5 minutes left" for the card's "1h 5m left".
     static func timeLeft(_ ticks: Int64) -> String? {
         guard ticks > 0 else { return nil }
+        guard ticks >= 600_000_000 else { return String(localized: "less than a minute left") }
+        guard let time = duration(ticks) else { return nil }
+        return String(localized: "\(time) left", comment: "VoiceOver: time remaining, e.g. 1 hour, 5 minutes left")
+    }
+
+    /// "1 hour, 5 minutes"; nil under a minute.
+    private static func duration(_ ticks: Int64) -> String? {
         let minutes = ticks / 600_000_000
-        guard minutes > 0 else { return String(localized: "less than a minute left") }
+        guard minutes > 0 else { return nil }
         let formatter = DateComponentsFormatter()
         formatter.unitsStyle = .full
         formatter.allowedUnits = [.hour, .minute]
-        guard let time = formatter.string(from: TimeInterval(minutes * 60)) else { return nil }
-        return String(localized: "\(time) left", comment: "VoiceOver: time remaining, e.g. 1 hour, 5 minutes left")
+        return formatter.string(from: TimeInterval(minutes * 60))
     }
+
+    /// The tomato is read as "tomato".
+    static func criticRating(_ percent: Int) -> String { "Rotten Tomatoes \(percent)%" }
 
     static func tmdbRating(_ rating: Double) -> String {
         String(localized: "TMDB rating \(String(format: "%.1f", rating))")
@@ -130,4 +178,9 @@ extension View {
 enum BadgeColors {
     static let newCount = Color(red: 0.25, green: 0.475, blue: 0.63)
     static let new = Color(red: 0.215, green: 0.43, blue: 0.89)
+    /// The 4K badge: the logo purple a shade darker under white text, 4.6:1
+    /// (it was 4.1:1); Plex gold as it is, under dark text.
+    static func fourK(for kind: ServerKind) -> Color {
+        kind == .jellyfin ? Color(red: 0.695, green: 0.215, blue: 0.875) : ServerAccent.logoColor(for: kind)
+    }
 }

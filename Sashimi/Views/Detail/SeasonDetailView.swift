@@ -97,6 +97,7 @@ struct SeasonDetailView: View {
                     .font(.system(size: 44, weight: .bold))
                     .foregroundStyle(SashimiTheme.textPrimary)
                     .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(model.subtitle)
                     .font(.system(size: 26, weight: .medium))
@@ -201,6 +202,7 @@ struct SeasonDetailView: View {
                 .font(.headline)
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .padding(.horizontal, 60)
+                .accessibilityAddTraits(.isHeader)
 
             if model.isLoading && !model.hasLoaded {
                 ProgressView()

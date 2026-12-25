@@ -85,6 +85,8 @@ struct CastCard: View {
         .focused($isFocused)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(person.displayRole.map { "\(person.name), \($0)" } ?? person.name)
-        .accessibilityHint(opensPerson ? "Show other movies and shows with this person" : "")
+        // Where there is no person page, a name to read and nothing to press.
+        .accessibilityRemoveTraits(opensPerson ? [] : .isButton)
+        .accessibilityHint(opensPerson ? Text("Show other movies and shows with this person") : Text(verbatim: ""))
     }
 }

@@ -16,13 +16,16 @@ struct ReviewRatingBadge: View {
     var verticalPadding: CGFloat = 3
     var cornerRadius: CGFloat = 6
 
+    /// Grows with the text size on iPhone and iPad.
+    @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
+
     var body: some View {
         HStack(spacing: spacing) {
             Image("TMDBLogo", label: Text("TMDb rating"))
                 .resizable().scaledToFit()
-                .frame(height: logoHeight)
+                .frame(height: logoHeight * scale)
             Text(String(format: "%.1f", rating))
-                .font(.system(size: fontSize, weight: .bold))
+                .font(.system(size: fontSize * scale, weight: .bold))
                 .foregroundStyle(.white)
         }
         .padding(.horizontal, horizontalPadding)

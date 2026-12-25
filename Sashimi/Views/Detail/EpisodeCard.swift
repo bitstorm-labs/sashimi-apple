@@ -134,26 +134,8 @@ struct EpisodeCard: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(episodeAccessibilityLabel)
+        .accessibilityLabel(SpokenText.episodeCard(episode, isYouTube: isYouTube, isCurrent: isCurrentEpisode))
         .accessibilityHint("Shows details")
-    }
-
-    private var episodeAccessibilityLabel: String {
-        var parts: [String] = []
-        parts.append(String(localized: "Episode \(String(episode.indexNumber ?? 0))"))
-        parts.append(episode.name)
-
-        if episode.userData?.played == true {
-            parts.append(String(localized: "watched"))
-        } else if episode.progressPercent > 0 {
-            parts.append(String(localized: "\(Int(episode.progressPercent * 100)) percent watched"))
-        }
-
-        if isCurrentEpisode {
-            parts.append(String(localized: "now playing"))
-        }
-
-        return parts.joined(separator: ", ")
     }
 }
 
