@@ -49,9 +49,7 @@ final class LocalServerFinderTests: XCTestCase {
         await search(network)
 
         XCTAssertEqual(finder.state, .finished)
-        XCTAssertEqual(finder.servers.map(\.name).sorted(), ["Attic", "Living Room"])
-        let ports = Dictionary(uniqueKeysWithValues: finder.servers.map { ($0.name, $0.port) })
-        XCTAssertEqual(ports, ["Attic": 8096, "Living Room": 9096])
+        XCTAssertEqual(finder.servers.map { "\($0.name) \($0.port)" }.sorted(), ["Attic 8096", "Living Room 9096"])
         XCTAssertTrue(finder.servers.allSatisfy { $0.address.hasPrefix("192.168.1.") }, "\(finder.servers)")
         XCTAssertEqual(network.asked.count, 254)
         XCTAssertEqual(network.pauses, 254, "every address is followed by a pause")
@@ -227,6 +225,9 @@ final class FindServersPageTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Ends the test: whatever comes next needs what isn't there.
+    private struct NotShown: Error {}
+
     private func open(_ network: StubNetwork, width: CGFloat = 393) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window?.isHidden = true
@@ -245,6 +246,7 @@ final class FindServersPageTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTFail("30 seconds passed before \(what). On screen: \(labels())", line: line)
+        throw NotShown()
     }
 
     private func see(_ label: String, line: UInt = #line) async throws {
@@ -262,14 +264,18 @@ final class FindServersPageTests: XCTestCase {
 
     private func labels() -> [String] { elements().compactMap(\.accessibilityLabel) }
 
+    /// Everything with a label. A form's rows are elements without one, and
+    /// what they hold is found through their views.
     private func elements() -> [NSObject] {
         var found: [NSObject] = []
+        var seen = Set<ObjectIdentifier>()
         func look(at object: NSObject) {
-            if object.isAccessibilityElement { return found.append(object) }
+            guard seen.insert(ObjectIdentifier(object)).inserted else { return }
+            if object.isAccessibilityElement, object.accessibilityLabel?.isEmpty == false { return found.append(object) }
             let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
                 .compactMap { object.accessibilityElement(at: $0) }
-            let views = (object as? UIView)?.subviews ?? []
-            for child in elements.isEmpty ? views : elements { (child as? NSObject).map(look) }
+            let views: [Any] = (object as? UIView)?.subviews ?? []
+            for child in elements + views { (child as? NSObject).map(look) }
         }
         window.map(look)
         return found
