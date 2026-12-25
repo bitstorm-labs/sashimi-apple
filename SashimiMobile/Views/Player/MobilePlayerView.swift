@@ -53,6 +53,7 @@ struct MobilePlayerView: View {
         serverID: String? = nil,
         startFromBeginning: Bool = false,
         channelContext: ChannelPlaybackContext? = nil,
+        viewModel: PlayerViewModel? = nil,
         pictureInPicture: PictureInPictureModel? = nil,
         onPlaybackReady: (() -> Void)? = nil,
         onPlaybackFailed: (() -> Void)? = nil
@@ -63,7 +64,7 @@ struct MobilePlayerView: View {
         self.channelContext = channelContext
         self.onPlaybackReady = onPlaybackReady
         self.onPlaybackFailed = onPlaybackFailed
-        _viewModel = StateObject(wrappedValue: PlayerViewModel(
+        _viewModel = StateObject(wrappedValue: viewModel ?? PlayerViewModel(
             serverID: serverID,
             channelContext: channelContext
         ))
@@ -598,17 +599,27 @@ extension MobilePlayerView {
         // The Up Next countdown only runs while the app is in front.
         if newPhase == .active {
             viewModel.resumeUpNextCountdown()
+            viewModel.appIsBack()
         } else {
             viewModel.pauseUpNextCountdown()
         }
-        // Picture in Picture is the one way to keep watching outside the
-        // app on iPhone and iPad; leaving the app otherwise stops playback.
+        // Picture in Picture and AirPlay are the ways to keep watching
+        // outside the app on iPhone and iPad; leaving it otherwise stops
+        // playback, and so does the end of AirPlay after that.
         // The Mac keeps the player (see PlayerBackgroundPolicy).
         guard PlayerBackgroundPolicy.stopsPlayback(
             phase: newPhase,
             isPictureInPictureActive: pictureInPicture.isActive,
+            isOnReceiver: viewModel.videoIsOnReceiver,
             isMac: MacPlatform.isMac
-        ) else { return }
+        ) else {
+            // With Picture in Picture on as well, the end of AirPlay leaves
+            // that to go on.
+            if newPhase == .background, viewModel.videoIsOnReceiver, !pictureInPicture.isActive, !MacPlatform.isMac {
+                viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+            }
+            return
+        }
         stopForLeavingTheApp()
     }
 
@@ -622,7 +633,11 @@ extension MobilePlayerView {
             appIsInBackground: pictureInPicture.appIsInBackground(),
             isMac: MacPlatform.isMac
         ) else { return }
-        stopForLeavingTheApp()
+        if viewModel.videoIsOnReceiver {
+            viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+        } else {
+            stopForLeavingTheApp()
+        }
     }
 
     private func stopForLeavingTheApp() {
@@ -642,8 +657,10 @@ extension MobilePlayerView {
 /// and audio picks were gone when they came back. A Mac player, like
 /// QuickTime's, carries on behind other windows.
 enum PlayerBackgroundPolicy {
-    static func stopsPlayback(phase: ScenePhase, isPictureInPictureActive: Bool, isMac: Bool) -> Bool {
-        phase == .background && !isPictureInPictureActive && !isMac
+    static func stopsPlayback(
+        phase: ScenePhase, isPictureInPictureActive: Bool, isOnReceiver: Bool = false, isMac: Bool
+    ) -> Bool {
+        phase == .background && !isPictureInPictureActive && !isOnReceiver && !isMac
     }
 
     /// PiP just stopped. Only its X, with the app in the background, leaves
