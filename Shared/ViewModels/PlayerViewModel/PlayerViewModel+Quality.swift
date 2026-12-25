@@ -149,7 +149,7 @@ extension PlayerViewModel {
         let attempt = playbackAttempt
         // Visible confirmation: the rebuild takes seconds and, without this,
         // nothing on screen said the pick had registered.
-        if let notice = change.startNotice(quality: quality) {
+        if let notice = conversionNotice(for: change) ?? change.startNotice(quality: quality) {
             showPlaybackNotice(notice, duration: nil)
         }
 
@@ -236,7 +236,7 @@ extension PlayerViewModel {
             }
             if let earlier { activeCapIsUnmeasuredDefault = earlier.capIsUnmeasuredDefault }
             isLoading = false
-            if let notice = finishNotice(for: change) {
+            if let notice = conversionNotice(for: change) ?? finishNotice(for: change) {
                 showPlaybackNotice(notice, duration: change == .airPlayRefused ? .seconds(8) : .seconds(4))
             } else {
                 clearPlaybackNotice()
@@ -325,6 +325,15 @@ extension PlayerViewModel {
         outgoingSessionEndTask = Task { @MainActor in
             await reporter.endSession(itemID: itemID, positionTicks: positionTicks, playSessionID: outgoingSession)
         }
+    }
+
+    /// The viewer asked for "Always Play Original", and the subtitle just
+    /// picked can only be shown by converting the video. Says so for the whole
+    /// switch and a moment after, in place of the subtitle's name. Plex's text
+    /// subtitles travel beside the video, so they don't count.
+    private func conversionNotice(for change: StreamChange) -> String? {
+        guard playbackSettings.forceDirectPlay, case .burnInSubtitle = change else { return nil }
+        return String(localized: "Converting this video to show these subtitles.")
     }
 
     private func finishNotice(for change: StreamChange) -> String? {
