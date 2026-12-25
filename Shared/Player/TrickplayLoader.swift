@@ -5,8 +5,13 @@ import Nuke
 /// Loads the trickplay sheet the scrub head needs and crops the head's
 /// thumbnail out of it. One sheet is held at a time: moving within it never
 /// asks the server again, and a sheet that failed is retried on the next
-/// scrub (`endScrub()` forgets failures). With no `TrickplayInfo` (Plex, or a
-/// Jellyfin title without tiles) it never makes a request.
+/// scrub (`endScrub()` forgets failures). With no `TrickplayInfo` (a title
+/// without pictures) it never makes a request.
+///
+/// Where every picture is its own request (Plex), a moving head would cancel
+/// each one before it arrived. There the load in flight finishes and shows,
+/// the next one is for wherever the head is by then, and the last picture
+/// stays up meanwhile.
 @MainActor
 final class TrickplayLoader: ObservableObject {
     typealias FetchSheet = @MainActor (URLRequest) async -> CGImage?
@@ -25,6 +30,7 @@ final class TrickplayLoader: ObservableObject {
     private var loadingSheet: Int?
     private var failedSheets: Set<Int> = []
     private var wanted: TrickplayTile?
+    private var isOneByOne: Bool { info.map { $0.tileWidth * $0.tileHeight == 1 } ?? false }
     /// Bumped on every reconfigure, so a late answer for the old title is dropped.
     private var generation = 0
 
@@ -59,6 +65,7 @@ final class TrickplayLoader: ObservableObject {
     func endScrub() {
         failedSheets = []
         wanted = nil
+        if isOneByOne { cancelLoad() }
     }
 
     /// Shows the head's thumbnail. Nothing changes (and nothing redraws)
@@ -71,6 +78,8 @@ final class TrickplayLoader: ObservableObject {
             return
         }
         guard target != wanted else { return }
+        // What the last scrub ended on says nothing about where this one is.
+        let keepsTile = isOneByOne && wanted != nil && !failedSheets.contains(target.sheetIndex)
         wanted = target
         if let sheet, sheet.index == target.sheetIndex {
             // Back on the held sheet: a load for the one just left is moot.
@@ -78,11 +87,16 @@ final class TrickplayLoader: ObservableObject {
             tile = Self.crop(sheet.image, target, info)
             return
         }
-        if tile != nil { tile = nil }
-        guard loadingSheet != target.sheetIndex, !failedSheets.contains(target.sheetIndex) else { return }
+        if tile != nil, !keepsTile { tile = nil }
+        if isOneByOne, loadingSheet != nil { return }
+        guard loadingSheet != target.sheetIndex else { return }
+        load(target.sheetIndex, itemId: itemId, info: info)
+    }
+
+    private func load(_ index: Int, itemId: String, info: TrickplayInfo) {
+        guard !failedSheets.contains(index) else { return }
         cancelLoad()
-        loadingSheet = target.sheetIndex
-        let index = target.sheetIndex
+        loadingSheet = index
         let source = mediaSourceId ?? itemId
         let generation = generation
         loadTask = Task { [weak self, client, fetchSheet] in
@@ -108,15 +122,28 @@ final class TrickplayLoader: ObservableObject {
             failedSheets.insert(sheetIndex)
             // The fetch swallows its error; without this a 401 is invisible.
             PlayerDiagnostics.failure(.tracks, ["phase=trickplay-sheet", PlayerDiagnostics.field("sheet", sheetIndex)])
+            if isOneByOne, wanted?.sheetIndex == sheetIndex { tile = nil }
+            loadWhereTheHeadIs(after: sheetIndex)
             return
         }
         sheet = (sheetIndex, image)
         if let wanted, let info, wanted.sheetIndex == sheetIndex {
             tile = Self.crop(image, wanted, info)
+        } else if isOneByOne, let wanted, !failedSheets.contains(wanted.sheetIndex) {
+            tile = image
         }
+        loadWhereTheHeadIs(after: sheetIndex)
+    }
+
+    /// One by one only: the head moved on while a picture was loading.
+    private func loadWhereTheHeadIs(after sheetIndex: Int) {
+        guard isOneByOne, let wanted, wanted.sheetIndex != sheetIndex, let itemId, let info else { return }
+        load(wanted.sheetIndex, itemId: itemId, info: info)
     }
 
     private static func crop(_ sheet: CGImage, _ tile: TrickplayTile, _ info: TrickplayInfo) -> CGImage? {
+        // A picture of its own is shown whole, whatever its size.
+        guard info.tileWidth * info.tileHeight > 1 else { return sheet }
         let rect = CGRect(x: tile.column * info.width, y: tile.row * info.height, width: info.width, height: info.height)
         guard CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height).contains(rect) else { return nil }
         return sheet.cropping(to: rect)
