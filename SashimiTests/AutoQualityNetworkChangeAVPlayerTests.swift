@@ -18,6 +18,7 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
     private let monitor = NetworkConnectionMonitor.shared
     private let settings = PlaybackSettings.shared
     private var saved = (maxBitrate: 0, forceDirectPlay: false, audio: "", subtitles: false)
+    private var savedSubtitleLanguage = ""
     private var suite = ""
     private var file = URL(fileURLWithPath: "/")
     private var players: [PlayerViewModel] = []
@@ -25,6 +26,7 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         saved = (settings.maxBitrate, settings.forceDirectPlay, settings.preferredAudioLanguage, settings.subtitlesEnabled)
+        savedSubtitleLanguage = settings.preferredSubtitleLanguage
         settings.maxBitrate = 0
         settings.forceDirectPlay = false
         settings.preferredAudioLanguage = ""
@@ -43,6 +45,7 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
         settings.forceDirectPlay = saved.forceDirectPlay
         settings.preferredAudioLanguage = saved.audio
         settings.subtitlesEnabled = saved.subtitles
+        settings.preferredSubtitleLanguage = savedSubtitleLanguage
         try? FileManager.default.removeItem(at: file)
         UserDefaults().removePersistentDomain(forName: suite)
         try await super.tearDown()
@@ -217,16 +220,21 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
     /// "Always Play Original" is on, and an image subtitle can only be drawn
     /// into the picture: the viewer is told that the video is converted.
     func testAnImageSubtitleSaysTheVideoIsConverted() async throws {
-        for kind in [ServerKind.jellyfin, .plex] {
-            let play = try await playing(kind: kind)
-            settings.forceDirectPlay = true
-            let notices = try await noticesPicking(5, in: play)
-            let (calls, tracks) = await (play.client.calls, play.client.lastTracks)
-            XCTAssertTrue(calls.last { $0.hasPrefix("getPlaybackInfo") }?.contains("forceDirectPlay:false") == true, "\(kind)")
-            XCTAssertEqual(tracks?.subtitleStreamIndex, 5, "\(kind)")
-            XCTAssertEqual(notices, [Self.converting], "\(kind)")
-            settings.forceDirectPlay = false
-        }
+        try await assertSaysTheVideoIsConverted(.jellyfin)
+    }
+
+    func testAnImageSubtitleFromPlexSaysTheVideoIsConverted() async throws {
+        try await assertSaysTheVideoIsConverted(.plex)
+    }
+
+    private func assertSaysTheVideoIsConverted(_ kind: ServerKind) async throws {
+        let play = try await playing(kind: kind)
+        settings.forceDirectPlay = true
+        let notices = try await noticesPicking(5, in: play)
+        let (calls, tracks) = await (play.client.calls, play.client.lastTracks)
+        XCTAssertTrue(calls.last { $0.hasPrefix("getPlaybackInfo") }?.contains("forceDirectPlay:false") == true)
+        XCTAssertEqual(tracks?.subtitleStreamIndex, 5)
+        XCTAssertEqual(notices, [Self.converting])
     }
 
     /// Nothing is overridden with the setting off: the subtitle's name, as before.
