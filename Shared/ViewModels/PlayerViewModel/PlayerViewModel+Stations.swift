@@ -1,6 +1,15 @@
 import Foundation
 import AVFoundation
 
+/// The time a channel goes by: the device's clock put right by what the
+/// server said, and the waits that follow from it.
+struct StationTime {
+    /// Nil until the server has told the time.
+    var clock: ServerClock?
+    var now: () -> Date = { Date() }
+    var sleep: @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds(max(0, $0))) }
+}
+
 extension PlayerViewModel {
     // MARK: - Stations: flipping and idents
 
@@ -29,10 +38,10 @@ extension PlayerViewModel {
 
     /// What is on and what follows, on every channel.
     private func stationGuide() async -> [ChannelGuide] {
-        let askedAt = stationNow()
+        let askedAt = stationTime.now()
         let guide = (try? await jellyfinClient?.getChannelGuide(hours: 0.5)) ?? []
         if let serverTime = guide.serverTime {
-            stationClock = ServerClock(serverTime: serverTime, askedAt: askedAt, answeredAt: stationNow())
+            stationTime.clock = ServerClock(serverTime: serverTime, askedAt: askedAt, answeredAt: stationTime.now())
         }
         return guide
     }
@@ -51,7 +60,7 @@ extension PlayerViewModel {
                 let card = await upNextCard(for: item, channelID: context.channelID, startsAt: until)
                 guard isCurrent() else { return false }
                 upNext = card
-                await stationSleep(await timeUntilStationStart(until))
+                await stationTime.sleep(await timeUntilStationStart(until))
             }
             guard isCurrent() else { return false }
             channelContext = ChannelPlaybackContext(
@@ -66,8 +75,8 @@ extension PlayerViewModel {
     /// doesn't say what time it is, but the guide does. Without it, the
     /// device's clock has to do.
     private func timeUntilStationStart(_ start: Date) async -> TimeInterval {
-        if stationClock == nil { await waitAtMost(.seconds(5)) { _ = await self.stationGuide() } }
-        return start.timeIntervalSince((stationClock ?? ServerClock()).time(at: stationNow()))
+        if stationTime.clock == nil { await waitAtMost(.seconds(5)) { _ = await self.stationGuide() } }
+        return start.timeIntervalSince((stationTime.clock ?? ServerClock()).time(at: stationTime.now()))
     }
 
     /// The card a channel shows during a break between slots.
@@ -106,7 +115,7 @@ extension PlayerViewModel {
             title: isEpisode ? (item.seriesName ?? item.name).cleanedYouTubeTitle : item.name,
             detail: detail,
             startsAt: startsAt,
-            clock: stationClock ?? ServerClock()
+            clock: stationTime.clock ?? ServerClock()
         )
     }
     /// The station's mark, laid faintly over the picture while it plays:
@@ -207,8 +216,8 @@ extension PlayerViewModel {
 
         let guide = await stationGuide()
         let row = guide.first { Self.stationKey($0.id) == key }
-        let clock = stationClock ?? ServerClock()
-        let time = clock.time(at: stationNow())
+        let clock = stationTime.clock ?? ServerClock()
+        let time = clock.time(at: stationTime.now())
         let now = row?.programs.first { $0.isAiring(at: time) } ?? row?.programs.first
         let next = row?.programs.first { $0.startUtc >= (now?.endUtc ?? time) }
         let labels = row.map { GuideRow(channel: $0, items: [:]) }
@@ -302,7 +311,7 @@ extension PlayerViewModel {
         for _ in 0..<4 {
             let now = try await jellyfinClient?.getChannelNowPlaying(channelId: channelID)
             guard let now, now.itemId == finished, let serverTime = now.serverTime else { return now }
-            await stationSleep(min(max(now.endUtc.timeIntervalSince(serverTime), 0) + 1, 20))
+            await stationTime.sleep(min(max(now.endUtc.timeIntervalSince(serverTime), 0) + 1, 20))
             guard !Task.isCancelled else { return nil }
         }
         return try await jellyfinClient?.getChannelNowPlaying(channelId: channelID)

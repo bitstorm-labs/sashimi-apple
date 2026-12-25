@@ -37,9 +37,9 @@ final class StationClockTests: XCTestCase {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "t", userId: "u1")
         let vm = PlayerViewModel(client: client, reporter: ChannelPlaybackReporter())
         let now = Self.server.addingTimeInterval(isAhead)
-        vm.stationNow = { now }
+        vm.stationTime.now = { now }
         waits.player = vm
-        vm.stationSleep = { [waits] in await waits.note($0) }
+        vm.stationTime.sleep = { [waits] in await waits.note($0) }
         vm.channelContext = ChannelPlaybackContext(
             channelID: "c1", startPositionSeconds: 0, endsAt: Self.server.addingTimeInterval(3600), nextItemID: nil, breakUntil: breakUntil)
         return vm
