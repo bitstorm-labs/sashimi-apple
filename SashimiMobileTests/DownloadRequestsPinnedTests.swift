@@ -15,20 +15,32 @@ private final class PinnedServer: URLProtocol {
 
     override func startLoading() {
         guard let url = request.url else { return }
-        Self.asked.append(request)
+        var kept = request
+        kept.httpBody = request.httpBody ?? request.httpBodyStream.map(Self.read)
+        Self.asked.append(kept)
         let body = switch url.lastPathComponent {
         case "PlaybackInfo": """
             {"MediaSources":[{"Id":"m1","Container":"mkv","MediaStreams":[{"Type":"Video","Codec":"h264"},
               {"Type":"Audio","Codec":"aac"},{"Type":"Subtitle","Index":2,"Codec":"subrip","Language":"eng"}]}]}
             """
+        case "u1": #"{"Id":"u1","Name":"me"}"#
         case "ep": #"{"Id":"ep","Name":"Filled in","Type":"Episode"}"#
         default: "DATA"
         }
-        if let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) {
+        if let response = HTTPURLResponse(url: url, statusCode: url.lastPathComponent == "refused" ? 401 : 200, httpVersion: "HTTP/1.1", headerFields: nil) {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         }
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
+    }
+
+    private static func read(_ stream: InputStream) -> Data {
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { data.append(buffer, count: count) }
+        return data
     }
 }
 
@@ -122,6 +134,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         XCTAssertTrue(check.isAllowed)
         let question = try XCTUnwrap(PinnedServer.requests("/PlaybackInfo").first)
         try assertCall(question, "POST", "/Items/ep/PlaybackInfo", overCellular: true)
+        try await assertAsksForAVPlayer(question)
 
         manager.enqueueDownload(item: try episode(), quality: .original, serverID: serverID, originalCheck: check)
         try assertAsset(
@@ -140,10 +153,11 @@ final class DownloadRequestsPinnedTests: XCTestCase {
     }
 
     func testArtworkAndSubtitles() async throws {
-        try insertFinished()
+        try insert()
         await manager.backfillAssets()
 
         try assertCall(only("/PlaybackInfo"), "POST", "/Items/ep/PlaybackInfo", overCellular: false)
+        try await assertAsksForAVPlayer(only("/PlaybackInfo"))
         try assertAsset(only("/Items/ep/Images/Primary"), "/Items/ep/Images/Primary?maxWidth=400&quality=90", overCellular: false)
         try assertAsset(only("/Items/ep/Images/Backdrop"), "/Items/ep/Images/Backdrop?maxWidth=1280&quality=80", overCellular: false)
         try assertAsset(only("/Items/show/Images/Primary"), "/Items/show/Images/Primary?maxWidth=400&quality=90", overCellular: false)
@@ -155,11 +169,45 @@ final class DownloadRequestsPinnedTests: XCTestCase {
     func testTheDetailsOfARebuiltDownload() async throws {
         let waiting = UserDefaults.standard.object(forKey: DownloadLibraryRebuilder.needsMetadataKey)
         addTeardownBlock { UserDefaults.standard.set(waiting, forKey: DownloadLibraryRebuilder.needsMetadataKey) }
-        try insertFinished()
+        try insert()
         UserDefaults.standard.set([key], forKey: DownloadLibraryRebuilder.needsMetadataKey)
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await wait("the title is asked for") { !PinnedServer.requests("/Items/ep").isEmpty }
-        try assertCall(only("/Items/ep"), "GET", "/Users/u1/Items/ep", overCellular: true)
+        let details = try only("/Items/ep")
+        try assertCall(details, "GET", "/Users/u1/Items/ep", overCellular: true)
+        XCTAssertEqual(query(details), [
+            "Fields": "Overview,PrimaryImageAspectRatio,CommunityRating,OfficialRating,Genres,Taglines,"
+                + "People,UserData,Chapters,ParentBackdropImageTags,RemoteTrailers,LocalTrailerCount,"
+                + "SeriesName,SeriesId,SeasonId,ParentId,IndexNumber,ParentIndexNumber,RunTimeTicks,"
+                + "ProductionYear,PremiereDate,LibraryName,MediaStreams,ProviderIds,Trickplay,CanDelete",
+            "EnableImageTypes": "Primary,Backdrop,Thumb,Logo"
+        ])
+    }
+
+    /// Refused with the token the app still has: the server is asked whether
+    /// it takes that at all, on the networks the download may use.
+    func testTheQuestionAboutARefusedToken() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [PinnedServer.self]
+        let session = URLSession(configuration: configuration, delegate: manager, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let item = try insert(.downloading)
+        for overCellular in [false, true] {
+            UserDefaults.standard.set(overCellular, forKey: DownloadNetworkPolicy.allowCellularKey)
+            PinnedServer.reset()
+            item.status = .downloading
+            var request = URLRequest(url: try XCTUnwrap(URL(string: base + "/refused")))
+            request.setValue(header, forHTTPHeaderField: "Authorization")
+            // Well past the background session's own task numbers.
+            let task = try XCTUnwrap((0..<500).map { _ in session.downloadTask(with: request) }.last)
+            DownloadTaskMap.add(task.taskIdentifier, itemId: "ep", serverID: serverID)
+            task.resume()
+            try await wait("it fails") { item.status == .failed }
+
+            let question = try only("/Users/u1")
+            try assertCall(question, "GET", "/Users/u1", overCellular: overCellular)
+            XCTAssertEqual(query(question), [:])
+        }
     }
 
     // MARK: - Helpers
@@ -200,6 +248,26 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         try assertNetwork(request, overCellular: overCellular, line: line)
     }
 
+    /// The copy is played by AVPlayer, whichever engine the viewer has chosen,
+    /// and no limit is set: that would add a width.
+    private func assertAsksForAVPlayer(_ request: URLRequest, line: UInt = #line) async throws {
+        XCTAssertEqual(query(request), ["UserId": "u1"], line: line)
+        let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any], line: line)
+        // Measured, so not the same each time.
+        let bitrate = try XCTUnwrap(body["MaxStreamingBitrate"] as? Int, line: line)
+        let profile = await JellyfinClient.shared.videoDeviceProfile(engine: .avFoundation, streamingBitrate: bitrate, maxWidth: nil)
+        XCTAssertEqual(body as NSDictionary, [
+            "UserId": "u1", "MaxStreamingBitrate": bitrate, "DeviceProfile": profile, "EnableDirectPlay": true,
+            "EnableDirectStream": true, "EnableTranscoding": true, "AllowVideoStreamCopy": true, "AllowAudioStreamCopy": true,
+            "AutoOpenLiveStream": true, "MediaSourceId": "ep", "SubtitleStreamIndex": -1
+        ] as NSDictionary, line: line)
+    }
+
+    private func query(_ request: URLRequest) -> [String: String] {
+        let items = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems } ?? []
+        return Dictionary(items.map { ($0.name, $0.value ?? "") }) { first, _ in first }
+    }
+
     private func assertNetwork(_ request: URLRequest, overCellular: Bool, line: UInt = #line) throws {
         XCTAssertEqual(request.allowsCellularAccess, overCellular, line: line)
         XCTAssertEqual(request.allowsExpensiveNetworkAccess, overCellular, line: line)
@@ -210,13 +278,15 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"ep","Name":"Pilot","Type":"Episode","SeriesId":"show"}"#.utf8))
     }
 
-    private func insertFinished() throws {
+    @discardableResult
+    private func insert(_ status: DownloadStatus = .completed) throws -> DownloadedItem {
         let context = try XCTUnwrap(container).mainContext
         let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID, seriesId: "show")
-        item.status = .completed
+        item.status = status
         context.insert(item)
         try context.save()
         DownloadOwner.set("u1", recordID: item.recordID)
+        return item
     }
 
     private func wait(_ what: String, until condition: () -> Bool) async throws {

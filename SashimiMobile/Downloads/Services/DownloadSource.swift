@@ -6,7 +6,9 @@ import Foundation
 /// itself, so a source sets nothing of the sort.
 ///
 /// Made for one server with the token saved at that moment. The requests carry
-/// that token in a header, never in the address.
+/// that token in a header, never in the address. Calls that ask the server
+/// something (`playbackInfo`, `item`, `checkToken`) need a source made just
+/// then: they share the server's client, which an older token would replace.
 protocol DownloadSource: Sendable {
     /// The video at `quality`; nil if no address can be made of it.
     func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest?
