@@ -282,27 +282,49 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         }
     }
 
+    /// XCTest loses some failed assertions of async tests like these (seen on
+    /// CI), so each test collects its wrong answers and throws them at the end.
+    private struct WrongAnswers: LocalizedError, CustomStringConvertible {
+        let description: String
+        var errorDescription: String? { description }
+    }
+
+    private func finish(_ wrong: [String]) throws {
+        if !wrong.isEmpty { throw WrongAnswers(description: "\(wrong.count) wrong: " + wrong.joined(separator: " | ")) }
+    }
+
+    private func mismatch<T: Equatable>(_ what: String, _ expected: T, _ answer: () async throws -> T) async -> [String] {
+        do {
+            let actual = try await answer()
+            return actual == expected ? [] : ["\(what) -> \(actual), not \(expected)"]
+        } catch {
+            return ["\(what) -> error \(error)"]
+        }
+    }
+
     func testALocalPhrasePlaysItsTitle() async throws {
         library(["dune": "Dune"])
+        var wrong: [String] = []
         for (code, term) in [
             ("es", "Reproduce Dune en Sashimi"), ("de", "Spiele Dune in Sashimi ab"), ("fr", "Lire Dune dans Sashimi"),
             ("pt-BR", "Reproduzir Dune no Sashimi"), ("ja", "SashimiでDuneを再生して")
         ] {
-            let item = try await play(term, in: code)
-            XCTAssertEqual(item, "dune", term)
+            wrong += await mismatch(term, "dune") { try await play(term, in: code) }
         }
+        try finish(wrong)
     }
 
     /// The title starts with “play”, and what is left is a title as well: the
     /// phrase is shown as found, and the other title is not played.
     func testATitleThatStartsWithACommandIsNotCut() async throws {
         library(["west": "Spiel mir das Lied vom Tod", "song": "Mir das Lied vom Tod"])
-        let answer = try await find("Spiel mir das Lied vom Tod", in: "de")
-        XCTAssertNil(answer.played)
-        XCTAssertTrue(answer.found.contains("west"))
-
-        let item = try await play("Spiel mir das Lied vom Tod", in: "de")
-        XCTAssertEqual(item, "west", "the play action plays the whole title")
+        let phrase = "Spiel mir das Lied vom Tod"
+        var wrong = await mismatch("found, not played", [true, true]) {
+            let answer = try await find(phrase, in: "de")
+            return [answer.found.contains("west"), answer.played == nil]
+        }
+        wrong += await mismatch("the play action plays the whole title", "west") { try await play(phrase, in: "de") }
+        try finish(wrong)
     }
 
     /// 「夢の続き」 is a title; “the rest of 夢” would resume another one.
@@ -310,8 +332,7 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         library(["sequel": "夢の続き", "dream": "夢"])
         IntentAuditStub.routes["home.intents.stub /Users/u-home/Items/Resume"] =
             #"{"Items":[{"Id":"dream","Name":"夢","Type":"Movie"}],"TotalRecordCount":1}"#
-        let item = try await play("夢の続きを再生して", in: "ja")
-        XCTAssertEqual(item, "sequel")
+        try finish(await mismatch("夢の続きを再生して", "sequel") { try await play("夢の続きを再生して", in: "ja") })
     }
 
     /// “Please”, a verb's ending, “of” and words like “the last episode” can
@@ -329,13 +350,14 @@ final class SashimiPhraseLanguageTests: XCTestCase {
             ("pt-BR", ["Fica por favor", "Reproduzir Fica por favor"], "Fica por favor", "Fica"),
             ("ja", ["結婚してください", "結婚してくださいを再生して"], "結婚してください", "結婚して")
         ]
+        var wrong: [String] = []
         for (code, terms, title, cutTitle) in cases {
             library(["whole": title, "cut": cutTitle])
             for term in terms {
-                let item = try await play(term, in: code)
-                XCTAssertEqual(item, "whole", term)
+                wrong += await mismatch(term, "whole") { try await play(term, in: code) }
             }
         }
+        try finish(wrong)
     }
 
     /// A resume verb before a title that reads like a directive.
@@ -343,55 +365,57 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         library(["film": "El último episodio de Ana", "other": "Ana"])
         IntentAuditStub.routes["home.intents.stub /Users/u-home/Items/Resume"] =
             #"{"Items":[{"Id":"film","Name":"El último episodio de Ana","Type":"Movie"}],"TotalRecordCount":1}"#
-        let item = try await play("Reanuda El último episodio de Ana", in: "es")
-        XCTAssertEqual(item, "film")
+        let phrase = "Reanuda El último episodio de Ana"
+        try finish(await mismatch(phrase, "film") { try await play(phrase, in: "es") })
     }
 
     /// Without “of”, the word after the season or episode is the title's own.
     func testARequestWithoutOfKeepsTheTitlesFirstWord() async throws {
-        for (code, term, title) in [
-            ("de", "Öffne Staffel 2 Der Bergdoktor", "Der Bergdoktor"),
-            ("fr", "Ouvre saison 2 Des racines et des ailes", "Des racines et des ailes"),
-            ("pt-BR", "Abra temporada 2 Da Vinci's Demons", "Da Vinci's Demons"),
-            ("de", "Öffne Staffel 2 von Der Bergdoktor", "Der Bergdoktor")
-        ] {
-            library(["show": title], type: "Series")
-            let request = try await with(code) { await SashimiSpokenRequest.read(term, in: session).playback }
-            XCTAssertEqual(request.title, title, term)
-            XCTAssertEqual(request.selection, .season(number: 2), term)
-        }
-        for (code, term, title, selection) in [
-            ("de", "Spiele nächste Folge Der Bergdoktor", "Der Bergdoktor", SashimiPlaybackSelection.upNext),
+        let cases: [(code: String, term: String, title: String, selection: SashimiPlaybackSelection)] = [
+            ("de", "Öffne Staffel 2 Der Bergdoktor", "Der Bergdoktor", .season(number: 2)),
+            ("fr", "Ouvre saison 2 Des racines et des ailes", "Des racines et des ailes", .season(number: 2)),
+            ("pt-BR", "Abra temporada 2 Da Vinci's Demons", "Da Vinci's Demons", .season(number: 2)),
+            ("de", "Öffne Staffel 2 von Der Bergdoktor", "Der Bergdoktor", .season(number: 2)),
+            ("de", "Spiele nächste Folge Der Bergdoktor", "Der Bergdoktor", .upNext),
             ("de", "Spiele nächste Folge Ghosts", "Ghosts", .upNext),
             ("fr", "Lire le dernier épisode Des racines et des ailes", "Des racines et des ailes", .newestEpisode),
             ("es", "Reproduce último episodio Del revés", "Del revés", .newestEpisode),
             ("pt-BR", "Reproduzir próximo episódio Da Vinci's Demons", "Da Vinci's Demons", .upNext)
-        ] {
+        ]
+        var wrong: [String] = []
+        for (code, term, title, selection) in cases {
             library(["show": title], type: "Series")
-            let request = try await with(code) { await SashimiSpokenRequest.read(term, in: session).playback }
-            XCTAssertEqual(request.title, title, term)
-            XCTAssertEqual(request.selection, selection, term)
+            wrong += await mismatch(term, "\(title), \(selection)") {
+                let request = try await with(code) { await SashimiSpokenRequest.read(term, in: session).playback }
+                return "\(request.title), \(request.selection)"
+            }
         }
+        try finish(wrong)
     }
 
     /// No title is called what is left: the titles found are shown.
     func testAPhraseWithoutAMatchSearchesInsteadOfPlaying() async throws {
         library(["casa": "La Casa de Papel"], type: "Series")
-        let answer = try await find("Próximo episódio da Casa de Papel", in: "pt-BR")
-        XCTAssertNil(answer.played)
-        XCTAssertEqual(answer.found, ["casa"])
+        let phrase = "Próximo episódio da Casa de Papel"
+        try finish(await mismatch(phrase, "found casa, played nothing") {
+            let answer = try await find(phrase, in: "pt-BR")
+            return "found \(answer.found.joined(separator: ", ")), played \(answer.played ?? "nothing")"
+        })
     }
 
     /// A Shortcuts title lookup keeps a title whole, and has no answer for
     /// “next episode of”: with the show, the action would play another one.
     func testATitleLookupKeepsTitlesAndRefusesEpisodeRequests() async throws {
         library(["ojos": "Abre los ojos", "ghosts": "Ghosts"])
-        let titles = try await with("es") { try await SashimiMediaEntityQuery().entities(matching: "Abre los ojos") }
-        XCTAssertTrue(titles.contains { $0.itemID == "ojos" })
-        let episodes = try await with("es") {
-            try await SashimiMediaEntityQuery().entities(matching: "el siguiente episodio de Ghosts")
+        var wrong = await mismatch("Abre los ojos", true) {
+            try await with("es") { try await SashimiMediaEntityQuery().entities(matching: "Abre los ojos") }
+                .contains { $0.itemID == "ojos" }
         }
-        XCTAssertEqual(episodes.map(\.itemID), [])
+        wrong += await mismatch("el siguiente episodio de Ghosts", []) {
+            try await with("es") { try await SashimiMediaEntityQuery().entities(matching: "el siguiente episodio de Ghosts") }
+                .map(\.itemID)
+        }
+        try finish(wrong)
     }
 
     /// A picked title is a title: Resume looks for all of it.
@@ -402,9 +426,10 @@ final class SashimiPhraseLanguageTests: XCTestCase {
             id: SashimiMediaEntityIdentifier(serverID: "home", itemID: "show").rawValue, title: "Ver para creer",
             serverID: "home", serverName: "home", itemID: "show", mediaType: "Series", year: nil
         )
-        _ = try await with("es") { try await SashimiEntityPlaybackIntent(target: target, mode: .resume).perform() }
-        let item = await played()
-        XCTAssertEqual(item, "e1")
+        try finish(await mismatch("Resume “Ver para creer”", "e1") {
+            _ = try await with("es") { try await SashimiEntityPlaybackIntent(target: target, mode: .resume).perform() }
+            return await played()
+        })
     }
 
     /// English phrases cost no extra request.
@@ -413,7 +438,7 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         var intent = SashimiPlayVideoIntent()
         intent.term = "Play Dune in Sashimi"
         try await SashimiIntentSession.$override.withValue(session) { _ = try await intent.perform() }
-        XCTAssertEqual(IntentAuditStub.requests(), ["home.intents.stub /Users/u-home/Items"])
+        try finish(await mismatch("requests", ["home.intents.stub /Users/u-home/Items"]) { IntentAuditStub.requests() })
     }
 
     func testOnlyWholeWordsCountAsPartOfATitle() {
