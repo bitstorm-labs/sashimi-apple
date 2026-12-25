@@ -154,7 +154,9 @@ final class DownloadRequestsPinnedTests: XCTestCase {
 
     func testArtworkAndSubtitles() async throws {
         try insert()
+        // Returns at once if a pass is under way: that one then goes round again.
         await manager.backfillAssets()
+        try await wait("everything is asked for") { PinnedServer.requests("").count >= 5 }
 
         try assertCall(only("/PlaybackInfo"), "POST", "/Items/ep/PlaybackInfo", overCellular: false)
         try await assertAsksForAVPlayer(only("/PlaybackInfo"))
