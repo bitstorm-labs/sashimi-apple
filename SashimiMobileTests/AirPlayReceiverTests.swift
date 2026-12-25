@@ -154,7 +154,7 @@ final class AirPlayReceiverTests: XCTestCase {
         try await assertPosition(play, 20)
         let outgoing = play.vm.player
         play.route.isOnReceiver = false
-        play.route.isAirPlay = false
+        play.route.port = nil
         changed(play)
         await wait { play.vm.player !== outgoing && play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
         let (tracks, request) = await (play.client.lastTracks, play.client.requests.last ?? "")
@@ -203,7 +203,7 @@ final class AirPlayReceiverTests: XCTestCase {
         try await assertPosition(play, 20)
 
         // The TV can be tried again once AirPlay has been turned off.
-        play.route.isAirPlay = false
+        play.route.port = nil
         await wait { play.vm.player?.allowsExternalPlayback == true }
         XCTAssertEqual(play.vm.player?.allowsExternalPlayback, true)
         XCTAssertFalse(play.vm.receiver.isRefused)
@@ -239,6 +239,93 @@ final class AirPlayReceiverTests: XCTestCase {
         XCTAssertEqual(tracks?.receiver, .safe)
         XCTAssertTrue(request.contains("maxBitrate:4000000 maxWidth:1280"), request)
         XCTAssertFalse(play.vm.receiver.isRefused)
+    }
+
+    /// From an Apple TV straight to another TV: the video never leaves AirPlay.
+    func testAnotherReceiverIsLookedUpAfresh() async throws {
+        let play = try await playing(takesFullStream: true)
+        play.route.isOnReceiver = true
+        changed(play)
+        await wait { play.vm.receiver.isChosen }
+        play.vm.receiver.hasPlayed = true
+        XCTAssertEqual(play.vm.receiver.stream, .full)
+
+        play.vm.airPlay.takesFullStream = { false }
+        play.route.port = Self.kitchen
+        let outgoing = play.vm.player
+        routeChanged(play)
+        await wait { play.vm.receiver.stream == .safe && play.vm.player !== outgoing && play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
+        var tracks = await play.client.lastTracks
+        XCTAssertEqual(tracks?.receiver, .safe)
+        XCTAssertFalse(play.vm.receiver.hasPlayed)
+        try await assertPosition(play, 20)
+
+        // And back to the Apple TV, which gets its quality back.
+        play.vm.airPlay.takesFullStream = { true }
+        play.route.port = AirPlayRoute(id: "aa:bb-airplay", name: "Den")
+        routeChanged(play)
+        await wait { play.vm.receiver.isChosen && play.vm.receiver.stream == .full && play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
+        tracks = await play.client.lastTracks
+        XCTAssertEqual(tracks?.receiver, .full)
+    }
+
+    func testAnotherReceiverMayPlayAfterOneThatCouldNot() async throws {
+        let play = try await playing()
+        try await sendToReceiver(play)
+        try await fail(play)
+        XCTAssertEqual(play.vm.player?.allowsExternalPlayback, false)
+        play.route.isOnReceiver = false
+        // The same TV under another kind of route is not another one.
+        play.route.port = AirPlayRoute(id: "aa:bb-screen", name: "Den")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertTrue(play.vm.receiver.isRefused)
+        play.route.port = Self.kitchen
+        await wait { play.vm.player?.allowsExternalPlayback == true }
+        XCTAssertEqual(play.vm.player?.allowsExternalPlayback, true)
+        XCTAssertFalse(play.vm.receiver.isRefused)
+    }
+
+    /// The TV drops the item while the resume seek is under way: the failed
+    /// player reads zero and the pending place is gone.
+    func testAFailedPlayerAtZeroDoesNotLoseTheViewersPlace() async throws {
+        let play = try await playing()
+        try await sendToReceiver(play)
+        try await assertPosition(play, 20)
+        play.vm.player?.pause()
+        await wait { play.vm.playbackIsPaused() == true }
+        await play.vm.player?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+        play.vm.pendingResumeTicks = 0
+        try await fail(play)
+        XCTAssertTrue(play.vm.receiver.isRefused)
+        try await assertPosition(play, 20)
+    }
+
+    /// The item fails only once, so the failure must not be dropped because
+    /// the change that made it is still busy.
+    func testAFailureDuringALongChangeIsStillActedOn() async throws {
+        let play = try await playing()
+        try await sendToReceiver(play)
+        play.vm.transitionState.isTransitioning = true
+        let generation = PlayerViewModel.PlaybackGeneration(itemID: "movie-1", attempt: play.vm.playbackAttempt)
+        let wasTaken = await play.vm.take(.playHere)
+        XCTAssertFalse(wasTaken)
+        XCTAssertFalse(play.vm.receiver.isRefused, "nothing was done")
+        let handled = Task { await play.vm.replaceFailedPlayer(generation: generation) }
+        try await Task.sleep(for: .seconds(11))
+        XCTAssertFalse(play.vm.receiver.isRefused)
+        play.vm.transitionState.isTransitioning = false
+        let isHandled = await handled.value
+        XCTAssertTrue(isHandled)
+        XCTAssertTrue(play.vm.receiver.isRefused)
+    }
+
+    func testASlowStartGetsTheSafeStreamOnceMore() async throws {
+        let play = try await playing()
+        try await sendToReceiver(play)
+        try await fail(play, reason: PlayerViewModel.stallRecoveryReason)
+        XCTAssertEqual(play.vm.receiver.stream, .safe)
+        try await fail(play, reason: PlayerViewModel.stallRecoveryReason)
+        XCTAssertTrue(play.vm.receiver.isRefused)
     }
 
     func testAFlickerIsNotPlaying() {
@@ -325,7 +412,7 @@ final class AirPlayReceiverTests: XCTestCase {
 private extension AirPlayReceiverTests {
     final class Route {
         var isOnReceiver = false
-        var isAirPlay = true
+        var port: AirPlayRoute? = AirPlayRoute(id: "aa:bb-airplay", name: "Den")
     }
 
     struct Play {
@@ -371,8 +458,8 @@ private extension AirPlayReceiverTests {
         let vm = PlayerViewModel(client: client, reporter: SilentReporter())
         vm.trackMemory = PlaybackTrackMemory(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
         vm.airPlay.pollInterval = .milliseconds(100)
-        vm.airPlay.isShowing = { $0 != nil && route.isOnReceiver }
-        vm.airPlay.routeIsAirPlay = { route.isAirPlay }
+        vm.airPlay.isShowing = { $0?.allowsExternalPlayback == true && route.isOnReceiver }
+        vm.airPlay.route = { route.port }
         vm.airPlay.takesFullStream = { takesFullStream }
         players.append(vm)
         await vm.loadMedia(item: item)
@@ -386,6 +473,15 @@ private extension AirPlayReceiverTests {
     func changed(_ play: Play) {
         play.vm.videoRouteChanged(
             isOnReceiver: play.route.isOnReceiver,
+            generation: PlayerViewModel.PlaybackGeneration(itemID: "movie-1", attempt: play.vm.playbackAttempt)
+        )
+    }
+
+    static let kitchen = AirPlayRoute(id: "cc:dd-airplay", name: "Kitchen")
+
+    /// What the audio session's route notification does.
+    func routeChanged(_ play: Play) {
+        play.vm.airPlayRouteChanged(
             generation: PlayerViewModel.PlaybackGeneration(itemID: "movie-1", attempt: play.vm.playbackAttempt)
         )
     }

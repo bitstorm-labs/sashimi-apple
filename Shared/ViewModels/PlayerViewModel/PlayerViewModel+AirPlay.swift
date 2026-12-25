@@ -7,10 +7,18 @@ struct AirPlayWatch {
     var pollInterval: Duration = .seconds(1)
     /// The player's video is on the receiver.
     var isShowing: @MainActor (AVPlayer?) -> Bool = { $0?.isExternalPlaybackActive == true }
-    var routeIsAirPlay: () -> Bool = AirPlayReceiver.routeIsAirPlay
+    var route: () -> AirPlayRoute? = AirPlayReceiver.route
     var takesFullStream: () async -> Bool = AirPlayReceiver.takesFullStream
     var task: Task<Void, Never>?
     var observer: NSKeyValueObservation?
+    var routeObserver: NSObjectProtocol?
+
+    mutating func stopObserving() {
+        observer?.invalidate()
+        observer = nil
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+        routeObserver = nil
+    }
 }
 
 /// AirPlay video (#1199). The receiver fetches the stream from the server
@@ -31,6 +39,16 @@ extension PlayerViewModel {
                 self.videoRouteChanged(isOnReceiver: self.airPlay.isShowing(observed), generation: generation)
             }
         }
+        // From one receiver straight to another the video never leaves
+        // AirPlay, and only the sound's route tells.
+        airPlay.routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let generation else { return }
+                self.airPlayRouteChanged(generation: generation)
+            }
+        }
         #endif
     }
 
@@ -41,31 +59,66 @@ extension PlayerViewModel {
         airPlay.task?.cancel()
         receiver.note(isPlaying: false)
         if isOnReceiver {
+            if isAnotherReceiver { receiver = ReceiverPlayback() }
             guard !receiver.isRefused else { return }
             noteReceiverPlayback(isPlaying: player?.timeControlStatus == .playing)
             guard !receiver.isChosen else { return }
             // The usual one, until it is known what the receiver is.
-            receiver = ReceiverPlayback(stream: .full, playingSince: receiver.playingSince)
+            let playingSince = receiver.playingSince
+            receiver = ReceiverPlayback(stream: .full, route: airPlay.route(), placeTicks: livePositionTicks() ?? 0)
+            receiver.playingSince = playingSince
             airPlay.task = Task { [weak self] in await self?.chooseReceiverStream(generation: generation) }
         } else if receiver.stream != nil || receiver.isRefused {
             airPlay.task = Task { [weak self] in await self?.waitForReceiverToGo(generation: generation) }
         }
     }
 
+    /// The sound's route changed, perhaps to another receiver: what was found
+    /// out about the last one doesn't hold for it.
+    func airPlayRouteChanged(generation: PlaybackGeneration) {
+        guard isCurrentPlaybackGeneration(generation), !isOfflinePlayback, isAnotherReceiver else { return }
+        if receiver.isRefused {
+            allowReceiverAgain()
+        } else if airPlay.isShowing(player) {
+            videoRouteChanged(isOnReceiver: true, generation: generation)
+        }
+        // Else the video isn't there yet, and asks when it is.
+    }
+
+    /// Notes the receiver too, if its route wasn't known yet.
+    private var isAnotherReceiver: Bool {
+        guard receiver.stream != nil || receiver.isRefused, let route = airPlay.route() else { return false }
+        guard let known = receiver.route else {
+            receiver.route = route
+            return false
+        }
+        return !route.isSameDevice(as: known)
+    }
+
+    private func allowReceiverAgain() {
+        receiver = ReceiverPlayback()
+        player?.allowsExternalPlayback = true
+    }
+
     func noteReceiverPlayback(isPlaying: Bool) {
-        receiver.note(isPlaying: isPlaying && airPlay.isShowing(player))
+        let isPlaying = isPlaying && airPlay.isShowing(player)
+        receiver.note(isPlaying: isPlaying)
+        if isPlaying, let ticks = livePositionTicks() { receiver.placeTicks = ticks }
     }
 
     private func chooseReceiverStream(generation: PlaybackGeneration) async {
         let stream: ReceiverStream = await airPlay.takesFullStream() ? .full : .safe
         while isCurrentPlaybackGeneration(generation), !Task.isCancelled, receiver.stream == .full {
             if canReplaceStreamForReceiver {
-                // With no subtitle to burn in, the full stream is already
-                // playing. One picked later asks for its own stream.
-                if stream == .safe || lacksSubtitleInPicture {
+                // Often it is playing already: the full one with no subtitle
+                // to burn in (one picked later asks for its own stream), or
+                // the safe one the receiver before this got.
+                let playing: ReceiverStream = activeTrackRequest?.receiver == .safe ? .safe : .full
+                if stream != playing || (stream == .full && lacksSubtitleInPicture) {
                     prepare(for: .send(stream))
                     Task { await rebuildStream(for: .airPlay(stream, afterFailure: false)) }
                 }
+                receiver.stream = stream
                 receiver.isChosen = true
                 return
             }
@@ -80,14 +133,13 @@ extension PlayerViewModel {
         var (withoutRoute, soundOnly) = (0, 0)
         while (try? await Task.sleep(for: airPlay.pollInterval)) != nil, isCurrentPlaybackGeneration(generation) {
             guard receiver.isRefused || !airPlay.isShowing(player) else { return }
-            withoutRoute = airPlay.routeIsAirPlay() ? 0 : withoutRoute + 1
+            withoutRoute = airPlay.route() != nil ? 0 : withoutRoute + 1
             soundOnly = !receiver.isRefused && player?.timeControlStatus == .playing ? soundOnly + 1 : 0
-            guard withoutRoute >= 2 || soundOnly >= 10 else { continue }
-            if receiver.isRefused {
-                receiver = ReceiverPlayback()
-                player?.allowsExternalPlayback = true
+            if receiver.isRefused, withoutRoute >= 2 || isAnotherReceiver {
+                allowReceiverAgain()
                 return
             }
+            guard withoutRoute >= 2 || soundOnly >= 10 else { continue }
             if canReplaceStreamForReceiver || playbackEnded {
                 leaveReceiver()
                 return
@@ -135,15 +187,17 @@ extension PlayerViewModel {
         guard !isOfflinePlayback else { return nil }
         var receiver = receiver
         receiver.note(isPlaying: receiver.playingSince != nil)
-        return receiver.step(ladderIsUsedUp: recoveryDecision(isStall: isStall) == .giveUp)
+        return receiver.step(ladderIsUsedUp: recoveryDecision(isStall: isStall) == .giveUp, isStall: isStall)
     }
 
-    func take(_ step: ReceiverPlayback.Step) async {
-        guard !transitionState.isTransitioning else { return }
+    /// False when another change holds the stream and nothing was done.
+    @discardableResult
+    func take(_ step: ReceiverPlayback.Step) async -> Bool {
+        guard !transitionState.isTransitioning, currentItem != nil else { return false }
         prepare(for: step)
         error = nil
         errorMessage = nil
-        await rebuildStream(for: Self.change(for: step))
+        return await rebuildStream(for: Self.change(for: step))
     }
 
     /// The stream was set up and then failed: an earlier one or another one
@@ -152,18 +206,21 @@ extension PlayerViewModel {
     func replaceFailedPlayer(generation: PlaybackGeneration) async -> Bool {
         if await returnToEarlierStream(generation: generation) { return true }
         guard isCurrentPlaybackGeneration(generation), receiverStep(isStall: false) != nil else { return false }
-        await waitForTransition(generation: generation)
+        // However long it takes: the item fails only once, so nothing would
+        // ask again.
+        await waitForTransition(generation: generation, limit: nil)
         // Something newer has replaced it, or the viewer has left.
-        guard isCurrentPlaybackGeneration(generation), let step = receiverStep(isStall: false) else { return true }
-        await take(step)
-        return true
+        guard isCurrentPlaybackGeneration(generation) else { return true }
+        guard let step = receiverStep(isStall: false) else { return false }
+        return await take(step)
     }
 
     /// A stream can fail while the change that made it is still fetching
     /// segments.
-    func waitForTransition(generation: PlaybackGeneration) async {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while transitionState.isTransitioning, isCurrentPlaybackGeneration(generation), ContinuousClock.now < deadline {
+    func waitForTransition(generation: PlaybackGeneration, limit: Duration? = .seconds(10)) async {
+        let deadline = limit.map { ContinuousClock.now + $0 }
+        while transitionState.isTransitioning, isCurrentPlaybackGeneration(generation), !Task.isCancelled {
+            if let deadline, ContinuousClock.now >= deadline { return }
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
@@ -181,10 +238,20 @@ extension PlayerViewModel {
     }
 
     private func prepare(for step: ReceiverPlayback.Step) {
+        // Near zero, the clock of a player that failed isn't the viewer's.
+        let live = livePositionTicks() ?? 0
+        var next = ReceiverPlayback(
+            route: receiver.route ?? airPlay.route(), placeTicks: live > 100_000_000 ? live : max(live, receiver.placeTicks)
+        )
         switch step {
-        case .send(let stream): receiver = ReceiverPlayback(stream: stream, isChosen: true)
-        case .playHere: receiver = ReceiverPlayback(isRefused: true)
+        case .send(let stream):
+            next.stream = stream
+            next.isChosen = true
+            next.hasRetriedSlowStart = stream == .safe && receiver.stream == .safe
+        case .playHere:
+            next.isRefused = true
         }
+        receiver = next
         resetRecoveryState()
     }
 

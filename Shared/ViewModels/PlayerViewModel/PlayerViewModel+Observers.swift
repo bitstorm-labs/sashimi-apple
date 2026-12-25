@@ -313,8 +313,7 @@ extension PlayerViewModel {
         pendingInStreamSubtitle = nil
         errorObserver?.invalidate()
         errorObserver = nil
-        airPlay.observer?.invalidate()
-        airPlay.observer = nil
+        airPlay.stopObserving()
         rateObserver?.invalidate()
         rateObserver = nil
         removeItemLogObservers()

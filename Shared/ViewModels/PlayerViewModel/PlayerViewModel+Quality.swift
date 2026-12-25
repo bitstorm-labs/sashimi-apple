@@ -132,7 +132,7 @@ extension PlayerViewModel {
         // Where the viewer is. Not the item's clock alone: a second change
         // made while the first rebuild is still loading reads zero there, and
         // the real position is the pending resume point (#593).
-        let positionTicks = livePositionTicks() ?? 0
+        let positionTicks = change.followsReceiverFailure ? receiver.placeTicks : livePositionTicks() ?? 0
 
         advancePlaybackAttemptForSameItem(itemID: item.id)
         diag(.qualityChange, [
@@ -509,6 +509,11 @@ private extension StreamChange {
     private var isAirPlay: Bool {
         if case .airPlay = self { return true }
         return self == .airPlayRefused || self == .airPlayEnded
+    }
+
+    var followsReceiverFailure: Bool {
+        if case .airPlay(_, let afterFailure) = self { return afterFailure }
+        return self == .airPlayRefused
     }
 
     /// Paused before the change, the new stream waits too. After a failure

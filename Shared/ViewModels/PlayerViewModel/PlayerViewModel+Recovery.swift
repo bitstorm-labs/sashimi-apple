@@ -268,6 +268,9 @@ extension PlayerViewModel {
     /// down and is re-armed when they resume (see `playbackPauseStateChanged`).
     func armStallWatchdog(for generation: PlaybackGeneration, grace: Double = 8) {
         guard isCurrentPlaybackGeneration(generation), let watchedPlayer = player else { return }
+        // A receiver that hasn't played yet starts with a cold conversion,
+        // fetched over its own link.
+        let grace = receiver.stream != nil && !receiver.hasPlayed ? max(grace, 20) : grace
         stallWatchdogTask?.cancel()
         stallWatchdogAwaitingResume = false
         let stalledAt = watchedPlayer.currentTime().seconds

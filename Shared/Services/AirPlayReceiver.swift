@@ -46,6 +46,13 @@ struct ReceiverPlayback {
     /// from here on is the usual trouble with a link or a server.
     var hasPlayed = false
     var playingSince: Date?
+    /// Which receiver all of this is about. Another one starts afresh.
+    var route: AirPlayRoute?
+    /// Where the viewer is. A player that failed can read zero, with its
+    /// resume seek dropped along with the item.
+    var placeTicks: Int64 = 0
+    /// The safe stream was slow to start once and has been sent again.
+    var hasRetriedSlowStart = false
 
     /// Shorter than this isn't playing: a TV that gives up flickers first.
     static let provenAfter: TimeInterval = 5
@@ -72,16 +79,34 @@ struct ReceiverPlayback {
 
     /// What to do about a failure on the receiver. Nil: the usual ladder,
     /// which only helps with a stream that has played there.
-    func step(ladderIsUsedUp: Bool) -> Step? {
+    func step(ladderIsUsedUp: Bool, isStall: Bool = false) -> Step? {
         guard let stream, !hasPlayed || ladderIsUsedUp else { return nil }
+        // Slow isn't refused: a conversion can take long to get going.
+        if stream == .safe, isStall, !hasPlayed, !hasRetriedSlowStart { return .send(.safe) }
         return stream == .full ? .send(.safe) : .playHere
+    }
+}
+
+/// The audio session's AirPlay port.
+struct AirPlayRoute: Equatable {
+    let id: String
+    let name: String
+
+    /// The last part of a port's id says what kind of route it is, which can
+    /// change while the device stays the same. Taking one device for two
+    /// would try a refused TV again and again, so both have to differ.
+    func isSameDevice(as other: AirPlayRoute) -> Bool {
+        func device(_ id: String) -> Substring { id.lastIndex(of: "-").map { id[..<$0] } ?? id[...] }
+        return name == other.name || device(id) == device(other.id)
     }
 }
 
 /// The receiver this device's sound and video go to.
 enum AirPlayReceiver {
-    static func routeIsAirPlay() -> Bool {
-        AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .airPlay }
+    /// Nil when AirPlay is off.
+    static func route() -> AirPlayRoute? {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }
+            .map { AirPlayRoute(id: $0.uid, name: $0.portName) }
     }
 
     /// AVFoundation doesn't say what the receiver is, but every receiver
@@ -89,9 +114,8 @@ enum AirPlayReceiver {
     /// local network isn't allowed) counts as one to be careful with.
     static func takesFullStream() async -> Bool {
         #if os(iOS)
-        let port = AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }
-        guard let port else { return false }
-        return ReceiverStream.takesFullStream(model: await model(portName: port.portName, portID: port.uid))
+        guard let route = route() else { return false }
+        return ReceiverStream.takesFullStream(model: await model(portName: route.name, portID: route.id))
         #else
         return false
         #endif
