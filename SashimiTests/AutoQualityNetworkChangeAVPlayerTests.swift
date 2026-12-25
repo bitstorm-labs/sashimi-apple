@@ -399,7 +399,7 @@ private final class SilentServer {
 
 /// Silence with one alternate audio track per language, uncompressed so no
 /// encoder is needed.
-private enum SilentRecording {
+enum SilentRecording {
     struct Failed: Error {}
 
     static func write(to url: URL, seconds: Int, languages: [String]) async throws {

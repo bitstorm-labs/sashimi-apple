@@ -30,6 +30,7 @@ extension PlayerViewModel {
         // Fresh item, fresh recovery budget; a watchdog armed for the old
         // player must not fire into the new one.
         resetRecoveryState()
+        receiver.startNewTitle()
         // A fallback refuses mpv for this play of this title only.
         engineFallback = EngineFallbackPolicy()
         lastEngineFallbackReason = nil
@@ -396,6 +397,7 @@ extension PlayerViewModel {
             }
             return
         }
+        startedAttempt = playbackAttempt
         if !startsPaused { player?.play() }
         // Startup watchdog: a start that never begins playing posts NO
         // AVPlayerItemPlaybackStalled (that notification is for streams that

@@ -14,6 +14,7 @@ extension PlayerViewModel {
                 // offline playback, but the lock screen still needs updating
                 // when watching a download.
                 refreshNowPlayingProgress()
+                noteReceiverPlayback(isPlaying: player?.timeControlStatus == .playing)
                 await reportProgress()
             }
         }

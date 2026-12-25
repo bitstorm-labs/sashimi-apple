@@ -609,10 +609,10 @@ extension PlayerViewModel {
         }
     }
 
-    /// Plex: the stream was asked for this track already (the Settings
+    /// Plex, or an AirPlay receiver: the stream was asked for this track already (the Settings
     /// preference in the first request), so picking it needs no rebuild.
     private func streamAlreadyCarries(_ stream: MediaStream) -> Bool {
-        client.kind == .plex && stream.index != nil && stream.index == activeTrackRequest?.subtitleStreamIndex
+        (client.kind == .plex || receiver.stream != nil) && stream.index != nil && stream.index == activeTrackRequest?.subtitleStreamIndex
     }
 
     /// Selects the stream's own text rendition (Plex's segmented WebVTT).
@@ -716,7 +716,13 @@ extension PlayerViewModel {
     /// Whether this server can show `stream` only burned into the picture.
     /// Jellyfin: image formats (it converts every text format, ASS included,
     /// to VTT). Plex: image formats and styled ASS/SSA (`PlexClient.burnsIn`).
+    /// An AirPlay receiver shows nothing but the picture, so there every
+    /// track is.
     func subtitleBurnsIn(_ stream: MediaStream) -> Bool {
+        receiver.stream != nil || hasNoTextForm(stream)
+    }
+
+    func hasNoTextForm(_ stream: MediaStream) -> Bool {
         client.kind == .plex ? PlexClient.burnsIn(stream) : PlaybackSelection.isImageSubtitle(stream)
     }
 

@@ -169,7 +169,7 @@ extension PlayerViewModel {
     var automaticRebuildMustWait: Bool {
         isRecovering || transitionState.isTransitioning || stallWatchdogTask != nil
             || playbackIsPaused() == true || playbackEnded || isHandlingEnd || episodeUpNext != nil
-            || isPictureInPictureActive || player?.isExternalPlaybackActive == true
+            || isPictureInPictureActive || receiver.stream != nil || airPlay.isShowing(player)
     }
 }
 
@@ -212,11 +212,7 @@ extension PlayerViewModel {
     /// False when that isn't what failed.
     func returnToEarlierStream(generation: PlaybackGeneration) async -> Bool {
         guard automaticSwitch.earlier != nil, isCurrentPlaybackGeneration(generation) else { return false }
-        // It can fail while the change is still fetching segments.
-        let deadline = ContinuousClock.now + .seconds(10)
-        while transitionState.isTransitioning, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(50))
-        }
+        await waitForTransition(generation: generation)
         // Something newer has replaced it, or the viewer has left.
         guard let earlier = automaticSwitch.earlier, isCurrentPlaybackGeneration(generation) else { return true }
         diagFailure(.loadFailed, loweringFields(outcome: "back-to-earlier"))
