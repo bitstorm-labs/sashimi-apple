@@ -147,6 +147,25 @@ final class MobileLibraryPagingTests: XCTestCase {
         XCTAssertEqual(scrolledTo, ["Title 249"], "past the end: the last title")
     }
 
+    /// Its notice came back with the next failed page, for a letter nobody
+    /// was waiting for.
+    func testAFailedJumpIsOverOnceTheGridLoadsAgain() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        let jump = LetterJump()
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in true }, scroll: { _ in })
+        await jump.task?.value
+        XCTAssertEqual(jump.state, .failed("Z"))
+
+        LibraryStubServer.failsFrom = 200
+        await grid.loadMoreItems(query)
+        XCTAssertEqual(jump.state, .idle)
+        await grid.loadMoreItems(query)
+        XCTAssertTrue(grid.loadMoreFailed)
+        XCTAssertEqual(jump.state, .idle, "that page's failure has its own notice")
+    }
+
     func testAJumpGivesWayToANewSortAndToAnotherLetter() async throws {
         let grid = try loader()
         await grid.loadItems(query)

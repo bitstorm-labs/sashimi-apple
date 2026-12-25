@@ -207,7 +207,7 @@ struct MobileLibraryBrowseView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            LetterJumpNotice(state: letterJump.state, isFailed: grid.loadMoreFailed) { jump(to: $0, proxy) }
+            LetterJumpNotice(state: letterJump.state) { jump(to: $0, proxy) }
         }
         .background(MobileColors.background)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic))

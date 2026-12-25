@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// Going to a letter beside the library, after loading the rest of the library
@@ -14,6 +15,7 @@ final class LetterJump: ObservableObject {
     @Published private(set) var state = State.idle
     /// The jump to the letter touched last: an earlier one gives way.
     private(set) var task: Task<Void, Never>?
+    private var untilLoadedOtherwise: AnyCancellable?
 
     /// `isCurrent`: whether the page still shows `query`'s list.
     func go(
@@ -21,6 +23,7 @@ final class LetterJump: ObservableObject {
         isCurrent: @escaping (LibraryGridLoader.Query) -> Bool, scroll: @escaping (String) -> Void
     ) {
         task?.cancel()
+        untilLoadedOtherwise = nil
         let order = SortOrder(rawValue: query.sortOrder) ?? .ascending
         let target = { LibraryLetters.target(for: letter, in: grid, order: order) }
         if let target = target() {
@@ -39,6 +42,11 @@ final class LetterJump: ObservableObject {
                 scroll(target.id)
             } else if grid.loadMoreFailed {
                 state = .failed(letter)
+                // Over once the grid loads again by itself: a new sort, or
+                // the Retry at the end of the list.
+                untilLoadedOtherwise = grid.$loadMoreFailed.dropFirst().filter { !$0 }.sink { [weak self] _ in
+                    self?.state = .idle
+                }
             }
         }
     }
@@ -48,8 +56,6 @@ final class LetterJump: ObservableObject {
 /// notice under the last loaded title are out of sight from there.
 struct LetterJumpNotice: View {
     let state: LetterJump.State
-    /// Off again once the grid has loaded more some other way.
-    let isFailed: Bool
     let onRetry: (String) -> Void
 
     var body: some View {
@@ -59,13 +65,13 @@ struct LetterJumpNotice: View {
                 ProgressView()
                 Text("Jumping…")
             }
-        case .failed(let letter) where isFailed:
+        case .failed(let letter):
             pill {
                 Label("Couldn't load every item.", systemImage: "exclamationmark.triangle")
                     .foregroundStyle(MobileColors.warning)
                 Button("Retry") { onRetry(letter) }.fontWeight(.semibold)
             }
-        case .idle, .failed:
+        case .idle:
             EmptyView()
         }
     }
