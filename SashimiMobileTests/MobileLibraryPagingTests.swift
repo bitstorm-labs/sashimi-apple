@@ -166,6 +166,50 @@ final class MobileLibraryPagingTests: XCTestCase {
         XCTAssertEqual(jump.state, .idle, "that page's failure has its own notice")
     }
 
+    /// A finger drawn across the letters: each one queued a load of its own,
+    /// and the next in the queue took the notice of the one before away.
+    func testManyLettersTouchedShareOneLoad() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        let jump = LetterJump()
+        let go = { jump.go(to: $0, in: grid, query: self.query, isCurrent: { _ in true }, scroll: { _ in }) }
+        go("Z")
+        await jump.task?.value
+        // One page, and however often the client asks again for a failed one.
+        let oneLoad = LibraryStubServer.asked.count - 1
+
+        let before = LibraryStubServer.asked.count
+        var jumps: [Task<Void, Never>] = []
+        for letter in ["U", "V", "W", "X", "Z"] {
+            go(letter)
+            jumps += [jump.task].compactMap { $0 }
+            // Far enough for its load to be under way, or waiting for its turn.
+            for _ in 0..<20 { await Task.yield() }
+        }
+        for jump in jumps { await jump.value }
+        // The loads left in a queue would end after the last jump's own.
+        while grid.isLoadingMore { await Task.yield() }
+        XCTAssertEqual(jumps.count, 5)
+        XCTAssertEqual(LibraryStubServer.asked.count - before, oneLoad)
+        XCTAssertEqual(jump.state, .failed("Z"))
+    }
+
+    /// Pulled to refresh during a jump: the load belonged to the old list, so
+    /// the jump loads the new one's.
+    func testAJumpGoesOnWhenTheListIsRefreshed() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        let jump = LetterJump()
+        var scrolledTo: [String] = []
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in true }, scroll: { scrolledTo.append($0) })
+        while !grid.isLoadingMore { await Task.yield() }
+        await grid.refresh(query)
+        await jump.task?.value
+        XCTAssertEqual(scrolledTo, ["Title 249"])
+        XCTAssertEqual(jump.state, .idle)
+    }
+
     func testAJumpGivesWayToANewSortAndToAnotherLetter() async throws {
         let grid = try loader()
         await grid.loadItems(query)

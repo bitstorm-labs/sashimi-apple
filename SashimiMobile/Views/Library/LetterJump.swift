@@ -16,6 +16,15 @@ final class LetterJump: ObservableObject {
     /// The jump to the letter touched last: an earlier one gives way.
     private(set) var task: Task<Void, Never>?
     private var untilLoadedOtherwise: AnyCancellable?
+    /// The load every jump in the same list waits for. A finger drawn across
+    /// the letters touches many, and each used to queue a load of its own.
+    private var load: Load?
+
+    private struct Load {
+        let id: UUID
+        let query: LibraryGridLoader.Query
+        let task: Task<Void, Never>
+    }
 
     /// `isCurrent`: whether the page still shows `query`'s list.
     func go(
@@ -33,8 +42,10 @@ final class LetterJump: ObservableObject {
         }
         state = .loading
         task = Task {
-            // Its own task: another letter must not stop the load.
-            await Task { await grid.loadAllRemainingItems(query) }.value
+            // Once, unless the list started over meanwhile.
+            repeat {
+                await loadRest(of: grid, query)
+            } while !Task.isCancelled && isCurrent(query) && target() == nil && grid.hasMore && !grid.loadMoreFailed
             guard !Task.isCancelled else { return }
             state = .idle
             guard isCurrent(query) else { return }
@@ -49,6 +60,19 @@ final class LetterJump: ObservableObject {
                 }
             }
         }
+    }
+
+    private func loadRest(of grid: LibraryGridLoader, _ query: LibraryGridLoader.Query) async {
+        if let load, load.query == query { return await load.task.value }
+        // Its own task: another letter must not stop the load.
+        let id = UUID()
+        let task = Task {
+            await grid.loadAllRemainingItems(query)
+            // Before anyone waiting goes on, so the next one starts afresh.
+            if load?.id == id { load = nil }
+        }
+        load = Load(id: id, query: query, task: task)
+        await task.value
     }
 }
 
