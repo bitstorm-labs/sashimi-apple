@@ -321,9 +321,9 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         let cases: [(code: String, terms: [String], title: String, cutTitle: String)] = [
             ("es", ["Quiéreme por favor", "Reproduce Quiéreme por favor", "Ver Quiéreme por favor en Sashimi"],
              "Quiéreme por favor", "Quiéreme"),
-            ("de", ["Bitte nicht stören", "Spiele Bitte nicht stören", "Spiele bitte Bitte nicht stören ab"],
+            ("de", ["Bitte nicht stören", "Spiele Bitte nicht stören", "Spiele bitte Bitte nicht stören ab", "Zeig mir Bitte nicht stören"],
              "Bitte nicht stören", "Nicht stören"),
-            ("de", ["Auf und ab", "Spiele Auf und ab", "Spiele Auf und ab in Sashimi ab"], "Auf und ab", "Auf und"),
+            ("de", ["Auf und ab", "Spiele Auf und ab", "Spiele bitte Auf und ab", "Spiele Auf und ab in Sashimi ab"], "Auf und ab", "Auf und"),
             ("de", ["Ruf mich an", "Schau Ruf mich an"], "Ruf mich an", "Ruf mich"),
             ("fr", ["Reste, s’il te plaît", "Lire Reste, s’il te plaît"], "Reste, s’il te plaît", "Reste"),
             ("pt-BR", ["Fica por favor", "Reproduzir Fica por favor"], "Fica por favor", "Fica"),

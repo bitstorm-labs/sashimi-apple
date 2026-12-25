@@ -68,20 +68,28 @@ struct SashimiPhraseLanguage: Sendable {
     /// app isn't translated to. Tests set it for the duration of one call.
     @TaskLocal static var current = SashimiPhraseLanguage(code: Bundle.main.preferredLocalizations.first ?? "en")
 
-    /// A phrase template, matched so that it cuts the most words around the
-    /// title, and so that it cuts the fewest.
+    /// A phrase template, matched in every way its optional words can be cut
+    /// from the title or left in it. The first form cuts them all.
     private struct Template {
-        let shortTitle: SashimiPhrasePattern
-        let longTitle: SashimiPhrasePattern
+        let forms: [SashimiPhrasePattern]
 
         init(_ source: String, number: String) {
-            let expression = SashimiPhraseLanguage.expression(source).replacingOccurrences(of: "#", with: number)
-            shortTitle = SashimiPhrasePattern("^" + expression.replacingOccurrences(of: "*", with: "(?<title>.+?)") + "$")
-            longTitle = SashimiPhrasePattern(
-                "^" + expression
-                    .replacingOccurrences(of: ")?", with: ")??")
-                    .replacingOccurrences(of: "*", with: "(?<title>.+)") + "$"
-            )
+            let sides = SashimiPhraseLanguage.expression(source)
+                .replacingOccurrences(of: "#", with: number)
+                .components(separatedBy: "*")
+            guard sides.count == 2 else {
+                forms = [SashimiPhrasePattern("^" + sides[0] + "$")]
+                return
+            }
+            // Each optional group before the title, once greedy and once not.
+            let parts = sides[0].components(separatedBy: ")?")
+            let starts = parts.dropFirst().reduce([parts[0]]) { starts, part in
+                starts.map { $0 + ")?" + part } + starts.map { $0 + ")??" + part }
+            }
+            // A short title leaves what may follow it out, a long one doesn't.
+            forms = ["(?<title>.+?)", "(?<title>.+)"].flatMap { title in
+                starts.map { SashimiPhrasePattern("^" + $0 + title + sides[1] + "$") }
+            }
         }
     }
 
@@ -134,7 +142,7 @@ struct SashimiPhraseLanguage: Sendable {
         let spoken = cut(polite, from: cut(app, from: cut(polite, from: term)))
 
         var phrase = SashimiSpokenPhrase(reading: shortest(in: spoken))
-        if latestAdditions.contains(where: { $0.shortTitle.matches(phrase.reading.title) }) {
+        if latestAdditions.contains(where: { $0.forms[0].matches(phrase.reading.title) }) {
             phrase.isLatestAdditions = true
             phrase.reading.selection = nil
             return phrase
@@ -192,7 +200,7 @@ struct SashimiPhraseLanguage: Sendable {
     }
 
     private func titles(in value: String, _ templates: [Template]) -> [String] {
-        templates.flatMap { [$0.shortTitle, $0.longTitle] }.compactMap { title(in: value, $0) }
+        templates.flatMap(\.forms).compactMap { title(in: value, $0) }
     }
 
     private func title(in value: String, _ pattern: SashimiPhrasePattern) -> String? {
@@ -200,7 +208,7 @@ struct SashimiPhraseLanguage: Sendable {
     }
 
     private func numbered(in value: String, _ templates: [Template]) -> [(number: Int, title: String)] {
-        templates.flatMap { [$0.shortTitle, $0.longTitle] }.compactMap { pattern in
+        templates.flatMap(\.forms).compactMap { pattern in
             guard let title = title(in: value, pattern),
                   let number = pattern.capture(named: "number", in: value).flatMap(number(from:)) else { return nil }
             return (number, title)
