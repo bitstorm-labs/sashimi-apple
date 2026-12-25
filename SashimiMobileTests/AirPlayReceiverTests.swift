@@ -232,9 +232,8 @@ final class AirPlayReceiverTests: XCTestCase {
     func testAReceiverThatHasPlayedGetsTheUsualLadderInTheSafeStream() async throws {
         let play = try await playing()
         try await sendToReceiver(play)
-        play.vm.receiver.hasPlayed = true
         play.vm.recoveryAttempts = 1
-        try await fail(play, reason: PlayerViewModel.stallRecoveryReason)
+        try await fail(play, reason: PlayerViewModel.stallRecoveryReason, hasPlayed: true)
         let (tracks, request) = await (play.client.lastTracks, play.client.requests.last ?? "")
         XCTAssertEqual(tracks?.receiver, .safe)
         XCTAssertTrue(request.contains("maxBitrate:4000000 maxWidth:1280"), request)
@@ -263,8 +262,9 @@ final class AirPlayReceiverTests: XCTestCase {
         // And back to the Apple TV, which gets its quality back.
         play.vm.airPlay.takesFullStream = { true }
         play.route.port = AirPlayRoute(id: "aa:bb-airplay", name: "Den")
+        let safePlayer = play.vm.player
         routeChanged(play)
-        await wait { play.vm.receiver.isChosen && play.vm.receiver.stream == .full && play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
+        await wait { play.vm.player !== safePlayer && play.vm.receiver.isChosen && play.vm.receiver.stream == .full && play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
         tracks = await play.client.lastTracks
         XCTAssertEqual(tracks?.receiver, .full)
     }
@@ -300,11 +300,36 @@ final class AirPlayReceiverTests: XCTestCase {
         try await assertPosition(play, 20)
     }
 
+    /// The next episode never starts on the TV: it goes on here from its own
+    /// beginning, not from where the last one was.
+    func testTheNextTitleDoesNotStartAtTheLastOnesPlace() async throws {
+        let play = try await playing()
+        try await sendToReceiver(play)
+        play.vm.receiver.hasPlayed = true
+        play.vm.receiver.placeTicks = 400_000_000
+        // The video is off the TV while the title changes, and stays off.
+        play.vm.airPlay.pollInterval = .seconds(30)
+        play.route.isOnReceiver = false
+        let next = try JSONDecoder().decode(
+            BaseItemDto.self, from: Data(#"{"Id":"movie-2","Name":"n","Type":"Movie","RunTimeTicks":600000000}"#.utf8)
+        )
+        await play.client.configure { $0.items["movie-2"] = next }
+        await play.vm.loadMedia(item: next)
+        await wait { play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
+        play.vm.recoveryAttempts = 99
+        play.vm.qualityStepDowns = 99
+        await play.vm.attemptPlaybackRecovery(reason: "item-failed", itemID: "movie-2", attempt: play.vm.playbackAttempt)
+        await wait { play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
+        XCTAssertTrue(play.vm.receiver.isRefused)
+        try await assertPosition(play, 0)
+    }
+
     /// The item fails only once, so the failure must not be dropped because
     /// the change that made it is still busy.
     func testAFailureDuringALongChangeIsStillActedOn() async throws {
         let play = try await playing()
         try await sendToReceiver(play)
+        await stopPlaying(play)
         play.vm.transitionState.isTransitioning = true
         let generation = PlayerViewModel.PlaybackGeneration(itemID: "movie-1", attempt: play.vm.playbackAttempt)
         let wasTaken = await play.vm.take(.playHere)
@@ -496,7 +521,15 @@ private extension AirPlayReceiverTests {
         XCTAssertEqual(tracks?.receiver, stream, line: line)
     }
 
-    func fail(_ play: Play, reason: String = "item-failed") async throws {
+    /// A TV that can't play the stream isn't playing it.
+    func stopPlaying(_ play: Play, hasPlayed: Bool = false) async {
+        play.vm.player?.pause()
+        await wait { play.vm.playbackIsPaused() == true && play.vm.receiver.playingSince == nil }
+        play.vm.receiver.hasPlayed = hasPlayed
+    }
+
+    func fail(_ play: Play, reason: String = "item-failed", hasPlayed: Bool = false) async throws {
+        await stopPlaying(play, hasPlayed: hasPlayed)
         await play.vm.attemptPlaybackRecovery(reason: reason, itemID: "movie-1", attempt: play.vm.playbackAttempt)
         await wait { play.vm.isPlayerReady && !play.vm.transitionState.isTransitioning }
     }

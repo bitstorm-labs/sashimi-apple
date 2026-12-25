@@ -54,6 +54,13 @@ struct ReceiverPlayback {
     /// The safe stream was slow to start once and has been sent again.
     var hasRetriedSlowStart = false
 
+    /// What is known about the receiver holds for the next title too. Where
+    /// the viewer was in the last one doesn't.
+    mutating func startNewTitle() {
+        placeTicks = 0
+        hasRetriedSlowStart = false
+    }
+
     /// Shorter than this isn't playing: a TV that gives up flickers first.
     static let provenAfter: TimeInterval = 5
 
