@@ -415,6 +415,8 @@ final class EpisodeUpNextPlayerTests: XCTestCase {
         let viewModel = harness.viewModel
         await finishFirstEpisode(harness)
         viewModel.pauseUpNextCountdown()
+        // Nothing was really loaded, and a load is another reason to wait.
+        viewModel.isLoading = false
         viewModel.airPlay.pollInterval = .milliseconds(20)
         viewModel.airPlay.isShowing = { _ in false }
         viewModel.airPlay.route = { nil }
