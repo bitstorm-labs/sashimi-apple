@@ -84,8 +84,10 @@ final class DownloadPersistence {
         }
     }
 
-    /// One row per track: a track fetched again updates its row, and drops
-    /// any further ones earlier builds stored for it.
+    /// One row per track: a track fetched again updates its row, and any
+    /// further ones earlier builds stored for it. Those stay (the menus list a
+    /// track once): the main context may still hold one, and SwiftData traps
+    /// when a download is deleted with a row that is gone.
     func addSubtitle(
         itemId: String,
         serverID: String? = nil,
@@ -98,15 +100,12 @@ final class DownloadPersistence {
             guard let self, let context = self.modelContext,
                   let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
             let stored = record.subtitles.filter { $0.subtitleIndex == subtitleIndex }
-            if let row = stored.first {
+            for row in stored {
                 row.language = language
                 row.displayTitle = displayTitle
                 row.fileName = fileName
-                for extra in stored.dropFirst() {
-                    record.subtitles.removeAll { $0 === extra }
-                    context.delete(extra)
-                }
-            } else {
+            }
+            if stored.isEmpty {
                 record.subtitles.append(DownloadedSubtitle(
                     language: language,
                     displayTitle: displayTitle,

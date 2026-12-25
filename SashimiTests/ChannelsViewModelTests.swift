@@ -2,7 +2,7 @@ import XCTest
 @testable import Sashimi
 
 private class ChannelStub: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    @Locked static var routes: [String: (Int, String)] = [:]
     fileprivate static let lock = NSLock()
 
     override class func canInit(with request: URLRequest) -> Bool { true }

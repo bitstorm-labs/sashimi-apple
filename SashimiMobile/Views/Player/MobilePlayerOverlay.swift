@@ -16,6 +16,11 @@ enum MobilePlayerOverlayLayout {
     var secondaryButton: CGFloat { self == .pad ? 60 : 48 }
     var transportSpacing: CGFloat { self == .pad ? 44 : 28 }
     var edgePadding: CGFloat { self == .pad ? 28 : 16 }
+
+    /// The close button is in the top right corner on an iPad, after the
+    /// clock, and in the top left on an iPhone and on the Mac, whose window
+    /// is closed from the left too. The Mac has the iPad's layout otherwise.
+    func closesOnTheRight(isMac: Bool = MacPlatform.isMac) -> Bool { self == .pad && !isMac }
 }
 
 /// The iPhone/iPad player's controls, drawn entirely by the app in the Apple
@@ -123,7 +128,7 @@ struct MobilePlayerOverlay: View {
             let now = fixedClock ?? context.date
             let snapshot = fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player)
             HStack(alignment: .center, spacing: layout == .pad ? 18 : 12) {
-                closeButton
+                if !layout.closesOnTheRight() { closeButton }
                 PlayerInfoBar(
                     item: item,
                     resolution: viewModel.videoResolution,
@@ -142,6 +147,7 @@ struct MobilePlayerOverlay: View {
                         metrics: layout.infoBar
                     )
                 }
+                if layout.closesOnTheRight() { closeButton }
             }
             .padding(.horizontal, layout.edgePadding)
             .padding(.top, layout == .pad ? 16 : 10)

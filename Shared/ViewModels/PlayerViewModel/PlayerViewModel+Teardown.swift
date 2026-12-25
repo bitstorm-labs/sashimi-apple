@@ -147,6 +147,8 @@ extension PlayerViewModel {
         playSessionId = nil
 
         automaticSwitch.earlier = nil
+        airPlay.task?.cancel()
+        receiver = ReceiverPlayback()
         pausePlayback()
         invalidatePlayerObservers()
         retirePlayer()

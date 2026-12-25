@@ -35,8 +35,9 @@ final class DownloadPersistenceTests: XCTestCase {
     // MARK: - Subtitles
 
     /// Fetched twice, a track was stored twice. Rows an earlier build
-    /// duplicated go when the track is written again.
-    func testATrackHasOneRowHoweverOftenItIsWritten() throws {
+    /// duplicated are all brought up to date when the track is written again,
+    /// and never deleted here: the app's own copy may still hold them.
+    func testWritingATrackAgainUpdatesItsRowsAndDeletesNone() throws {
         try insert("movie", serverID: "srv", status: .completed)
         let setup = ModelContext(container)
         let stored = try XCTUnwrap(setup.fetch(FetchDescriptor<DownloadedItem>()).first)
@@ -52,7 +53,7 @@ final class DownloadPersistenceTests: XCTestCase {
         persistence.flush()
 
         let rows = try ModelContext(container).fetch(FetchDescriptor<DownloadedSubtitle>())
-        XCTAssertEqual(rows.map(\.subtitleIndex).sorted(), [2, 3])
+        XCTAssertEqual(rows.map(\.subtitleIndex).sorted(), [2, 2, 3])
         XCTAssertEqual(Set(rows.map(\.displayTitle)), ["English"])
     }
 

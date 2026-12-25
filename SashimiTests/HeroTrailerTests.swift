@@ -369,8 +369,8 @@ final class HeroTrailerControllerTests: XCTestCase {
 /// Captures every request the client makes, with its method, query and body.
 private final class RecordingServer: URLProtocol {
     struct Seen { let method: String; let url: URL; let body: Data? }
-    nonisolated(unsafe) static var seen: [Seen] = []
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
+    @Locked static var seen: [Seen] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { true }

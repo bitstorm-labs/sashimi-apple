@@ -2,8 +2,8 @@ import XCTest
 @testable import SashimiMobile
 
 private final class EpisodesStubServer: URLProtocol {
-    nonisolated(unsafe) static var body = ""
-    nonisolated(unsafe) static var asked: [URL] = []
+    @Locked static var body = ""
+    @Locked static var asked: [URL] = []
     private static let lock = NSLock()
 
     // Only the test's own client: the host app's client, when a logged-in

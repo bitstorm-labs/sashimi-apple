@@ -2,12 +2,13 @@ import SwiftUI
 
 struct MobilePlayerLoadingView: View {
     @ObservedObject var viewModel: PlayerViewModel
+    var layout: MobilePlayerOverlayLayout = .current
     /// Nil when there is nothing to retry against (a local file).
     var onRetry: (() -> Void)?
     let onClose: () -> Void
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: layout.closesOnTheRight() ? .topTrailing : .topLeading) {
             Color.black
             Button(action: onClose) {
                 Image(systemName: "xmark")

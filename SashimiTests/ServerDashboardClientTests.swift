@@ -10,8 +10,8 @@ private final class DashboardStub: URLProtocol {
         let body: Data?
     }
 
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var seen: [Seen] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var seen: [Seen] = []
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { true }

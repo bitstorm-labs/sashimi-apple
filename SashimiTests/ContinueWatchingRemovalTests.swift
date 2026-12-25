@@ -4,8 +4,8 @@ import XCTest
 /// Records every request as "METHOD path" (with its body) and answers from a
 /// route table; anything not in it is a 404, like a server without the plugin.
 private final class RemovalStubServer: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var requests: [(route: String, body: String)] = []
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var requests: [(route: String, body: String)] = []
     private static let lock = NSLock()
 
     static func reset() {

@@ -5,4 +5,4 @@
 "CFBundleName" = "Sashimi";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "SashimiはローカルネットワークのJellyfinおよびPlexサーバに接続します。";
+"NSLocalNetworkUsageDescription" = "SashimiはローカルネットワークのJellyfinおよびPlexサーバに接続し、AirPlayデバイスを認識します。";

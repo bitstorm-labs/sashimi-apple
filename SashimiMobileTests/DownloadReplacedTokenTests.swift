@@ -7,13 +7,13 @@ import XCTest
 private final class RefusingServer: URLProtocol {
     private static let lock = NSLock()
     /// What it answers for a video.
-    nonisolated(unsafe) static var videoStatus = 401
+    @Locked static var videoStatus = 401
     /// What it answers when asked who a token's user is.
-    nonisolated(unsafe) static var userStatus = 200
+    @Locked static var userStatus = 200
     /// Tokens it has revoked: asked with one of these, it answers 401.
-    nonisolated(unsafe) static var revoked: Set<String> = []
+    @Locked static var revoked: Set<String> = []
     /// Who the next sign-in is, and its token.
-    nonisolated(unsafe) static var nextSignIn = (user: "u1", token: "old")
+    @Locked static var nextSignIn = (user: "u1", token: "old")
     nonisolated(unsafe) private static var userRequests = 0
     /// Answers about users that wait for `releaseUsers`, while not nil.
     nonisolated(unsafe) private static var held: [() -> Void]?

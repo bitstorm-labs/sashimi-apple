@@ -6,7 +6,7 @@ import XCTest
 /// Signs anyone in and knows nothing else.
 private final class SignInServer: URLProtocol {
     private static let lock = NSLock()
-    nonisolated(unsafe) static var nextUser = "u1"
+    @Locked static var nextUser = "u1"
     nonisolated(unsafe) private static var userRequests = 0
     static var userRequestCount: Int { lock.withLock { userRequests } }
 

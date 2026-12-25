@@ -88,7 +88,7 @@ final class DownloadAssetFetcherTests: XCTestCase {
 
 /// Serves one canned response for every request.
 private final class StubAssetProtocol: URLProtocol {
-    nonisolated(unsafe) static var response: (status: Int, body: Data)?
+    @Locked static var response: (status: Int, body: Data)?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }

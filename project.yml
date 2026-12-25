@@ -164,7 +164,10 @@ targets:
           NSAllowsLocalNetworking: true
         # Servers on the home network trigger the system's local-network
         # prompt; without this it gives no reason, and App Review may ask.
-        NSLocalNetworkUsageDescription: Sashimi connects to Jellyfin and Plex servers on your local network.
+        NSLocalNetworkUsageDescription: Sashimi connects to Jellyfin and Plex servers and recognizes AirPlay devices on your local network.
+        # Without it iOS denies the browser that asks an AirPlay device's model.
+        NSBonjourServices:
+          - _airplay._tcp
         CFBundleURLTypes:
           - CFBundleURLSchemes:
               - sashimi
@@ -241,6 +244,8 @@ targets:
       # What each app sends for a saved server.
       - path: SashimiTests/RecordedRequestsTests.swift
       - path: SashimiTests/InstallDeviceID.swift
+      # What a stub shares with the threads its requests run on.
+      - path: SashimiTests/Locked.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

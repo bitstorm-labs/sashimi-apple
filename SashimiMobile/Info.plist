@@ -40,8 +40,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_airplay._tcp</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Sashimi connects to Jellyfin and Plex servers on your local network.</string>
+	<string>Sashimi connects to Jellyfin and Plex servers and recognizes AirPlay devices on your local network.</string>
 	<key>SashimiBeta</key>
 	<string>$(SASHIMI_BETA)</string>
 	<key>UIBackgroundModes</key>

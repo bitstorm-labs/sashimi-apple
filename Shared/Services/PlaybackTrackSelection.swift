@@ -29,6 +29,9 @@ struct StreamTrackRequest: Equatable {
     /// title in every other Plex app (#998). Jellyfin takes the index per
     /// request either way.
     var audioFromPreference = false
+    /// The stream is for an AirPlay receiver. The subtitle is burned in, and
+    /// the safe one has a profile of its own.
+    var receiver: ReceiverStream?
 
     /// Whether the server is being asked to put a subtitle into the stream:
     /// burned into the picture, or (Plex) a segmented WebVTT rendition.

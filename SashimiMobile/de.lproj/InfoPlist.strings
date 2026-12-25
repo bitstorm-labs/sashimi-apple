@@ -5,4 +5,4 @@
 "CFBundleName" = "Sashimi";
 
 /* Privacy - Local Network Usage Description */
-"NSLocalNetworkUsageDescription" = "Sashimi verbindet sich mit Jellyfin- und Plex-Servern in deinem lokalen Netzwerk.";
+"NSLocalNetworkUsageDescription" = "Sashimi verbindet sich mit Jellyfin- und Plex-Servern in deinem lokalen Netzwerk und erkennt dort AirPlay-Geräte.";

@@ -222,9 +222,9 @@ final class ServerPluginsCatalogTests: XCTestCase {
 /// dropped connection, and an unlisted one is a 404.
 private final class PluginRouteStub: URLProtocol {
     static let offline = -1
-    nonisolated(unsafe) static var routes: [String: Int] = [:]
-    nonisolated(unsafe) static var bodies: [String: String] = [:]
-    nonisolated(unsafe) static var requested: [String] = []
+    @Locked static var routes: [String: Int] = [:]
+    @Locked static var bodies: [String: String] = [:]
+    @Locked static var requested: [String] = []
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { true }

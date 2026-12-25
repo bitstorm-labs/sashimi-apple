@@ -64,7 +64,7 @@ extension PlaybackReportDelivery {
         report.positionToRestore != nil || isPlayedSince(report, lastPlayed: lastPlayed)
     }
 
-    private func isPlayedSince(_ report: PendingPlaybackReport, lastPlayed: Date) -> Bool {
+    func isPlayedSince(_ report: PendingPlaybackReport, lastPlayed: Date) -> Bool {
         let known = max(report.createdAt, report.comparedFrom ?? .distantPast)
         return lastPlayed > known.addingTimeInterval(Self.clockMargin)
     }
@@ -94,7 +94,7 @@ extension PlaybackReportDelivery {
     }
 
     /// Past the point where a server takes a title for watched.
-    private static func isWatched(_ report: PendingPlaybackReport, runTimeTicks: Int64?) -> Bool {
+    static func isWatched(_ report: PendingPlaybackReport, runTimeTicks: Int64?) -> Bool {
         switch report.kind {
         case .completion: true
         case .start: false

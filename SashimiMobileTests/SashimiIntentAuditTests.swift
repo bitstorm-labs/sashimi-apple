@@ -5,9 +5,9 @@ import XCTest
 /// Answers for `*.intents.stub` only. A host (or "host path") in `downHosts`
 /// refuses the connection, as a server that is switched off does.
 final class IntentAuditStub: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: String] = [:]     // "host path" -> JSON
-    nonisolated(unsafe) static var downHosts: Set<String> = []
-    nonisolated(unsafe) static var asked: [String] = []               // "host path"
+    @Locked static var routes: [String: String] = [:]     // "host path" -> JSON
+    @Locked static var downHosts: Set<String> = []
+    @Locked static var asked: [String] = []               // "host path"
     private static let lock = NSLock()
 
     static func reset() { lock.withLock { routes = [:]; downHosts = []; asked = [] } }

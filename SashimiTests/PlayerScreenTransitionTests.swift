@@ -6,8 +6,8 @@ import XCTest
 
 /// Answers the player's requests after a short delay, like a real server.
 private final class SlowStubServer: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: (Int, String)] = [:]
-    nonisolated(unsafe) static var delay: TimeInterval = 0.15
+    @Locked static var routes: [String: (Int, String)] = [:]
+    @Locked static var delay: TimeInterval = 0.15
     private static let lock = NSLock()
 
     override static func canInit(with request: URLRequest) -> Bool { true }
