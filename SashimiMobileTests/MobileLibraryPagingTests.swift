@@ -102,6 +102,28 @@ final class MobileLibraryPagingTests: XCTestCase {
         XCTAssertEqual(grid.items.count, 200)
     }
 
+    /// #1008: a letter touched while the grid is loading its next page did nothing.
+    func testALetterTouchedDuringAPageStillGetsTheRest() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        async let page: Void = grid.loadMoreItems(query)
+        while !grid.isLoadingMore { await Task.yield() }
+        await grid.loadAllRemainingItems(query)
+        await page
+        XCTAssertEqual(grid.items.count, 250)
+        XCTAssertEqual(Set(grid.items.map(\.id)).count, 250)
+        XCTAssertFalse(grid.isLoadingMore)
+    }
+
+    func testAFailedJumpOffersRetry() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        await grid.loadAllRemainingItems(query)
+        XCTAssertTrue(grid.loadMoreFailed)
+        XCTAssertEqual(grid.items.count, 100)
+    }
+
     /// "Title 249" is on the third page: the server finds it, not the grid.
     func testSearchCoversTheWholeLibrary() async throws {
         let grid = try loader()

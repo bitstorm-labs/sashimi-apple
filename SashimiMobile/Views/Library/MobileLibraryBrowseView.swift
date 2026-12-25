@@ -1,27 +1,6 @@
 import SwiftUI
 import NukeUI
 
-/// Sort fields for library browsing (mirrors tvOS LibrarySortOption).
-private enum LibrarySort: String, CaseIterable, Identifiable {
-    case name = "SortName"
-    case dateAdded = "DateCreated"
-    case releaseDate = "PremiereDate"
-    case rating = "CommunityRating"
-    case runtime = "Runtime"
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .name: return String(localized: "Name")
-        case .dateAdded: return String(localized: "Date Added")
-        case .releaseDate: return String(localized: "Release Date")
-        case .rating: return String(localized: "Rating")
-        case .runtime: return String(localized: "Runtime")
-        }
-    }
-}
-
 /// Watched/favorites filter (mirrors tvOS LibraryFilterOption).
 enum MobileLibraryFilter: String, CaseIterable, Identifiable {
     case all
@@ -68,8 +47,9 @@ struct MobileLibraryBrowseView: View {
 
     /// The grid's pages, shared with tvOS (see `LibraryGridLoader`).
     @StateObject private var grid: LibraryGridLoader
-    @State private var sort: LibrarySort = .name
-    @State private var sortAscending = true
+    @State private var sort = LibrarySortChoice()
+    /// The letter a finger went to last; a slower jump to another one gives way.
+    @State private var letterJump: Task<Void, Never>?
     @State private var filter: MobileLibraryFilter = .all
     /// This library's layout (#497), remembered per library on this device.
     @State private var viewMode: LibraryViewMode = .poster
@@ -103,8 +83,8 @@ struct MobileLibraryBrowseView: View {
     /// What every page is asked for; the grid starts over when it changes.
     private var query: LibraryGridLoader.Query {
         LibraryGridLoader.Query(
-            sortBy: sort.rawValue,
-            sortOrder: sortAscending ? "Ascending" : "Descending",
+            sortBy: sort.option.rawValue,
+            sortOrder: sort.order.rawValue,
             isPlayed: filter.isPlayed,
             isFavorite: filter.isFavorite,
             searchTerm: appliedSearch.isEmpty ? nil : appliedSearch
@@ -143,6 +123,7 @@ struct MobileLibraryBrowseView: View {
 
     var body: some View {
         GeometryReader { geo in
+        ScrollViewReader { proxy in
         ScrollView {
             if grid.isLoading && items.isEmpty {
                 ProgressView()
@@ -219,6 +200,13 @@ struct MobileLibraryBrowseView: View {
                 .padding(.vertical, MobileSpacing.md)
             }
         }
+        // The letters are where the scroll bar would be.
+        .scrollIndicators(showsLetters ? .hidden : .automatic)
+        .overlay(alignment: .trailing) {
+            if showsLetters {
+                LetterIndex(letters: LibraryLetters.shown(sort.order)) { jump(to: $0, proxy) }
+            }
+        }
         .background(MobileColors.background)
         .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .automatic))
         .toolbar {
@@ -258,6 +246,27 @@ struct MobileLibraryBrowseView: View {
             guard let change = PlayedStateChange.from(note) else { return }
             Task { await grid.refreshItem(id: change.itemId) }
         }
+        }
+        }
+    }
+
+    private var showsLetters: Bool {
+        !items.isEmpty && LibraryLetters.isOffered(sort, searchText: searchText, totalCount: grid.totalCount)
+    }
+
+    /// To the letter's first title, after loading the rest of the library when
+    /// it is further down than what is loaded.
+    private func jump(to letter: String, _ proxy: ScrollViewProxy) {
+        letterJump?.cancel()
+        let query = query
+        letterJump = Task {
+            let target = { LibraryLetters.target(for: letter, in: grid, order: sort.order) }
+            if target() == nil {
+                // Its own task: another letter must not stop the load.
+                await Task { await grid.loadAllRemainingItems(query) }.value
+            }
+            guard !Task.isCancelled, query == self.query, let target = target() else { return }
+            proxy.scrollTo(target.id, anchor: .top)
         }
     }
 
@@ -309,19 +318,16 @@ struct MobileLibraryBrowseView: View {
 
     private var sortMenu: some View {
         Menu {
-            Picker("Sort By", selection: $sort) {
-                ForEach(LibrarySort.allCases) { option in
-                    Text(option.label).tag(option)
+            Picker("Sort By", selection: $sort.option) {
+                ForEach(LibrarySortOption.allCases) { option in
+                    Text(option.displayName).tag(option)
                 }
             }
             Divider()
             Button {
-                sortAscending.toggle()
+                sort.toggleOrder()
             } label: {
-                Label(
-                    sortAscending ? "Ascending" : "Descending",
-                    systemImage: sortAscending ? "arrow.up" : "arrow.down"
-                )
+                Label(sort.order.displayName, systemImage: sort.order.icon)
             }
         } label: {
             Image(systemName: "arrow.up.arrow.down")
