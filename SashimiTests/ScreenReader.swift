@@ -21,9 +21,15 @@ enum ScreenReader {
     /// Everything VoiceOver stops on, also what has no name.
     static func all(in object: NSObject) -> [NSObject] {
         if object.isAccessibilityElement { return [object] }
-        let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
-            .compactMap { object.accessibilityElement(at: $0) }
-        let children = elements.isEmpty ? (object as? UIView)?.subviews ?? [] : elements
+        let children: [Any]
+        if let list = object as? UICollectionView {
+            // A list describes only its headers itself; its rows are read from their cells.
+            children = list.subviews.filter { !$0.isHidden && $0.alpha > 0 }.sorted { $0.frame.minY < $1.frame.minY }
+        } else {
+            let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
+                .compactMap { object.accessibilityElement(at: $0) }
+            children = elements.isEmpty ? (object as? UIView)?.subviews ?? [] : elements
+        }
         return children.flatMap { ($0 as? NSObject).map(Self.all(in:)) ?? [] }
     }
 
