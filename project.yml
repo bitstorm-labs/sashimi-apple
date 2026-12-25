@@ -237,6 +237,8 @@ targets:
       - path: SashimiTests/Plex/FakeMediaServerClient.swift
       # The AVPlayer path, which is all iPhone, iPad and Mac ever use.
       - path: SashimiTests/AutoQualityNetworkChangeAVPlayerTests.swift
+      # The stubbed server settings sync is tested against.
+      - path: SashimiTests/JellyfinRouteStub.swift
       # What Play does on every series and season page.
       - path: SashimiTests/PlayChoiceTests.swift
       # The title pages' logo, one view for both apps.

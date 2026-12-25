@@ -1,5 +1,4 @@
-import XCTest
-@testable import Sashimi
+import Foundation
 
 /// Answers "METHOD /path" from a table and records every request with its body.
 final class JellyfinRouteStub: URLProtocol {

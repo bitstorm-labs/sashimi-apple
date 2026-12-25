@@ -20,6 +20,7 @@ final class DetailContentModel: ObservableObject {
     @Published var playPress = PlayPress()
     @Published private(set) var isLoadingEpisodes = false
     @Published private(set) var isWatched = false
+    @Published private(set) var isFavorite = false
     @Published private(set) var hasProgress = false
     /// The episode's series: Go to Series, and the ratings and airing status
     /// an episode has none of its own of.
@@ -32,6 +33,10 @@ final class DetailContentModel: ObservableObject {
     /// Goes up with every season tab tapped, so a load still running can tell
     /// that the viewer has picked a season since it began.
     private var seasonPicks = 0
+
+    /// Goes up with every favorite mark, so an answer asked for before one
+    /// doesn't undo it.
+    private var favoriteMarks = 0
 
     /// Whether `item` is the server's full one, not a list's.
     private var isFullItem = false
@@ -103,9 +108,10 @@ final class DetailContentModel: ObservableObject {
 
     func load() async {
         let picks = seasonPicks
+        let marks = favoriteMarks
         if isOnline, let fresh = try? await client.getItem(itemId: item.id) {
             isFullItem = true
-            show(fresh)
+            show(fresh, isFromServer: marks == favoriteMarks)
         } else {
             show(item)
         }
@@ -123,8 +129,11 @@ final class DetailContentModel: ObservableObject {
         }
     }
 
-    private func show(_ fresh: BaseItemDto) {
+    /// `isFromServer`: a fresh answer. A row's copy, or an answer asked for
+    /// before a favorite was marked, gives way to that mark.
+    private func show(_ fresh: BaseItemDto, isFromServer: Bool = false) {
         item = fresh
+        isFavorite = isFromServer ? fresh.userData?.isFavorite == true : ItemStateOverrides.shared.isFavorite(fresh)
         isWatched = fresh.userData?.played ?? false
         hasProgress = fresh.progressPercent > 0
     }
@@ -291,6 +300,25 @@ extension DetailContentModel {
         }
     }
 
+    /// Shown at once and taken back if the server refuses, as on tvOS. The
+    /// cards' menus follow through `ItemStateOverrides`.
+    func toggleFavorite() async {
+        let newState = !isFavorite
+        let mark = ItemStateOverrides.Mark.favorite(newState)
+        favoriteMarks += 1
+        isFavorite = newState
+        let accepted = await ItemStateOverrides.shared.apply(mark, to: item.id) {
+            if newState {
+                try await client.markFavorite(itemId: item.id)
+            } else {
+                try await client.removeFavorite(itemId: item.id)
+            }
+        }
+        // Also over a reload that landed in between.
+        isFavorite = accepted ? newState : !newState
+        if !accepted { errorMessage = mark.failureMessage }
+    }
+
     func seasonWatchAction(for season: BaseItemDto) -> SeasonWatchAction {
         // `episodes` only describes the selected season, and only once loaded.
         let loaded = season.id == selectedSeason?.id && !isLoadingEpisodes ? episodes : nil
@@ -322,8 +350,9 @@ extension DetailContentModel {
     /// After playback: "Ends at" counts from the item's own position, and a
     /// series moves on to its next episode.
     func refreshPlaybackState() async {
+        let marks = favoriteMarks
         guard let fresh = try? await client.getItem(itemId: item.id) else { return }
-        show(fresh)
+        show(fresh, isFromServer: marks == favoriteMarks)
         if isSeries { await findNextEpisodeToPlay() }
     }
 
