@@ -68,6 +68,8 @@ actor FakeMediaServerClient: MediaServerClient {
     var themeSongs: [BaseItemDto] = []
     var audioStreamURL: URL?
     var hideFromContinueWatchingResult = false
+    /// What `setPlaybackPosition` does, besides being noted.
+    var positionSet: (@Sendable (Int64) async throws -> Void)?
     var playbackInfo = PlaybackInfoResponse(mediaSources: nil, playSessionId: nil)
     var hlsResolution: JellyfinClient.HLSStreamResolution?
     var playbackURL: URL?
@@ -281,6 +283,7 @@ actor FakeMediaServerClient: MediaServerClient {
 
     func setPlaybackPosition(itemId: String, ticks: Int64) async throws {
         try record("setPlaybackPosition(\(itemId) ticks:\(ticks))")
+        try await positionSet?(ticks)
     }
 
     func hideFromContinueWatching(episodeId: String) async throws -> Bool {

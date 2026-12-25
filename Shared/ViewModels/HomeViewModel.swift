@@ -33,19 +33,24 @@ final class HomeViewModel: ObservableObject {
     private let clientProvider: @MainActor () -> any MediaLibraryClient
     private var client: any MediaLibraryClient { clientProvider() }
     private let hideStore: ContinueWatchingHideStore
+    private let reportDelivery: PlaybackReportDelivery
 
-    /// `hideStore` nil means `ContinueWatchingHideStore.shared`.
+    /// `hideStore` and `reportDelivery`: nil means the shared one.
     init(
         clientProvider: @escaping @MainActor () -> any MediaLibraryClient = { SessionManager.shared.currentClient },
-        hideStore: ContinueWatchingHideStore? = nil
+        hideStore: ContinueWatchingHideStore? = nil,
+        reportDelivery: PlaybackReportDelivery? = nil
     ) {
         self.clientProvider = clientProvider
         self.hideStore = hideStore ?? .shared
+        self.reportDelivery = reportDelivery ?? .shared
     }
 
     /// Always this one client (tests, and screens tied to one server).
-    convenience init(client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil) {
-        self.init(clientProvider: { client }, hideStore: hideStore)
+    convenience init(
+        client: any MediaLibraryClient, hideStore: ContinueWatchingHideStore? = nil, reportDelivery: PlaybackReportDelivery? = nil
+    ) {
+        self.init(clientProvider: { client }, hideStore: hideStore, reportDelivery: reportDelivery)
     }
 
     /// When Home last loaded successfully, so a return to Home (or to the
