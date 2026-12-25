@@ -92,9 +92,10 @@ Two more things on the server help:
 
 - tvOS 17+, iOS / iPadOS 17+, macOS with Mac Catalyst support
 - A Jellyfin server (local or remote). Skip segments need Jellyfin 10.10 or newer
-- To build: Xcode 26 or newer (the Mac and iOS builds ship with Xcode 27, tvOS
-  with Xcode 26) and [XcodeGen](https://github.com/yonaskolb/XcodeGen), which
-  generates the Xcode project from `project.yml`
+- To build: Xcode 27 for the iPhone, iPad and Mac app, Xcode 26 or newer for the
+  Apple TV app (exact versions in [docs/BUILDING.md](docs/BUILDING.md)), and
+  [XcodeGen](https://github.com/yonaskolb/XcodeGen), which generates the Xcode
+  project from `project.yml`
 
 ## Installation
 
