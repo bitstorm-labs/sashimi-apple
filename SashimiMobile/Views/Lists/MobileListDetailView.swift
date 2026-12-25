@@ -246,6 +246,8 @@ struct ListPosterCard: View {
                     .padding(.vertical, 2)
                     .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 4))
                     .padding(6)
+                    // The card says it, with its name.
+                    .accessibilityHidden(true)
             }
         }
     }
