@@ -19,22 +19,30 @@ enum DetailRowAction: Equatable {
     /// Trailer (a local trailer, not on episodes), Watched, Download (where
     /// the platform has downloads), Add to List (movies, shows, episodes),
     /// More. `offersPlay` is false for a series with nothing to play.
+    ///
+    /// `lateButtonsLast` (iPhone, iPad, Mac): Trailer and Start Over go after
+    /// More. They can come in after the page has opened, and would push the
+    /// rest along under a finger (#1168).
     static func mainRow(
         for itemType: ItemType?,
         hasProgress: Bool,
         hasTrailer: Bool,
         supportsDownloads: Bool,
         supportsLists: Bool = false,
-        offersPlay: Bool = true
+        offersPlay: Bool = true,
+        lateButtonsLast: Bool = false
     ) -> [DetailRowAction] {
+        let startOver: [DetailRowAction] = hasProgress ? [.startOver] : []
+        let trailer: [DetailRowAction] = hasTrailer && itemType != .episode ? [.trailer] : []
         var row: [DetailRowAction] = offersPlay ? [.play] : []
-        if hasProgress { row.append(.startOver) }
+        if !lateButtonsLast { row += startOver }
         if itemType == .series { row.append(.shuffle) }
-        if hasTrailer, itemType != .episode { row.append(.trailer) }
+        if !lateButtonsLast { row += trailer }
         row.append(.watched)
         if supportsDownloads { row.append(.download) }
         if supportsLists, [.movie, .series, .episode].contains(itemType) { row.append(.addToList) }
         row.append(.more)
+        if lateButtonsLast { row += trailer + startOver }
         return row
     }
 }

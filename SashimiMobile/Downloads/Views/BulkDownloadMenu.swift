@@ -357,6 +357,7 @@ struct BulkDownloadMenu: View {
         } else if compact {
             Image(systemName: "arrow.down.circle")
                 .font(MobileTypography.scaled(20))
+                .accessibilityLabel(title)
         } else {
             Label(title, systemImage: "arrow.down.circle")
                 .font(MobileTypography.scaled(14, weight: .semibold))

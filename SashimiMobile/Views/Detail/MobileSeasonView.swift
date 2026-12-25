@@ -156,7 +156,7 @@ struct MobileSeasonView: View {
     }
 
     private var infoRow: some View {
-        WrappingHStack(spacing: MobileSpacing.sm) {
+        DetailBadgeLine {
             if let year = model.season.productionYear {
                 Text(String(year))
                     .font(MobileTypography.caption)
@@ -178,55 +178,70 @@ struct MobileSeasonView: View {
 
     /// Wraps onto a second line when it doesn't fit (a phone) rather than
     /// hiding Download Season and Series off the edge.
+    ///
+    /// Every button is there from the start and stays: one that can't be used
+    /// yet, or at all, is disabled in its place, so none moves under a finger
+    /// (#1168).
+    ///
+    /// Tighter on a phone, so that Play and Mark Season Watched share a line
+    /// from 390 points up, in English at the normal text size.
     private var actionRow: some View {
-        WrappingHStack(spacing: MobileSpacing.sm) {
-            if model.playChoice.offersPlay {
-                MobilePlayButton(
-                    title: model.playChoice.title,
-                    expectedTitle: model.playChoice == .finding ? String(localized: "Play S\(1)\u{00B7}E\(1)") : nil
-                ) {
-                    finishPlayPress(playPress.press(model.playChoice))
-                }
+        WrappingHStack(spacing: layout == .phone ? MobileSpacing.xs : MobileSpacing.sm) {
+            MobilePlayButton(
+                title: model.playChoice.title,
+                possibleTitles: MobilePlayButton.possibleSeasonTitles(number: model.season.indexNumber),
+                isTight: layout == .phone
+            ) {
+                finishPlayPress(playPress.press(model.playChoice))
             }
+            .disabled(!model.playChoice.offersPlay)
 
-            if model.hasLoaded,
-               SeasonWatchAction.canApply(to: model.season, isConnected: NetworkMonitor.shared.isConnected) {
-                let action = model.watchAction
-                Button {
-                    seasonWatchRequest = SeasonWatchRequest(season: model.season, action: action)
-                } label: {
-                    Label(action.title, systemImage: action == .markWatched ? "checkmark.circle" : "checkmark.circle.fill")
-                        .font(MobileTypography.scaled(14, weight: .semibold))
-                        .fixedSize()
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
+            let action = model.watchAction
+            Button {
+                seasonWatchRequest = SeasonWatchRequest(season: model.season, action: action)
+            } label: {
+                Label(action.title, systemImage: action == .markWatched ? "checkmark.circle" : "checkmark.circle.fill")
+                    .font(MobileTypography.scaled(14, weight: .semibold))
+                    .fixedSize()
+                    .padding(.horizontal, layout == .phone ? -MobilePlayButton.tightening : 0)
             }
+            .buttonStyle(.bordered)
+            .tint(.white)
+            // It needs only the season, not its episodes: a failed load leaves it usable.
+            .disabled(
+                !model.hasLoaded || (model.episodes.isEmpty && !model.loadFailed)
+                    || !SeasonWatchAction.canApply(to: model.season, isConnected: NetworkMonitor.shared.isConnected)
+            )
 
-            if NetworkMonitor.shared.isOnline, !model.episodes.isEmpty,
-               SessionManager.shared.capabilities(forServerID: serverID).downloads {
+            if SessionManager.shared.capabilities(forServerID: serverID).downloads {
                 BulkDownloadMenu(
                     seasonEpisodes: model.episodes,
                     seasonName: model.season.name,
                     serverID: serverID,
                     title: String(localized: "Download Season")
                 )
+                .disabled(model.episodes.isEmpty || !NetworkMonitor.shared.isOnline)
             }
 
-            // A link rather than a navigationDestination: this page is itself
-            // pushed, and a destination declared on a pushed page never fired.
-            if let series = model.series {
-                NavigationLink {
-                    AdaptiveDetailView(item: series, libraryName: libraryName, serverID: serverID)
-                } label: {
-                    Label("Series", systemImage: "tv")
-                        .font(MobileTypography.scaled(14, weight: .semibold))
-                        .fixedSize()
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
-            }
+            seriesLink
         }
+    }
+
+    /// A link rather than a navigationDestination: this page is itself
+    /// pushed, and a destination declared on a pushed page never fired.
+    private var seriesLink: some View {
+        NavigationLink {
+            if let series = model.series {
+                AdaptiveDetailView(item: series, libraryName: libraryName, serverID: serverID)
+            }
+        } label: {
+            Label("Series", systemImage: "tv")
+                .font(MobileTypography.scaled(14, weight: .semibold))
+                .fixedSize()
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+        .disabled(model.series == nil)
     }
 
     private func finishPlayPress(_ outcome: PlayPress.Outcome<SeasonPlayTarget>) {

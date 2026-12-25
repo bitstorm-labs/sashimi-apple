@@ -17,6 +17,8 @@ struct PhoneDetailView: View {
 
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
+    /// The highest button's height.
+    @ScaledMetric private var buttonLineHeight: CGFloat = 37.5
     @State private var showingEpisodeDetail: BaseItemDto?
     @State private var showingPersonDetail: PersonInfo?
     @State private var pendingServerMedia: ServerMediaResult?
@@ -468,7 +470,7 @@ struct PhoneDetailView: View {
 
         // Ratings + media (quality) chips + status: one line when they fit,
         // wrapping on narrow phones (375pt) instead of clipping the badge.
-        WrappingHStack(spacing: MobileSpacing.sm) {
+        DetailBadgeLine {
             DetailRatingsRow(community: model.communityRating, critic: model.criticRating)
             if !model.isSeries {
                 DetailMediaBadges(info: model.mediaInfo)
@@ -529,24 +531,19 @@ struct PhoneDetailView: View {
 
     // MARK: - Action Buttons
 
-    /// Play, Start Over, Shuffle, Trailer, Watched, Download, More (#760).
+    /// Play, Shuffle, Watched, Download, Add to List, More, then Trailer and
+    /// Start Over (#760, #1168).
     ///
-    /// The row's ideal width can exceed the content width on smaller phones.
-    /// An HStack that can't compress CHOOSES its ideal width, which silently
-    /// widens the whole detail column — every section then overhangs the
-    /// screen and .clipped() trims both edges. Hosting the row in a
-    /// horizontal ScrollView caps it at the proposed width: it scrolls when
-    /// tight and looks identical when it fits.
+    /// What doesn't fit goes on a second line, so every button is on screen. A
+    /// late one that starts that line moves the page below it, not the buttons.
+    /// Only a title of Play that is much longer than expected ("S2024:E123")
+    /// can still send a button to the next line.
     private var actionButtons: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: MobileSpacing.sm) {
-                ForEach(mainRowActions, id: \.self) { action in
-                    actionButton(action)
-                }
-                Spacer()
+        WrappingHStack(spacing: MobileSpacing.sm, minLineHeight: buttonLineHeight) {
+            ForEach(mainRowActions, id: \.self) { action in
+                actionButton(action)
             }
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     /// What Play plays: a series' next episode, otherwise the item.
@@ -561,12 +558,13 @@ struct PhoneDetailView: View {
     private var mainRowActions: [DetailRowAction] {
         DetailRowAction.mainRow(
             for: item.type,
-            hasProgress: playHasProgress,
+            hasProgress: model.isSeries ? playHasProgress : model.offersStartOver,
             hasTrailer: (item.localTrailerCount ?? 0) > 0,
             supportsDownloads: NetworkMonitor.shared.isOnline && capabilities.downloads,
             // Lists live on the active server only.
             supportsLists: capabilities.lists && NetworkMonitor.shared.isOnline && (serverID == nil || serverID == SessionManager.shared.activeServerId),
-            offersPlay: !model.isSeries || model.nextPlay.offersPlay
+            offersPlay: !model.isSeries || model.nextPlay.offersPlay,
+            lateButtonsLast: true
         ).filter { $0 != .more || NetworkMonitor.shared.isOnline }
     }
 
@@ -576,7 +574,7 @@ struct PhoneDetailView: View {
         case .play:
             MobilePlayButton(
                 title: MobilePlayButton.title(for: playItem, isSeries: model.isSeries, hasProgress: playHasProgress),
-                expectedTitle: model.isSeries && model.nextPlay == .finding ? MobilePlayButton.expectedSeriesTitle : nil
+                possibleTitles: model.isSeries ? MobilePlayButton.possibleSeriesTitles : MobilePlayButton.possibleItemTitles
             ) {
                 finishPlayPress(model.isSeries ? model.playPress.press(model.nextPlay) : .play(item))
             }

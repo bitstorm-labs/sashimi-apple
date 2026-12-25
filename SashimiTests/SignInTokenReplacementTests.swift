@@ -673,31 +673,101 @@ final class SignInTokenReplacementTests: XCTestCase {
         }
     }
 
-    /// The old token is refused just before the new one is saved: the app
-    /// signs out, but keeps the new one for the next start.
-    func testTheTeardownKeepsATokenSavedMeanwhile() async throws {
+    // MARK: - A sign-in that finishes while an expired session signs out (#1171)
+
+    /// The old token is refused just before the new one is saved: the app goes
+    /// straight back in with that one.
+    func testATokenSavedMeanwhileSignsStraightBackIn() async throws {
         let (manager, server) = try await signedInLimited()
         let save = manager.saveCredential
         manager.saveCredential = { token, entry in
             // What `serverRefused` does.
-            manager.logout(reason: .sessionExpired)
+            manager.logout(reason: .sessionExpired, refused: "old")
             return save(token, entry)
         }
         HeldStub.answer(passwordSignIn, (403, ""), session("new"))
         await assertDuplicate { try await manager.login(serverURL: self.home, username: "me", password: "pw") }
         manager.saveCredential = save
         await manager.pendingTeardown?.value
-        XCTAssertEqual(manager.token(for: server), "new")
+        try await assertLive(manager, server, token: "new")
+        XCTAssertEqual(manager.serverURL, server.url)
+        XCTAssertNil(manager.logoutReason)
         try await assertEnded(manager, [])
 
-        let again = SessionManager(restoreOnLaunch: false)
-        await again.restoreSession()
-        try await assertLive(again, server, token: "new")
+        // Nothing newer: the refused one goes, and the app stays signed out.
+        manager.logout(reason: .sessionExpired, refused: "new")
+        await manager.pendingTeardown?.value
+        XCTAssertNil(manager.token(for: server))
+        XCTAssertFalse(manager.isAuthenticated)
+        let url = await JellyfinClient.shared.currentServerURL
+        XCTAssertNil(url)
+    }
 
-        // Nothing newer: the refused one goes.
-        again.logout(reason: .sessionExpired)
-        await again.pendingTeardown?.value
-        XCTAssertNil(again.token(for: server))
+    /// The session expires while the app moves to another server, which has
+    /// the client's turn: the teardown comes after it and leaves it alone.
+    func testAnotherServerSignedInToMeanwhileStaysSignedIn() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        let letGo = try await occupyClient()
+        defer { letGo() }
+        let switching = try await switchUpToTheClient(manager, to: away)
+        manager.logout(reason: .sessionExpired, refused: "old")
+        letGo()
+        await switching.value
+        await manager.pendingTeardown?.value
+
+        try await assertLive(manager, away, token: "away")
+        XCTAssertNil(manager.token(for: server), "the refused token goes")
+    }
+
+    /// Two entries of an account limited to certain devices can have one token.
+    /// If that is refused too, the other one's own requests find out.
+    func testAnotherEntryWithTheSameTokenKeepsItsServer() async throws {
+        let (manager, away) = try await signedInLimited(token: "shared", at: other)
+        _ = try await signedInLimited(token: "shared", manager: manager)
+        let letGo = try await occupyClient()
+        defer { letGo() }
+        let switching = try await switchUpToTheClient(manager, to: away)
+        manager.logout(reason: .sessionExpired, refused: "shared")
+        letGo()
+        await switching.value
+        await manager.pendingTeardown?.value
+        try await assertLive(manager, away, token: "shared")
+    }
+
+    /// The same, and the other server is the active one before the teardown
+    /// starts: it still forgets the token of the one that expired.
+    func testTheTeardownIsForTheServerThatExpired() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        var hasExpired = false
+        let observation = manager.$serverURL.dropFirst().sink { url in
+            guard !hasExpired, url == away.url else { return }
+            hasExpired = true
+            manager.logout(reason: .sessionExpired, refused: "old")
+        }
+        defer { observation.cancel() }
+        await manager.switchServer(to: away.id)
+        await manager.pendingTeardown?.value
+
+        XCTAssertTrue(hasExpired)
+        try await assertLive(manager, away, token: "away")
+        XCTAssertNil(manager.token(for: server), "the refused token goes")
+    }
+
+    /// Both at once: the entry that expired has a newer token, but the user
+    /// has moved on to another server.
+    func testTheNewerTokenDoesNotCallBackAUserWhoMovedOn() async throws {
+        let (manager, away, server) = try await signedInTwice()
+        let letGo = try await occupyClient()
+        defer { letGo() }
+        let switching = try await switchUpToTheClient(manager, to: away)
+        manager.logout(reason: .sessionExpired, refused: "old")
+        XCTAssertTrue(KeychainHelper.save("newer", forKey: "accessToken.\(server.id)"))
+        letGo()
+        await switching.value
+        await manager.pendingTeardown?.value
+
+        try await assertLive(manager, away, token: "away")
+        XCTAssertEqual(manager.token(for: server), "newer")
     }
 
     /// The second try gets lost: the person reads what the first one said.

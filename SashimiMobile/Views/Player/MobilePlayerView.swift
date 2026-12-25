@@ -21,7 +21,7 @@ struct MobilePlayerView: View {
     @StateObject private var viewModel: PlayerViewModel
     @ObservedObject private var playbackSettings = PlaybackSettings.shared
     @ObservedObject private var viewModes = VideoViewModeStore.shared
-    @StateObject private var pictureInPicture = PictureInPictureModel()
+    @StateObject private var pictureInPicture: PictureInPictureModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var showCustomOverlay = true
@@ -53,6 +53,7 @@ struct MobilePlayerView: View {
         serverID: String? = nil,
         startFromBeginning: Bool = false,
         channelContext: ChannelPlaybackContext? = nil,
+        pictureInPicture: PictureInPictureModel? = nil,
         onPlaybackReady: (() -> Void)? = nil,
         onPlaybackFailed: (() -> Void)? = nil
     ) {
@@ -66,6 +67,7 @@ struct MobilePlayerView: View {
             serverID: serverID,
             channelContext: channelContext
         ))
+        _pictureInPicture = StateObject(wrappedValue: pictureInPicture ?? PictureInPictureModel())
     }
 
     private var localFileURL: URL? {
@@ -617,7 +619,7 @@ extension MobilePlayerView {
     private func pictureInPictureDidEnd() {
         guard PlayerBackgroundPolicy.stopsWhenPictureInPictureEnds(
             restored: pictureInPicture.endedByRestore,
-            appIsInBackground: UIApplication.shared.applicationState == .background,
+            appIsInBackground: pictureInPicture.appIsInBackground(),
             isMac: MacPlatform.isMac
         ) else { return }
         stopForLeavingTheApp()

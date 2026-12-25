@@ -32,6 +32,20 @@ struct DetailRatingsRow: View {
     }
 }
 
+/// A line of ratings and badges. It is as high as a badge from the start: they
+/// come in late, and would push the buttons below it down (#1168).
+struct DetailBadgeLine<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            SeriesStatusBadge(status: .continuing).hidden()
+            DetailMediaBadges.badge("4K").hidden()
+            WrappingHStack(spacing: MobileSpacing.sm) { content }
+        }
+    }
+}
+
 /// Resolution, video codec, audio format and audio language chips.
 struct DetailMediaBadges: View {
     let info: MediaSourceInfo?
@@ -40,10 +54,10 @@ struct DetailMediaBadges: View {
         if let info {
             HStack(spacing: 6) {
                 if let resolution = info.videoResolution {
-                    badge(resolution)
+                    Self.badge(resolution)
                 }
                 if let videoCodec = info.videoCodec {
-                    badge(DetailText.codec(videoCodec))
+                    Self.badge(DetailText.codec(videoCodec))
                 }
                 if let audioCodec = info.audioCodec, let channels = info.audioChannels {
                     audioBadge(codec: audioCodec, channels: channels)
@@ -52,7 +66,7 @@ struct DetailMediaBadges: View {
                 if let chip = info.audioLanguageChip(
                     preferredLanguage: PlaybackSettings.shared.preferredAudioLanguage
                 ) {
-                    badge(chip.text())
+                    Self.badge(chip.text())
                 }
             }
         }
@@ -75,11 +89,11 @@ struct DetailMediaBadges: View {
             .background(RoundedRectangle(cornerRadius: 4).fill(MobileColors.cardBackground))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.3), lineWidth: 1))
         } else {
-            badge("\(DetailText.codec(codec)) \(DetailText.channels(channels))")
+            Self.badge("\(DetailText.codec(codec)) \(DetailText.channels(channels))")
         }
     }
 
-    private func badge(_ text: String) -> some View {
+    fileprivate static func badge(_ text: String) -> some View {
         Text(text)
             .font(MobileTypography.scaled(11, weight: .bold))
             .foregroundStyle(.white)
