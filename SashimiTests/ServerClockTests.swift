@@ -67,10 +67,22 @@ final class ServerClockTests: XCTestCase {
         XCTAssertEqual(clock.isAhead, 0)
     }
 
-    func testAnHoursDifferenceIsNoClockError() {
-        let clock = ServerClock(serverTime: Self.device.addingTimeInterval(3600), askedAt: Self.device, answeredAt: Self.device)
+    /// Forty seconds behind, and the answer took twelve: what was on when the
+    /// server made the guide is on when it arrives.
+    func testASlowAnswerToADeviceBehindStillHasWhatIsOn() {
+        let made = Self.device.addingTimeInterval(41)
+        let answeredAt = Self.device.addingTimeInterval(12)
 
-        XCTAssertEqual(clock.isAhead, 0)
+        let clock = ServerClock(serverTime: made, askedAt: Self.device, answeredAt: answeredAt)
+
+        XCTAssertGreaterThanOrEqual(clock.time(at: answeredAt), made)
+        XCTAssertLessThanOrEqual(clock.time(at: answeredAt), made.addingTimeInterval(12))
+    }
+
+    func testAClockThatIsHoursOffIsPutRightToo() async throws {
+        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(3 * 3600)))
+
+        XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
 
     // MARK: Home's row

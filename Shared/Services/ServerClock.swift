@@ -7,10 +7,6 @@ struct ServerClock: Equatable, Sendable {
     /// How far the server's clock is ahead of the device's; behind, below zero.
     private(set) var isAhead: TimeInterval = 0
 
-    /// A larger difference is no clock error: with nothing on, the first
-    /// programme to come can begin halfway through as well.
-    private static let largestError: TimeInterval = 600
-
     init() {}
 
     /// From the server's time in an answer, and the device's when it asked and
@@ -22,7 +18,6 @@ struct ServerClock: Equatable, Sendable {
         } else if serverTime < askedAt {
             isAhead = serverTime.timeIntervalSince(askedAt)
         }
-        if abs(isAhead) > Self.largestError { isAhead = 0 }
     }
 
     /// The server's time when the device's clock says `deviceTime`.
