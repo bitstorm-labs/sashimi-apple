@@ -83,6 +83,7 @@ final class TrickplayLoaderTests: XCTestCase {
         loader.show(headSeconds: Self.onSheet1)
         let sheet1Load = loader.loadTask
         await server.arrived(2)
+        XCTAssertNil(loader.tile, "sheet 0 has no picture for there")
         loader.show(headSeconds: Self.onSheet0 + 10)
         let tile = try XCTUnwrap(loader.tile)
 
