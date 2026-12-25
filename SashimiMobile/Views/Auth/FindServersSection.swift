@@ -33,17 +33,21 @@ struct FindServersSection: View {
         return Button {
             serverURL = address
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "server.rack")
-                    .foregroundStyle(.tint)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(server.name)
-                        .foregroundStyle(.primary)
-                    Text(verbatim: "\(server.address):\(server.port)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            HStack {
+                // A label like the button's, so that the texts line up.
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(server.name)
+                            .foregroundStyle(.primary)
+                        Text(verbatim: "\(server.address):\(server.port)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .lineLimit(2)
+                } icon: {
+                    Image(systemName: "server.rack")
+                        .foregroundStyle(.tint)
                 }
-                .lineLimit(2)
                 Spacer()
                 if serverURL == address {
                     Image(systemName: "checkmark")
