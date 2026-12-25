@@ -108,10 +108,10 @@ final class PlexCapabilityGatingTests: XCTestCase {
 
 /// Every request a Plex server's host receives, for the tests below.
 private final class PlexHostStub: URLProtocol {
-    nonisolated(unsafe) static var routes: [String: String] = [:]
-    nonisolated(unsafe) static var requests: [URLRequest] = []
+    @Locked static var routes: [String: String] = [:]
+    @Locked static var requests: [URLRequest] = []
     /// Requests fail with no answer, as with the server gone.
-    nonisolated(unsafe) static var isUnreachable = false
+    @Locked static var isUnreachable = false
     private static let lock = NSLock()
 
     static func reset() { lock.withLock { routes = [:]; requests = []; isUnreachable = false } }

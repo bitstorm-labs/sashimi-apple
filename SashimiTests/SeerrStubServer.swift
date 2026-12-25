@@ -29,9 +29,9 @@ final class SeerrStubServer: URLProtocol {
     private static let lock = NSLock()
     /// Seconds to hold every title-details answer (GET /api/v1/movie|tv/{id}), so a
     /// test can watch how many are in flight at once. Zero answers at once.
-    nonisolated(unsafe) static var detailsDelay: TimeInterval = 0
+    @Locked static var detailsDelay: TimeInterval = 0
     /// Seconds to hold the answer to "METHOD /path" (other than title details).
-    nonisolated(unsafe) static var delays: [String: TimeInterval] = [:]
+    @Locked static var delays: [String: TimeInterval] = [:]
     nonisolated(unsafe) private static var detailsInFlight = 0
     nonisolated(unsafe) private static var detailsPeak = 0
 

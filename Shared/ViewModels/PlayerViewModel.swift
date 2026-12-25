@@ -337,6 +337,11 @@ final class PlayerViewModel: ObservableObject {
     /// A stream change the viewer didn't ask for, and how to undo it. Reset
     /// per item in loadMedia.
     var automaticSwitch = AutomaticSwitch()
+    /// The AirPlay receiver the video is on, if any (`+AirPlay`).
+    var receiver = ReceiverPlayback()
+    var airPlay = AirPlayWatch()
+    /// The attempt whose player was last told to play, from its position.
+    var startedAttempt: Int?
     /// The audio option on AVPlayer that this app knows about: the one the
     /// item started on, or the last one selected. Another one means a pick in
     /// Apple's own Audio tab (`notePlayerAudioSelection`).
@@ -448,7 +453,7 @@ final class PlayerViewModel: ObservableObject {
     /// Whether the error/stall fallback can still fire for this item.
     var canAttemptRecovery: Bool {
         !transitionState.isTransitioning && !isRecovering && !isOfflinePlayback && currentItem != nil
-            && recoveryDecision(isStall: false) != .giveUp
+            && (recoveryDecision(isStall: false) != .giveUp || receiverStep(isStall: false) != nil)
     }
 
     /// Subtitles that came down with a download. Injected by the iOS player,
