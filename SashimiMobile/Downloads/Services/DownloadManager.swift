@@ -1811,6 +1811,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         // "Delete All" means all: Keep Next would otherwise queue the next
         // episodes of every opted-in show again at its next sync.
         KeepNextEpisodesStore.shared.removeAll()
+        DownloadFoldStore.shared.removeAll()
 
         pendingJobs.removeAll()
         pendingOrder.removeAll()

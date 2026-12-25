@@ -25,7 +25,8 @@ struct DownloadGroup: Identifiable {
         return order.map { key in
             let items = byKey[key] ?? []
             let sorted = items.first?.seriesId == nil ? items : items.sorted {
-                ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
+                let (first, second) = (DownloadSeason.rank($0.seasonNumber), DownloadSeason.rank($1.seasonNumber))
+                return first == second ? ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) : first < second
             }
             return DownloadGroup(id: key, items: sorted)
         }
@@ -271,12 +272,14 @@ struct DownloadWatchMarks: ViewModifier {
 /// Edit mode's selection circle.
 struct DownloadSelectionMark: View {
     let isSelected: Bool
+    /// A show or season with only some of its episodes selected.
+    var isPartial = false
 
     var body: some View {
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+        Image(systemName: isSelected ? "checkmark.circle.fill" : isPartial ? "minus.circle.fill" : "circle")
             .font(MobileTypography.scaled(22))
-            .foregroundStyle(isSelected ? MobileColors.accent : MobileColors.textTertiary)
-            .accessibilityLabel(isSelected ? LocalizedStringKey("Selected") : LocalizedStringKey("Not selected"))
+            .foregroundStyle(isSelected || isPartial ? MobileColors.accent : MobileColors.textTertiary)
+            .accessibilityLabel(isSelected ? "Selected" : isPartial ? "Partly selected" : "Not selected")
     }
 }
 
@@ -391,7 +394,7 @@ struct LowQualityDownloadBadge: View {
     }
 }
 
-/// The show's poster and name, with a way to its page (the seasons and
+/// The show's poster and name, a way to fold its episodes away, with a way to its page (the seasons and
 /// episodes that aren't downloaded live there) and a way to clear the
 /// episodes already watched.
 struct DownloadShowHeader: View {
@@ -401,14 +404,16 @@ struct DownloadShowHeader: View {
     let watchedBytes: Int64
     let showsGoToShow: Bool
     let isEditing: Bool
-    let allSelected: Bool
+    let selectedCount: Int
+    let isFolded: Bool
+    let onFold: () -> Void
     let onGoToShow: () -> Void
     let onRemoveWatched: () -> Void
 
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             if isEditing {
-                DownloadSelectionMark(isSelected: allSelected)
+                DownloadSelectionMark(isSelected: selectedCount == episodeCount, isPartial: selectedCount > 0)
             }
 
             DownloadPoster(item: episode)
@@ -418,7 +423,7 @@ struct DownloadShowHeader: View {
                     .font(MobileTypography.scaled(17, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
-                Text(episodeCount == 1 ? LocalizedStringKey("1 episode") : LocalizedStringKey("\(episodeCount) episodes"))
+                Text(countText)
                     .font(MobileTypography.caption)
                     .foregroundStyle(MobileColors.textSecondary)
 
@@ -442,21 +447,30 @@ struct DownloadShowHeader: View {
 
             Spacer(minLength: 0)
 
-            // The show page comes from the server; offline there is nothing to open.
-            if showsGoToShow && !isEditing {
-                Button(action: onGoToShow) {
-                    HStack(spacing: 4) {
-                        Text("Go to show")
-                        Image(systemName: "chevron.right")
+            VStack(alignment: .trailing, spacing: 2) {
+                DownloadFoldButton(name: episode.seriesName ?? episode.name, isFolded: isFolded, action: onFold)
+
+                // The show page comes from the server; offline there is nothing to open.
+                if showsGoToShow && !isEditing {
+                    Button(action: onGoToShow) {
+                        HStack(spacing: 4) {
+                            Text("Go to show")
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(MobileTypography.scaled(14, weight: .medium))
+                        .foregroundStyle(MobileColors.accent)
                     }
-                    .font(MobileTypography.scaled(14, weight: .medium))
-                    .foregroundStyle(MobileColors.accent)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(MobileSpacing.md)
         .contentShape(Rectangle())
+    }
+
+    private var countText: String {
+        if isEditing, selectedCount > 0 { return DownloadSelectionText.count(selectedCount, of: episodeCount) }
+        return episodeCount == 1 ? String(localized: "1 episode") : String(localized: "\(episodeCount) episodes")
     }
 }
 

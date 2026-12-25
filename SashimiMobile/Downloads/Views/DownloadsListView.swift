@@ -9,6 +9,8 @@ struct DownloadsListView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
     @ObservedObject private var networkMonitor = NetworkMonitor.shared
     @ObservedObject private var watchStore = DownloadWatchStateStore.shared
+    @ObservedObject private var foldStore = DownloadFoldStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDeleteAll = false
     @State private var playingItem: BaseItemDto?
     @State private var playingServerID: String?
@@ -182,8 +184,11 @@ struct DownloadsListView: View {
 
             if !lowQuality.isEmpty, !isEditing {
                 Section {
-                    lowQualityBanner(lowQuality)
-                        .cardRow()
+                    LowQualityDownloadsBanner(count: lowQuality.count) {
+                        let targets = lowQuality.map { (itemId: $0.itemId, serverID: $0.serverID) }
+                        Task { await downloadManager.redownload(targets) }
+                    }
+                    .cardRow()
                 }
             }
 
@@ -285,7 +290,16 @@ struct DownloadsListView: View {
         .frame(maxWidth: .infinity)
         .safeAreaInset(edge: .bottom) {
             if isEditing {
-                editBar(completed: completed)
+                let selected = completed.filter { selection.contains($0.recordID) }
+                DownloadEditBar(
+                    selectedCount: selected.count,
+                    selectedSize: Self.bytesText(selected),
+                    allSelected: !completed.isEmpty && selected.count == completed.count,
+                    onSelectAll: { selection = $0 ? Set(completed.map(\.recordID)) : [] },
+                    onDelete: {
+                        requestRemoval(of: selected, title: String(localized: "Delete selected downloads?"), what: .download)
+                    }
+                )
             }
         }
     }
@@ -371,7 +385,9 @@ struct DownloadsListView: View {
                 watchedBytes: DownloadWatchPolicy.totalBytes(watched.map(\.watchCandidate)),
                 showsGoToShow: networkMonitor.isConnected,
                 isEditing: isEditing,
-                allSelected: group.items.allSatisfy { selection.contains($0.recordID) },
+                selectedCount: selectedCount(in: group.items),
+                isFolded: foldStore.isFolded(group),
+                onFold: { fold { foldStore.toggle(group) } },
                 onGoToShow: { showRoute = ShowRoute(item: first.asSeriesDto, serverID: first.serverID) },
                 onRemoveWatched: {
                     requestRemoval(
@@ -382,17 +398,44 @@ struct DownloadsListView: View {
                 }
             )
             .onTapGesture {
-                guard isEditing else { return }
-                toggleGroup(group)
+                if isEditing { toggleAll(group.items) } else { fold { foldStore.toggle(group) } }
             }
             .cardRow()
 
-            ForEach(group.items, id: \.recordID) { item in
-                completedRow(item, isEpisode: true, states: states, needsRedownload: lowQualityIDs.contains(item.recordID))
+            if !foldStore.isFolded(group) {
+                let seasons = group.seasons
+                ForEach(seasons) { season in
+                    // One season needs no row of its own: the show's folds it.
+                    if seasons.count > 1 {
+                        seasonRow(season, in: group, states: states)
+                    }
+                    if seasons.count == 1 || !foldStore.isFolded(season, in: group) {
+                        ForEach(season.items, id: \.recordID) { item in
+                            completedRow(item, isEpisode: true, states: states, needsRedownload: lowQualityIDs.contains(item.recordID))
+                        }
+                    }
+                }
             }
         } else if let movie = group.items.first {
             completedRow(movie, isEpisode: false, states: states, needsRedownload: lowQualityIDs.contains(movie.recordID))
         }
+    }
+
+    private func seasonRow(_ season: DownloadSeason, in group: DownloadGroup, states: [String: DownloadWatchState]) -> some View {
+        DownloadSeasonRow(
+            season: season,
+            watchedCount: watchedItems(in: season.items, states: states).count,
+            selectedCount: selectedCount(in: season.items),
+            isFolded: foldStore.isFolded(season, in: group),
+            isEditing: isEditing,
+            onFold: { fold { foldStore.toggle(season, in: group) } },
+            onSelect: { toggleAll(season.items) }
+        )
+        .cardRow()
+    }
+
+    private func fold(_ change: () -> Void) {
+        withAnimation(reduceMotion ? nil : .default, change)
     }
 
     private func completedRow(
@@ -437,72 +480,7 @@ struct DownloadsListView: View {
         .cardRow()
     }
 
-    // MARK: - Low-quality downloads
-
-    /// Downloads made before the transcode fix were encoded at 1 kbps. Say
-    /// so once, above the list, with one tap to replace them all.
-    private func lowQualityBanner(_ items: [DownloadedItem]) -> some View {
-        HStack(alignment: .center, spacing: MobileSpacing.md) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(MobileTypography.scaled(22))
-                .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                (items.count == 1 ? Text("1 download was saved at very low quality") : Text("\(items.count) downloads were saved at very low quality"))
-                    .font(MobileTypography.scaled(15, weight: .semibold))
-                    .foregroundStyle(MobileColors.textPrimary)
-                Text("An earlier version requested the wrong bitrate. Re-download to get a watchable file.")
-                    .font(MobileTypography.caption)
-                    .foregroundStyle(MobileColors.textSecondary)
-            }
-            Spacer(minLength: 0)
-            Button(items.count == 1 ? LocalizedStringKey("Re-download") : LocalizedStringKey("Re-download All")) {
-                let targets = items.map { (itemId: $0.itemId, serverID: $0.serverID) }
-                Task { await downloadManager.redownload(targets) }
-            }
-            .font(MobileTypography.scaled(14, weight: .semibold))
-            .foregroundStyle(MobileColors.accent)
-            .buttonStyle(.plain)
-        }
-        .padding(MobileSpacing.md)
-    }
-
     // MARK: - Edit mode
-
-    private func editBar(completed: [DownloadedItem]) -> some View {
-        let selected = completed.filter { selection.contains($0.recordID) }
-        let allSelected = !completed.isEmpty && selected.count == completed.count
-
-        return HStack {
-            Button(allSelected ? LocalizedStringKey("Deselect All") : LocalizedStringKey("Select All")) {
-                selection = allSelected ? [] : Set(completed.map(\.recordID))
-            }
-            .font(MobileTypography.scaled(15, weight: .medium))
-            .foregroundStyle(MobileColors.accent)
-
-            Spacer()
-
-            Button(role: .destructive) {
-                requestRemoval(of: selected, title: String(localized: "Delete selected downloads?"), what: .download)
-            } label: {
-                Text(selected.isEmpty ? LocalizedStringKey("Delete") : LocalizedStringKey("Delete \(selected.count) (\(Self.bytesText(selected)))"))
-                    .font(MobileTypography.scaled(15, weight: .semibold))
-                    .foregroundStyle(selected.isEmpty ? MobileColors.textTertiary : .white)
-                    .padding(.horizontal, MobileSpacing.md)
-                    .padding(.vertical, 10)
-                    .background(selected.isEmpty ? MobileColors.cardBackground : MobileColors.error, in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .disabled(selected.isEmpty)
-        }
-        .padding(.horizontal, MobileSpacing.md)
-        .padding(.vertical, MobileSpacing.sm)
-        .frame(maxWidth: 700)
-        .frame(maxWidth: .infinity)
-        .background(MobileColors.cardBackground.opacity(0.97).ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) {
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 0.5)
-        }
-    }
 
     private func toggle(_ recordID: String) {
         if selection.contains(recordID) {
@@ -512,8 +490,12 @@ struct DownloadsListView: View {
         }
     }
 
-    private func toggleGroup(_ group: DownloadGroup) {
-        let ids = Set(group.items.map(\.recordID))
+    private func selectedCount(in items: [DownloadedItem]) -> Int {
+        items.count { selection.contains($0.recordID) }
+    }
+
+    private func toggleAll(_ items: [DownloadedItem]) {
+        let ids = Set(items.map(\.recordID))
         if ids.isSubset(of: selection) {
             selection.subtract(ids)
         } else {

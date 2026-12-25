@@ -67,6 +67,7 @@ final class KeepNextEpisodesService {
             .sink { [weak self] change in
                 for serverID in change.previous.subtracting(change.current) {
                     self?.store.removeAll(serverID: serverID)
+                    DownloadFoldStore.shared.removeAll(serverID: serverID)
                 }
             }
             .store(in: &cancellables)
