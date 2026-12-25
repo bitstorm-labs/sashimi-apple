@@ -8,12 +8,16 @@ final class HomeVoiceOverTests: XCTestCase {
     private var window: UIWindow?
     private var savedServer: String?
     private var savedRows: [HomeRowConfig] = []
+    /// Home saves the stub's library under these; the next test would start with it.
+    private let rowKeys = ["homeRowOrder", "homeRowOrder.unlisted"]
+    private var savedRowData: [Any?] = []
     private var said: [String] = []
 
     override func setUp() async throws {
         XCTAssertTrue(ScreenReader.isOn, "no way to read the page")
         savedServer = UserDefaults.standard.string(forKey: "serverURL")
         savedRows = HomeRowSettings.shared.rows
+        savedRowData = rowKeys.map { UserDefaults.standard.object(forKey: $0) }
         UserDefaults.standard.set("http://home.stub", forKey: "serverURL")
         JellyfinRouteStub.reset()
         let films = (1...7).map { """
@@ -46,6 +50,7 @@ final class HomeVoiceOverTests: XCTestCase {
         window?.rootViewController = nil
         window = nil
         HomeRowSettings.shared.rows = savedRows
+        for (key, value) in zip(rowKeys, savedRowData) { UserDefaults.standard.set(value, forKey: key) }
         JellyfinClient.testURLProtocolClasses = []
         await JellyfinClient.shared.clearCredentials()
         await JellyfinClient.shared.remakeSessionsForTesting()
