@@ -48,6 +48,55 @@ final class AirPlayBackgroundTests: XCTestCase {
         XCTAssertTrue(play.shown.isPresented)
     }
 
+    /// Whether iOS counts a paused video as being on the TV isn't known, so a
+    /// pause must not close the player either way.
+    func testAPauseOnTheTVDoesNotCloseThePlayer() async throws {
+        let play = try await present(isOnReceiver: true)
+        play.shown.phase = .background
+        try await wait("the app is seen leaving") { play.vm.airPlay.playsWithoutTheApp || !play.shown.isPresented }
+        play.vm.player?.pause()
+        try await wait("it is paused") { play.vm.playbackIsPaused() == true }
+        play.route.isOnReceiver = false
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertTrue(play.shown.isPresented)
+        XCTAssertTrue(play.vm.airPlay.playsWithoutTheApp)
+
+        // Playing on without the TV is sound alone, on a device nobody uses.
+        play.vm.player?.play()
+        try await wait("the player closes") { !play.shown.isPresented }
+    }
+
+    /// Picture in Picture goes on by itself, and its end leaves the TV.
+    func testPictureInPictureAndTheTVAtOnce() async throws {
+        let pictureInPicture = PictureInPictureModel()
+        pictureInPicture.appIsInBackground = { true }
+        let play = try await present(isOnReceiver: true, pictureInPicture: pictureInPicture)
+        pictureInPicture.pictureInPictureWillStart()
+        try await wait("Picture in Picture is on") { play.vm.isPictureInPictureActive }
+        play.shown.phase = .background
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(play.vm.airPlay.playsWithoutTheApp)
+        pictureInPicture.pictureInPictureDidStop()
+        try await wait("the TV goes on") { play.vm.airPlay.playsWithoutTheApp || !play.shown.isPresented }
+        XCTAssertTrue(play.shown.isPresented)
+    }
+
+    func testTheAppIsKeptRunningBetweenTwoStreams() async throws {
+        let play = try await present(isOnReceiver: true)
+        play.shown.phase = .background
+        try await wait("the app is seen leaving") { play.vm.airPlay.playsWithoutTheApp }
+        XCTAssertFalse(play.vm.airPlay.gap.isHeld)
+        play.vm.isHandlingEnd = true
+        try await wait("it is held") { play.vm.airPlay.gap.isHeld }
+        play.vm.isHandlingEnd = false
+        try await wait("and let go") { !play.vm.airPlay.gap.isHeld }
+        play.vm.isHandlingEnd = true
+        try await wait("held again") { play.vm.airPlay.gap.isHeld }
+        play.shown.phase = .active
+        try await wait("the app is back") { !play.vm.airPlay.gap.isHeld }
+        play.vm.isHandlingEnd = false
+    }
+
     func testWithoutAirPlayLeavingStillStops() async throws {
         let play = try await present(isOnReceiver: false)
         play.shown.phase = .background
@@ -78,14 +127,16 @@ final class AirPlayBackgroundTests: XCTestCase {
         @ObservedObject var shown: Shown
         let item: BaseItemDto
         let viewModel: PlayerViewModel
+        let pictureInPicture: PictureInPictureModel?
         var body: some View {
             Text("under").fullScreenCover(isPresented: $shown.isPresented) {
-                MobilePlayerView(item: item, viewModel: viewModel).environment(\.scenePhase, shown.phase)
+                MobilePlayerView(item: item, viewModel: viewModel, pictureInPicture: pictureInPicture)
+                    .environment(\.scenePhase, shown.phase)
             }
         }
     }
 
-    private func present(isOnReceiver: Bool) async throws -> Play {
+    private func present(isOnReceiver: Bool, pictureInPicture: PictureInPictureModel? = nil) async throws -> Play {
         let item = try JSONDecoder().decode(
             BaseItemDto.self, from: Data(#"{"Id":"tv","Name":"Movie","Type":"Movie","RunTimeTicks":600000000}"#.utf8)
         )
@@ -109,7 +160,9 @@ final class AirPlayBackgroundTests: XCTestCase {
 
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Presenter(shown: shown, item: item, viewModel: vm))
+        window.rootViewController = UIHostingController(
+            rootView: Presenter(shown: shown, item: item, viewModel: vm, pictureInPicture: pictureInPicture)
+        )
         window.makeKeyAndVisible()
         addTeardownBlock { @MainActor in
             await vm.beginStop().value

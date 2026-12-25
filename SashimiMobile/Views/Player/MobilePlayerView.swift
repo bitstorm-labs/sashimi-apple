@@ -613,7 +613,9 @@ extension MobilePlayerView {
             isOnReceiver: viewModel.videoIsOnReceiver,
             isMac: MacPlatform.isMac
         ) else {
-            if newPhase == .background, viewModel.videoIsOnReceiver, !MacPlatform.isMac {
+            // With Picture in Picture on as well, the end of AirPlay leaves
+            // that to go on.
+            if newPhase == .background, viewModel.videoIsOnReceiver, !pictureInPicture.isActive, !MacPlatform.isMac {
                 viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
             }
             return
@@ -631,7 +633,11 @@ extension MobilePlayerView {
             appIsInBackground: pictureInPicture.appIsInBackground(),
             isMac: MacPlatform.isMac
         ) else { return }
-        stopForLeavingTheApp()
+        if viewModel.videoIsOnReceiver {
+            viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+        } else {
+            stopForLeavingTheApp()
+        }
     }
 
     private func stopForLeavingTheApp() {
