@@ -27,7 +27,8 @@ extension PlayerViewModel {
             nextEpisode: transitionState.nextEpisode,
             autoPlayNextEpisode: playbackSettings.autoPlayNextEpisode,
             isOffline: isOfflinePlayback,
-            isPictureInPicture: isPictureInPictureActive,
+            // Nor does anyone see a card on a TV the app was left on.
+            isPictureInPicture: isPictureInPictureActive || airPlay.playsWithoutTheApp,
             now: upNextNow()
         ))
         switch decision {

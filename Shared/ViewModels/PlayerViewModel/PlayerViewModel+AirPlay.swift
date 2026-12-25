@@ -10,6 +10,10 @@ struct AirPlayWatch {
     var route: () -> AirPlayRoute? = AirPlayReceiver.route
     var takesFullStream: () async -> Bool = AirPlayReceiver.takesFullStream
     var task: Task<Void, Never>?
+    /// The app was left while the video is on the receiver. Playback goes on,
+    /// and this ends it once the receiver is gone (#1204).
+    var stopsWithoutReceiver: Task<Void, Never>?
+    var playsWithoutTheApp: Bool { stopsWithoutReceiver != nil }
     var observer: NSKeyValueObservation?
     var routeObserver: NSObjectProtocol?
 
@@ -132,6 +136,9 @@ extension PlayerViewModel {
     private func waitForReceiverToGo(generation: PlaybackGeneration) async {
         var (withoutRoute, soundOnly) = (0, 0)
         while (try? await Task.sleep(for: airPlay.pollInterval)) != nil, isCurrentPlaybackGeneration(generation) {
+            // With the app left, the end of AirPlay is the end of playback.
+            // `appIsBack` starts this again.
+            guard !airPlay.playsWithoutTheApp else { return }
             guard receiver.isRefused || !airPlay.isShowing(player) else { return }
             withoutRoute = airPlay.route() != nil ? 0 : withoutRoute + 1
             soundOnly = !receiver.isRefused && player?.timeControlStatus == .playing ? soundOnly + 1 : 0
@@ -177,6 +184,44 @@ extension PlayerViewModel {
         guard let source = currentMediaSource else { return false }
         let wanted = trackRequest(mediaSourceId: source.id, streams: source.mediaStreams ?? [], source: source)
         return wanted.carriesSubtitleInStream && wanted.subtitleStreamIndex != activeTrackRequest?.subtitleStreamIndex
+    }
+
+    // MARK: - Leaving the app
+
+    /// Also true while a stream change takes the video off the receiver, and
+    /// for a download, which has no stream to choose.
+    var videoIsOnReceiver: Bool { receiver.stream != nil || airPlay.isShowing(player) }
+
+    /// The app was left with the video on the receiver. `stop` is called when
+    /// the receiver is gone, or didn't play the video after all.
+    func playOnWithoutTheApp(stop: @escaping @MainActor () -> Void) {
+        airPlay.stopsWithoutReceiver?.cancel()
+        airPlay.stopsWithoutReceiver = Task { [weak self] in
+            var (withoutRoute, soundOnly) = (0, 0)
+            while let self, (try? await Task.sleep(for: self.airPlay.pollInterval)) != nil {
+                if self.airPlay.isShowing(self.player) || self.transitionState.isTransitioning || self.isLoading {
+                    (withoutRoute, soundOnly) = (0, 0)
+                } else {
+                    withoutRoute = self.airPlay.routeIsAirPlay() ? 0 : withoutRoute + 1
+                    soundOnly += 1
+                }
+                guard self.receiver.isRefused || withoutRoute >= 2 || soundOnly >= 10 else { continue }
+                self.airPlay.stopsWithoutReceiver = nil
+                return stop()
+            }
+        }
+    }
+
+    /// The app is back: the end of AirPlay is again a change of stream.
+    func appIsBack() {
+        guard airPlay.playsWithoutTheApp else { return }
+        airPlay.stopsWithoutReceiver?.cancel()
+        airPlay.stopsWithoutReceiver = nil
+        guard let item = currentItem else { return }
+        videoRouteChanged(
+            isOnReceiver: airPlay.isShowing(player),
+            generation: PlaybackGeneration(itemID: item.id, attempt: playbackAttempt)
+        )
     }
 
     // MARK: - Failures
