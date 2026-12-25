@@ -313,6 +313,7 @@ struct DownloadsListView: View {
             Text(title)
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             trailing()
         }
@@ -364,6 +365,7 @@ struct DownloadsListView: View {
             Image(systemName: "internaldrive")
                 .font(.system(size: 18))
                 .foregroundStyle(MobileColors.textTertiary)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, MobileSpacing.xs)
     }

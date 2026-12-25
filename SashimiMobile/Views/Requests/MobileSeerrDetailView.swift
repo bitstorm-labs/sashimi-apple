@@ -10,6 +10,7 @@ struct MobileSeerrDetailView: View {
     @State private var addingToList = false
     @ObservedObject private var watchlist = WatchlistStore.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var textSize
     private let opensSeasonPicker: Bool
 
     init(target: SeerrTarget, opensSeasonPicker: Bool = false) {
@@ -110,6 +111,7 @@ struct MobileSeerrDetailView: View {
                     .font(MobileTypography.displayMedium)
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(3)
+                    .accessibilityAddTraits(.isHeader)
                 metadataRow
             }
         }
@@ -212,6 +214,7 @@ struct MobileSeerrDetailView: View {
             Text("Cast")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: MobileSpacing.md) {
                     ForEach(cast) { member in
@@ -227,8 +230,11 @@ struct MobileSeerrDetailView: View {
                                     .foregroundStyle(MobileColors.textTertiary)
                             }
                         }
-                        .lineLimit(1)
-                        .frame(width: 84)
+                        .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                        .multilineTextAlignment(.center)
+                        .frame(width: textSize.isAccessibilitySize ? 128 : 84)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel([member.name, member.character ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
                     }
                 }
             }

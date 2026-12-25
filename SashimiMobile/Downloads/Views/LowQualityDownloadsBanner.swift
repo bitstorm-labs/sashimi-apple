@@ -11,6 +11,7 @@ struct LowQualityDownloadsBanner: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(MobileTypography.scaled(22))
                 .foregroundStyle(.orange)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 (count == 1 ? Text("1 download was saved at very low quality") : Text("\(count) downloads were saved at very low quality"))
                     .font(MobileTypography.scaled(15, weight: .semibold))

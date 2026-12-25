@@ -361,5 +361,8 @@ enum WatchlistV2Text {
     static let setByYourServer = String(localized: "Set by your server")
     static let requestsServer = String(localized: "Requests server")
 
+    /// "Add, Heat": which title the button is for. It starts with the word on screen.
+    static func spokenAdd(_ title: String, isAdded: Bool) -> String { "\(isAdded ? added : add), \(title)" }
+
     static func detailsFrom(_ source: String) -> String { String(localized: "Details from \(source)") }
 }

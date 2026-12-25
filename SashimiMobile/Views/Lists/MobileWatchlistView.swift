@@ -226,6 +226,7 @@ struct MobileWatchlistView: View {
         } else {
             Button { tap(tile) } label: { label }
                 .buttonStyle(.plain)
+                .listSpotlightSpoken(isShown: tile.id == spotlightTile?.id)
                 .contextMenu {
                     Button(ListSpotlightText.details, systemImage: "info.circle") { open(tile) }
                     Button(WatchlistText.remove, systemImage: "minus.circle", role: .destructive) { remove(tile) }

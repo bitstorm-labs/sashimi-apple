@@ -171,6 +171,7 @@ struct MobileListDetailView: View {
         } else {
             Button { tap(item) } label: { card }
                 .buttonStyle(.plain)
+                .listSpotlightSpoken(isShown: item.id == spotlightItem?.id)
                 .contextMenu {
                     Button(ListSpotlightText.details, systemImage: "info.circle") { opened = item }
                     if model.isOwner { editActions(for: item, removeOnly: false) }
@@ -233,7 +234,8 @@ struct ListPosterCard: View {
             libraryName: item.libraryName,
             isCircular: false,
             isLandscape: false,
-            badgeCount: nil
+            badgeCount: nil,
+            isNew: isNew
         )
         .overlay(alignment: .topLeading) {
             if isNew {

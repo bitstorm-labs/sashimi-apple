@@ -23,6 +23,7 @@ struct ActiveDownloadRow: View {
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             DownloadPoster(item: item)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)

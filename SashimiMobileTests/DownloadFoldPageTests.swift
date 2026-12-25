@@ -148,7 +148,7 @@ final class DownloadFoldPageTests: XCTestCase {
         try await press("Harbour")
         try await wait("the show is folded") { episodes().isEmpty }
         XCTAssertEqual(button("Harbour")?.accessibilityValue, "Collapsed")
-        XCTAssertTrue(labels.contains("2 episodes"), "\(labels)")
+        XCTAssertTrue(labels.contains("Harbour, 2 episodes"), "\(labels)")
     }
 
     /// The same show on two servers is two shows.
@@ -189,7 +189,7 @@ final class DownloadFoldPageTests: XCTestCase {
         try await wait("all three are chosen") { button("Season 1, 3 of 3 selected") != nil }
         XCTAssertTrue(try XCTUnwrap(button("Season 1, 3 of 3 selected")).accessibilityTraits.contains(.selected))
         XCTAssertNotNil(button("Delete 3 ("), "\(labels)")
-        XCTAssertTrue(labels.contains("3 of 4 selected"), "the show says so too: \(labels)")
+        XCTAssertTrue(labels.contains("Harbour, 3 of 4 selected"), "the show says so too: \(labels)")
         XCTAssertEqual(episodes(), ["2x1"], "selecting doesn't unfold")
 
         // Finished meanwhile, out of sight: not selected, and the row says so.

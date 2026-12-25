@@ -106,7 +106,7 @@ enum SpokenText {
     }
 
     /// "1 hour, 5 minutes"; nil under a minute.
-    private static func duration(_ ticks: Int64) -> String? {
+    static func duration(_ ticks: Int64) -> String? {
         let minutes = ticks / 600_000_000
         guard minutes > 0 else { return nil }
         let formatter = DateComponentsFormatter()
