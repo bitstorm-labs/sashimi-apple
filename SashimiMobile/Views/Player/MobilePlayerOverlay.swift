@@ -16,6 +16,7 @@ enum MobilePlayerOverlayLayout {
     var secondaryButton: CGFloat { self == .pad ? 60 : 48 }
     var transportSpacing: CGFloat { self == .pad ? 44 : 28 }
     var edgePadding: CGFloat { self == .pad ? 28 : 16 }
+    var scrubPreviewWidth: CGFloat { self == .pad ? 300 : 200 }
 
     /// The close button is in the top right corner on an iPad, after the
     /// clock, and in the top left on an iPhone and on the Mac, whose window
@@ -52,6 +53,11 @@ struct MobilePlayerOverlay: View {
     /// Fixed playback state for previews and snapshot tests; nil reads the player.
     var fixedSnapshot: PlaybackSnapshot?
     var fixedClock: Date?
+    /// Where the finger is on the scrubber, for the same.
+    var fixedDragTime: Double?
+
+    /// A picture floats over the scrubber: what it would cover steps aside.
+    @State private var showsScrubPreview = false
 
     var body: some View {
         ZStack {
@@ -66,6 +72,7 @@ struct MobilePlayerOverlay: View {
                 .transition(.opacity)
 
                 transport
+                    .modifier(StepsAside(isAway: showsScrubPreview))
                     .transition(.opacity)
 
                 // Channel up/down on a touch screen: explicit buttons rather
@@ -88,6 +95,7 @@ struct MobilePlayerOverlay: View {
                 Spacer()
                 skipButton
                     .padding(.bottom, isVisible ? (layout == .pad ? 150 : 124) : 32)
+                    .modifier(StepsAside(isAway: showsScrubPreview))
             }
         }
         .animation(.easeInOut(duration: 0.25), value: isVisible)
@@ -237,13 +245,18 @@ struct MobilePlayerOverlay: View {
                 fullScreen: fullScreen,
                 onInteract: onInteract
             )
-            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                PlayerScrubber(
-                    snapshot: fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player),
-                    onScrubbing: onScrubbing,
-                    onSeek: seek(to:)
-                )
-            }
+            .modifier(StepsAside(isAway: showsScrubPreview))
+            MobilePlayerTimeline(
+                viewModel: viewModel,
+                item: item,
+                isOffline: isOffline,
+                previewWidth: layout.scrubPreviewWidth,
+                fixedSnapshot: fixedSnapshot,
+                fixedDragTime: fixedDragTime,
+                onScrubbing: onScrubbing,
+                onPreview: { showsScrubPreview = $0 },
+                onSeek: seek(to:)
+            )
         }
         .padding(.horizontal, layout.edgePadding)
         .padding(.top, layout == .pad ? 40 : 28)
@@ -293,6 +306,18 @@ struct MobilePlayerOverlay: View {
     private func seek(to seconds: Double) {
         onInteract()
         viewModel.seek(to: seconds)
+    }
+}
+
+/// Out of sight and out of reach, but still in place.
+private struct StepsAside: ViewModifier {
+    let isAway: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isAway ? 0 : 1)
+            .allowsHitTesting(!isAway)
+            .animation(.easeOut(duration: 0.15), value: isAway)
     }
 }
 

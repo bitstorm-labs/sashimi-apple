@@ -28,6 +28,8 @@ final class SubtitleConversionNoticeTests: XCTestCase {
     ) async throws -> (notices: [String], request: String) {
         let play = try await MPVTrackPlay.start(kind: kind, streams: streams, expectsEngine: false, arrive: nil)
         let viewModel = play.vm
+        // As the player's view does once the video is in.
+        viewModel.loadAllTracks()
         let before = await play.playbackInfoCalls().count
         var notices: [String] = []
         let subscription = viewModel.$playbackNotice.sink { notice in

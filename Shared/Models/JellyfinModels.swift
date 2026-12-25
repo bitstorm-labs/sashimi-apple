@@ -662,6 +662,17 @@ struct ChapterInfo: Codable, Equatable {
 }
 
 extension BaseItemDto {
+    /// The server's chapters in playing order, for a player that has no list
+    /// of its own. A single chapter is the whole title, so it is none.
+    var playerChapters: [EngineChapter] {
+        guard let chapters, chapters.count > 1 else { return [] }
+        return chapters
+            .map { EngineChapter(title: $0.name, startSeconds: $0.startSeconds) }
+            .sorted { $0.startSeconds < $1.startSeconds }
+    }
+}
+
+extension BaseItemDto {
     /// An episode of Season 0. Specials play after the regular seasons.
     var isSpecial: Bool { type == .episode && parentIndexNumber == 0 }
 }
