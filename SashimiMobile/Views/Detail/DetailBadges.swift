@@ -53,10 +53,12 @@ struct DetailBadgeLine<Content: View>: View {
 /// Resolution, video codec, audio format and audio language chips.
 struct DetailMediaBadges: View {
     let info: MediaSourceInfo?
+    @ScaledMetric(relativeTo: .caption2) private var logoHeight: CGFloat = 10
 
     var body: some View {
         if let info {
-            HStack(spacing: 6) {
+            // Onto a second line at large text sizes: squeezed, the channels were cut to "…".
+            WrappingHStack(spacing: 6) {
                 if let resolution = info.videoResolution {
                     Self.badge(resolution)
                 }
@@ -83,9 +85,10 @@ struct DetailMediaBadges: View {
             HStack(spacing: 4) {
                 Image(logoName)
                     .resizable().scaledToFit()
-                    .frame(height: 10)
+                    .frame(height: logoHeight)
                 Text(DetailText.channels(channels))
                     .font(MobileTypography.scaled(11, weight: .bold))
+                    .fixedSize()
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8)

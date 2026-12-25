@@ -85,6 +85,7 @@ extension MediaDetailView {
             .scaleEffect(isMoreButtonFocused ? 1.05 : 1.0)
             .animation(.spring(response: 0.3), value: isMoreButtonFocused)
         }
+        .accessibilityLabel("More")
         .focused($isMoreButtonFocused)
         .menuStyle(.borderlessButton)
     }

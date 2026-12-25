@@ -951,21 +951,10 @@ struct MobileEpisodeCard: View {
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(1)
 
-                    HStack(spacing: 4) {
-                        if !isYouTube, let ep = episode.indexNumber {
-                            Text("E\(ep)")
-                        }
-                        if let aired = shortAirDateText {
-                            let prefix = (!isYouTube && episode.indexNumber != nil) ? "• " : ""
-                            Text("\(prefix)\(aired)")
-                        }
-                        if let runtime = episode.runTimeTicks {
-                            let prefix = (isYouTube && shortAirDateText == nil) ? "" : "• "
-                            Text("\(prefix)\(runtime / 10_000_000 / 60) min")
-                        }
-                    }
-                    .font(MobileTypography.scaled(11))
-                    .foregroundStyle(MobileColors.textTertiary)
+                    // One text, so that a second line at large sizes starts at the left.
+                    Text(detailLine)
+                        .font(MobileTypography.scaled(11))
+                        .foregroundStyle(MobileColors.textTertiary)
                 }
                 .frame(width: 180, alignment: .leading)
             }
@@ -975,6 +964,14 @@ struct MobileEpisodeCard: View {
             episode, isYouTube: isYouTube, isCurrent: isCurrentEpisode, serverID: serverID, isWaitingToSync: isWaitingToSync
         )
         .macHoverHighlight()
+    }
+
+    private var detailLine: String {
+        [
+            isYouTube ? nil : episode.indexNumber.map { String(localized: "E\($0)") },
+            shortAirDateText,
+            episode.runTimeTicks.map { String(localized: "\(Int($0 / 10_000_000 / 60)) min") }
+        ].compactMap { $0 }.joined(separator: " • ")
     }
 
     /// Air date as "Nov 8, 2024" (phone parity)
