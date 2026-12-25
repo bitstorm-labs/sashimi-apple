@@ -426,7 +426,7 @@ final class SashimiPhraseLanguageTests: XCTestCase {
             id: SashimiMediaEntityIdentifier(serverID: "home", itemID: "show").rawValue, title: "Ver para creer",
             serverID: "home", serverName: "home", itemID: "show", mediaType: "Series", year: nil
         )
-        try finish(await mismatch("Resume “Ver para creer”", "e1") {
+        try finish(await mismatch("Resume “Ver para creer”", "e1" as String?) {
             _ = try await with("es") { try await SashimiEntityPlaybackIntent(target: target, mode: .resume).perform() }
             return await played()
         })
