@@ -162,26 +162,6 @@ final class GuideViewClockTests: XCTestCase {
     }
 }
 
-@MainActor
-private enum ScreenReader {
-    /// SwiftUI describes its views only to a running assistive technology or UI
-    /// test. This is the switch a UI test turns on.
-    static let isOn: Bool = {
-        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
-              let symbol = dlsym(library, "_AXSSetAutomationEnabled") else { return false }
-        unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(1)
-        return true
-    }()
-
-    static func elements(in object: NSObject) -> [NSObject] {
-        if object.isAccessibilityElement, object.accessibilityLabel != nil { return [object] }
-        let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
-            .compactMap { object.accessibilityElement(at: $0) }
-        let children = elements.isEmpty ? (object as? UIView)?.subviews ?? [] : elements
-        return children.flatMap { ($0 as? NSObject).map(Self.elements(in:)) ?? [] }
-    }
-}
-
 /// Answers the guide with a clock two minutes ahead of this one.
 private final class AheadServer: URLProtocol {
     override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "clock.stub" }

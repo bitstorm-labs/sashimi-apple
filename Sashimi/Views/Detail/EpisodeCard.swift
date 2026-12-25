@@ -135,7 +135,7 @@ struct EpisodeCard: View {
         .focused($isFocused)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(episodeAccessibilityLabel)
-        .accessibilityHint("Double-tap to play")
+        .accessibilityHint("Shows details")
     }
 
     private var episodeAccessibilityLabel: String {

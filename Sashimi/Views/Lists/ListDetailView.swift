@@ -245,10 +245,12 @@ struct SharedListHomeRow: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 5)
-                        .background(Color(red: 0.24, green: 0.48, blue: 0.99), in: RoundedRectangle(cornerRadius: 6))
+                        .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 6))
                 }
             }
             .padding(.horizontal, 40)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 40) {
@@ -257,7 +259,7 @@ struct SharedListHomeRow: View {
                             onSelect(item)
                         }
                     }
-                    SeeAllCard(action: onOpenList)
+                    SeeAllCard(listTitle: row.title, action: onOpenList)
                 }
                 .padding(.horizontal, 40)
                 .padding(.vertical, 20)
@@ -267,6 +269,7 @@ struct SharedListHomeRow: View {
 }
 
 private struct SeeAllCard: View {
+    let listTitle: String
     let action: () -> Void
     @FocusState private var isFocused: Bool
 
@@ -288,6 +291,6 @@ private struct SeeAllCard: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .homeCard("see-all")
-        .accessibilityLabel("See all")
+        .accessibilityLabel(SpokenText.seeAll(listTitle))
     }
 }

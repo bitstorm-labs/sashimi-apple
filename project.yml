@@ -248,6 +248,10 @@ targets:
       - path: SashimiTests/InstallDeviceID.swift
       # What a stub shares with the threads its requests run on.
       - path: SashimiTests/Locked.swift
+      # Reads the screen as VoiceOver does.
+      - path: SashimiTests/ScreenReader.swift
+      # What VoiceOver says for a card, and the messages it says out loud.
+      - path: SashimiTests/SpokenTextTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

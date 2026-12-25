@@ -73,6 +73,14 @@ struct OfflineHomeView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { openHeroSlide() }
+                    // As on the online Home: swipe up or down for the other slides.
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: showHeroSlide(offset: 1)
+                        case .decrement: showHeroSlide(offset: -1)
+                        @unknown default: break
+                        }
+                    }
                 }
 
                 ScrollView {
@@ -121,13 +129,16 @@ struct OfflineHomeView: View {
                 let horizontal = value.translation.width
                 guard abs(horizontal) > 50,
                       abs(horizontal) > abs(value.translation.height) * 1.5 else { return }
-                let count = library.heroEntries.count
-                guard count > 1 else { return }
-                let step = horizontal < 0 ? 1 : -1
-                withAnimation(.easeInOut(duration: 0.6)) {
-                    heroIndex = ((min(heroIndex, count - 1) + step) % count + count) % count
-                }
+                showHeroSlide(offset: horizontal < 0 ? 1 : -1)
             }
+    }
+
+    private func showHeroSlide(offset: Int) {
+        let count = library.heroEntries.count
+        guard count > 1 else { return }
+        withAnimation(.easeInOut(duration: 0.6)) {
+            heroIndex = ((min(heroIndex, count - 1) + offset) % count + count) % count
+        }
     }
 
     private func openHeroSlide() {
@@ -276,6 +287,7 @@ struct OfflineHomeView: View {
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
                 .padding(.horizontal, MobileSpacing.md)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 content()

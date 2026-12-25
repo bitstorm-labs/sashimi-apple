@@ -252,7 +252,7 @@ private struct PersonFilmographyRow: View {
         .focused($isFocused)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
-        .accessibilityHint("Double-tap to view details")
+        .accessibilityHint("Shows details")
     }
 
     private func metadataText(_ value: String) -> some View {

@@ -57,6 +57,7 @@ final class ToastManager: ObservableObject {
     func show(_ message: String, type: ToastMessage.ToastType = .error, duration: TimeInterval = 4.0) {
         dismissTask?.cancel()
         currentToast = ToastMessage(message: message, type: type, duration: duration)
+        Announcement.post(message)
 
         dismissTask = Task {
             try? await Task.sleep(for: .seconds(duration))

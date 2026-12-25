@@ -30,9 +30,9 @@ struct ReviewRatingBadge: View {
         .background(Color.black.opacity(0.78))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-        // One element: "TMDb rating 7.8", never the logo's asset name (#943).
+        // One element: "TMDB rating 7.8", never the logo's asset name (#943).
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("TMDb rating \(String(format: "%.1f", rating))")
+        .accessibilityLabel(SpokenText.tmdbRating(rating))
     }
 }
 

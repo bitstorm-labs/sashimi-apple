@@ -518,7 +518,7 @@ struct SortOrderButton: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .accessibilityLabel("Sort order: \(sortOrder.displayName)")
-        .accessibilityHint("Double-tap to toggle sort direction")
+        .accessibilityHint("Changes the sort direction")
     }
 }
 

@@ -29,6 +29,7 @@ struct RecentlyAddedLibraryRow: View {
                 .font(.system(size: 40, weight: .bold))
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .padding(.horizontal, 40)
+                .accessibilityAddTraits(.isHeader)
 
             if isLoading {
                 HStack {
@@ -52,7 +53,7 @@ struct RecentlyAddedLibraryRow: View {
                             Task { await loadItems() }
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(SashimiTheme.accent)
+                        .foregroundStyle(SashimiTheme.accentText)
                         .homeCard("retry")
                     }
                     Spacer()

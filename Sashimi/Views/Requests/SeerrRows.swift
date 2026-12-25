@@ -113,6 +113,7 @@ struct SeerrRequestsHomeRow: View {
                 .font(Typography.headlineSmall)
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .padding(.horizontal, 80)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 32) {
