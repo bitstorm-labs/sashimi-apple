@@ -9,7 +9,7 @@ import Foundation
 /// The playback or navigation target expressed by a natural-language request.
 /// Keeping this separate from App Intent types lets the same behavior serve
 /// PlayVideoIntent, the in-app search fallback, and Shortcuts actions.
-enum SashimiPlaybackSelection: Equatable, Sendable {
+enum SashimiPlaybackSelection: Hashable, Sendable {
     case automatic
     case resume
     case upNext
@@ -26,13 +26,13 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
     /// may have been part of the title. Nil for English.
     let localPhrase: SashimiSpokenPhrase?
 
-    /// A title that is known to be one, played if the phrase asked for that.
-    init(knownTitle: String, plays: Bool, localPhrase: SashimiSpokenPhrase) {
-        title = knownTitle
-        selection = .automatic
-        hasExplicitPlaybackDirective = plays
+    /// One reading of a phrase in the app's language.
+    init(_ reading: SashimiSpokenPhrase.Reading, of phrase: SashimiSpokenPhrase) {
+        title = reading.title
+        selection = reading.selection ?? .automatic
+        hasExplicitPlaybackDirective = reading.plays
         isSeasonShorthand = false
-        self.localPhrase = localPhrase
+        localPhrase = phrase
     }
 
     init(
@@ -45,19 +45,19 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         // and so are the phrases Siri hands over (#1029).
         let phrase = language?.read(rawTerm, allowSeasonShorthand: allowSeasonShorthand)
         if let phrase, phrase.isRead {
-            title = phrase.title
-            selection = phrase.selection ?? defaultSelection
-            hasExplicitPlaybackDirective = phrase.selection != nil || phrase.command == .play
+            title = phrase.reading.title
+            selection = phrase.reading.selection ?? defaultSelection
+            hasExplicitPlaybackDirective = phrase.reading.plays
             isSeasonShorthand = phrase.isSeasonShorthand
             localPhrase = phrase
             return
         }
-        localPhrase = nil
+        localPhrase = phrase.flatMap { $0.isCut ? $0 : nil }
 
         // Strip the app name, then the command (“play”, “go to”, “is”…), so a
         // directive is read only at the start or end of what is left (#997):
         // a title such as “The Resume Game” keeps its own words.
-        var core = SashimiPhrasePattern.collapseWhitespace(phrase?.spoken ?? rawTerm)
+        var core = SashimiPhrasePattern.collapseWhitespace(phrase?.reading.title ?? rawTerm)
         core = Patterns.appSuffix.removing(from: core)
         core = Patterns.bareAppSuffix.removing(from: core)
         let isPlayCommand = Patterns.playCommand.matches(core)

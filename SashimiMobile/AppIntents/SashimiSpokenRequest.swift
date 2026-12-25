@@ -2,11 +2,10 @@ import Foundation
 
 /// A spoken term, read for the intents: what to search for and what to play.
 ///
-/// Many titles start with a command in their own language (“Abre los ojos”,
-/// “Spiel mir das Lied vom Tod”). So when words of the app's language were cut
-/// from the term, the servers are asked first whether the whole phrase is in a
-/// title (#1029), and then the phrase without its command. Without such words,
-/// English included, nothing is asked here.
+/// Titles hold the same words as commands (“Abre los ojos”, “Auf und ab”). So
+/// when words of the app's language were cut from the term, the servers are
+/// asked which of the longer readings is a title, and the longest one wins
+/// (#1029). Without such words, English included, nothing is asked here.
 struct SashimiSpokenRequest: Sendable {
     let query: String
     let playback: SashimiPlaybackRequest
@@ -21,23 +20,12 @@ struct SashimiSpokenRequest: Sendable {
 
     static func read(_ term: String, in session: SashimiIntentSessionState) async -> SashimiSpokenRequest {
         let playback = SashimiPlaybackRequest(rawTerm: term)
-        if let phrase = playback.localPhrase {
-            if await isInATitle(phrase.spoken, in: session) {
-                return SashimiSpokenRequest(
-                    query: phrase.spoken,
-                    playback: SashimiPlaybackRequest(knownTitle: phrase.spoken, plays: false, localPhrase: phrase),
-                    opensSingleResult: false
-                )
-            }
-            if let title = phrase.widerTitle, await isInATitle(title, in: session) {
-                return SashimiSpokenRequest(
-                    query: title,
-                    playback: SashimiPlaybackRequest(
-                        knownTitle: title, plays: phrase.command == .play, localPhrase: phrase
-                    ),
-                    opensSingleResult: phrase.command == .open
-                )
-            }
+        if let phrase = playback.localPhrase, let reading = await longestTitle(in: phrase, session: session) {
+            return SashimiSpokenRequest(
+                query: reading.title,
+                playback: SashimiPlaybackRequest(reading, of: phrase),
+                opensSingleResult: reading.opens
+            )
         }
         return SashimiSpokenRequest(
             query: SashimiMediaSearchQuery.normalizedTerm(term),
@@ -46,8 +34,26 @@ struct SashimiSpokenRequest: Sendable {
         )
     }
 
-    private static func isInATitle(_ spoken: String, in session: SashimiIntentSessionState) async -> Bool {
-        await session.search(query: spoken).results.contains { isPart(spoken, of: $0.item.name) }
+    /// The first of the phrase's longer readings whose title a server has. All
+    /// are looked up at once, so a slow server is waited for once.
+    private static func longestTitle(
+        in phrase: SashimiSpokenPhrase,
+        session: SashimiIntentSessionState
+    ) async -> SashimiSpokenPhrase.Reading? {
+        let found = await withTaskGroup(of: (String, [String]).self) { group in
+            for title in Set(phrase.longerReadings.map(\.title)) {
+                group.addTask { (title, await session.search(query: title).results.map(\.item.name)) }
+            }
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        return phrase.longerReadings.first { reading in
+            let names = found[reading.title] ?? []
+            // What plays needs the exact name anyway. The rest can be part of
+            // a title: people type and say half of one.
+            return reading.plays
+                ? SashimiMediaPlaybackResolver.titleMatches(query: reading.title, names: names)
+                : names.contains { isPart(reading.title, of: $0) }
+        }
     }
 
     /// Whether `spoken` stands in `title`, from the start of a word. Checked

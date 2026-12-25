@@ -262,6 +262,19 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         return (found, await played())
     }
 
+    /// What the play action starts; nil when it finds nothing to play.
+    private func play(_ term: String, in code: String) async throws -> String? {
+        await MainActor.run { SashimiIntentCoordinator.shared.discardPendingRoute() }
+        var intent = SashimiPlayVideoIntent()
+        intent.term = term
+        do {
+            _ = try await with(code) { try await intent.perform() }
+        } catch SashimiSiriIntentError.playbackNotFound {
+            return nil
+        }
+        return await played()
+    }
+
     private func played() async -> String? {
         await MainActor.run {
             guard case .play(let request) = SashimiIntentCoordinator.shared.route else { return nil }
@@ -275,11 +288,7 @@ final class SashimiPhraseLanguageTests: XCTestCase {
             ("es", "Reproduce Dune en Sashimi"), ("de", "Spiele Dune in Sashimi ab"), ("fr", "Lire Dune dans Sashimi"),
             ("pt-BR", "Reproduzir Dune no Sashimi"), ("ja", "SashimiでDuneを再生して")
         ] {
-            await MainActor.run { SashimiIntentCoordinator.shared.discardPendingRoute() }
-            var intent = SashimiPlayVideoIntent()
-            intent.term = term
-            _ = try await with(code) { try await intent.perform() }
-            let item = await played()
+            let item = try await play(term, in: code)
             XCTAssertEqual(item, "dune", term)
         }
     }
@@ -292,10 +301,7 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         XCTAssertNil(answer.played)
         XCTAssertTrue(answer.found.contains("west"))
 
-        var intent = SashimiPlayVideoIntent()
-        intent.term = "Spiel mir das Lied vom Tod"
-        _ = try await with("de") { try await intent.perform() }
-        let item = await played()
+        let item = try await play("Spiel mir das Lied vom Tod", in: "de")
         XCTAssertEqual(item, "west", "the play action plays the whole title")
     }
 
@@ -304,11 +310,56 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         library(["sequel": "夢の続き", "dream": "夢"])
         IntentAuditStub.routes["home.intents.stub /Users/u-home/Items/Resume"] =
             #"{"Items":[{"Id":"dream","Name":"夢","Type":"Movie"}],"TotalRecordCount":1}"#
-        var intent = SashimiPlayVideoIntent()
-        intent.term = "夢の続きを再生して"
-        _ = try await with("ja") { try await intent.perform() }
-        let item = await played()
+        let item = try await play("夢の続きを再生して", in: "ja")
         XCTAssertEqual(item, "sequel")
+    }
+
+    /// “Please”, a verb's ending, “of” and words like “the last episode” can
+    /// all belong to the title. Each title is said alone and after a verb, with
+    /// what a cut would leave in the library too: the whole title plays.
+    func testAWholeTitlePlaysWhateverWordsItHolds() async throws {
+        let cases: [(code: String, terms: [String], title: String, cutTitle: String)] = [
+            ("es", ["Quiéreme por favor", "Reproduce Quiéreme por favor", "Ver Quiéreme por favor en Sashimi"],
+             "Quiéreme por favor", "Quiéreme"),
+            ("de", ["Bitte nicht stören", "Spiele Bitte nicht stören", "Spiele bitte Bitte nicht stören ab"],
+             "Bitte nicht stören", "Nicht stören"),
+            ("de", ["Auf und ab", "Spiele Auf und ab", "Spiele Auf und ab in Sashimi ab"], "Auf und ab", "Auf und"),
+            ("de", ["Ruf mich an", "Schau Ruf mich an"], "Ruf mich an", "Ruf mich"),
+            ("fr", ["Reste, s’il te plaît", "Lire Reste, s’il te plaît"], "Reste, s’il te plaît", "Reste"),
+            ("pt-BR", ["Fica por favor", "Reproduzir Fica por favor"], "Fica por favor", "Fica"),
+            ("ja", ["結婚してください", "結婚してくださいを再生して"], "結婚してください", "結婚して")
+        ]
+        for (code, terms, title, cutTitle) in cases {
+            library(["whole": title, "cut": cutTitle])
+            for term in terms {
+                let item = try await play(term, in: code)
+                XCTAssertEqual(item, "whole", term)
+            }
+        }
+    }
+
+    /// A resume verb before a title that reads like a directive.
+    func testResumeKeepsATitleThatReadsLikeADirective() async throws {
+        library(["film": "El último episodio de Ana", "other": "Ana"])
+        IntentAuditStub.routes["home.intents.stub /Users/u-home/Items/Resume"] =
+            #"{"Items":[{"Id":"film","Name":"El último episodio de Ana","Type":"Movie"}],"TotalRecordCount":1}"#
+        let item = try await play("Reanuda El último episodio de Ana", in: "es")
+        XCTAssertEqual(item, "film")
+    }
+
+    /// Without “of”, the word after the season is the title's own.
+    func testASeasonRequestKeepsTheTitlesFirstWord() async throws {
+        for (code, term, title) in [
+            ("de", "Öffne Staffel 2 Der Bergdoktor", "Der Bergdoktor"),
+            ("fr", "Ouvre saison 2 Des racines et des ailes", "Des racines et des ailes"),
+            ("pt-BR", "Abra temporada 2 Da Vinci's Demons", "Da Vinci's Demons"),
+            ("de", "Öffne Staffel 2 von Der Bergdoktor", "Der Bergdoktor")
+        ] {
+            library(["show": title], type: "Series")
+            let request = try await with(code) { await SashimiSpokenRequest.read(term, in: session).playback }
+            XCTAssertEqual(request.title, title, term)
+            XCTAssertEqual(request.selection, .season(number: 2), term)
+        }
     }
 
     /// No title is called what is left: the titles found are shown.

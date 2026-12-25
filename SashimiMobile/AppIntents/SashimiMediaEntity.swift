@@ -415,7 +415,7 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
 enum SashimiMediaSearchQuery {
     static func isExplicitOpenRequest(_ rawValue: String) -> Bool {
         if let phrase = localPhrase(rawValue), phrase.isRead {
-            return phrase.command == .open && phrase.selection == nil && !phrase.isLatestAdditions
+            return phrase.reading.opens && !phrase.isLatestAdditions
         }
 
         let value = SashimiPhrasePattern.collapseWhitespace(rawValue)
@@ -446,7 +446,7 @@ enum SashimiMediaSearchQuery {
 
     static func normalizedTerm(_ rawValue: String) -> String {
         guard let phrase = localPhrase(rawValue) else { return englishTerm(rawValue) }
-        return phrase.isRead ? phrase.title : englishTerm(phrase.spoken)
+        return phrase.isRead ? phrase.reading.title : englishTerm(phrase.reading.title)
     }
 
     /// Read with the words of the app's language; nil in English (#1029).

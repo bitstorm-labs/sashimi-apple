@@ -37,20 +37,29 @@ struct SashimiSpokenPhrase: Equatable, Sendable {
         case play, open, search
     }
 
-    /// The phrase without the app's name and politeness: what to look for if
-    /// the words cut from it turn out to be part of a title.
-    let spoken: String
-    var title: String
-    /// The title if only the command is cut and “season 2 of”, “next episode
-    /// of” or “the rest of” stays: that may be its name too. Nil when equal.
-    var widerTitle: String?
-    var command: Command?
-    var selection: SashimiPlaybackSelection?
+    /// One way to understand the phrase.
+    struct Reading: Hashable, Sendable {
+        let title: String
+        var command: Command?
+        var selection: SashimiPlaybackSelection?
+
+        var plays: Bool { command == .play || selection != nil }
+        var opens: Bool { command == .open && selection == nil }
+    }
+
+    /// The reading with every word cut that can be.
+    var reading: Reading
+    /// The readings that keep more of the phrase as the title, longest first.
+    /// Any of them can be right: titles hold commands (“Abre los ojos”), small
+    /// words (“Auf und ab”) and “please” (“Bitte nicht stören”) as well.
+    var longerReadings: [Reading] = []
     var isSeasonShorthand = false
     var isLatestAdditions = false
 
-    /// Whether any of this language's words were found.
-    var isRead: Bool { command != nil || selection != nil || isLatestAdditions }
+    /// Whether the language's words say what to do.
+    var isRead: Bool { reading.command != nil || reading.selection != nil || isLatestAdditions }
+    /// Whether any word was cut that may have been part of the title.
+    var isCut: Bool { isRead || !longerReadings.isEmpty }
 }
 
 /// One language's words, ready to read phrases with.
@@ -59,32 +68,44 @@ struct SashimiPhraseLanguage: Sendable {
     /// app isn't translated to. Tests set it for the duration of one call.
     @TaskLocal static var current = SashimiPhraseLanguage(code: Bundle.main.preferredLocalizations.first ?? "en")
 
+    /// A phrase template, matched so that it cuts the most words around the
+    /// title, and so that it cuts the fewest.
+    private struct Template {
+        let shortTitle: SashimiPhrasePattern
+        let longTitle: SashimiPhrasePattern
+
+        init(_ source: String, number: String) {
+            let expression = SashimiPhraseLanguage.expression(source).replacingOccurrences(of: "#", with: number)
+            shortTitle = SashimiPhrasePattern("^" + expression.replacingOccurrences(of: "*", with: "(?<title>.+?)") + "$")
+            longTitle = SashimiPhrasePattern(
+                "^" + expression
+                    .replacingOccurrences(of: ")?", with: ")??")
+                    .replacingOccurrences(of: "*", with: "(?<title>.+)") + "$"
+            )
+        }
+    }
+
     private let app: [SashimiPhrasePattern]
-    private let resume: [SashimiPhrasePattern]
-    private let commands: [(command: SashimiSpokenPhrase.Command, patterns: [SashimiPhrasePattern])]
-    private let season: [SashimiPhrasePattern]
-    private let upNext: [SashimiPhrasePattern]
-    private let newest: [SashimiPhrasePattern]
-    private let latestAdditions: [SashimiPhrasePattern]
-    private let shorthand: [SashimiPhrasePattern]
+    private let polite: [SashimiPhrasePattern]
+    private let resume: [Template]
+    private let commands: [(command: SashimiSpokenPhrase.Command, templates: [Template])]
+    private let season: [Template]
+    private let upNext: [Template]
+    private let newest: [Template]
+    private let latestAdditions: [Template]
+    private let shorthand: [Template]
     private let articles: Set<String>
     private let numbers: [String: Int]
 
     init?(code: String) {
         guard let words = SashimiPhraseWords.byLanguage[code] else { return nil }
         let numberWords = words.numbers.joined().sorted { $0.count > $1.count }.joined(separator: "|")
-        func plain(_ sources: [String]) -> [SashimiPhrasePattern] {
-            sources.map { SashimiPhrasePattern(Self.expression($0)) }
+        let number = #"(?<number>\d{1,3}|"# + numberWords + ")"
+        func templates(_ sources: [String]) -> [Template] {
+            sources.map { Template($0, number: number) }
         }
-        func templates(_ sources: [String]) -> [SashimiPhrasePattern] {
-            sources.map { source in
-                SashimiPhrasePattern("^" + Self.expression(source)
-                    .replacingOccurrences(of: "*", with: "(?<title>.+?)")
-                    .replacingOccurrences(of: "#", with: #"(?<number>\d{1,3}|"# + numberWords + ")") + "$")
-            }
-        }
-        // “…, please” can stand outside the app's name or inside it.
-        app = plain(words.polite + words.app + words.polite)
+        app = words.app.map { SashimiPhrasePattern(Self.expression($0)) }
+        polite = words.polite.map { SashimiPhrasePattern(Self.expression($0)) }
         resume = templates(words.resume)
         commands = [(.play, templates(words.play)), (.open, templates(words.open)), (.search, templates(words.search))]
         season = templates(words.season)
@@ -107,73 +128,83 @@ struct SashimiPhraseLanguage: Sendable {
     }
 
     func read(_ rawTerm: String, allowSeasonShorthand: Bool = false) -> SashimiSpokenPhrase {
-        var spoken = Self.trimmed(rawTerm.precomposedStringWithCanonicalMapping)
-        for pattern in app {
-            spoken = Self.trimmed(pattern.removing(from: spoken))
-        }
-        var phrase = SashimiSpokenPhrase(spoken: spoken, title: spoken)
+        let term = Self.trimmed(rawTerm.precomposedStringWithCanonicalMapping)
+        let whole = cut(app, from: term)
+        // “…, please” can stand outside the app's name or inside it.
+        let spoken = cut(polite, from: cut(app, from: cut(polite, from: term)))
 
-        if let title = title(in: spoken, resume) {
-            phrase.title = title
-            phrase.selection = .resume
-        } else {
-            if let (command, title) = command(in: spoken) {
-                phrase.title = title
-                phrase.command = command
-            }
-            if latestAdditions.contains(where: { $0.matches(phrase.title) }) {
-                phrase.isLatestAdditions = true
-                return phrase
-            }
+        var phrase = SashimiSpokenPhrase(reading: shortest(in: spoken))
+        if latestAdditions.contains(where: { $0.shortTitle.matches(phrase.reading.title) }) {
+            phrase.isLatestAdditions = true
+            phrase.reading.selection = nil
+            return phrase
         }
-
-        // After resume too: “resume season 2 of Ghosts” is about the season.
-        if let directive = directive(in: phrase.title) {
-            phrase.selection = directive.selection
-            phrase.title = directive.title
-        } else if allowSeasonShorthand, phrase.selection == nil,
-                  let (number, title) = numbered(in: phrase.title, shorthand) {
-            phrase.selection = .season(number: number)
-            phrase.title = title
+        if allowSeasonShorthand, phrase.reading.selection == nil,
+           let (number, title) = numbered(in: phrase.reading.title, shorthand).first {
+            phrase.reading = .init(title: title, command: phrase.reading.command, selection: .season(number: number))
             phrase.isSeasonShorthand = true
         }
-        if phrase.selection != nil, let (command, title) = command(in: spoken), title != phrase.title {
-            phrase.command = command
-            phrase.widerTitle = title
-        }
+        phrase.longerReadings = longer(than: phrase.reading, in: [whole, spoken])
         return phrase
     }
 
-    private func command(in spoken: String) -> (command: SashimiSpokenPhrase.Command, title: String)? {
-        for (command, patterns) in commands {
-            if let title = title(in: spoken, patterns) { return (command, title) }
+    private func cut(_ patterns: [SashimiPhrasePattern], from value: String) -> String {
+        patterns.reduce(value) { Self.trimmed($1.removing(from: $0)) }
+    }
+
+    /// The first reading that fits, resume before the other verbs: 「続きを再生」
+    /// has “play” in it.
+    private func shortest(in spoken: String) -> SashimiSpokenPhrase.Reading {
+        let commanded = commanded(in: spoken).first ?? .init(title: spoken)
+        // After resume too: “resume season 2 of Ghosts” is about the season.
+        return directed(in: commanded).first ?? commanded
+    }
+
+    private func longer(than shortest: SashimiSpokenPhrase.Reading, in phrases: [String]) -> [SashimiSpokenPhrase.Reading] {
+        var readings: [SashimiSpokenPhrase.Reading] = []
+        for phrase in phrases {
+            let titled = [.init(title: phrase)] + commanded(in: phrase)
+            readings += titled + titled.flatMap(directed)
         }
-        return nil
+        var seen: Set<SashimiSpokenPhrase.Reading> = []
+        return readings
+            .filter { $0.title.count > shortest.title.count && seen.insert($0).inserted }
+            // Stable: of two readings with one title, the first found stays first.
+            .enumerated()
+            .sorted { ($1.element.title.count, $0.offset) < ($0.element.title.count, $1.offset) }
+            .map(\.element)
     }
 
-    private func directive(in core: String) -> (selection: SashimiPlaybackSelection, title: String)? {
-        if let (number, title) = numbered(in: core, season) { return (.season(number: number), title) }
-        if let title = title(in: core, upNext) { return (.upNext, title) }
-        if let title = title(in: core, newest) { return (.newestEpisode, title) }
-        return nil
+    /// Every way to cut a verb from `phrase`, the shortest title of each first.
+    private func commanded(in phrase: String) -> [SashimiSpokenPhrase.Reading] {
+        titles(in: phrase, resume).map { .init(title: $0, selection: .resume) }
+            + commands.flatMap { command, templates in
+                titles(in: phrase, templates).map { .init(title: $0, command: command) }
+            }
     }
 
-    private func title(in value: String, _ patterns: [SashimiPhrasePattern]) -> String? {
-        for pattern in patterns {
-            guard let title = pattern.capture(named: "title", in: value).map(Self.trimmed),
-                  isTitle(title) else { continue }
-            return title
-        }
-        return nil
+    /// Every season, next or newest episode asked for in what `reading` left.
+    private func directed(in reading: SashimiSpokenPhrase.Reading) -> [SashimiSpokenPhrase.Reading] {
+        let seasons = numbered(in: reading.title, season).map { ($1, SashimiPlaybackSelection.season(number: $0)) }
+        let episodes = titles(in: reading.title, upNext).map { ($0, SashimiPlaybackSelection.upNext) }
+            + titles(in: reading.title, newest).map { ($0, SashimiPlaybackSelection.newestEpisode) }
+        return (seasons + episodes).map { .init(title: $0, command: reading.command, selection: $1) }
     }
 
-    private func numbered(in value: String, _ patterns: [SashimiPhrasePattern]) -> (number: Int, title: String)? {
-        for pattern in patterns {
-            guard let title = title(in: value, [pattern]),
-                  let number = pattern.capture(named: "number", in: value).flatMap(number(from:)) else { continue }
+    private func titles(in value: String, _ templates: [Template]) -> [String] {
+        templates.flatMap { [$0.shortTitle, $0.longTitle] }.compactMap { title(in: value, $0) }
+    }
+
+    private func title(in value: String, _ pattern: SashimiPhrasePattern) -> String? {
+        pattern.capture(named: "title", in: value).map(Self.trimmed).flatMap { isTitle($0) ? $0 : nil }
+    }
+
+    private func numbered(in value: String, _ templates: [Template]) -> [(number: Int, title: String)] {
+        templates.flatMap { [$0.shortTitle, $0.longTitle] }.compactMap { pattern in
+            guard let title = title(in: value, pattern),
+                  let number = pattern.capture(named: "number", in: value).flatMap(number(from:)) else { return nil }
             return (number, title)
         }
-        return nil
     }
 
     private func isTitle(_ value: String) -> Bool {
