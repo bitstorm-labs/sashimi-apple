@@ -147,13 +147,15 @@ enum Announcement {
     static var testObserver: ((String) -> Void)?
     #endif
 
-    static func post(_ message: String) {
+    /// `waits`: after what is being said, for news that is no answer to a press
+    /// (results while you type). Otherwise it goes first, or the card taking
+    /// focus as the message appears talks over it.
+    static func post(_ message: String, waits: Bool = false) {
         #if DEBUG
         testObserver?(message)
         #endif
         var spoken = AttributedString(message)
-        // Else the card taking focus as the message appears talks over it.
-        spoken.accessibilitySpeechAnnouncementPriority = .high
+        spoken.accessibilitySpeechAnnouncementPriority = waits ? .low : .high
         AccessibilityNotification.Announcement(spoken).post()
     }
 

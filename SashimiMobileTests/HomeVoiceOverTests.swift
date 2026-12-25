@@ -95,6 +95,34 @@ final class HomeVoiceOverTests: XCTestCase {
         XCTAssertEqual(ScreenReader.unnamedButtons(in: home), [])
     }
 
+    /// The page behind the open side menu could still be wandered into.
+    func testTheOpenSideMenuKeepsVoiceOverUntilItIsClosed() async throws {
+        let page = try show(MainNavigationView())
+        func menuButton(_ name: String) -> NSObject? {
+            ScreenReader.elements(in: page).first { $0.accessibilityLabel == name && $0.accessibilityFrame.width < 400 }
+        }
+        try await wait("Home has loaded") { self.labels(page).contains { $0.contains("Film 1") } }
+        XCTAssertTrue(try XCTUnwrap(menuButton("Open menu")).accessibilityActivate())
+        try await wait("the menu is open, and the page behind it is out of reach") {
+            menuButton("Close menu") != nil && !self.labels(page).contains { $0.contains("Film 1") }
+        }
+
+        // The "go back" gesture goes to the element, then to what it is in.
+        var target = menuButton("Close menu")
+        while let current = target, !current.accessibilityPerformEscape() {
+            target = (current as? UIAccessibilityElement)?.accessibilityContainer as? NSObject ?? (current as? UIView)?.superview
+        }
+        try await wait("the menu is closed") { menuButton("Open menu") != nil }
+        XCTAssertTrue(labels(page).contains { $0.contains("Film 1") })
+    }
+
+    func testSearchSaysWhatItFound() async throws {
+        XCTAssertTrue(SessionManager.shared.servers.isEmpty, "another test left a server behind")
+        _ = try show(MobileSearchView(query: .constant("heat")))
+        try await wait("the outcome is said") { !self.said.isEmpty }
+        XCTAssertEqual(said, ["No results found for \"heat\""])
+    }
+
     func testShortMessagesAreSaidOutLoud() async throws {
         let film = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Heat","Type":"Movie"}"#.utf8))
         let model = HomeViewModel()

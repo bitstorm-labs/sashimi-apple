@@ -54,6 +54,11 @@ final class SpokenTextTests: XCTestCase {
         XCTAssertEqual(SpokenText.episodeCard(episode, isYouTube: true, isCurrent: false), "Rain, watched")
     }
 
+    func testATitleOnSeveralServersSaysSo() {
+        XCTAssertEqual(ServerAvailabilityBadge.spoken(for: 2), "Available on 2 servers")
+        XCTAssertEqual(ServerAvailabilityBadge.spoken(for: 1), "")
+    }
+
     func testTimeLeft() {
         XCTAssertEqual(SpokenText.timeLeft(600_000_000), "1 minute left")
         XCTAssertEqual(SpokenText.timeLeft(300_000_000), "less than a minute left")

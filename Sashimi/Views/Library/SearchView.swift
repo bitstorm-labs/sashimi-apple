@@ -166,7 +166,9 @@ struct SearchView: View {
                 selectedSource = source
             }
         }
-        .onChange(of: searchText) { _, _ in
+        .onChange(of: searchText) { _, text in
+            // The keys say only their own letter.
+            if !text.isEmpty { Announcement.post(text) }
             searchTask?.cancel()
             searchTask = Task {
                 try? await Task.sleep(for: .milliseconds(300))
@@ -234,12 +236,13 @@ struct SearchView: View {
                     .font(.caption.weight(.bold))
                     .kerning(1.2)
                     .foregroundStyle(SashimiTheme.textTertiary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Clear") {
                     historyManager.clearHistory()
                 }
                 .font(Typography.caption)
-                .foregroundStyle(SashimiTheme.accent)
+                .foregroundStyle(SashimiTheme.accentText)
                 .buttonStyle(.plain)
             }
 
@@ -287,11 +290,7 @@ struct SearchView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 44) {
-                    Text(results.isEmpty
-                         ? String(localized: "Nothing in your library for \u{201C}\(searchText)\u{201D}")
-                         : results.count == 1
-                         ? String(localized: "1 result for \u{201C}\(searchText)\u{201D}")
-                         : String(localized: "\(results.count) results for \u{201C}\(searchText)\u{201D}"))
+                    Text(resultsText)
                         .font(.subheadline)
                         .foregroundStyle(SashimiTheme.textTertiary)
                         .padding(.horizontal, 60)
@@ -314,6 +313,28 @@ struct SearchView: View {
                 .padding(.top, 60)
                 .padding(.bottom, 100)
             }
+        }
+    }
+
+    private var resultsText: String {
+        switch results.count {
+        case 0: return String(localized: "Nothing in your library for \u{201C}\(searchText)\u{201D}")
+        case 1: return String(localized: "1 result for \u{201C}\(searchText)\u{201D}")
+        default: return String(localized: "\(results.count) results for \u{201C}\(searchText)\u{201D}")
+        }
+    }
+
+    /// The results come up beside the keyboard, away from VoiceOver.
+    private func announceOutcome() {
+        if results.isEmpty, !seerr.isVisible {
+            Announcement.post(
+                searchFailed
+                    ? NamedSentence.couldntSearch(server: SessionManager.shared.activeServer?.displayName)
+                    : String(localized: "No results found"),
+                waits: true
+            )
+        } else {
+            Announcement.post(resultsText, waits: true)
         }
     }
 
@@ -359,6 +380,7 @@ struct SearchView: View {
         if !Task.isCancelled, seerr.isVisible {
             historyManager.noteResults(for: term, hasResults: true)
         }
+        if !Task.isCancelled { announceOutcome() }
     }
 
     private func select(_ group: ServerMediaResultGroup) {
@@ -404,6 +426,9 @@ private struct QueryDisplayView: View {
             RoundedRectangle(cornerRadius: 14)
                 .stroke(SashimiTheme.accent, lineWidth: 2)
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Search")
+        .accessibilityValue(text)
     }
 }
 
@@ -446,10 +471,10 @@ private struct TVSearchKeyboard: View {
             }
 
             HStack(spacing: 10) {
-                TVKeyButton(label: "space", systemImage: "space", wide: true) {
+                TVKeyButton(label: String(localized: "Space"), systemImage: "space", wide: true) {
                     onCharacter(" ")
                 }
-                TVKeyButton(label: "Delete", systemImage: "delete.left", wide: true) {
+                TVKeyButton(label: String(localized: "Delete"), systemImage: "delete.left", wide: true) {
                     onDelete()
                 }
             }
@@ -509,6 +534,9 @@ private struct SearchResultRow: View {
                     .foregroundStyle(SashimiTheme.textTertiary)
             }
             .padding(.horizontal, 60)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(group.title), \(group.items.count)"))
+            .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 32) {
@@ -523,6 +551,7 @@ private struct SearchResultRow: View {
                                 onSelect(result)
                             }
                             .frame(width: 200)
+                            .accessibilityValue(ServerAvailabilityBadge.spoken(for: result.sources.count))
 
                             ServerAvailabilityBadgeView(sources: result.sources)
                                 .frame(width: 200, alignment: .leading)
@@ -570,6 +599,7 @@ struct RecentSearchButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .accessibilityLabel(query)
     }
 }
 

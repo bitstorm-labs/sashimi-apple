@@ -325,6 +325,7 @@ struct MobileLibraryBrowseView: View {
             Image(systemName: "arrow.up.arrow.down")
         }
         .accessibilityLabel("Sort")
+        .accessibilityValue("\(sort.option.displayName), \(sort.order.displayName)" as String)
     }
 
     private var viewMenu: some View {
