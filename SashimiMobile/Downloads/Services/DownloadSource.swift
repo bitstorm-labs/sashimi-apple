@@ -1,0 +1,99 @@
+import Foundation
+
+/// What a download asks its server for, one implementation per kind of server
+/// (#1221). `DownloadManager` owns the queue, the network rules and the files;
+/// it takes every request from here and applies "Download over Cellular"
+/// itself, so a source sets nothing of the sort.
+///
+/// Made for one server with the token saved at that moment. The requests carry
+/// that token in a header, never in the address.
+protocol DownloadSource: Sendable {
+    /// The video at `quality`; nil if no address can be made of it.
+    func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest?
+    func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest?
+    /// One subtitle track as a file the player can read offline.
+    func subtitleRequest(itemID: String, streamIndex: Int) -> URLRequest?
+    /// The title's media sources, as offline playback would use them.
+    func playbackInfo(itemID: String, itemType: ItemType?) async throws -> PlaybackInfoResponse
+    func item(_ itemID: String) async throws -> BaseItemDto
+
+    /// Which token a request made by a source of this kind carries. Asked
+    /// about a download the server refused, perhaps queued by an older version.
+    func token(sentIn request: URLRequest?) -> DownloadSentToken
+    /// Whether the server still accepts the token at all.
+    func checkToken() async -> DownloadTokenCheck
+}
+
+enum DownloadPicture {
+    case poster, backdrop
+}
+
+enum DownloadSentToken {
+    /// The one this source has.
+    case current
+    /// Another one, replaced by a newer sign-in.
+    case replaced
+    /// The request says nothing: iOS may hand a task back without its headers.
+    case unknown
+}
+
+enum DownloadTokenCheck { case accepted, refused, unknown }
+
+struct JellyfinDownloadSource: DownloadSource {
+    let server: ServerConfig
+    let token: String
+
+    private var client: JellyfinClient {
+        ScopedJellyfinClients.client(
+            serverID: server.id, url: server.url, token: token, userId: server.userId, deviceId: server.sentDeviceId
+        )
+    }
+
+    func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest? {
+        request(DownloadURLBuilder.downloadURL(
+            itemId: itemID, quality: quality, serverURL: server.url, deviceId: server.sentDeviceId
+        ))
+    }
+
+    func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest? {
+        switch artwork {
+        case .poster: request(DownloadURLBuilder.posterURL(itemId: itemID, serverURL: server.url))
+        case .backdrop: request(DownloadURLBuilder.backdropURL(itemId: itemID, serverURL: server.url))
+        }
+    }
+
+    func subtitleRequest(itemID: String, streamIndex: Int) -> URLRequest? {
+        request(DownloadURLBuilder.subtitleURL(itemId: itemID, subtitleIndex: streamIndex, serverURL: server.url))
+    }
+
+    func playbackInfo(itemID: String, itemType: ItemType?) async throws -> PlaybackInfoResponse {
+        // Downloads always use the AVPlayer profile: offline playback is
+        // AVPlayer, which can't open an MKV that an mpv profile would let
+        // the server hand over untouched.
+        try await client.getPlaybackInfo(itemId: itemID, itemType: itemType, engine: .avFoundation)
+    }
+
+    func item(_ itemID: String) async throws -> BaseItemDto {
+        try await client.getItem(itemId: itemID)
+    }
+
+    func token(sentIn request: URLRequest?) -> DownloadSentToken {
+        guard let sent = request?.value(forHTTPHeaderField: "Authorization") else { return .unknown }
+        return sent == DownloadURLBuilder.authorizationHeader(accessToken: token) ? .current : .replaced
+    }
+
+    func checkToken() async -> DownloadTokenCheck {
+        do {
+            _ = try await client.getUser(userId: server.userId)
+            return .accepted
+        } catch JellyfinError.sessionExpired {
+            return .refused
+        } catch {
+            return .unknown
+        }
+    }
+
+    private func request(_ url: URL?) -> URLRequest? {
+        url.flatMap { DownloadURLBuilder.authorizedRequest(for: $0, accessToken: token) }
+    }
+}
