@@ -27,13 +27,13 @@ extension SashimiPhraseWords {
             "*,? (la )?#((?<=[0-9])[ªa])? temporada"
         ],
         upNext: [
-            "(el )?(siguiente|próximo) (episodio|capítulo) (de|del) *",
-            "(el )?(episodio|capítulo) siguiente (de|del) *",
+            "(el )?(siguiente|próximo) (episodio|capítulo) (de |del )?*",
+            "(el )?(episodio|capítulo) siguiente (de |del )?*",
             "*,? (el )?(siguiente|próximo) (episodio|capítulo)"
         ],
         newest: [
-            "(el )?último (episodio|capítulo) (de|del) *",
-            "(el )?(episodio|capítulo) más (reciente|nuevo) (de|del) *",
+            "(el )?último (episodio|capítulo) (de |del )?*",
+            "(el )?(episodio|capítulo) más (reciente|nuevo) (de |del )?*",
             "*,? (el )?último (episodio|capítulo)",
             "*,? (el )?(episodio|capítulo) más reciente"
         ],
@@ -81,11 +81,11 @@ extension SashimiPhraseWords {
             "*,? (die )?#[.]? staffel"
         ],
         upNext: [
-            "(die )?nächsten? (folge|episode) (von|vom|der|des) *",
+            "(die )?nächsten? (folge|episode) (von |vom |der |des )?*",
             "*,? (die )?nächste (folge|episode)"
         ],
         newest: [
-            "(die )?(neueste|neuste|letzte|aktuelle)n? (folge|episode) (von|vom|der|des) *",
+            "(die )?(neueste|neuste|letzte|aktuelle)n? (folge|episode) (von |vom |der |des )?*",
             "*,? (die )?(neueste|neuste|letzte|aktuelle) (folge|episode)"
         ],
         latestAdditions: ["(die )?neuesten (titel|neuzugänge)", "(die )?neuzugänge", "was ist neu", "was gibt es neues"],
@@ -120,14 +120,14 @@ extension SashimiPhraseWords {
             "*,? (la )?#((?<=[0-9])(re|ère|e|ème))? saison"
         ],
         upNext: [
-            "(l['’])?épisode suivant (de |du |des |d['’])*",
-            "(le )?prochain épisode (de |du |des |d['’])*",
+            "(l['’])?épisode suivant (de |du |des |d['’])?*",
+            "(le )?prochain épisode (de |du |des |d['’])?*",
             "*,? (l['’])?épisode suivant",
             "*,? (le )?prochain épisode"
         ],
         newest: [
-            "(le )?dernier épisode (de |du |des |d['’])*",
-            "(l['’])?épisode le plus récent (de |du |des |d['’])*",
+            "(le )?dernier épisode (de |du |des |d['’])?*",
+            "(l['’])?épisode le plus récent (de |du |des |d['’])?*",
             "*,? (le )?dernier épisode",
             "*,? (l['’])?épisode le plus récent"
         ],
@@ -164,13 +164,13 @@ extension SashimiPhraseWords {
             "*,? (a )?#((?<=[0-9])[ªa])? temporada"
         ],
         upNext: [
-            "(o )?próximo episódio (de|do|da|dos|das) *",
-            "(o )?episódio seguinte (de|do|da|dos|das) *",
+            "(o )?próximo episódio (de |do |da |dos |das )?*",
+            "(o )?episódio seguinte (de |do |da |dos |das )?*",
             "*,? (o )?próximo episódio"
         ],
         newest: [
-            "(o )?último episódio (de|do|da|dos|das) *",
-            "(o )?episódio mais (recente|novo) (de|do|da|dos|das) *",
+            "(o )?último episódio (de |do |da |dos |das )?*",
+            "(o )?episódio mais (recente|novo) (de |do |da |dos |das )?*",
             "*,? (o )?último episódio",
             "*,? (o )?episódio mais recente"
         ],

@@ -347,8 +347,8 @@ final class SashimiPhraseLanguageTests: XCTestCase {
         XCTAssertEqual(item, "film")
     }
 
-    /// Without “of”, the word after the season is the title's own.
-    func testASeasonRequestKeepsTheTitlesFirstWord() async throws {
+    /// Without “of”, the word after the season or episode is the title's own.
+    func testARequestWithoutOfKeepsTheTitlesFirstWord() async throws {
         for (code, term, title) in [
             ("de", "Öffne Staffel 2 Der Bergdoktor", "Der Bergdoktor"),
             ("fr", "Ouvre saison 2 Des racines et des ailes", "Des racines et des ailes"),
@@ -359,6 +359,18 @@ final class SashimiPhraseLanguageTests: XCTestCase {
             let request = try await with(code) { await SashimiSpokenRequest.read(term, in: session).playback }
             XCTAssertEqual(request.title, title, term)
             XCTAssertEqual(request.selection, .season(number: 2), term)
+        }
+        for (code, term, title, selection) in [
+            ("de", "Spiele nächste Folge Der Bergdoktor", "Der Bergdoktor", SashimiPlaybackSelection.upNext),
+            ("de", "Spiele nächste Folge Ghosts", "Ghosts", .upNext),
+            ("fr", "Lire le dernier épisode Des racines et des ailes", "Des racines et des ailes", .newestEpisode),
+            ("es", "Reproduce último episodio Del revés", "Del revés", .newestEpisode),
+            ("pt-BR", "Reproduzir próximo episódio Da Vinci's Demons", "Da Vinci's Demons", .upNext)
+        ] {
+            library(["show": title], type: "Series")
+            let request = try await with(code) { await SashimiSpokenRequest.read(term, in: session).playback }
+            XCTAssertEqual(request.title, title, term)
+            XCTAssertEqual(request.selection, selection, term)
         }
     }
 
