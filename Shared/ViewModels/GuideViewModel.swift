@@ -65,17 +65,27 @@ final class GuideViewModel: ObservableObject {
     @Published private(set) var rows: [GuideRow] = []
     @Published private(set) var isLoading = false
     @Published private(set) var loadFailed = false
+    /// The clock the schedule runs on, as of the last guide with something on.
+    @Published private(set) var clock = ServerClock()
 
     /// The window the guide covers. Three hours is what the iPad's grid can
     /// show; the tvOS strip pages per row and asks for a week.
     let hours: Double
 
     private let client: GuideClient
+    private let deviceNow: @Sendable () -> Date
 
-    init(client: GuideClient? = nil, hours: Double = 3) {
+    init(client: GuideClient? = nil, hours: Double = 3, deviceNow: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client ?? JellyfinClient.shared
         self.hours = hours
+        self.deviceNow = deviceNow
     }
+
+    /// The time in the guide. Never the device's own: see `ServerClock`.
+    var now: Date { clock.time(at: deviceNow()) }
+
+    /// Whether `entry` can be tuned to.
+    func isOnAir(_ entry: GuideEntry) -> Bool { entry.isAiring(at: now) }
 
     func load() async {
         isLoading = rows.isEmpty
@@ -83,7 +93,9 @@ final class GuideViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
+            let askedAt = deviceNow()
             let guides = try await client.getChannelGuide(hours: hours)
+            let answeredAt = deviceNow()
 
             // Only items the server did not describe are fetched — one request
             // each, once per distinct item. A week of guide from a plugin that
@@ -95,6 +107,9 @@ final class GuideViewModel: ObservableObject {
                 if let item = try? await client.getItem(itemId: id) { items[id] = item }
             }
 
+            if let serverTime = guides.serverTime {
+                clock = ServerClock(serverTime: serverTime, askedAt: askedAt, answeredAt: answeredAt)
+            }
             rows = guides.map { GuideRow(channel: $0, items: items) }
         } catch {
             // An unreachable server is not the same as a server with no
