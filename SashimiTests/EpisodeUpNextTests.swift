@@ -396,6 +396,18 @@ final class EpisodeUpNextPlayerTests: XCTestCase {
         XCTAssertTrue(harness.loader.loadedItemIDs.isEmpty)
     }
 
+    /// The app was left with the video on a TV (#1204): the card would wait on
+    /// a device nobody looks at.
+    func testLeftOnAnAirPlayReceiverTheNextEpisodeStartsStraightOn() async {
+        let harness = makeHarness(episodes: [upNextEpisode("e1", 1), upNextEpisode("e2", 2)])
+        harness.viewModel.airPlay.pollInterval = .seconds(60)
+        harness.viewModel.playOnWithoutTheApp {}
+        await finishFirstEpisode(harness)
+        XCTAssertNil(harness.viewModel.episodeUpNext)
+        XCTAssertEqual(harness.loader.loadedItemIDs, ["e2"])
+        harness.viewModel.appIsBack()
+    }
+
     func testBackgroundingPausesTheCountdown() async {
         let harness = makeHarness(episodes: [upNextEpisode("e1", 1), upNextEpisode("e2", 2)])
         await finishFirstEpisode(harness)
