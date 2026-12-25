@@ -51,12 +51,12 @@ final class LibraryAlphabetJumpTests: XCTestCase {
 
     func testPlexJumpUsesTheSortTitle() throws {
         let items = try plexItems()
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "T", in: items)?.name, "Toy Story")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "U", in: items)?.name, "The Ultimate Gift")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "D", in: items)?.name, "The Dark Knight")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "A", in: items)?.name, "The Abyss")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "#", in: items)?.name, "2001: A Space Odyssey")
-        XCTAssertNil(LibraryDetailView.jumpTarget(for: "Z", in: items))
+        XCTAssertEqual(LibraryLetters.target(for: "T", in: items, order: .ascending, isAllLoaded: false)?.name, "Toy Story")
+        XCTAssertEqual(LibraryLetters.target(for: "U", in: items, order: .ascending, isAllLoaded: false)?.name, "The Ultimate Gift")
+        XCTAssertEqual(LibraryLetters.target(for: "D", in: items, order: .ascending, isAllLoaded: false)?.name, "The Dark Knight")
+        XCTAssertEqual(LibraryLetters.target(for: "A", in: items, order: .ascending, isAllLoaded: false)?.name, "The Abyss")
+        XCTAssertEqual(LibraryLetters.target(for: "#", in: items, order: .ascending, isAllLoaded: false)?.name, "2001: A Space Odyssey")
+        XCTAssertNil(LibraryLetters.target(for: "Z", in: items, order: .ascending, isAllLoaded: false))
     }
 
     // MARK: - Jellyfin
@@ -90,9 +90,9 @@ final class LibraryAlphabetJumpTests: XCTestCase {
         XCTAssertTrue(fields.contains("SortName"), "the grid must ask for SortName")
         XCTAssertEqual(response.items[1].sortName, "abyss")
 
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "T", in: response.items)?.name, "Toy Story")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "U", in: response.items)?.name, "The Ultimate Gift")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "#", in: response.items)?.name, "2001: A Space Odyssey")
+        XCTAssertEqual(LibraryLetters.target(for: "T", in: response.items, order: .ascending, isAllLoaded: false)?.name, "Toy Story")
+        XCTAssertEqual(LibraryLetters.target(for: "U", in: response.items, order: .ascending, isAllLoaded: false)?.name, "The Ultimate Gift")
+        XCTAssertEqual(LibraryLetters.target(for: "#", in: response.items, order: .ascending, isAllLoaded: false)?.name, "2001: A Space Odyssey")
     }
 
     // MARK: - Fallback
@@ -102,7 +102,7 @@ final class LibraryAlphabetJumpTests: XCTestCase {
             ItemsResponse.self,
             from: Data(#"{"TotalRecordCount":2,"Items":[{"Id":"x","Name":"Alien"},{"Id":"y","Name":"Up"}]}"#.utf8)
         ).items
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "U", in: items)?.name, "Up")
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "A", in: items)?.name, "Alien")
+        XCTAssertEqual(LibraryLetters.target(for: "U", in: items, order: .ascending, isAllLoaded: false)?.name, "Up")
+        XCTAssertEqual(LibraryLetters.target(for: "A", in: items, order: .ascending, isAllLoaded: false)?.name, "Alien")
     }
 }
