@@ -12,6 +12,7 @@ struct MobileAuthView: View {
     /// to re-authenticate a saved server whose session expired).
     var prefillServerURL: URL?
     var prefillUsername: String?
+    var localNetwork = LocalNetwork.live
 
     @EnvironmentObject var sessionManager: SessionManager
     @State private var serverURL = ""
@@ -30,6 +31,8 @@ struct MobileAuthView: View {
     @State private var plainHttpAcceptedURL: URL?
     /// Quick Connect sign-in (#901), offered only when the server has it on.
     @StateObject private var quickConnect = QuickConnectViewModel()
+    @StateObject private var serverFinder = LocalServerFinder()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // No NavigationStack here on purpose: this view is always hosted inside
@@ -90,7 +93,14 @@ struct MobileAuthView: View {
         .onDisappear {
             quickConnect.cancel()
             cancelSignIn()
+            serverFinder.stop()
             password = ""
+        }
+        .onChange(of: scenePhase) { _, phase in
+            serverFinder.appIsInFront(phase == .active, on: localNetwork)
+        }
+        .onChange(of: showLogin) { _, isPastTheAddress in
+            if isPastTheAddress { serverFinder.stop() }
         }
         // Ask the connected server whether it accepts Quick Connect.
         .task(id: showLogin ? normalizedServerURL : nil) {
@@ -140,6 +150,8 @@ struct MobileAuthView: View {
                 }
                 .disabled(serverURL.isEmpty || isConnecting)
             }
+
+            FindServersSection(finder: serverFinder, network: localNetwork, serverURL: $serverURL)
         }
     }
 
