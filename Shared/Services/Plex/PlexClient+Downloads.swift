@@ -7,12 +7,17 @@ enum PlexDownloadRefusal: LocalizedError, Equatable {
     case ownerForbids
     case needsPlexPass
     case unclear
+    /// A film cut into parts: one of them alone isn't the film.
+    case severalFiles
+    case sentElsewhere
 
     var errorDescription: String? {
         switch self {
         case .ownerForbids: String(localized: "The server's owner doesn't allow downloads from this library.")
         case .needsPlexPass: String(localized: "Downloading from Plex needs a Plex Pass.")
         case .unclear: String(localized: "This Plex server didn't say whether downloads are allowed.")
+        case .severalFiles: String(localized: "This title is split over several files, so it can't be downloaded.")
+        case .sentElsewhere: String(localized: "This Plex server sends its files from another address, so they can't be downloaded.")
         }
     }
 }
@@ -35,11 +40,14 @@ extension PlexClient {
     ///
     /// Only the library's own `allowSync` counts: the list around the
     /// libraries, and titles, say other things under the same name.
-    func downloadable(_ itemID: String, plexPass: @Sendable () async throws -> PlexPass) async throws -> PlexDownloadable {
+    func downloadable(
+        _ itemID: String,
+        libraries: @Sendable () async throws -> [PlexDirectory],
+        plexPass: @Sendable () async throws -> PlexPass
+    ) async throws -> PlexDownloadable {
         let (metadata, container) = try await metadata(itemID)
         guard let library = metadata.librarySectionID ?? container.librarySectionID else { throw PlexDownloadRefusal.unclear }
-        let libraries = try await fetch("/library/sections").directories ?? []
-        guard let allowed = libraries.first(where: { $0.key == String(library) })?.allowSync else {
+        guard let allowed = try await libraries().first(where: { $0.key == String(library) })?.allowSync else {
             throw PlexDownloadRefusal.unclear
         }
         guard allowed else { throw PlexDownloadRefusal.ownerForbids }
@@ -48,10 +56,31 @@ extension PlexClient {
         case .none: throw PlexDownloadRefusal.needsPlexPass
         case .unknown: throw PlexDownloadRefusal.unclear
         }
+        // Any version cut into parts counts: which one the server would take
+        // isn't known.
+        guard !(metadata.media ?? []).contains(where: { ($0.parts?.count ?? 0) > 1 }) else { throw PlexDownloadRefusal.severalFiles }
         guard let source = PlexTranslator.mediaSources(metadata).first, let path = partCache[source.id]?.key else {
             throw PlexError.httpStatus(404)
         }
         return PlexDownloadable(source: source, filePath: path)
+    }
+
+    func libraries() async throws -> [PlexDirectory] {
+        try await fetch("/library/sections").directories ?? []
+    }
+
+    /// Whether the server answers for a file itself, or on the same host after
+    /// a redirect. Only its first byte is asked for.
+    func answersItself(_ request: URLRequest) async throws -> Bool {
+        var request = request
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        do {
+            let (bytes, response) = try await session.bytes(for: request)
+            bytes.task.cancel()
+            return CredentialRedirectPolicy.keepsCredential(from: request.url, to: response.url)
+        } catch {
+            throw PlexError.network
+        }
     }
 
     /// The title's files, each with the subtitles that can be fetched beside it.

@@ -64,7 +64,17 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     var signInForTesting: ((_ serverID: String?) -> (server: ServerConfig, token: String)?)?
     /// Tests only: stands in for the Plex account signed in on this device.
     var plexPassForTesting: PlexPass?
+    /// Tests only: how much later it is than it is.
+    var clockAheadForTesting: TimeInterval = 0
     #endif
+
+    private var now: Date {
+        #if DEBUG
+        return Date().addingTimeInterval(clockAheadForTesting)
+        #else
+        return Date()
+        #endif
+    }
 
     private struct ServerDownloadContext {
         let server: ServerConfig
@@ -96,6 +106,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         var originalVerified = false
         /// What the server said to ask for, if it had to be asked.
         var request: URLRequest?
+        var answeredAt: Date?
         let itemType: ItemType?
         let runTimeTicks: Int64?
         let seriesId: String?
@@ -864,7 +875,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         guard hasReconciled else { return }
         let freeBytes = DownloadFileManager.availableDiskSpace()
         var budget = DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
-        var questions: [String] = []
+        var questions: [(key: String, source: any DownloadSource)] = []
         // Read once per server: each one is a Keychain read.
         var sessions: [String?: ServerSession] = [:]
         var sources: [String?: any DownloadSource] = [:]
@@ -893,25 +904,29 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             }
             let source = sources[job.serverID] ?? context.source
             sources[job.serverID] = source
-            let request = videoRequest(for: job, from: source)
             switch DownloadHandOff.step(
-                quality: job.quality, originalVerified: job.originalVerified, freeBytes: freeBytes, asksServer: request == nil
+                quality: job.quality, originalVerified: job.originalVerified, freeBytes: freeBytes,
+                asksServer: needsAnswer(job, from: source)
             ) {
             case .handOver:
                 // Only what fits beside what is already downloading goes now;
                 // the rest stays queued until those finish (see
                 // DownloadDiskBudget), instead of each failing out of space.
                 guard budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else { continue }
-                handOver(job, request: request.flatMap { $0 }, context: context)
+                handOver(job, from: source, context: context)
             case .checkOriginal, .askServer:
-                questions.append(key)
+                questions.append((key, source))
             case .fail(let message):
                 removePending(key)
                 markFailed(itemId: job.itemId, serverID: job.serverID, message: message, kind: .permanent)
             }
         }
+        ask(questions)
+    }
+
+    private func ask(_ questions: [(key: String, source: any DownloadSource)]) {
         guard !questions.isEmpty else { return }
-        questions.forEach { askingServer.insert($0) }
+        questions.forEach { askingServer.insert($0.key) }
         // The answers need the network; finish them even if the app is
         // backgrounded straight after queueing.
         let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "check-original-downloads")
@@ -919,27 +934,27 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             defer {
                 if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
             }
-            for key in questions {
-                await self?.askServer(key: key)
+            for (key, source) in questions {
+                if source.asksFirst {
+                    await self?.askServer(key: key, source: source)
+                } else {
+                    await self?.checkOriginal(key: key)
+                }
             }
         }
     }
 
-    /// `.some(nil)`: no address can be made of it. Nil: the server has to be
-    /// asked, or asked again, its answer being from before a new sign-in.
-    private func videoRequest(for job: DownloadJob, from source: any DownloadSource) -> URLRequest?? {
-        switch source.video(itemID: job.itemId, quality: job.quality) {
-        case .request(let request): return .some(request)
-        case .afterAsking:
-            guard let request = job.request, source.token(sentIn: request) != .replaced else { return nil }
-            return .some(request)
-        }
+    /// Whether the server still has to be asked: it hasn't said yes yet, or
+    /// too long ago, or to a sign-in it no longer has.
+    private func needsAnswer(_ job: DownloadJob, from source: any DownloadSource) -> Bool {
+        guard source.asksFirst else { return false }
+        guard let request = job.request, let answeredAt = job.answeredAt else { return true }
+        return now.timeIntervalSince(answeredAt) >= DownloadVideoAnswer.lifetime || source.token(sentIn: request) == .replaced
     }
 
-    private func askServer(key: String) async {
-        guard let job = pendingJobs[key], let context = serverContext(for: job.serverID),
-              case .afterAsking(let ask) = context.source.video(itemID: job.itemId, quality: job.quality) else {
-            await checkOriginal(key: key)
+    private func askServer(key: String, source: any DownloadSource) async {
+        guard let job = pendingJobs[key], case .afterAsking(let ask) = source.video(itemID: job.itemId, quality: job.quality) else {
+            askingServer.remove(key)
             return
         }
         let answer: Result<DownloadVideoAnswer, Error>
@@ -960,6 +975,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         case .success(let video):
             noteSource(video.source, for: key)
             current.request = video.request
+            current.answeredAt = now
             // The answer covers that too.
             current.originalVerified = true
             pendingJobs[key] = current
@@ -967,7 +983,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         case .failure(let error):
             switch DownloadHandOff.refusalOutcome(error) {
             case .waitForNetwork: return
-            case .waitForSignIn: askAgainIfSignInChanged(serverID: job.serverID, askedWith: context.token)
+            case .waitForSignIn: askAgainIfSignInChanged(serverID: job.serverID, askedWith: source.token)
             case .fail(let reason):
                 removePending(key)
                 markFailed(itemId: job.itemId, serverID: job.serverID, message: reason, kind: .permanent)
@@ -1067,7 +1083,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// Builds the request with the (already-resolved) quality and creates
     /// the background task. The row stays Queued until the session gives
     /// the task a connection (recomputeSchedule).
-    private func handOver(_ job: DownloadJob, request: URLRequest?, context: ServerDownloadContext) {
+    private func handOver(_ job: DownloadJob, from source: any DownloadSource, context: ServerDownloadContext) {
         let itemId = job.itemId
         let serverID = job.serverID
         let key = downloadKey(itemId: itemId, serverID: serverID)
@@ -1075,6 +1091,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
         // URLRequest (not bare URL) so the token travels in a header and the
         // background task keeps it across app relaunches.
+        // Jellyfin's is only made here: it takes a Keychain read.
+        let request: URLRequest? = switch source.video(itemID: itemId, quality: job.quality) {
+        case .request(let request): request
+        case .afterAsking: job.request
+        }
         guard var downloadRequest = request else {
             markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Could not build download URL"), kind: .permanent)
             return
@@ -2437,13 +2458,16 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             guard let index = stream.index,
                   let language = stream.language ?? stream.displayTitle else { continue }
             // A Plex server is asked where the track is.
-            let found = await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
-                await requests.subtitleRequest(itemID: itemId, streamIndex: index)
-            }
-            guard let request = found.map(assetRequest) else {
+            let found: URLRequest?
+            do {
+                found = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
+                    try await requests.subtitleRequest(itemID: itemId, streamIndex: index)
+                }
+            } catch {
                 complete = false
                 continue
             }
+            guard let request = found.map(assetRequest) else { continue }
             // Wi-Fi may have gone since the last track, or the download.
             guard mayFetchAssets, !Task.isCancelled else {
                 complete = false

@@ -34,9 +34,14 @@ final class PlexDownloadsTests: XCTestCase {
         )
     }
 
+    private func downloadable(_ pass: PlexPass) async throws -> PlexDownloadable {
+        let client = try client()
+        return try await client.downloadable(movie, libraries: { try await client.libraries() }, plexPass: { pass })
+    }
+
     private func refusal(pass: PlexPass = .active) async throws -> PlexDownloadRefusal? {
         do {
-            _ = try await client().downloadable(movie) { pass }
+            _ = try await downloadable(pass)
             return nil
         } catch let refusal as PlexDownloadRefusal {
             return refusal
@@ -47,7 +52,7 @@ final class PlexDownloadsTests: XCTestCase {
     /// it: only the library's own answer counts.
     func testAnAllowedTitleGivesItsFile() async throws {
         let client = try client()
-        let title = try await client.downloadable(movie) { .active }
+        let title = try await client.downloadable(movie, libraries: { try await client.libraries() }, plexPass: { .active })
         XCTAssertEqual(title.source.id, "83566")
         XCTAssertEqual(title.source.container, "mkv")
 
@@ -90,7 +95,7 @@ final class PlexDownloadsTests: XCTestCase {
     func testAServerThatDoesNotAnswerIsNotARefusal() async throws {
         JellyfinRouteStub.transportFailures = ["GET /library/sections"]
         do {
-            _ = try await client().downloadable(movie) { .active }
+            _ = try await downloadable(.active)
             XCTFail("it has no answer to give")
         } catch {
             XCTAssertEqual(error as? PlexError, .network)

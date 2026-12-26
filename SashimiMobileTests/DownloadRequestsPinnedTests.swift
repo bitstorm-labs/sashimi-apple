@@ -111,6 +111,28 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         try await super.tearDown()
     }
 
+    /// Making the request reads the Keychain: only for the download that
+    /// starts, not for each one that waits, every time the queue is looked at.
+    func testADownloadThatWaitsMakesNoRequest() async throws {
+        DownloadDiskBudget.admitsForTesting = false
+        defer { DownloadDiskBudget.admitsForTesting = true }
+        let made = JellyfinDownloadSource.videosForTesting
+        manager.enqueueDownload(item: try episode(), quality: .medium, serverID: serverID)
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertEqual(manager.downloadStatus(for: "ep", serverID: serverID)?.status, .queued)
+        XCTAssertEqual(JellyfinDownloadSource.videosForTesting, made)
+
+        DownloadDiskBudget.admitsForTesting = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertNotNil(videoRequest)
+        XCTAssertEqual(JellyfinDownloadSource.videosForTesting, made + 1)
+
+        // Its pictures are on their way now: not into the next test.
+        try await wait("its pictures are in") {
+            (Mirror(reflecting: self.manager).descendant("assetClaims") as? [String: UUID])?.isEmpty == true
+        }
+    }
+
     func testTheVideoOfEachQuality() async throws {
         let converted = "/Videos/ep/stream.mp4?MediaSourceId=ep&VideoCodec=h264&AudioCodec=aac&Container=mp4"
         let links: [DownloadQuality: String] = [

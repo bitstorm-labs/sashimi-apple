@@ -11,6 +11,9 @@ private final class PlexQueueServer: URLProtocol {
     @Locked static var container = "mp4"
     @Locked static var status = 200
     @Locked static var isReachable = true
+    @Locked static var isInTwoParts = false
+    /// Where the server sends whoever asks for a file.
+    @Locked static var redirectsTo: String?
 
     static func reset() {
         asked = []
@@ -18,11 +21,13 @@ private final class PlexQueueServer: URLProtocol {
         container = "mp4"
         status = 200
         isReachable = true
+        isInTwoParts = false
+        redirectsTo = nil
     }
 
     static func requests(_ suffix: String) -> [URLRequest] { asked.filter { $0.url?.path.hasSuffix(suffix) == true } }
 
-    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "plex-queue.stub" }
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("plex-queue.stub") == true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
@@ -33,16 +38,24 @@ private final class PlexQueueServer: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
             return
         }
+        if let target = Self.redirectsTo.flatMap(URL.init(string:)), url.path.contains("/parts/"),
+           let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString]) {
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let body = switch url.path {
         case "/base/library/sections":
             #"{"MediaContainer":{"allowSync":false,"Directory":[{"key":"2","type":"show","title":"Shows","allowSync":\#(Self.allowsDownloads)}]}}"#
-        case "/base/library/metadata/77": """
+        case "/base/library/metadata/77", "/base/library/metadata/78": """
             {"MediaContainer":{"librarySectionID":2,"Metadata":[{"ratingKey":"77","type":"episode","title":"Pilot","viewCount":1,
               "Media":[{"id":1,"container":"\(Self.container)","bitrate":4000,"Part":[{"id":5,
                 "key":"/library/parts/5/1700/file.\(Self.container)","container":"\(Self.container)","Stream":[
                   {"id":10,"streamType":1,"codec":"h264"},{"id":11,"streamType":2,"codec":"aac"},
                   {"id":12,"streamType":3,"codec":"srt","languageCode":"eng"},
-                  {"id":13,"streamType":3,"codec":"srt","languageCode":"spa","key":"/library/streams/13"}]}]}]}]}}
+                  {"id":13,"streamType":3,"codec":"srt","languageCode":"spa","key":"/library/streams/13"}]}\(Self.isInTwoParts ? #",{"id":6,"key":"/library/parts/6/1700/file.mp4"}"# : "")]}]}]}}
             """
         case "/base/library/streams/13": "1\n00:00:01,000 --> 00:00:02,500\nHola\n"
         default: "DATA"
@@ -69,6 +82,7 @@ final class PlexDownloadQueueTests: XCTestCase {
     /// What the background session was given, by task. Noted at each change of
     /// state: a task that finds no server is soon gone, and its request with it.
     private var handedOver: [Int: URLRequest] = [:]
+    private var handedOverIDs: Set<String> = []
     private var manager: DownloadManager { .shared }
     private var key: String { DownloadRecordKey.make(itemId: "77", serverID: serverID) }
 
@@ -109,7 +123,9 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     override func tearDown() async throws {
         observation = nil
-        await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
+        for id in ["77", "78"] { await manager.deleteDownload(itemId: id, serverID: serverID, userInitiated: false) }
+        manager.clockAheadForTesting = 0
+        DownloadDiskBudget.admitsForTesting = true
         NetworkMonitor.shared.pathDidChange(satisfied: previousPath.0, expensive: previousPath.1, constrained: previousPath.2)
         UserDefaults.standard.set(previousCellular, forKey: DownloadNetworkPolicy.allowCellularKey)
         manager.signInForTesting = nil
@@ -158,6 +174,48 @@ final class PlexDownloadQueueTests: XCTestCase {
         PlexQueueServer.allowsDownloads = false
         try enqueue()
         try await waitForFailure(PlexDownloadRefusal.ownerForbids)
+    }
+
+    /// Queued behind others for free space, for longer than an answer counts:
+    /// the owner may have turned downloads off meanwhile.
+    func testADownloadThatHadToWaitAsksAgain() async throws {
+        DownloadDiskBudget.admitsForTesting = false
+        try enqueue()
+        try await waitForAnswer()
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        XCTAssertFalse(isAsking, "the answer still counts")
+
+        PlexQueueServer.allowsDownloads = false
+        manager.clockAheadForTesting = 10 * 60
+        DownloadDiskBudget.admitsForTesting = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await waitForFailure(PlexDownloadRefusal.ownerForbids)
+        XCTAssertTrue(handedOver.isEmpty)
+    }
+
+    /// Half a film is not the film.
+    func testATitleInSeveralFilesIsNotDownloaded() async throws {
+        PlexQueueServer.isInTwoParts = true
+        try enqueue()
+        try await waitForFailure(PlexDownloadRefusal.severalFiles)
+        XCTAssertTrue(handedOver.isEmpty)
+    }
+
+    func testAFileFromAnotherAddressIsNotDownloaded() async throws {
+        PlexQueueServer.redirectsTo = "http://other.plex-queue.stub/file.mp4"
+        try enqueue()
+        try await waitForFailure(PlexDownloadRefusal.sentElsewhere)
+        XCTAssertTrue(handedOver.isEmpty)
+        for request in PlexQueueServer.requests("/file.mp4") where request.url?.host != "plex-queue.stub" {
+            XCTAssertNil(request.value(forHTTPHeaderField: "X-Plex-Token"))
+        }
+    }
+
+    /// Its episodes share their library and the viewer's Plex Pass.
+    func testASeasonAsksForItsLibraryOnce() async throws {
+        manager.downloadSeason(episodes: [try episode("77"), try episode("78")], quality: .original, serverID: serverID)
+        try await wait("both are handed over") { self.handedOverIDs == ["77", "78"] }
+        XCTAssertEqual(PlexQueueServer.requests("/library/sections").count, 1)
     }
 
     /// No answer is not a no.
@@ -213,6 +271,23 @@ final class PlexDownloadQueueTests: XCTestCase {
         XCTAssertEqual(shown.cues.first?.endTime, 2.5)
     }
 
+    /// Nothing to fetch is an answer; only no answer is for later.
+    func testASubtitleThatIsNotThereIsNotAskedForAgain() async throws {
+        let client = PlexClient(
+            serverID: serverID, baseURL: try XCTUnwrap(URL(string: base)), token: "tok", accountUUID: "u1", machineIdentifier: "")
+        let source = PlexDownloadSource(client: client) { .active }
+        let missing = try await source.subtitleRequest(itemID: "77", streamIndex: 99)
+        XCTAssertNil(missing)
+
+        PlexQueueServer.isReachable = false
+        do {
+            _ = try await source.subtitleRequest(itemID: "77", streamIndex: 99)
+            XCTFail("nobody answered")
+        } catch {
+            XCTAssertEqual(error as? PlexError, .network)
+        }
+    }
+
     /// From before there was any other kind of server.
     func testADownloadWithoutAServerIsNeverAPlexServers() {
         XCTAssertFalse(DownloadManager.mayHold(nil, .plex))
@@ -224,6 +299,9 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     private func noteHandOvers() {
         guard let scheduled = Mirror(reflecting: manager).descendant("scheduledTasks") else { return }
+        for id in ["77", "78"] where DownloadTaskMap.entries().values.contains(where: { $0.itemId == id && $0.serverID == serverID }) {
+            handedOverIDs.insert(id)
+        }
         for (_, entry) in Mirror(reflecting: scheduled).children
         where Mirror(reflecting: entry).descendant("value", "recordID") as? String == key {
             guard let task = Mirror(reflecting: entry).descendant("value", "task") as? URLSessionTask else { continue }
@@ -231,10 +309,21 @@ final class PlexDownloadQueueTests: XCTestCase {
         }
     }
 
+    private func episode(_ id: String) throws -> BaseItemDto {
+        try JSONDecoder().decode(
+            BaseItemDto.self, from: Data(#"{"Id":"\#(id)","Name":"Pilot","Type":"Episode","SeriesId":"70"}"#.utf8))
+    }
+
+    private var isAsking: Bool {
+        (Mirror(reflecting: manager).descendant("askingServer") as? Set<String>)?.contains(key) == true
+    }
+
+    private func waitForAnswer() async throws {
+        try await wait("the server answers") { !PlexQueueServer.requests("/library/sections").isEmpty && !self.isAsking }
+    }
+
     private func enqueue() throws {
-        let item = try JSONDecoder().decode(
-            BaseItemDto.self, from: Data(#"{"Id":"77","Name":"Pilot","Type":"Episode","SeriesId":"70"}"#.utf8))
-        manager.enqueueDownload(item: item, quality: .original, serverID: serverID)
+        manager.enqueueDownload(item: try episode("77"), quality: .original, serverID: serverID)
     }
 
     private func insertFinished() throws {

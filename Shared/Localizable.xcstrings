@@ -1541,6 +1541,74 @@
         }
       }
     },
+    "This title is split over several files, so it can't be downloaded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Titel ist auf mehrere Dateien verteilt und kann daher nicht heruntergeladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este título está dividido en varios archivos, por lo que no se puede descargar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce titre est réparti sur plusieurs fichiers et ne peut donc pas être téléchargé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタイトルは複数のファイルに分かれているため、ダウンロードできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este título está dividido em vários arquivos e, por isso, não pode ser baixado."
+          }
+        }
+      }
+    },
+    "This Plex server sends its files from another address, so they can't be downloaded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Plex-Server liefert seine Dateien von einer anderen Adresse aus, daher können sie nicht heruntergeladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex envía sus archivos desde otra dirección, por lo que no se pueden descargar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur Plex envoie ses fichiers depuis une autre adresse ; ils ne peuvent donc pas être téléchargés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexサーバーは別のアドレスからファイルを送信するため、ダウンロードできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex envia os arquivos de outro endereço e, por isso, eles não podem ser baixados."
+          }
+        }
+      }
+    },
     "This server is no longer shared with you." : {
       "localizations" : {
         "de" : {

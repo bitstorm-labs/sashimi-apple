@@ -98,6 +98,8 @@ enum DownloadHandOff {
     static func refusalOutcome(_ error: Error) -> DownloadRefusalOutcome {
         switch error {
         case PlexError.unauthorized: .waitForSignIn
+        // It answered, with nothing that says yes.
+        case PlexError.decoding: .fail(PlexDownloadRefusal.unclear.localizedDescription)
         default: DownloadRetryPolicy.classify(error: error) == .transient ? .waitForNetwork : .fail(error.localizedDescription)
         }
     }
@@ -147,6 +149,11 @@ enum DownloadHandOff {
 /// a tier's ceiling, often well above the real size): with nothing else in
 /// flight, a download is always handed over.
 struct DownloadDiskBudget {
+    #if DEBUG
+    /// Tests only: false when nothing fits.
+    static var admitsForTesting = true
+    #endif
+
     private var available: Int64
     private var hasCommitments: Bool
 
@@ -157,6 +164,9 @@ struct DownloadDiskBudget {
 
     /// Whether to hand a download over now; if so its size is reserved.
     mutating func admit(estimatedBytes: Int64?) -> Bool {
+        #if DEBUG
+        guard Self.admitsForTesting else { return false }
+        #endif
         let size = max(estimatedBytes ?? 0, 0)
         guard size <= available || !hasCommitments else { return false }
         available -= size

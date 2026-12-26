@@ -75,10 +75,11 @@ final class DownloadQueuePolicyTests: XCTestCase {
                 .askServer
             )
         }
-        for error in [PlexError.network, .decoding, .httpStatus(503)] {
+        for error in [PlexError.network, .httpStatus(503)] {
             XCTAssertEqual(DownloadHandOff.refusalOutcome(error), .waitForNetwork)
         }
         XCTAssertEqual(DownloadHandOff.refusalOutcome(PlexError.unauthorized), .waitForSignIn)
+        XCTAssertEqual(DownloadHandOff.refusalOutcome(PlexError.decoding), .fail(PlexDownloadRefusal.unclear.localizedDescription))
         for error in [PlexDownloadRefusal.ownerForbids, .needsPlexPass, .unclear] {
             XCTAssertEqual(DownloadHandOff.refusalOutcome(error), .fail(error.localizedDescription))
         }
