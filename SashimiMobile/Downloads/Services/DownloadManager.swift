@@ -67,6 +67,13 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private struct ServerDownloadContext {
         let server: ServerConfig
         let token: String
+        let source: any DownloadSource
+
+        init(server: ServerConfig, token: String) {
+            self.server = server
+            self.token = token
+            source = JellyfinDownloadSource(server: server, token: token)
+        }
     }
 
     /// Everything needed to build a download's request, from the item when
@@ -125,8 +132,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private var backfillAssetsAgain = false
 
     private struct ImageDownload {
-        let url: URL?
-        let token: String
+        let request: URLRequest?
         let destination: URL
         let itemID: String
         let serverID: String
@@ -312,7 +318,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         Task { [weak self] in
             await DownloadLibraryRebuilder.fillMetadata(in: context) { serverID, itemId in
                 guard let self else { throw JellyfinError.notConfigured }
-                return try await self.client(for: serverID).getItem(itemId: itemId)
+                return try await self.source(for: serverID).item(itemId)
             }
             self?.isFillingMetadata = false
             self?.stateVersion += 1
@@ -933,11 +939,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     /// Asks the server whether `itemID` can be downloaded as Original here.
     func checkOriginal(itemID: String, itemType: ItemType?, serverID: String?) async throws -> OriginalDownloadCheck {
-        // Downloads always use the AVPlayer profile: offline playback is
-        // AVPlayer, which can't open an MKV that an mpv profile would let
-        // the server hand over untouched.
-        let info = try await client(for: serverID)
-            .getPlaybackInfo(itemId: itemID, itemType: itemType, engine: .avFoundation)
+        let info = try await source(for: serverID).playbackInfo(itemID: itemID, itemType: itemType)
         return OriginalDownloadCheck(itemID: itemID, info: info)
     }
 
@@ -996,16 +998,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
         // URLRequest (not bare URL) so the token travels in a header and the
         // background task keeps it across app relaunches.
-        guard let downloadURL = DownloadURLBuilder.downloadURL(
-                  itemId: itemId,
-                  quality: job.quality,
-                  serverURL: context.server.url,
-                  deviceId: context.server.sentDeviceId
-              ),
-              var downloadRequest = DownloadURLBuilder.authorizedRequest(
-                  for: downloadURL,
-                  accessToken: context.token
-              ) else {
+        guard var downloadRequest = context.source.videoRequest(itemID: itemId, quality: job.quality) else {
             markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Could not build download URL"), kind: .permanent)
             return
         }
@@ -1030,7 +1023,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
         let task = backgroundSession.downloadTask(with: downloadRequest)
         DownloadTaskMap.add(task.taskIdentifier, itemId: itemId, serverID: serverID)
-        scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: downloadURL), task: task)
+        scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: downloadRequest.url), task: task)
         byteCounts.removeValue(forKey: key)
         speedTrackers.removeValue(forKey: key)
         updateEstimateInput(for: key) { input in
@@ -1040,7 +1033,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         task.resume()
         recomputeSchedule()
 
-        fetchAssets(for: job, server: context.server, token: context.token)
+        fetchAssets(for: job, context: context)
     }
 
     nonisolated private static func hostKey(for url: URL?) -> String {
@@ -1919,23 +1912,6 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         defaults.set(true, forKey: DownloadOwner.notedKey)
     }
 
-    private enum TokenCheck { case accepted, refused, unknown }
-
-    /// Whether the server still accepts its saved token at all.
-    private func checkToken(of context: ServerDownloadContext) async -> TokenCheck {
-        do {
-            let client = try await client(for: context.server.id)
-            _ = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
-                try await client.getUser(userId: context.server.userId)
-            }
-            return .accepted
-        } catch JellyfinError.sessionExpired {
-            return .refused
-        } catch {
-            return .unknown
-        }
-    }
-
     /// A download's task got a 401. The task carries the token it was created
     /// with, and Jellyfin revokes that one when the user signs in again
     /// (#1112): the download goes back in the queue, and on with the current
@@ -1947,7 +1923,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// Each saved token puts a download back once, so that none goes round
     /// and round: refused again, the server is asked. It is also asked about a
     /// task without its header, where the refused token is unknown.
-    private func downloadRefused(taskId: Int, entry: DownloadTaskMap.Entry, sent: String?) async {
+    private func downloadRefused(taskId: Int, entry: DownloadTaskMap.Entry, sent: URLRequest?) async {
         guard isCurrent(taskId, entry) else { return }
         let (itemId, serverID, key) = (entry.itemId, entry.serverID, entry.recordID)
         var failure: DownloadFailureKind?
@@ -1956,12 +1932,18 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         case .removed: failure = .permanent
         case .signedIn(let context):
             let mayGoBack = requeuedForToken[key] != context.token
-            if let sent, sent != DownloadURLBuilder.authorizationHeader(accessToken: context.token), mayGoBack {
+            let sentToken = context.source.token(sentIn: sent)
+            if sentToken == .replaced, mayGoBack {
                 requeuedForToken[key] = context.token
                 break
             }
-            switch await withBackgroundTime("check-token", { await checkToken(of: context) }) {
-            case .accepted where sent == nil && mayGoBack: requeuedForToken[key] = context.token
+            let check = await withBackgroundTime("check-token") {
+                await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
+                    await context.source.checkToken()
+                }
+            }
+            switch check {
+            case .accepted where sentToken == .unknown && mayGoBack: requeuedForToken[key] = context.token
             case .accepted: failure = .permanent
             case .unknown: failure = .transient
             case .refused: refusedTokens[context.server.id] = context.token
@@ -1995,17 +1977,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         recomputeSchedule()
     }
 
-    private func client(for serverID: String?) async throws -> JellyfinClient {
-        guard let context = serverContext(for: serverID) else {
-            throw JellyfinError.notConfigured
-        }
-        return ScopedJellyfinClients.client(
-            serverID: context.server.id,
-            url: context.server.url,
-            token: context.token,
-            userId: context.server.userId,
-            deviceId: context.server.sentDeviceId
-        )
+    /// With the server's token as it is now, not as it was when a download
+    /// was handed over.
+    private func source(for serverID: String?) throws -> any DownloadSource {
+        guard let context = serverContext(for: serverID) else { throw JellyfinError.notConfigured }
+        return context.source
     }
 
     /// After a launch: adopts the tasks the session still holds, cancels any
@@ -2151,8 +2127,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     /// An artwork or subtitle request under the video's rule, in case the
     /// network changes after `mayFetchAssets` was read.
-    private func assetRequest(_ url: URL, token: String) -> URLRequest? {
-        guard var request = DownloadURLBuilder.authorizedRequest(for: url, accessToken: token) else { return nil }
+    private func assetRequest(_ request: URLRequest) -> URLRequest {
+        var request = request
         DownloadNetworkPolicy.apply(to: &request, allowCellular: DownloadNetworkPolicy.allowsCellular)
         return request
     }
@@ -2162,16 +2138,17 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// fire every request together), on the foreground API session --
     /// backfillAssets fetches later what the network rules held back or the
     /// app's suspension cut off. The video never waits for any of it.
-    private func fetchAssets(for job: DownloadJob, server: ServerConfig, token: String) {
+    private func fetchAssets(for job: DownloadJob, context: ServerDownloadContext) {
         let previous = assetChain
-        let key = downloadKey(itemId: job.itemId, serverID: server.id)
+        let serverID = context.server.id
+        let key = downloadKey(itemId: job.itemId, serverID: serverID)
         assetChain = claimAssets(key) { [weak self] in
             await previous?.value
             guard let self, !Task.isCancelled, self.mayFetchAssets else { return }
-            await self.fetchMissingAssets(for: job, server: server, token: token)
+            await self.fetchMissingAssets(for: job, context: context)
         } finished: { [weak self] in
             // The video finished first: its own backfill found this under way.
-            guard let self, self.mainRecord(itemId: job.itemId, serverID: server.id)?.isComplete == true else { return }
+            guard let self, self.mainRecord(itemId: job.itemId, serverID: serverID)?.isComplete == true else { return }
             Task { await self.backfillAssets() }
         }
     }
@@ -2221,9 +2198,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// Fetches the artwork and subtitle files a download is missing. Each is
     /// checked until it has everything the server can give, then never again.
     /// The caller holds the download's claim (`claimAssets`).
-    private func fetchMissingAssets(for job: DownloadJob, server: ServerConfig, token: String) async {
+    private func fetchMissingAssets(for job: DownloadJob, context: ServerDownloadContext) async {
+        let server = context.server
         let key = downloadKey(itemId: job.itemId, serverID: server.id)
-        let images = DownloadArtworkCompletion.isComplete(recordID: key) ? [] : missingArtwork(for: job, server: server, token: token)
+        let images = DownloadArtworkCompletion.isComplete(recordID: key) ? [] : missingArtwork(for: job, context: context)
         if images.isEmpty { DownloadArtworkCompletion.markComplete(recordID: key) }
         let needsSubtitles = !DownloadSubtitleCompletion.isComplete(recordID: key)
         guard needsSubtitles || !images.isEmpty, !goneThisLaunch.contains(key) else { return }
@@ -2243,7 +2221,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             if case .found(let mediaSource) = source { noteSubtitles(in: mediaSource.subtitleStreams, for: key) }
             async let artwork: Void = fetchArtwork(images, key: key, source: source)
             if needsSubtitles, case .found(let mediaSource) = source {
-                await fetchMissingSubtitles(for: job, source: mediaSource, server: server, token: token)
+                await fetchMissingSubtitles(for: job, source: mediaSource, context: context)
             }
             await artwork
         }
@@ -2251,23 +2229,24 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     /// The poster, the backdrop and, for episodes, the series poster (for
     /// offline browsing): those not on disk yet.
-    private func missingArtwork(for job: DownloadJob, server: ServerConfig, token: String) -> [ImageDownload] {
+    private func missingArtwork(for job: DownloadJob, context: ServerDownloadContext) -> [ImageDownload] {
         let itemId = job.itemId
-        func image(_ url: URL?, to destination: URL, keyPath: String = "", fileName: String = "") -> ImageDownload {
-            ImageDownload(url: url, token: token, destination: destination, itemID: itemId, serverID: server.id,
+        let (server, source) = (context.server, context.source)
+        func image(_ request: URLRequest?, to destination: URL, keyPath: String = "", fileName: String = "") -> ImageDownload {
+            ImageDownload(request: request, destination: destination, itemID: itemId, serverID: server.id,
                           keyPath: keyPath, fileName: fileName)
         }
         var images = [
-            image(DownloadURLBuilder.posterURL(itemId: itemId, serverURL: server.url),
+            image(source.artworkRequest(.poster, itemID: itemId),
                   to: DownloadFileManager.posterPath(for: itemId, serverID: server.id),
                   keyPath: "posterFileName", fileName: "poster.jpg"),
-            image(DownloadURLBuilder.backdropURL(itemId: itemId, serverURL: server.url),
+            image(source.artworkRequest(.backdrop, itemID: itemId),
                   to: DownloadFileManager.backdropPath(for: itemId, serverID: server.id),
                   keyPath: "backdropFileName", fileName: "backdrop.jpg")
         ]
         if job.itemType == .episode, let seriesId = job.seriesId {
             images.append(image(
-                DownloadURLBuilder.posterURL(itemId: seriesId, serverURL: server.url),
+                source.artworkRequest(.poster, itemID: seriesId),
                 to: DownloadFileManager.itemDirectory(for: itemId, serverID: server.id).appendingPathComponent("series_poster.jpg")
             ))
         }
@@ -2291,8 +2270,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private enum ImageResult { case saved, missing, failed }
 
     private func downloadImage(_ asset: ImageDownload) async -> ImageResult {
-        guard let url = asset.url,
-              let request = assetRequest(url, token: asset.token) else { return .failed }
+        guard let request = asset.request.map(assetRequest) else { return .failed }
         do {
             try await DownloadAssetFetcher.live().fetch(request, to: asset.destination)
             // With its server: an unscoped write could land on another
@@ -2328,9 +2306,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// its bitrates also feed the size estimate (see noteSource).
     private func mediaSource(itemId: String, itemType: ItemType?, server: ServerConfig) async -> SourceLookup {
         do {
-            let client = try await client(for: server.id)
+            let source = try source(for: server.id)
             let info = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
-                try await client.getPlaybackInfo(itemId: itemId, itemType: itemType, engine: .avFoundation, maxBitrate: nil)
+                try await source.playbackInfo(itemID: itemId, itemType: itemType)
             }
             guard let mediaSource = info.mediaSources?.first else { return .failed }
             let key = downloadKey(itemId: itemId, serverID: server.id)
@@ -2364,21 +2342,16 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func fetchSubtitles(
         itemId: String,
         source: MediaSourceInfo,
-        server: ServerConfig,
-        token: String,
+        context: ServerDownloadContext,
         skipping: Set<Int>
     ) async -> Bool {
         var complete = true
+        let server = context.server
         let fetcher = await DownloadAssetFetcher.live()
         for stream in Self.subtitleStreamsToFetch(source.subtitleStreams, skipping: skipping) {
             guard let index = stream.index,
                   let language = stream.language ?? stream.displayTitle,
-                  let url = DownloadURLBuilder.subtitleURL(
-                      itemId: itemId,
-                      subtitleIndex: index,
-                      serverURL: server.url
-                  ),
-                  let request = assetRequest(url, token: token) else {
+                  let request = context.source.subtitleRequest(itemID: itemId, streamIndex: index).map(assetRequest) else {
                 continue
             }
             // Wi-Fi may have gone since the last track, or the download.
@@ -2442,7 +2415,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         guard !Task.isCancelled, downloadStatus(for: itemId, serverID: owner)?.isComplete == true else { return nil }
         if mayFetchAssets, assetClaims[key] == nil, let context = serverContext(for: owner) {
             await claimAssets(key) { [weak self] in
-                await self?.fetchMissingAssets(for: job, server: context.server, token: context.token)
+                await self?.fetchMissingAssets(for: job, context: context)
             }.value
         }
         // Read afresh: the rows were written on another context, and the main
@@ -2456,13 +2429,13 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     }
 
     /// The caller has the title's media source (`fetchMissingAssets`).
-    private func fetchMissingSubtitles(for job: DownloadJob, source: MediaSourceInfo, server: ServerConfig, token: String) async {
+    private func fetchMissingSubtitles(for job: DownloadJob, source: MediaSourceInfo, context: ServerDownloadContext) async {
+        let server = context.server
         let existing = offlineSubtitles(for: job.itemId, serverID: server.id)
         let isDone = await fetchSubtitles(
             itemId: job.itemId,
             source: source,
-            server: server,
-            token: token,
+            context: context,
             skipping: Set(existing.map(\.index))
         )
         if isDone, !Task.isCancelled {
@@ -2509,7 +2482,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
               let context = serverContext(for: record.serverID) else { return }
         let job = DownloadJob(record: record)
         await claimAssets(record.recordID) { [weak self] in
-            await self?.fetchMissingAssets(for: job, server: context.server, token: context.token)
+            await self?.fetchMissingAssets(for: job, context: context)
         }.value
     }
 }
@@ -2550,7 +2523,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
         // A background download task reports HTTP 4xx/5xx here (not as a
         // transport error), with the error page as the "downloaded" body.
         if let status = Self.failedHTTPStatus(of: downloadTask.response) {
-            let sent = downloadTask.originalRequest?.value(forHTTPHeaderField: "Authorization")
+            let sent = downloadTask.originalRequest
             Task { @MainActor in
                 if status == 401 {
                     await self.downloadRefused(taskId: taskId, entry: entry, sent: sent)
