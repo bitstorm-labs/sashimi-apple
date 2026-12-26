@@ -98,40 +98,18 @@ struct MediaPosterButton: View {
         return available.isEmpty ? candidates : available
     }
 
-    // VoiceOver accessibility description
+    /// What VoiceOver says: the title, then what the card's badges show.
     private var accessibilityDescription: String {
-        var parts: [String] = []
-
-        // Title
-        parts.append(displayTitle)
-
-        // Type
-        if let type = item.type {
-            parts.append(type.displayName)
-        }
-
-        // Year
-        if let year = item.productionYear {
-            parts.append(String(localized: "from \(String(year))", comment: "release year in a VoiceOver label"))
-        }
-
-        // Progress
-        if item.progressPercent > 0 {
-            let percent = Int(item.progressPercent * 100)
-            parts.append(String(localized: "\(percent)% watched"))
-        }
-
-        // Watched status
-        if isPlayed {
-            parts.append(String(localized: "watched"))
-        }
-
-        // Favorite status
-        if item.userData?.isFavorite == true {
-            parts.append(String(localized: "favorite"))
-        }
-
-        return parts.joined(separator: ", ")
+        let showsBadges = !isCircular && !isLandscape
+        return SpokenText.poster(
+            item,
+            title: displayTitle,
+            isPlayed: isPlayed,
+            newCount: badgeCount,
+            isNew: isNew,
+            quality: showQualityBadges && showsBadges ? item.qualityBadge : nil,
+            rating: showReviewRatings && showsBadges ? item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) : nil
+        )
     }
 
     var body: some View {
@@ -219,7 +197,7 @@ struct MediaPosterButton: View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 4)
-                                        .background(Color(red: 0.24, green: 0.48, blue: 0.99), in: RoundedRectangle(cornerRadius: 5))
+                                        .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 5))
                                         .padding(9)
                                     Spacer()
                                 }
@@ -237,7 +215,7 @@ struct MediaPosterButton: View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 11)
                                         .padding(.vertical, 5)
-                                        .background(Color(red: 0.29, green: 0.55, blue: 0.73))
+                                        .background(BadgeColors.newCount)
                                         .clipShape(Capsule())
                                         .padding(9)
                                 }
@@ -285,7 +263,7 @@ struct MediaPosterButton: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
-                                .background(Color(red: 0.29, green: 0.55, blue: 0.73))
+                                .background(BadgeColors.newCount)
                                 .clipShape(Capsule())
                                 .offset(x: -4, y: 4)
                         } else if isPlayed {
@@ -320,7 +298,7 @@ struct MediaPosterButton: View {
         .onChange(of: item.userData?.played) { _, _ in localMark = nil }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
-        .accessibilityHint("Double-tap to view details")
+        .accessibilityHint("Shows details")
         .contextMenu {
             // Mark as watched/unwatched
             Button {

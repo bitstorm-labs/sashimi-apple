@@ -16,6 +16,8 @@ struct DetailRatingsRow: View {
                         Text(String(format: "%.1f", community))
                             .font(MobileTypography.scaled(14, weight: .bold))
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(SpokenText.tmdbRating(community))
                 }
 
                 if let critic {
@@ -25,6 +27,8 @@ struct DetailRatingsRow: View {
                         Text("\(critic)%")
                             .font(MobileTypography.scaled(14, weight: .bold))
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(SpokenText.criticRating(critic))
                 }
             }
             .foregroundStyle(MobileColors.textPrimary)
@@ -49,10 +53,12 @@ struct DetailBadgeLine<Content: View>: View {
 /// Resolution, video codec, audio format and audio language chips.
 struct DetailMediaBadges: View {
     let info: MediaSourceInfo?
+    @ScaledMetric(relativeTo: .caption2) private var logoHeight: CGFloat = 10
 
     var body: some View {
         if let info {
-            HStack(spacing: 6) {
+            // Onto a second line at large text sizes: squeezed, the channels were cut to "…".
+            WrappingHStack(spacing: 6) {
                 if let resolution = info.videoResolution {
                     Self.badge(resolution)
                 }
@@ -79,15 +85,19 @@ struct DetailMediaBadges: View {
             HStack(spacing: 4) {
                 Image(logoName)
                     .resizable().scaledToFit()
-                    .frame(height: 10)
+                    .frame(height: logoHeight)
                 Text(DetailText.channels(channels))
                     .font(MobileTypography.scaled(11, weight: .bold))
+                    .fixedSize()
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 4).fill(MobileColors.cardBackground))
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.white.opacity(0.3), lineWidth: 1))
+            // The format's name, not its logo's file name.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([DetailText.codec(codec), DetailText.channels(channels)].joined(separator: " "))
         } else {
             Self.badge("\(DetailText.codec(codec)) \(DetailText.channels(channels))")
         }

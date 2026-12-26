@@ -431,6 +431,9 @@ struct PhoneDetailView: View {
         }
         .font(MobileTypography.scaled(22, weight: .bold))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isYouTubeChannelEpisode ? item.name : SpokenText.episode(item))
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var seriesTitleText: some View {
@@ -440,6 +443,7 @@ struct PhoneDetailView: View {
             .lineLimit(3)
             .frame(maxWidth: .infinity, alignment: isYouTubeSeriesStyle ? .center : .leading)
             .clipped()
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func imageRequest(for url: URL?) -> ImageRequest? {
@@ -457,21 +461,8 @@ struct PhoneDetailView: View {
     @ViewBuilder
     private var metadataRow: some View {
         // Metadata line: date • runtime, then a blue "Ends at" (tvOS accent)
-        HStack(spacing: 6) {
-            let parts = metadataParts
-            if !parts.isEmpty {
-                Text(parts.joined(separator: " \u{2022} "))
-                    .foregroundStyle(MobileColors.textSecondary)
-            }
-            if let ends = DetailText.endsAt(item) {
-                if !parts.isEmpty {
-                    Text("\u{2022}").foregroundStyle(MobileColors.textSecondary)
-                }
-                Text(ends).foregroundStyle(MobileColors.accentText)
-            }
-        }
-        .font(MobileTypography.caption)
-        .lineLimit(1)
+        metadataLine
+            .font(MobileTypography.caption)
 
         // Ratings + media (quality) chips + status: one line when they fit,
         // wrapping on narrow phones (375pt) instead of clipping the badge.
@@ -504,6 +495,15 @@ struct PhoneDetailView: View {
                 }
             }
         }
+    }
+
+    /// One text, so a line that is too long goes on below instead of losing
+    /// its "Ends at".
+    private var metadataLine: Text {
+        let line = Text(metadataParts.joined(separator: " \u{2022} ")).foregroundStyle(MobileColors.textSecondary)
+        guard let ends = DetailText.endsAt(item) else { return line }
+        let dot = Text(metadataParts.isEmpty ? "" : " \u{2022} ").foregroundStyle(MobileColors.textSecondary)
+        return line + dot + Text(ends).foregroundStyle(MobileColors.accentText)
     }
 
     private var metadataParts: [String] {
@@ -602,7 +602,7 @@ struct PhoneDetailView: View {
             }
             .buttonStyle(.bordered)
             .tint(.white)
-            .accessibilityLabel(model.isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
+            .accessibilityLabel(model.isWatched ? LocalizedStringKey("Mark as Unwatched") : LocalizedStringKey("Mark Watched"))
         case .download:
             downloadButton
         case .addToList:
@@ -694,13 +694,14 @@ struct PhoneDetailView: View {
                                 model.select(season)
                             } label: {
                                 Text(season.name)
-                                    .font(.system(size: 14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
+                                    .font(MobileTypography.scaled(14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
                                     .background(model.selectedSeason?.id == season.id ? MobileColors.accent : MobileColors.cardBackground)
                                     .foregroundStyle(model.selectedSeason?.id == season.id ? .black : .white)
                                     .clipShape(Capsule())
                             }
+                            .accessibilityAddTraits(model.selectedSeason?.id == season.id ? .isSelected : [])
                             .seasonTabMenu(
                                 for: season,
                                 action: model.seasonWatchAction(for: season),
@@ -722,6 +723,7 @@ struct PhoneDetailView: View {
                     Text(model.episodesHeading)
                         .font(MobileTypography.headline)
                         .foregroundStyle(MobileColors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
 
                     episodeList
                 }
@@ -755,11 +757,12 @@ struct PhoneDetailView: View {
             Text("Cast & Crew")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: MobileSpacing.md) {
                     ForEach(cast) { person in
-                        MobileCastCard(person: person, serverID: serverID) {
+                        MobileCastCard(person: person, serverID: serverID, opensPerson: capabilities.personFilmography) {
                             // The person page is a filmography, which Plex has no route for.
                             if capabilities.personFilmography { showingPersonDetail = person }
                         }

@@ -32,6 +32,7 @@ enum DetailText {
         case "AC3": return "Dolby Digital"
         case "EAC3": return "Dolby Digital+"
         case "TRUEHD": return "Dolby TrueHD"
+        case "DCA": return "DTS"
         default: return upper
         }
     }

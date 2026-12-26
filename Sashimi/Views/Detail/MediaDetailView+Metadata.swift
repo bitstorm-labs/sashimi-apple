@@ -64,6 +64,9 @@ extension MediaDetailView {
                 RoundedRectangle(cornerRadius: 6)
                     .stroke(Color.white.opacity(0.3), lineWidth: 1)
             )
+            // The format's name, not its logo's file name.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([formatCodec(codec), formatChannels(channels)].joined(separator: " "))
         } else {
             mediaInfoBadge("\(formatCodec(codec)) \(formatChannels(channels))")
         }
@@ -90,7 +93,7 @@ extension MediaDetailView {
         case "AC3": return "Dolby Digital"
         case "EAC3": return "Dolby Digital+"
         case "TRUEHD": return "Dolby TrueHD"
-        case "DTS": return "DTS"
+        case "DTS", "DCA": return "DTS"
         case "FLAC": return "FLAC"
         default: return upper
         }
@@ -151,26 +154,38 @@ extension MediaDetailView {
         if hasCommunityRating || hasCriticRating {
             HStack(spacing: 20) {
                 if let rating = communityRating, rating > 0 {
-                    HStack(spacing: 8) {
-                        Image("TMDBLogo", label: Text("TMDb rating"))
-                            .resizable().scaledToFit()
-                            .frame(height: 24)
-                        Text(String(format: "%.1f", rating))
-                            .font(.system(size: 18, weight: .bold))
-                    }
+                    communityRatingLabel(rating)
                 }
 
                 if let critic = criticRating {
-                    HStack(spacing: 6) {
-                        Text("🍅")
-                            .font(.system(size: 18))
-                        Text("\(critic)%")
-                            .font(.system(size: 18, weight: .bold))
-                    }
+                    criticRatingLabel(critic)
                 }
             }
             .foregroundStyle(SashimiTheme.textPrimary)
         }
+    }
+
+    func communityRatingLabel(_ rating: Double) -> some View {
+        HStack(spacing: 8) {
+            Image("TMDBLogo", label: Text("TMDb rating"))
+                .resizable().scaledToFit()
+                .frame(height: 24)
+            Text(String(format: "%.1f", rating))
+                .font(.system(size: 18, weight: .bold))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.tmdbRating(rating))
+    }
+
+    func criticRatingLabel(_ percent: Int) -> some View {
+        HStack(spacing: 6) {
+            Text("🍅")
+                .font(.system(size: 18))
+            Text("\(percent)%")
+                .font(.system(size: 18, weight: .bold))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.criticRating(percent))
     }
 
     /// Calculates and formats the finish time if playback started now

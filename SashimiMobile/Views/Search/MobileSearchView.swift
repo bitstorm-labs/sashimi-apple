@@ -205,6 +205,7 @@ struct MobileSearchView: View {
             Text("Recent Searches")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: MobileSpacing.xs) {
@@ -244,8 +245,7 @@ struct MobileSearchView: View {
 
     private func resultsGrid(metrics: (columns: [GridItem], cardWidth: CGFloat)) -> some View {
         VStack(alignment: .leading, spacing: MobileSpacing.sm) {
-            Text(searchResults.isEmpty ? "Nothing in your library"
-                 : searchResults.count == 1 ? "1 result" : "\(searchResults.count) results")
+            Text(resultsText)
                 .font(MobileTypography.caption)
                 .foregroundStyle(MobileColors.textTertiary)
                 .padding(.horizontal, MobileSpacing.md)
@@ -279,10 +279,13 @@ struct MobileSearchView: View {
                                     .font(MobileTypography.captionSmall)
                                     .foregroundStyle(MobileColors.textTertiary)
                                     .lineLimit(1)
+                                    // The card has said it.
+                                    .accessibilityHidden(true)
                             }
                             .frame(width: metrics.cardWidth)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityValue(ServerAvailabilityBadge.spoken(for: result.sources.count))
 
                         ServerAvailabilityBadgeView(sources: result.sources)
                             .frame(width: metrics.cardWidth, alignment: .leading)
@@ -303,6 +306,23 @@ struct MobileSearchView: View {
             }
         }
         .padding(.top, MobileSpacing.xs)
+    }
+
+    private var resultsText: String {
+        switch searchResults.count {
+        case 0: return String(localized: "Nothing in your library")
+        case 1: return String(localized: "1 result")
+        default: return String(localized: "\(searchResults.count) results")
+        }
+    }
+
+    /// The results come up below the field, away from VoiceOver.
+    private func announceOutcome(of query: String) {
+        let nothing = searchResults.isEmpty && !seerr.isVisible
+        Announcement.post(
+            searchServerWarning ?? (nothing ? String(localized: "No results found for \"\(query)\"") : resultsText),
+            waits: true
+        )
     }
 
     private func performSearch(query: String) async {
@@ -339,6 +359,7 @@ struct MobileSearchView: View {
         // After the library results are up: Seerr's row leaves out anything
         // they already show.
         await seerr.search(query: query, library: search.results.map(\.item))
+        if !Task.isCancelled, currentQuery == query { announceOutcome(of: query) }
     }
 
     /// Return in the header field: skip the debounce and record the query.

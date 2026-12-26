@@ -53,11 +53,14 @@ struct SeriesStatusBadge: View {
     let status: SeriesStatus
     var fontSize: CGFloat = 12
 
+    /// Grows with the text size on iPhone and iPad.
+    @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
+
     private var cornerRadius: CGFloat { fontSize / 3 }
 
     var body: some View {
         Text(status.label)
-            .font(.system(size: fontSize, weight: .bold))
+            .font(.system(size: fontSize * scale, weight: .bold))
             .foregroundStyle(status.color)
             .padding(.horizontal, fontSize * 0.75)
             .padding(.vertical, fontSize * 0.3)

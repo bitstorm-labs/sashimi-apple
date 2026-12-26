@@ -167,6 +167,8 @@ struct MainNavigationView: View {
             // Top edge only: lists still scroll under the home indicator.
             .mask(Rectangle().ignoresSafeArea(edges: .bottom))
             .padding(.leading, SidebarRailMetrics.collapsedWidth)
+            // VoiceOver stays in the open menu, as a finger does.
+            .accessibilityHidden(railExpanded)
 
             // Dims the content while the rail is expanded; tapping it collapses.
             if railExpanded {
@@ -196,6 +198,8 @@ struct MainNavigationView: View {
                     accountMenu(showsName: expanded)
                 }
             }
+            // VoiceOver's "go back" gesture closes the menu.
+            .accessibilityAction(.escape) { collapseRail() }
         }
         // Behind the status bar, now that the content stops below it.
         .background(MobileColors.background.ignoresSafeArea())

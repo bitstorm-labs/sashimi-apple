@@ -191,6 +191,8 @@ struct MobileContinueWatchingCard: View {
             .frame(width: width, alignment: .leading)
         }
         .macHoverHighlight()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.continueWatching(item, title: displayTitle, isYouTube: isYouTube))
     }
 
     private var backdropImage: some View {
@@ -285,6 +287,7 @@ struct MobileContinueWatchingRow<Destination: View>: View {
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
                 .padding(.horizontal, MobileSpacing.md)
+                .accessibilityAddTraits(.isHeader)
 
             // Horizontal scroll
             ScrollView(.horizontal, showsIndicators: false) {

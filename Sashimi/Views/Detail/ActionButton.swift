@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ActionButton: View {
     let title: String
+    /// What VoiceOver says when the title alone doesn't tell what pressing does.
+    var spokenTitle: String?
     let icon: String
     var isPrimary: Bool = false
     var isActive: Bool = false
@@ -24,7 +26,7 @@ struct ActionButton: View {
             .fontWeight(.semibold)
             .padding(.horizontal, isPrimary ? 24 : 16)
             .padding(.vertical, 10)
-            .foregroundStyle(isPrimary ? .black : (isActive ? SashimiTheme.accent : .white))
+            .foregroundStyle(isPrimary ? .black : (isActive ? SashimiTheme.accentText : .white))
             .background(
                 isPrimary ? AnyShapeStyle(Color.white) : AnyShapeStyle(SashimiTheme.cardBackground)
             )
@@ -39,7 +41,7 @@ struct ActionButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
-        .accessibilityLabel(title)
+        .accessibilityLabel(spokenTitle ?? title)
         .accessibilityAddTraits(isPrimary ? .startsMediaSession : [])
     }
 }

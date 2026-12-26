@@ -242,7 +242,7 @@ struct ListPosterCard: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color(red: 0.24, green: 0.48, blue: 0.99), in: RoundedRectangle(cornerRadius: 4))
+                    .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 4))
                     .padding(6)
             }
         }
@@ -262,11 +262,13 @@ extension View {
                     .padding(.bottom, 24)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .task(id: text) {
-                        try? await Task.sleep(for: .seconds(2.5))
+                        try? await Task.sleep(for: Announcement.visibleFor(.seconds(2.5)))
+                        guard !Task.isCancelled else { return }
                         withAnimation { message.wrappedValue = nil }
                     }
             }
         }
         .animation(.easeOut(duration: 0.2), value: message.wrappedValue)
+        .announces(message.wrappedValue)
     }
 }

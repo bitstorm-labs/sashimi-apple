@@ -335,6 +335,7 @@ struct MobileDetailView: View {
                     Text(item.name.cleanedYouTubeTitle)
                         .font(MobileTypography.scaled(28, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                 }
             } else {
                 DetailLogo(
@@ -416,6 +417,9 @@ struct MobileDetailView: View {
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(2)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(isYouTubeChannelEpisode ? item.name : SpokenText.episode(item))
+            .accessibilityAddTraits(.isHeader)
 
             // Metadata row
             HStack(spacing: MobileSpacing.sm) {
@@ -428,17 +432,18 @@ struct MobileDetailView: View {
                 }
 
                 if let runtime = item.runTimeTicks {
-                    Text("•")
+                    Text("•").accessibilityHidden(true)
                     Text(DetailText.runtime(runtime))
                 }
                 if let ends = DetailText.endsAt(item) {
-                    Text("•")
+                    Text("•").accessibilityHidden(true)
                     Text(ends)
                         .foregroundStyle(MobileColors.accentText)
                 }
             }
             .font(MobileTypography.caption)
             .foregroundStyle(MobileColors.textSecondary)
+            .accessibilityElement(children: .combine)
 
             // Ratings + media info (wraps in a narrow split-view column)
             DetailBadgeLine {
@@ -474,18 +479,19 @@ struct MobileDetailView: View {
                 }
 
                 if let runtime = item.runTimeTicks {
-                    Text("•")
+                    Text("•").accessibilityHidden(true)
                     Text(DetailText.runtime(runtime))
                 }
 
                 if let ends = DetailText.endsAt(item) {
-                    Text("•")
+                    Text("•").accessibilityHidden(true)
                     Text(ends)
                         .foregroundStyle(MobileColors.accentText)
                 }
             }
             .font(MobileTypography.caption)
             .foregroundStyle(MobileColors.textSecondary)
+            .accessibilityElement(children: .combine)
 
             DetailBadgeLine {
                 DetailRatingsRow(community: model.communityRating, critic: model.criticRating)
@@ -715,7 +721,7 @@ struct MobileDetailView: View {
         }
         .buttonStyle(.bordered)
         .tint(.white)
-        .accessibilityLabel(model.isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
+        .accessibilityLabel(model.isWatched ? LocalizedStringKey("Mark as Unwatched") : LocalizedStringKey("Mark Watched"))
     }
 
     // MARK: - Seasons Section
@@ -737,13 +743,14 @@ struct MobileDetailView: View {
                                 model.select(season)
                             } label: {
                                 Text(season.name)
-                                    .font(.system(size: 14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
+                                    .font(MobileTypography.scaled(14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
                                     .background(model.selectedSeason?.id == season.id ? MobileColors.accent : MobileColors.cardBackground)
                                     .foregroundStyle(model.selectedSeason?.id == season.id ? .black : .white)
                                     .clipShape(Capsule())
                             }
+                            .accessibilityAddTraits(model.selectedSeason?.id == season.id ? .isSelected : [])
                             .seasonTabMenu(
                                 for: season,
                                 action: model.seasonWatchAction(for: season),
@@ -768,6 +775,7 @@ struct MobileDetailView: View {
                         .font(MobileTypography.headline)
                         .foregroundStyle(MobileColors.textPrimary)
                         .padding(.horizontal, MobileSpacing.md)
+                        .accessibilityAddTraits(.isHeader)
 
                     // Opens on the current episode (next up, or the one this
                     // page is for), as the tvOS and Roku rows do — the row
@@ -823,11 +831,12 @@ struct MobileDetailView: View {
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
                 .padding(.horizontal, MobileSpacing.md)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: MobileSpacing.md) {
                     ForEach(cast) { person in
-                        MobileCastCard(person: person, serverID: serverID) {
+                        MobileCastCard(person: person, serverID: serverID, opensPerson: capabilities.personFilmography) {
                             // The person page is a filmography, which Plex has no route for.
                             if capabilities.personFilmography { showingPersonDetail = person }
                         }
@@ -855,6 +864,8 @@ struct MobileEpisodeCard: View {
     /// The episode's still from its download (offline show page); replaces
     /// the server image.
     var artwork: Image?
+    /// Watched offline, for VoiceOver; the caller draws the mark.
+    var isWaitingToSync = false
     let action: () -> Void
 
     private var imageURL: URL? {
@@ -940,27 +951,27 @@ struct MobileEpisodeCard: View {
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(1)
 
-                    HStack(spacing: 4) {
-                        if !isYouTube, let ep = episode.indexNumber {
-                            Text("E\(ep)")
-                        }
-                        if let aired = shortAirDateText {
-                            let prefix = (!isYouTube && episode.indexNumber != nil) ? "• " : ""
-                            Text("\(prefix)\(aired)")
-                        }
-                        if let runtime = episode.runTimeTicks {
-                            let prefix = (isYouTube && shortAirDateText == nil) ? "" : "• "
-                            Text("\(prefix)\(runtime / 10_000_000 / 60) min")
-                        }
-                    }
-                    .font(MobileTypography.scaled(11))
-                    .foregroundStyle(MobileColors.textTertiary)
+                    // One text, so that a second line at large sizes starts at the left.
+                    Text(detailLine)
+                        .font(MobileTypography.scaled(11))
+                        .foregroundStyle(MobileColors.textTertiary)
                 }
                 .frame(width: 180, alignment: .leading)
             }
         }
         .buttonStyle(.plain)
+        .episodeSpokenLabel(
+            episode, isYouTube: isYouTube, isCurrent: isCurrentEpisode, serverID: serverID, isWaitingToSync: isWaitingToSync
+        )
         .macHoverHighlight()
+    }
+
+    private var detailLine: String {
+        [
+            isYouTube ? nil : episode.indexNumber.map { String(localized: "E\($0)") },
+            shortAirDateText,
+            episode.runTimeTicks.map { String(localized: "\(Int($0 / 10_000_000 / 60)) min") }
+        ].compactMap { $0 }.joined(separator: " • ")
     }
 
     /// Air date as "Nov 8, 2024" (phone parity)
@@ -974,7 +985,10 @@ struct MobileEpisodeCard: View {
 struct MobileCastCard: View {
     let person: PersonInfo
     var serverID: String?
+    /// False where person pages don't exist (Plex).
+    var opensPerson = true
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var imageURL: URL? {
         guard person.primaryImageTag != nil else { return nil }
@@ -1010,13 +1024,13 @@ struct MobileCastCard: View {
                 Text(person.name)
                     .font(MobileTypography.scaled(11, weight: .medium))
                     .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
 
                 if let role = person.displayRole {
                     Text(role)
-                        .font(.system(size: 10))
+                        .font(MobileTypography.scaled(11))
                         .foregroundStyle(MobileColors.textTertiary)
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                 }
             }
             .frame(width: 80)
@@ -1024,7 +1038,9 @@ struct MobileCastCard: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(person.displayRole.map { "\(person.name), \($0)" } ?? person.name)
-        .accessibilityHint("Show other movies and shows with this person")
+        // Where there is no person page, a name to read and nothing to press.
+        .accessibilityRemoveTraits(opensPerson ? [] : .isButton)
+        .accessibilityHint(opensPerson ? Text("Show other movies and shows with this person") : Text(verbatim: ""))
         .macHoverHighlight()
     }
 

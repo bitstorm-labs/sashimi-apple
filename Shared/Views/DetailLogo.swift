@@ -76,7 +76,7 @@ struct DetailLogo: View {
                                 .frame(height: maxSize.height, alignment: .bottomLeading)
                                 .accessibilityElement()
                                 .accessibilityLabel(title ?? "")
-                                .accessibilityAddTraits(.isImage)
+                                .accessibilityAddTraits([.isImage, .isHeader])
                                 .accessibilityHidden(title == nil)
                         } else {
                             space.task(id: id) { await wait() }
@@ -106,6 +106,7 @@ struct DetailLogo: View {
                 .font(font)
                 .foregroundStyle(color)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 

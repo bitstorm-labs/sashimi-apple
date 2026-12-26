@@ -30,6 +30,10 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
         libraryName.lowercased().contains("youtube")
     }
 
+    private var title: String {
+        String(localized: "Recently Added \(libraryName)").cleanedYouTubeTitle
+    }
+
     private var isTVLibrary: Bool {
         collectionType?.lowercased() == "tvshows"
     }
@@ -38,9 +42,10 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
         VStack(alignment: .leading, spacing: MobileSpacing.sm) {
             // Section header
             HStack {
-                Text("Recently Added \(libraryName)".cleanedYouTubeTitle)
+                Text(title)
                     .font(MobileTypography.headline)
                     .foregroundStyle(MobileColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Spacer()
 
@@ -57,6 +62,7 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
                         Text("See All")
                             .font(MobileTypography.body)
                             .foregroundStyle(MobileColors.link)
+                            .accessibilityLabel(SpokenText.seeAll(title))
                     }
                 }
             }
@@ -258,6 +264,19 @@ struct MobileRecentlyAddedCard: View {
         }
     }
 
+    /// What VoiceOver says: the title, then what the card's badges show.
+    private var accessibilityDescription: String {
+        let showsBadges = !isCircular && !isLandscape
+        return SpokenText.poster(
+            item,
+            title: displayTitle,
+            isPlayed: overrides.isPlayed(item),
+            newCount: badgeCount,
+            quality: showQualityBadges && showsBadges ? item.qualityBadge : nil,
+            rating: showReviewRatings && showsBadges ? item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) : nil
+        )
+    }
+
     var body: some View {
         VStack(alignment: isCircular ? .center : .leading, spacing: MobileSpacing.xs) {
             ZStack(alignment: .topTrailing) {
@@ -282,7 +301,7 @@ struct MobileRecentlyAddedCard: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(Color(red: 0.29, green: 0.55, blue: 0.73))
+                        .background(BadgeColors.newCount)
                         .clipShape(Capsule())
                         .padding(4)
                 }
@@ -311,9 +330,10 @@ struct MobileRecentlyAddedCard: View {
                 .foregroundStyle(MobileColors.textPrimary)
                 .lineLimit(1)
                 .frame(width: width, height: titleFontSize + 5, alignment: isCircular ? .center : .leading)
-                .accessibilityLabel(item.spokenTitle(displayTitle))
         }
         .macHoverHighlight()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityDescription)
     }
 
     private var posterImage: some View {

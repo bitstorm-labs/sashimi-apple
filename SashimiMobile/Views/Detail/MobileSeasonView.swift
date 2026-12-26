@@ -135,9 +135,10 @@ struct MobileSeasonView: View {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: MobileSpacing.xs) {
                     Text(isYouTube ? model.title.cleanedYouTubeTitle : model.title)
-                        .font(.system(size: layout == .pad ? 28 : 22, weight: .bold))
+                        .font(MobileTypography.scaled(layout == .pad ? 28 : 22, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(3)
+                        .accessibilityAddTraits(.isHeader)
                     Text(model.subtitle)
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.textSecondary)
@@ -271,6 +272,7 @@ struct MobileSeasonView: View {
             Text("Episodes")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             if model.isLoading && !model.hasLoaded {
                 ProgressView()

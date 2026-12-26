@@ -94,6 +94,9 @@ extension MediaDetailView {
                         .font(.system(size: 38, weight: .bold))
                         .foregroundStyle(SashimiTheme.textPrimary)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(isYouTubeChannelEpisode ? item.name : SpokenText.episode(item))
+                .accessibilityAddTraits(.isHeader)
             } else if isYouTubeSeriesStyle {
                 // YouTube series: circular logo before title
                 HStack(spacing: 20) {
@@ -115,11 +118,13 @@ extension MediaDetailView {
                     Text(item.name.cleanedYouTubeTitle)
                         .font(.system(size: 38, weight: .bold))
                         .foregroundStyle(SashimiTheme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                 }
             } else {
                 Text(item.name)
                     .font(.system(size: 38, weight: .bold))
                     .foregroundStyle(SashimiTheme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
             }
 
             HStack(spacing: 12) {
@@ -132,26 +137,17 @@ extension MediaDetailView {
                     if let rating = item.communityRating, rating > 0 {
                         Text("•")
                             .foregroundStyle(SashimiTheme.textTertiary)
-                        HStack(spacing: 8) {
-                            Image("TMDBLogo", label: Text("TMDb rating"))
-                                .resizable().scaledToFit()
-                                .frame(height: 24)
-                            Text(String(format: "%.1f", rating))
-                                .font(.system(size: 18, weight: .bold))
-                        }
-                        .foregroundStyle(SashimiTheme.textPrimary)
+                            .accessibilityHidden(true)
+                        communityRatingLabel(rating)
+                            .foregroundStyle(SashimiTheme.textPrimary)
                     }
                     // Show critic rating (Rotten Tomatoes) for series
                     if let criticRating = item.criticRating {
                         Text("•")
                             .foregroundStyle(SashimiTheme.textTertiary)
-                        HStack(spacing: 6) {
-                            Text("🍅")
-                                .font(.system(size: 18))
-                            Text("\(criticRating)%")
-                                .font(.system(size: 18, weight: .bold))
-                        }
-                        .foregroundStyle(SashimiTheme.textPrimary)
+                            .accessibilityHidden(true)
+                        criticRatingLabel(criticRating)
+                            .foregroundStyle(SashimiTheme.textPrimary)
                     }
                     if let status = SeriesStatus(item: item) {
                         SeriesStatusBadge(status: status, fontSize: 18)
@@ -159,6 +155,7 @@ extension MediaDetailView {
                 } else if let finishTime = finishTimeString {
                     Text("•")
                         .foregroundStyle(SashimiTheme.textTertiary)
+                        .accessibilityHidden(true)
                     Text(finishTime)
                         .font(.subheadline)
                         .foregroundStyle(SashimiTheme.accentText)

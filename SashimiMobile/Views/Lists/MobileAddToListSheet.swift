@@ -168,14 +168,16 @@ struct MobileSharedListRow<Destination: View>: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color(red: 0.24, green: 0.48, blue: 0.99), in: RoundedRectangle(cornerRadius: 4))
+                            .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 4))
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
                         .foregroundStyle(MobileColors.textTertiary)
+                        .accessibilityHidden(true)
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
             .padding(.horizontal, MobileSpacing.md)
 
             ScrollView(.horizontal, showsIndicators: false) {

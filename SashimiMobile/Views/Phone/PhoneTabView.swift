@@ -23,6 +23,7 @@ struct PhoneTabView: View {
                     OfflineHomeView()
                 }
             }
+            .tint(MobileColors.accent)
             .tabItem {
                 Label("Home", systemImage: "house")
             }
@@ -38,6 +39,7 @@ struct PhoneTabView: View {
                     OfflineUnavailableView(title: String(localized: "Libraries"))
                 }
             }
+            .tint(MobileColors.accent)
             .tabItem {
                 Label("Libraries", systemImage: "folder")
             }
@@ -50,6 +52,7 @@ struct PhoneTabView: View {
                     OfflineUnavailableView(title: String(localized: "Search"))
                 }
             }
+            .tint(MobileColors.accent)
             .tabItem {
                 Label("Search", systemImage: "magnifyingglass")
             }
@@ -62,6 +65,7 @@ struct PhoneTabView: View {
                     DownloadsListView()
                         .navigationTitle("Downloads")
                 }
+                .tint(MobileColors.accent)
                 .tabItem {
                     Label("Downloads", systemImage: "arrow.down.circle")
                 }
@@ -75,12 +79,15 @@ struct PhoneTabView: View {
             NavigationStack {
                 MobileSettingsView()
             }
+            .tint(MobileColors.accent)
             .tabItem {
                 Label("Settings", systemImage: "gearshape")
             }
             .tag(PhoneTab.settings)
         }
-        .tint(MobileColors.accent)
+        // The chosen tab's name is small text, so the readable accent (#943). The
+        // pages inside keep the plain one: white text sits on it.
+        .tint(MobileColors.accentText)
         // The iPad's sidebar has always shown these; the phone had nowhere
         // to say "Will download on Wi-Fi".
         .downloadToast {

@@ -425,6 +425,7 @@ struct AlphabetScrollBar: View {
                 }
                 .buttonStyle(PlainNoHighlightButtonStyle())
                 .focused($focusedLetter, equals: letter)
+                .accessibilityHint("Jumps to this letter")
                 .onChange(of: focusedLetter) { _, newLetter in
                     if let newLetter = newLetter {
                         selectedLetter = newLetter
@@ -465,6 +466,8 @@ struct SortMenuButton: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .accessibilityLabel("Sort")
+        .accessibilityValue(currentOption.displayName)
         .confirmationDialog("Sort By", isPresented: $showingOptions) {
             ForEach(LibrarySortOption.allCases, id: \.self) { option in
                 Button(option.displayName) {
@@ -518,7 +521,7 @@ struct SortOrderButton: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .accessibilityLabel("Sort order: \(sortOrder.displayName)")
-        .accessibilityHint("Double-tap to toggle sort direction")
+        .accessibilityHint("Changes the sort direction")
     }
 }
 
@@ -541,13 +544,15 @@ struct FilterMenuButton: View {
                     .font(.caption)
             }
             .font(.system(size: 20))
-            .foregroundStyle(currentFilter != .all ? SashimiTheme.accent : SashimiTheme.textPrimary)
+            .foregroundStyle(currentFilter != .all ? SashimiTheme.accentText : SashimiTheme.textPrimary)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .focusPillHighlight(isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
+        .accessibilityLabel("Filter")
+        .accessibilityValue(currentFilter.displayName)
         .confirmationDialog("Filter", isPresented: $showingOptions) {
             ForEach(options, id: \.self) { option in
                 Button(option.displayName) {
