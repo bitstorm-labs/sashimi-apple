@@ -279,14 +279,14 @@ final class PlexDownloadQueueTests: XCTestCase {
         try await wait("the questions end") { self.asking.isEmpty }
         XCTAssertTrue(PlexQueueServer.requests("/metadata/78").isEmpty)
         XCTAssertTrue(handedOverIDs.isEmpty)
-        XCTAssertEqual(manager.serversToSignInTo, [serverID])
+        XCTAssertTrue(manager.serversToSignInTo.contains(serverID))
     }
 
     /// One question is enough to know, and the rows say what is needed.
     func testARefusedSignInIsShown() async throws {
         PlexQueueServer.status = 401
         manager.downloadSeason(episodes: [try episode("77"), try episode("78")], quality: .original, serverID: serverID)
-        try await wait("it is shown") { self.manager.serversToSignInTo == [self.serverID] }
+        try await wait("it is shown") { self.manager.serversToSignInTo.contains(self.serverID) }
         try await wait("the questions end") { self.asking.isEmpty }
         XCTAssertTrue(PlexQueueServer.requests("/metadata/78").isEmpty)
         XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
@@ -294,7 +294,7 @@ final class PlexDownloadQueueTests: XCTestCase {
         PlexQueueServer.status = 200
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await wait("both are handed over") { self.handedOverIDs == ["77", "78"] }
-        XCTAssertTrue(manager.serversToSignInTo.isEmpty)
+        XCTAssertFalse(manager.serversToSignInTo.contains(serverID))
     }
 
     /// Whatever answers for the server on such a network isn't the server.

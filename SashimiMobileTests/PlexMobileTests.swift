@@ -210,21 +210,25 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertEqual(MultiServerTitleDiscoveryError.noAvailableServerSessions.errorDescription, SavedServers.plexNotSupportedHere)
     }
 
-    /// A menu that slipped through must still not start a download, or send a
-    /// Plex token in a Jellyfin request.
-    func testADownloadFromPlexIsRefused() throws {
+    /// A download asks the Plex server, never a Jellyfin one, and a server
+    /// that doesn't say whether it is allowed gets no video request (#1221).
+    func testADownloadAsksPlexAndNeedsAClearYes() async throws {
+        PlexHostStub.routes["/library/metadata/42"] =
+            #"{"MediaContainer":{"librarySectionID":1,"Metadata":[{"ratingKey":"42","type":"movie","title":"Movie"}]}}"#
+        PlexHostStub.routes["/library/sections"] =
+            #"{"MediaContainer":{"Directory":[{"key":"1","type":"movie","title":"Films"}]}}"#
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Movie","Type":"Movie"}"#.utf8))
         let manager = DownloadManager.shared
-        let hadDownloads = manager.hasSavedDownloads
         manager.enqueueDownload(item: item, quality: .high)
-        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
-        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
+        for _ in 0..<400 where manager.downloadStatus(for: "42", serverID: plexID)?.status != .failed {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(
+            manager.downloadStatus(for: "42", serverID: plexID)?.errorMessage, PlexDownloadRefusal.unclear.localizedDescription)
         XCTAssertNil(manager.localVideoURL(for: "42", serverID: plexID))
-        // The multi-episode path queues its own records.
-        manager.downloadSeason(episodes: [item], quality: .high)
-        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
-        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
         XCTAssertEqual(jellyfinRequests, [])
+        await manager.deleteDownload(itemId: "42", serverID: plexID, userInitiated: false)
+        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
     }
 
     func testSearchOnPlexAsksThatServerAndSaysWhenItFails() async {
