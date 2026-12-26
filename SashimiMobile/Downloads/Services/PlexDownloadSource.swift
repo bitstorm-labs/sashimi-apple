@@ -60,6 +60,8 @@ struct PlexDownloadSource: DownloadSource {
             if try await client.state(of: kept.entry) != .gone { return kept.entry }
             // The same wait goes on: it is not to last for ever.
             added = kept.added
+            // Lost, it takes up no room: not even while a new one has to wait.
+            await PlexDownloadEntries.finish(recordID)
         }
         var limits: PlexDownloadLimits?
         if let bitrate = quality.maxBitrate, let width = quality.maxWidth {
