@@ -334,7 +334,7 @@ extension PlexArtworkTests {
         XCTAssertEqual(try scopedHeaders("\(base)\(poster)", serverID: "plex-own").plex, "own-tok")
         XCTAssertEqual(try scopedHeaders("\(direct.absoluteString)\(poster)", serverID: "plex-own").plex,
                        "own-tok")
-        XCTAssertNil(try scopedHeaders("https://elsewhere.example/photo", serverID: "plex-own").plex)
+        XCTAssertNil(try scopedHeaders("https://elsewhere.example\(poster)", serverID: "plex-own").plex)
     }
 
     func testScopedPlexRequestOnRepointedLiveAddressGetsPlexToken() async throws {
@@ -343,9 +343,9 @@ extension PlexArtworkTests {
             serverID: "plex-live", baseURL: try XCTUnwrap(URL(string: base)), token: "t",
             accountUUID: "a", machineIdentifier: "m", defaults: defaults)
         let relay = "https://relay.example:8443"
-        XCTAssertNil(try scopedHeaders("\(relay)/photo", serverID: "plex-live").plex)
+        XCTAssertNil(try scopedHeaders("\(relay)\(poster)", serverID: "plex-live").plex)
         await client.repoint(baseURL: try XCTUnwrap(URL(string: relay)))
-        XCTAssertEqual(try scopedHeaders("\(relay)/photo", serverID: "plex-live").plex, "live-tok")
+        XCTAssertEqual(try scopedHeaders("\(relay)\(poster)", serverID: "plex-live").plex, "live-tok")
     }
 
     func testScopedJellyfinRequestOnItsOwnServerStillGetsEmbyToken() throws {
@@ -365,9 +365,9 @@ extension PlexArtworkTests {
             PlexConnectionInfo(uri: https, isLocal: true, isRelay: false)
         ])
         try save([server], tokens: ["plex-http": "http-tok"])
-        XCTAssertNil(try headers("\(http.absoluteString)/photo").plex)
-        XCTAssertNil(try scopedHeaders("\(http.absoluteString)/photo", serverID: "plex-http").plex)
-        XCTAssertEqual(try headers("\(https.absoluteString)/photo").plex, "http-tok")
+        XCTAssertNil(try headers("\(http.absoluteString)\(poster)").plex)
+        XCTAssertNil(try scopedHeaders("\(http.absoluteString)\(poster)", serverID: "plex-http").plex)
+        XCTAssertEqual(try headers("\(https.absoluteString)\(poster)").plex, "http-tok")
     }
 
     /// A legacy single-server install (or one mid-migration) has a scoped
@@ -377,7 +377,7 @@ extension PlexArtworkTests {
         let result = try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "legacy-server")
         XCTAssertEqual(result.emby, "legacy-tok")
         XCTAssertNil(result.plex)
-        XCTAssertNil(try scopedHeaders("https://jf.example:8920/x", serverID: "unknown-no-token").emby)
+        XCTAssertNil(try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "unknown-no-token").emby)
     }
 
     /// A saved list that won't decode (one entry from a newer build) can't say
