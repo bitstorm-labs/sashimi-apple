@@ -599,6 +599,16 @@ final class PlexDownloadQueueTests: XCTestCase {
         try await wait("it is prepared") { !self.handedOver.isEmpty }
     }
 
+    /// It took so long that others were let in, and the permission for it is
+    /// asked for again: it goes on without waiting for one of them.
+    func testAVideoTheServerHasNeedsNoRoom() async throws {
+        _ = try insertPrepared()
+        try await fillTheServer(leaving: 0)
+        try answerMedia(503)
+        try await wait("it goes on") { self.handedOverIDs.contains("77") }
+        XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty, "the one it has, not another")
+    }
+
     /// Also when it isn't the server that says no.
     func testAfterAFailedConnectionTheNextOneStarts() async throws {
         try await fillTheServer()

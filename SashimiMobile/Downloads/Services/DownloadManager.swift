@@ -1203,9 +1203,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     /// Each video a server prepares takes up room there until it is fetched.
     /// A failed download's doesn't hold up the others, nor one the server has
-    /// been at for long.
+    /// been at for long. One the server already has takes up no more room.
     private func isPreparingEnough(on serverID: String?, besides key: String) -> Bool {
-        PlexDownloadEntries.keptIDs.filter { other in
+        guard PlexDownloadEntries.kept(key) == nil else { return false }
+        return PlexDownloadEntries.keptIDs.filter { other in
             guard other != key, PlexDownloadEntries.holdsUpOthers(other), let (itemId, owner) = DownloadRecordKey.split(other), owner == serverID,
                   let record = mainRecord(itemId: itemId, serverID: owner) else { return false }
             return record.status != .failed
