@@ -64,17 +64,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     var signInForTesting: ((_ serverID: String?) -> (server: ServerConfig, token: String)?)?
     /// Tests only: stands in for the Plex account signed in on this device.
     var plexPassForTesting: PlexPass?
-    /// Tests only: how much later it is than it is.
-    var clockAheadForTesting: TimeInterval = 0
     #endif
-
-    private var now: Date {
-        #if DEBUG
-        return Date().addingTimeInterval(clockAheadForTesting)
-        #else
-        return Date()
-        #endif
-    }
 
     private struct ServerDownloadContext {
         let server: ServerConfig
@@ -106,7 +96,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         var originalVerified = false
         /// What the server said to ask for, if it had to be asked.
         var request: URLRequest?
-        var answeredAt: Date?
+        var askedAt: Date?
         let itemType: ItemType?
         let runTimeTicks: Int64?
         let seriesId: String?
@@ -150,6 +140,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// By download key, the token a refused download was last put back in the
     /// queue for: each token does that once (`downloadRefused`).
     private var requeuedForToken: [String: String] = [:]
+    /// By server ID, a saved token the server refused when asked about a
+    /// download. Asked again on every pass: it may be back by then.
+    private var refusedWhenAsked: [String: String] = [:]
+    /// Servers whose queued downloads wait for the user to sign in.
+    @Published private(set) var serversToSignInTo: Set<String> = []
     /// Downloads the server was asked to prepare a second time.
     private var preparedAgain: Set<String> = []
     private var isBackfillingAssets = false
@@ -968,7 +963,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func handOffPending() {
         guard hasReconciled else { return }
         let freeBytes = DownloadFileManager.availableDiskSpace()
-        var budget = DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
+        var budget = diskBudget(freeBytes: freeBytes)
         var questions: [(key: String, source: any DownloadSource)] = []
         // Read once per server: each one is a Keychain read.
         var sessions: [String?: ServerSession] = [:]
@@ -1015,7 +1010,26 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
                 markFailed(itemId: job.itemId, serverID: job.serverID, message: message, kind: .permanent)
             }
         }
+        noteSignIns(sessions)
         ask(questions)
+    }
+
+    private func diskBudget(freeBytes: Int64) -> DownloadDiskBudget {
+        DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
+    }
+
+    /// For the rows: which of these servers downloads wait to be signed in to.
+    private func noteSignIns(_ sessions: [String?: ServerSession]) {
+        var waiting = serversToSignInTo
+        for case (let serverID?, let session) in sessions {
+            let isWaiting = switch session {
+            case .signedOut: true
+            case .signedIn(let context): refusedWhenAsked[serverID] == context.token
+            case .removed: false
+            }
+            if isWaiting { waiting.insert(serverID) } else { waiting.remove(serverID) }
+        }
+        if serversToSignInTo != waiting { serversToSignInTo = waiting }
     }
 
     private func ask(_ questions: [(key: String, source: any DownloadSource)]) {
@@ -1028,39 +1042,66 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             defer {
                 if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
             }
+            var hasNewSignIn = false
+            var refused: Set<String> = []
             for (key, source) in questions {
-                if source.asksFirst {
-                    await self?.askServer(key: key, source: source)
-                } else {
+                guard source.asksFirst else {
                     await self?.checkOriginal(key: key)
+                    continue
+                }
+                guard let self else { return }
+                if refused.contains(source.token) {
+                    self.askingServer.remove(key)
+                } else if self.isSignedIn(with: source, for: key) {
+                    if await self.askServer(key: key, source: source) { refused.insert(source.token) }
+                } else {
+                    self.askingServer.remove(key)
+                    hasNewSignIn = true
                 }
             }
+            if hasNewSignIn { self?.handOffPending() }
         }
+    }
+
+    /// Not once the server was signed out or signed in to anew: a round of
+    /// questions can take long.
+    private func isSignedIn(with source: any DownloadSource, for key: String) -> Bool {
+        guard case .signedIn(let context) = serverSession(for: DownloadRecordKey.split(key)?.serverID) else { return false }
+        return context.token == source.token
     }
 
     /// Whether the server still has to be asked: it hasn't said yes yet, or
     /// too long ago, or to a sign-in it no longer has.
     private func needsAnswer(_ job: DownloadJob, from source: any DownloadSource) -> Bool {
         guard source.asksFirst else { return false }
-        guard let request = job.request, let answeredAt = job.answeredAt else { return true }
-        return now.timeIntervalSince(answeredAt) >= DownloadVideoAnswer.lifetime || source.token(sentIn: request) == .replaced
+        guard let request = job.request, let askedAt = job.askedAt else { return true }
+        return DownloadClock.now.timeIntervalSince(askedAt) >= DownloadVideoAnswer.lifetime || source.token(sentIn: request) == .replaced
     }
 
-    private func askServer(key: String, source: any DownloadSource) async {
+    /// - Returns: whether the server refused the sign-in.
+    private func askServer(key: String, source: any DownloadSource) async -> Bool {
         guard let job = pendingJobs[key], case .afterAsking(let ask) = source.video(itemID: job.itemId, quality: job.quality) else {
             askingServer.remove(key)
-            return
+            return false
         }
-        guard !isPreparingEnough(on: job.serverID, besides: key) else {
-            // Its turn comes when one of those is in (`landIncoming`).
+        var budget = diskBudget(freeBytes: DownloadFileManager.availableDiskSpace())
+        guard !isPreparingEnough(on: job.serverID, besides: key), budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else {
+            // It couldn't start yet. Its turn comes when one of the others is
+            // in (`landIncoming`).
             askingServer.remove(key)
-            return
+            return false
         }
         let answer: Result<DownloadVideoAnswer, Error>
         do {
             answer = .success(try await ask())
         } catch {
             answer = .failure(error)
+        }
+        var isRefused = false
+        if case .failure(PlexError.unauthorized) = answer { isRefused = true }
+        if let serverID = job.serverID {
+            refusedWhenAsked[serverID] = isRefused ? source.token : nil
+            noteSignIns([serverID: serverSession(for: serverID)])
         }
 
         askingServer.remove(key)
@@ -1071,18 +1112,18 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
                 PlexDownloadEntries.forgetSubtitle(key)
                 await clearPreparedVideos()
             }
-            return
+            return isRefused
         }
         // Queued again as another meanwhile.
         guard current.quality == job.quality else {
             handOffPending()
-            return
+            return isRefused
         }
         switch answer {
         case .success(let video):
             noteSource(video.source, for: key)
             current.request = video.request
-            current.answeredAt = now
+            current.askedAt = video.askedAt
             // The answer covers that too.
             current.originalVerified = true
             saveQuality(video.quality, of: &current)
@@ -1090,13 +1131,14 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             handOffPending()
         case .failure(let error):
             switch DownloadHandOff.refusalOutcome(error) {
-            case .waitForNetwork: return
+            case .waitForNetwork: break
             case .waitForSignIn: askAgainIfSignInChanged(serverID: job.serverID, askedWith: source.token)
             case .fail(let reason):
                 removePending(key)
                 markFailed(itemId: job.itemId, serverID: job.serverID, message: reason, kind: .permanent)
             }
         }
+        return isRefused
     }
 
     /// Each video a server prepares takes up room there until it is fetched.
@@ -1577,7 +1619,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func sendReports(in line: PlaybackReportLine) async {
         await PlaybackReportDelivery.shared.send(line) {
             guard SessionManager.shared.isSignedIn(as: line.userID, toServer: line.serverID) else { return nil }
-            return SessionManager.shared.makeClient(for: line.serverID)
+            return SessionManager.shared.makeMediaClient(for: line.serverID)
         }
     }
 

@@ -37,6 +37,11 @@ struct DownloadsListView: View {
         )
     }
 
+    private func signInTo(for item: DownloadedItem) -> String? {
+        guard let serverID = item.serverID, downloadManager.serversToSignInTo.contains(serverID) else { return nil }
+        return SessionManager.shared.servers.first { $0.id == serverID }?.name
+    }
+
     /// Destination of a show header's "Go to show". A button plus
     /// navigationDestination rather than a NavigationLink: inside a List a
     /// link takes over the whole row (and adds a second chevron).
@@ -200,6 +205,7 @@ struct DownloadsListView: View {
                             isPreparing: downloadManager.preparingItems.contains(item.recordID),
                             detail: downloadManager.progressDetails[item.recordID],
                             waitReason: waitReason,
+                            signInTo: signInTo(for: item),
                             onCancel: {
                                 Task { await downloadManager.deleteDownload(itemId: item.itemId, serverID: item.serverID) }
                             }

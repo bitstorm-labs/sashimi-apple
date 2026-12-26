@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Why a title on a Plex server can't be downloaded, as the viewer reads it.
 /// Not known for sure counts as no.
@@ -98,18 +99,25 @@ extension PlexClient {
         try await fetch("/library/sections").directories ?? []
     }
 
+    /// Whether a Plex server is what answers at its address.
+    func isThere() async -> Bool {
+        (try? await fetch("/identity"))?.machineIdentifier != nil
+    }
+
     /// Whether the server answers for a file itself, or on the same host after
-    /// a redirect. Only its first byte is asked for.
+    /// a redirect, without another address in between. Only its first byte is
+    /// asked for.
     func answersItself(_ request: URLRequest) async throws -> Bool {
         var request = request
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let redirects = SameServerRedirects()
         do {
-            let (bytes, response) = try await session.bytes(for: request)
+            let (bytes, _) = try await session.bytes(for: request, delegate: redirects)
             bytes.task.cancel()
-            return CredentialRedirectPolicy.keepsCredential(from: request.url, to: response.url)
-        } catch {
+        } catch where !redirects.leftServer {
             throw PlexError.network
-        }
+        } catch {}
+        return !redirects.leftServer
     }
 
     /// The title's files, each with the subtitles that can be fetched beside it.
@@ -134,6 +142,22 @@ extension PlexClient {
     func fileRequest(_ path: String) -> URLRequest? {
         guard path.hasPrefix("/") else { return nil }
         return url(path, query: [URLQueryItem(name: "download", value: "1")]).map { authorizedRequest($0) }
+    }
+}
+
+/// Follows a redirect only on the server it started on, and remembers one that
+/// would have left it.
+private final class SameServerRedirects: NSObject, URLSessionTaskDelegate {
+    private let left = OSAllocatedUnfairLock(initialState: false)
+    var leftServer: Bool { left.withLock { $0 } }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let stays = CredentialRedirectPolicy.keepsCredential(from: task.originalRequest?.url, to: request.url)
+        if !stays { left.withLock { $0 = true } }
+        completionHandler(stays ? request : nil)
     }
 }
 

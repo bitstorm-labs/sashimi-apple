@@ -330,6 +330,8 @@ enum DownloadProgressText {
 enum DownloadRowStatus: Equatable {
     /// Downloads can't use the current network.
     case waiting(DownloadWaitReason)
+    /// The server, by name, waits for the user to sign in.
+    case signIn(String)
     /// The task exists but no bytes have arrived (the server is starting
     /// ffmpeg): "Preparing...", not a bar stuck at 0%.
     case preparing
@@ -339,11 +341,12 @@ enum DownloadRowStatus: Equatable {
     static func resolve(
         waitReason: DownloadWaitReason?,
         isPreparing: Bool,
-        detail: DownloadProgressDetail?
+        detail: DownloadProgressDetail?,
+        signInTo server: String? = nil
     ) -> DownloadRowStatus {
         if let waitReason { return .waiting(waitReason) }
         if isPreparing { return .preparing }
-        guard let detail else { return .queued }
+        guard let detail else { return server.map { .signIn($0) } ?? .queued }
         // Running, but nothing received and nothing to show yet.
         if detail.display.receivedBytes <= 0 { return .preparing }
         return .downloading(detail)
