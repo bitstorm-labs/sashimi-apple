@@ -11,6 +11,9 @@ enum PlexDownloadRefusal: LocalizedError, Equatable {
     /// A film cut into parts: one of them alone isn't the film.
     case severalFiles
     case sentElsewhere
+    /// The server has no https address: a download that starts later could go
+    /// out over another network than the one it was asked for on.
+    case notSecure
 
     var errorDescription: String? {
         switch self {
@@ -19,6 +22,7 @@ enum PlexDownloadRefusal: LocalizedError, Equatable {
         case .unclear: String(localized: "This Plex server didn't say whether downloads are allowed.")
         case .severalFiles: String(localized: "This title is split over several files, so it can't be downloaded.")
         case .sentElsewhere: String(localized: "This Plex server sends its files from another address, so they can't be downloaded.")
+        case .notSecure: String(localized: "This Plex server has no secure connection, and downloads need one.")
         }
     }
 }
@@ -136,6 +140,11 @@ extension PlexClient {
     func items(_ ids: [String]) async throws -> [BaseItemDto] {
         guard !ids.isEmpty else { return [] }
         return (try await fetch(try metadataPath(ids.joined(separator: ","))).metadata ?? []).map { PlexTranslator.item($0, libraryName: nil) }
+    }
+
+    /// Whether this is the address a download's video is asked for at.
+    static func isDownload(_ url: URL?) -> Bool {
+        isPreparedVideo(url) || url?.path.contains("/library/parts/") == true
     }
 
     /// The file itself, as it is on the server.

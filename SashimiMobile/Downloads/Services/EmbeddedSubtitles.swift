@@ -9,9 +9,13 @@ enum EmbeddedSubtitles {
         let text: String
     }
 
-    /// False if the video has no such track, or it can't be read.
-    static func save(from video: URL, to file: URL) async throws -> Bool {
-        let lines = try await lines(in: video)
+    #if DEBUG
+    /// Tests only: what a video says, without the time it takes to open one.
+    @MainActor static var linesForTesting: (@MainActor (URL) async -> [Line])?
+    #endif
+
+    /// False if there is nothing to save.
+    static func save(_ lines: [Line], to file: URL) throws -> Bool {
         guard !lines.isEmpty else { return false }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(vtt(lines).utf8).write(to: file, options: .atomic)
@@ -19,6 +23,9 @@ enum EmbeddedSubtitles {
     }
 
     static func lines(in video: URL) async throws -> [Line] {
+        #if DEBUG
+        if let forTesting = await linesForTesting { return await forTesting(video) }
+        #endif
         let asset = AVURLAsset(url: video)
         var tracks = try await asset.loadTracks(withMediaType: .subtitle)
         if tracks.isEmpty { tracks = try await asset.loadTracks(withMediaType: .text) }
@@ -51,7 +58,7 @@ enum EmbeddedSubtitles {
     }
 
     static func vtt(_ lines: [Line]) -> String {
-        "WEBVTT\n\n" + lines.map { line in
+        OfflineSubtitle.fromInsideHeader + "\n\n" + lines.map { line in
             // An empty line would end it early.
             let text = line.text.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             return "\(time(line.start)) --> \(time(line.end))\n\(text.joined(separator: "\n"))\n"

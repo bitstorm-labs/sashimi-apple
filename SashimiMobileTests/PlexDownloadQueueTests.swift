@@ -11,12 +11,15 @@ private final class PlexQueueServer: URLProtocol {
     @Locked static var container = "mp4"
     @Locked static var status = 200
     @Locked static var isReachable = true
+    @Locked static var failure = URLError.Code.cannotConnectToHost
     @Locked static var isInTwoParts = false
     /// Where the server sends whoever asks for a file, and whether they are
     /// sent back from there.
     @Locked static var redirectsTo: String?
     @Locked static var sendsBack = false
     @Locked static var hasChosenSubtitle = false
+    /// Where whoever fetches a prepared video is sent.
+    @Locked static var sendsVideosTo: String?
     /// What the server says of the video it prepares.
     @Locked static var preparing = "processing"
     @Locked static var mediaStatus = 503
@@ -37,9 +40,11 @@ private final class PlexQueueServer: URLProtocol {
         container = "mp4"
         status = 200
         isReachable = true
+        failure = .cannotConnectToHost
         isInTwoParts = false
         redirectsTo = nil
         sendsBack = false
+        sendsVideosTo = nil
         hasChosenSubtitle = false
     }
 
@@ -53,11 +58,12 @@ private final class PlexQueueServer: URLProtocol {
         guard let url = request.url else { return }
         Self.asked.append(request)
         guard Self.isReachable else {
-            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            client?.urlProtocol(self, didFailWithError: URLError(Self.failure))
             return
         }
         var target = url.path.contains("/parts/") ? Self.redirectsTo : nil
-        if Self.sendsBack, url.host != "plex-queue.stub" { target = "http://plex-queue.stub/base/back/file.mp4" }
+        if url.path.hasSuffix("/media") { target = Self.sendsVideosTo }
+        if Self.sendsBack, url.host != "plex-queue.stub" { target = "https://plex-queue.stub/base/back/file.mp4" }
         if let target = target.flatMap(URL.init(string:)),
            let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString]) {
             var next = request
@@ -116,7 +122,7 @@ private final class PlexQueueServer: URLProtocol {
 @MainActor
 final class PlexDownloadQueueTests: XCTestCase {
     private let serverID = "plex-queue-server"
-    private let base = "http://plex-queue.stub/base"
+    private let base = "https://plex-queue.stub/base"
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
     private var previousCellular: Any?
@@ -134,6 +140,7 @@ final class PlexDownloadQueueTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         PlexQueueServer.reset()
+        DownloadClock.aheadForTesting = 0
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
         PlexHTTP.testURLProtocolClasses = [PlexQueueServer.self]
@@ -170,8 +177,11 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     override func tearDown() async throws {
         observation = nil
-        for id in ["77", "78"] { await manager.deleteDownload(itemId: id, serverID: serverID, userInitiated: false) }
+        for id in ["77", "78", "other1", "other2", "other3"] {
+            await manager.deleteDownload(itemId: id, serverID: serverID, userInitiated: false)
+        }
         DownloadClock.aheadForTesting = 0
+        EmbeddedSubtitles.linesForTesting = nil
         DownloadDiskBudget.admitsForTesting = true
         NetworkMonitor.shared.pathDidChange(satisfied: previousPath.0, expensive: previousPath.1, constrained: previousPath.2)
         UserDefaults.standard.set(previousCellular, forKey: DownloadNetworkPolicy.allowCellularKey)
@@ -331,7 +341,7 @@ final class PlexDownloadQueueTests: XCTestCase {
         // Straight there, or there and back.
         for sendsBack in [false, true] {
             PlexQueueServer.reset()
-            PlexQueueServer.redirectsTo = "http://other.plex-queue.stub/file.mp4"
+            PlexQueueServer.redirectsTo = "https://other.plex-queue.stub/file.mp4"
             PlexQueueServer.sendsBack = sendsBack
             try enqueue()
             try await waitForFailure(PlexDownloadRefusal.sentElsewhere)
@@ -340,6 +350,19 @@ final class PlexDownloadQueueTests: XCTestCase {
             XCTAssertEqual(Set(asked.map { $0.url?.host }), ["plex-queue.stub"], "nothing is asked of the other address")
             await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
         }
+    }
+
+    /// The download may start later, on another network.
+    func testAServerWithoutASecureConnectionIsNotDownloadedFrom() async throws {
+        let server = ServerConfig(
+            id: serverID, name: "Stub", url: try XCTUnwrap(URL(string: "http://plex-queue.stub/base")), username: "me", userId: "u1",
+            kind: .plex)
+        manager.signInForTesting = { _ in (server, "tok") }
+        PlexQueueServer.container = "mkv"
+        try enqueue()
+        try await waitForFailure(PlexDownloadRefusal.notSecure)
+        XCTAssertTrue(handedOver.isEmpty)
+        XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty, "nor is anything prepared")
     }
 
     /// On its own host, a server may send on to another path or to https.
@@ -425,12 +448,15 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     /// Here with nothing beside the video yet, as after a real download.
     func testAFinishedVideosSubtitlesGoBesideIt() async throws {
-        let inside = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "embedded-subtitle", withExtension: "mp4"))
-        // The first video a new simulator opens can take minutes.
-        _ = try await EmbeddedSubtitles.lines(in: inside)
+        var read: URL?
+        // Opening a real one is up to EmbeddedSubtitlesTests: it can take minutes.
+        EmbeddedSubtitles.linesForTesting = {
+            read = $0
+            return [.init(start: 0, end: 1, text: "Hello")]
+        }
         try DownloadFileManager.createItemDirectory(for: "77", serverID: serverID)
         let video = DownloadFileManager.itemDirectory(for: "77", serverID: serverID).appendingPathComponent("video.mp4")
-        try FileManager.default.copyItem(at: inside, to: video)
+        try Data("video".utf8).write(to: video)
         let item = try insertFinished()
         item.videoFileName = "video.mp4"
         PlexDownloadEntries.keep(
@@ -439,6 +465,7 @@ final class PlexDownloadQueueTests: XCTestCase {
 
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await wait("they are read") { PlexDownloadEntries.subtitle(self.key) == nil }
+        XCTAssertEqual(read?.lastPathComponent, "video.mp4")
         let file = DownloadFileManager.subtitlePath(for: "77", index: 12, language: "eng", serverID: serverID)
         XCTAssertTrue(DownloadFileManager.fileExists(at: file))
         // Written on a context of its own, which the main one sees later.
@@ -450,6 +477,7 @@ final class PlexDownloadQueueTests: XCTestCase {
     /// 503: not yet. It is asked for again later, with no new preparing, no
     /// failure and no retry spent.
     func testAVideoThatIsNotReadyIsAskedForAgainLater() async throws {
+        PlexQueueServer.container = "mkv"
         let item = try insertPrepared()
         try answerMedia(503)
         try await wait("it is asked for again") { !self.handedOver.isEmpty }
@@ -458,6 +486,71 @@ final class PlexDownloadQueueTests: XCTestCase {
         XCTAssertNil(manager.retryStore.entry(itemId: "77", serverID: serverID))
         XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty)
         XCTAssertEqual(PlexDownloadEntries.kept(key)?.entry.item, 9)
+    }
+
+    /// What the server is asked for takes time: the owner may have turned
+    /// downloads off meanwhile.
+    func testAPermissionDoesNotOutlastALongWait() async throws {
+        _ = try insertPrepared()
+        PlexQueueServer.allowsDownloads = false
+        try answerMedia(503)
+        try await waitForFailure(PlexDownloadRefusal.ownerForbids)
+        XCTAssertTrue(handedOver.isEmpty)
+        try await wait("and it is off the server") { self.isTakenOff(9) }
+    }
+
+    func testAVideoThatIsNeverReadyIsGivenUp() async throws {
+        let item = try insertPrepared()
+        // Stuck, or its state can't be read.
+        for garbled in [nil, "/items/9"] {
+            PlexQueueServer.garbled = garbled
+            keep(9, recordID: key)
+            item.status = .downloading
+            DownloadClock.aheadForTesting += 13 * 60 * 60
+            try answerMedia(503)
+            try await wait("it fails") { item.status == .failed }
+            XCTAssertEqual(item.errorMessage, String(localized: "The server took too long to prepare this video."))
+            XCTAssertNil(manager.retryStore.entry(itemId: "77", serverID: serverID), "not tried for ever")
+            XCTAssertNil(PlexDownloadEntries.kept(key))
+        }
+        XCTAssertTrue(handedOver.isEmpty)
+    }
+
+    func testWhatToDoAboutAVideoThatIsNotHandedOut() {
+        let now = Date()
+        func step(_ status: Int, _ state: PlexDownloadState?, minutes: Double, allowed: Double?) -> PlexDownloadEntries.Step {
+            PlexDownloadEntries.step(
+                status: status, state: state, added: now.addingTimeInterval(-minutes * 60),
+                allowedAt: allowed.map { now.addingTimeInterval(-$0 * 60) }, now: now)
+        }
+        XCTAssertEqual(step(503, .preparing, minutes: 2, allowed: 2), .askLater(30))
+        XCTAssertEqual(step(503, nil, minutes: 2, allowed: 2), .askLater(30))
+        XCTAssertEqual(step(503, .ready, minutes: 2, allowed: 2), .askLater(30))
+        XCTAssertEqual(step(404, .ready, minutes: 2, allowed: 2), .prepareAgain, "ready, and yet not there")
+        XCTAssertEqual(step(404, .gone, minutes: 2, allowed: 2), .prepareAgain)
+        XCTAssertEqual(step(503, .preparing, minutes: 20, allowed: 6), .askAgainWhetherAllowed)
+        XCTAssertEqual(step(503, .preparing, minutes: 2, allowed: nil), .askAgainWhetherAllowed, "after a relaunch")
+        for state in [PlexDownloadState.preparing, .ready, nil] {
+            XCTAssertEqual(step(503, state, minutes: 721, allowed: 1), .giveUp)
+        }
+    }
+
+    /// iOS follows a redirect of a download by itself.
+    func testAVideoThatCameFromAnotherAddressIsThrownAway() async throws {
+        let item = try insertPrepared()
+        PlexQueueServer.sendsVideosTo = "https://other.plex-queue.stub/film.mp4"
+        try answerMedia(200)
+        try await wait("it ends") { item.status == .failed || item.isComplete }
+        XCTAssertEqual(item.errorMessage, PlexDownloadRefusal.sentElsewhere.localizedDescription)
+        let folder = DownloadFileManager.itemDirectory(for: "77", serverID: serverID)
+        XCTAssertNil(DownloadLibraryRebuilder.download(in: folder, serverID: serverID))
+    }
+
+    func testAVideoFromAnotherPathOfTheServerIsKept() async throws {
+        let item = try insertPrepared()
+        PlexQueueServer.sendsVideosTo = base + "/back/film.mp4"
+        try answerMedia(200)
+        try await wait("it is in") { item.isComplete }
     }
 
     /// The server gave up on it or let it expire: prepared once more, and then
@@ -479,38 +572,105 @@ final class PlexDownloadQueueTests: XCTestCase {
     }
 
     func testOnlyAFewVideosArePreparedAtOnce() async throws {
-        let context = try XCTUnwrap(container).mainContext
-        for number in 1...PlexDownloadEntries.limit {
-            let item = DownloadedItem(itemId: "other\(number)", name: "", itemType: .movie, quality: .low, serverID: serverID)
-            item.status = .downloading
-            context.insert(item)
-            keep(9 + number, recordID: item.recordID)
-        }
-        try context.save()
-        PlexQueueServer.container = "mkv"
-        try enqueue()
-        for _ in 0..<5 { await Task.yield() }
-        XCTAssertTrue(PlexQueueServer.requests("/library/metadata/77").isEmpty)
+        try await fillTheServer()
         XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
 
         // One of them goes: its turn.
         await manager.deleteDownload(itemId: "other1", serverID: serverID, userInitiated: false)
         try await wait("it is prepared") { !self.handedOver.isEmpty }
-        for number in 2...PlexDownloadEntries.limit {
-            await manager.deleteDownload(itemId: "other\(number)", serverID: serverID, userInitiated: false)
+    }
+
+    /// Queued one by one, as by "Retry All": each asks for itself, and there
+    /// is room for one of them.
+    func testDownloadsQueuedOneByOneKeepToThatToo() async throws {
+        try await fillTheServer(leaving: 1)
+        for id in ["77", "78"] { manager.enqueueDownload(item: try episode(id), quality: .original, serverID: serverID) }
+        try await wait("their turn is over") { self.asking.isEmpty }
+        XCTAssertEqual(PlexQueueServer.requests("/add").count, 1)
+        XCTAssertEqual(handedOverIDs, ["77"])
+        XCTAssertEqual(manager.downloadStatus(for: "78", serverID: serverID)?.status, .queued)
+    }
+
+    /// Stuck, they are no reason to download nothing else from there.
+    func testVideosThatTakeLongDoNotHoldUpTheOthers() async throws {
+        try await fillTheServer()
+        DownloadClock.aheadForTesting = 2 * 60 * 60
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("it is prepared") { !self.handedOver.isEmpty }
+    }
+
+    /// Also when it isn't the server that says no.
+    func testAfterAFailedConnectionTheNextOneStarts() async throws {
+        try await fillTheServer()
+        PlexQueueServer.isReachable = false
+        // One that isn't put down to a sleeping device.
+        PlexQueueServer.failure = .secureConnectionFailed
+        try answerMedia(0, of: "other1")
+        try await wait("the next one is asked about") { !PlexQueueServer.requests("/library/metadata/77").isEmpty }
+        XCTAssertEqual(manager.downloadStatus(for: "other1", serverID: serverID)?.status, .failed)
+    }
+
+    /// The app watches its settings on the main thread, and a change to them
+    /// made on another one waits for it.
+    func testChangesFromTwoThreadsDontWaitForEachOther() async throws {
+        let watching = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in }
+        defer { NotificationCenter.default.removeObserver(watching) }
+        let elsewhere = Task.detached { [key] in
+            for item in 1...300 {
+                await PlexDownloadEntries.keep(
+                    .init(entry: PlexDownloadEntry(queue: 4, item: item), quality: .original, added: Date()), subtitle: nil, recordID: key)
+            }
         }
+        for _ in 1...300 {
+            PlexDownloadEntries.forget([PlexDownloadEntry(queue: 4, item: 0)], serverID: serverID)
+            await Task.yield()
+        }
+        await elsewhere.value
+        XCTAssertEqual(PlexDownloadEntries.kept(key)?.entry.item, 300)
+        XCTAssertEqual(PlexDownloadEntries.done[serverID]?.count, 299)
+    }
+
+    func testDeletingAllTakesTheVideosOffTheServer() async throws {
+        _ = try insertPrepared()
+        await manager.deleteAllDownloads()
+        try await wait("it is off the server") { self.isTakenOff(9) }
+    }
+
+    /// Deleted while its subtitles are read.
+    func testADeletedDownloadsSubtitlesAreNotSaved() async throws {
+        try DownloadFileManager.createItemDirectory(for: "77", serverID: serverID)
+        let folder = DownloadFileManager.itemDirectory(for: "77", serverID: serverID)
+        try Data("video".utf8).write(to: folder.appendingPathComponent("video.mp4"))
+        try insertFinished().videoFileName = "video.mp4"
+        var isRead = false
+        EmbeddedSubtitles.linesForTesting = { [manager, serverID] _ in
+            await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
+            isRead = true
+            return [.init(start: 0, end: 1, text: "Hello")]
+        }
+        PlexDownloadEntries.keep(
+            .init(entry: PlexDownloadEntry(queue: 4, item: 9), quality: .original, added: Date()),
+            subtitle: .init(index: 12, language: "eng", title: "English"), recordID: key)
+
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("they are read") { isRead }
+        // It goes on at once; this only gives a wrong file the time to appear.
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertFalse(DownloadFileManager.fileExists(at: folder))
     }
 
     func testArtworkAndTheSubtitlesThatAreFilesOfTheirOwn() async throws {
         try insertFinished()
         // Returns at once if a pass is under way: that one then goes round again.
         await manager.backfillAssets()
-        try await wait("everything is there") {
-            DownloadSubtitleCompletion.isComplete(recordID: self.key) && PlexQueueServer.requests("/photo/:/transcode").count >= 3
-        }
+        // Which ones, not how many times: the test before this one may have
+        // asked for the same just as it ended.
+        func asked() -> Set<String> { Set(PlexQueueServer.requests("/photo/:/transcode").compactMap { $0.url?.absoluteString }) }
+        try await wait("everything is there") { DownloadSubtitleCompletion.isComplete(recordID: self.key) && asked().count >= 3 }
 
         let pictures = PlexQueueServer.requests("/photo/:/transcode")
-        XCTAssertEqual(pictures.count, 3, "the episode's two and the show's poster")
+        XCTAssertEqual(asked().count, 3, "the episode's two and the show's poster")
         let subtitles = PlexQueueServer.requests("/library/streams/13")
         XCTAssertEqual(subtitles.count, 1)
         let question = PlexQueueServer.requests("/library/metadata/77")
@@ -584,7 +744,32 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     private func keep(_ item: Int, recordID: String) {
         PlexDownloadEntries.keep(
-            .init(entry: PlexDownloadEntry(queue: 4, item: item), quality: .original, added: Date()), subtitle: nil, recordID: recordID)
+            .init(entry: PlexDownloadEntry(queue: 4, item: item), quality: .original, added: DownloadClock.now), subtitle: nil, recordID: recordID)
+    }
+
+    private func isTakenOff(_ item: Int) -> Bool {
+        PlexQueueServer.requests("/downloadQueue/4/items/\(item)").contains { $0.httpMethod == "DELETE" }
+    }
+
+    /// As many videos as it may prepare at once.
+    private func fillTheServer(leaving room: Int) async throws {
+        let context = try XCTUnwrap(container).mainContext
+        for number in 1...(PlexDownloadEntries.limit - room) {
+            let item = DownloadedItem(itemId: "other\(number)", name: "", itemType: .movie, quality: .low, serverID: serverID)
+            item.status = .downloading
+            context.insert(item)
+            keep(9 + number, recordID: item.recordID)
+        }
+        try context.save()
+        PlexQueueServer.container = "mkv"
+    }
+
+    /// And one more, which waits.
+    private func fillTheServer() async throws {
+        try await fillTheServer(leaving: 0)
+        try enqueue()
+        try await wait("its turn is over") { self.asking.isEmpty }
+        XCTAssertTrue(PlexQueueServer.requests("/library/metadata/77").isEmpty)
     }
 
     /// Under way, with the server preparing entry 9.
@@ -601,13 +786,13 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     /// The download's task gets this answer. The background session takes no
     /// stubs: a session with the same delegate delivers it as the system does.
-    private func answerMedia(_ status: Int) throws {
+    private func answerMedia(_ status: Int, of itemId: String = "77") throws {
         PlexQueueServer.mediaStatus = status
         let url = try XCTUnwrap(URL(string: base + "/downloadQueue/4/item/9/media"))
         let session = try XCTUnwrap(session)
         // Well past the background session's own task numbers.
         let task = try XCTUnwrap((0..<500).map { _ in session.downloadTask(with: URLRequest(url: url)) }.last)
-        DownloadTaskMap.add(task.taskIdentifier, itemId: "77", serverID: serverID)
+        DownloadTaskMap.add(task.taskIdentifier, itemId: itemId, serverID: serverID)
         task.resume()
     }
 

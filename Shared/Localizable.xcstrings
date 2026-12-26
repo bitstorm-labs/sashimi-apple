@@ -1371,6 +1371,40 @@
         }
       }
     },
+    "The server took too long to prepare this video." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat zu lange gebraucht, um dieses Video vorzubereiten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor tardó demasiado en preparar este vídeo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a mis trop de temps à préparer cette vidéo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーでのこのビデオの準備に時間がかかりすぎました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor demorou demais para preparar este vídeo."
+          }
+        }
+      }
+    },
     "The server's owner doesn't allow downloads from this library." : {
       "localizations" : {
         "de" : {
@@ -1571,6 +1605,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este título está dividido em vários arquivos e, por isso, não pode ser baixado."
+          }
+        }
+      }
+    },
+    "This Plex server has no secure connection, and downloads need one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Plex-Server hat keine sichere Verbindung, und Downloads brauchen eine."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex no tiene una conexión segura, y las descargas la necesitan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur Plex n’a pas de connexion sécurisée, et les téléchargements en ont besoin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexサーバーには安全な接続がありません。ダウンロードには安全な接続が必要です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex não tem uma conexão segura, e os downloads precisam de uma."
           }
         }
       }

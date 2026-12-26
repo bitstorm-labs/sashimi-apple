@@ -29,6 +29,7 @@ struct PlexDownloadSource: DownloadSource {
     }
 
     private func answer(itemID: String, quality: DownloadQuality) async throws -> DownloadVideoAnswer {
+        guard client.baseURL.scheme?.lowercased() == "https" else { throw PlexDownloadRefusal.notSecure }
         let recordID = DownloadRecordKey.make(itemId: itemID, serverID: client.serverID)
         let title = try await client.downloadable(itemID, libraries: { try await libraries.answer() }, plexPass: { try await plexPass.answer() })
         let made = DownloadQuality.effectiveQuality(
@@ -41,6 +42,8 @@ struct PlexDownloadSource: DownloadSource {
             request = await client.videoRequest(try await entry(itemID, quality: made, title: title, recordID: recordID))
         }
         guard let request else { throw PlexError.decoding }
+        // The server's address may have changed since.
+        guard request.url?.scheme?.lowercased() == "https" else { throw PlexDownloadRefusal.notSecure }
         // Only a file the server hands out itself.
         guard try await client.answersItself(request) else { throw PlexDownloadRefusal.sentElsewhere }
         let askedAt = min(await libraries.askedAt, await plexPass.askedAt)
@@ -51,9 +54,13 @@ struct PlexDownloadSource: DownloadSource {
     private func entry(
         _ itemID: String, quality: DownloadQuality, title: PlexDownloadable, recordID: String
     ) async throws -> PlexDownloadEntry {
+        var added = DownloadClock.now
         if let kept = PlexDownloadEntries.kept(recordID), kept.quality == quality,
-           PlexDownloadEntries.subtitle(recordID)?.index == title.chosenSubtitle?.index,
-           try await client.state(of: kept.entry) != .gone { return kept.entry }
+           PlexDownloadEntries.subtitle(recordID)?.index == title.chosenSubtitle?.index {
+            if try await client.state(of: kept.entry) != .gone { return kept.entry }
+            // The same wait goes on: it is not to last for ever.
+            added = kept.added
+        }
         var limits: PlexDownloadLimits?
         if let bitrate = quality.maxBitrate, let width = quality.maxWidth {
             limits = PlexDownloadLimits(bitsPerSecond: bitrate, width: width)
@@ -65,7 +72,7 @@ struct PlexDownloadSource: DownloadSource {
                 return PlexDownloadEntries.Subtitle(index: $0, language: language, title: stream.displayTitle ?? language)
             }
         }
-        PlexDownloadEntries.keep(.init(entry: entry, quality: quality, added: Date()), subtitle: subtitle, recordID: recordID)
+        await PlexDownloadEntries.keep(.init(entry: entry, quality: quality, added: added), subtitle: subtitle, recordID: recordID)
         return entry
     }
 

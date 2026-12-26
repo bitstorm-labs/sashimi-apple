@@ -13,7 +13,7 @@ final class EmbeddedSubtitlesTests: XCTestCase {
     func testTheTrackInsideBecomesAFileThePlayerReads() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("embedded-\(UUID().uuidString).vtt")
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
-        let isSaved = try await EmbeddedSubtitles.save(from: try video(), to: file)
+        let isSaved = try EmbeddedSubtitles.save(try await EmbeddedSubtitles.lines(in: try video()), to: file)
         XCTAssertTrue(isSaved)
 
         let player = SubtitleManager()
@@ -24,8 +24,24 @@ final class EmbeddedSubtitlesTests: XCTestCase {
         XCTAssertEqual(player.cues.map(\.endTime), [1.2, 3.25])
     }
 
-    /// The file's own track would show as well.
-    func testTheTrackInsideIsTurnedOffForADownload() async throws {
+    /// The file's own track would show as well. In any other download, such as
+    /// one from a Jellyfin server, the tracks inside are left alone.
+    func testOnlyATrackThatWasSavedIsTurnedOff() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("inside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let fromInside = folder.appendingPathComponent("inside.vtt")
+        XCTAssertTrue(try EmbeddedSubtitles.save([.init(start: 0, end: 1, text: "Hi")], to: fromInside))
+        let ofItsOwn = folder.appendingPathComponent("own.vtt")
+        try Data("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n".utf8).write(to: ofItsOwn)
+
+        for (file, staysOn) in [(nil, true), (ofItsOwn, true), (fromInside, false)] {
+            let isOn = try await isTrackInsideOn(besides: file)
+            XCTAssertEqual(isOn, staysOn, file?.lastPathComponent ?? "no subtitles")
+        }
+    }
+
+    private func isTrackInsideOn(besides file: URL?) async throws -> Bool {
         let item = AVPlayerItem(url: try video())
         let loaded = try await item.asset.loadMediaSelectionGroup(for: .legible)
         let group = try XCTUnwrap(loaded)
@@ -34,8 +50,9 @@ final class EmbeddedSubtitlesTests: XCTestCase {
 
         let viewModel = PlayerViewModel()
         viewModel.isOfflinePlayback = true
+        viewModel.offlineSubtitles = file.map { [OfflineSubtitle(index: 2, language: "eng", displayTitle: "English", fileURL: $0)] } ?? []
         await viewModel.turnOffTracksInside(item)
-        XCTAssertNil(item.currentMediaSelection.selectedMediaOption(in: group))
+        return item.currentMediaSelection.selectedMediaOption(in: group) != nil
     }
 
     func testASampleWithoutTextIsAPause() {
