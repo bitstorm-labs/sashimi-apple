@@ -232,7 +232,7 @@ final class PictureSignInTests: XCTestCase {
                     "https://0x7f000001/a.jpg", "https://0.0.0.0/a.jpg", "https://10.0.0.5/a.jpg", "https://172.16.0.5/a.jpg",
                     "https://192.168.1.5/a.jpg", "https://192.168.1.5./a.jpg", "https://169.254.1.5/a.jpg", "https://[::1]/a.jpg",
                     "https://[::]/a.jpg", "https://[::ffff:192.168.1.5]/a.jpg", "https://[fe80::1]/a.jpg", "https://[fd00::1]/a.jpg",
-                    "/library/people/1", ""] {
+                    "https://192-168-1-5.0f3a.plex.direct:32400/a.jpg", "/library/people/1", ""] {
             XCTAssertNil(picture(tag), tag)
         }
     }

@@ -159,8 +159,9 @@ enum WebPicture {
             }
             return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
         }
-        // Names: one word, or an ending that home networks use.
-        return !host.contains(".") || [".localhost", ".local", ".lan", ".home.arpa", ".internal"].contains { host.hasSuffix($0) }
+        // Names: one word, or an ending that home networks and Plex servers use.
+        let endings = [".localhost", ".local", ".lan", ".home.arpa", ".internal", ".plex.direct"]
+        return !host.contains(".") || endings.contains { host.hasSuffix($0) }
     }
 
     private static func isPrivate(_ octets: [UInt8]) -> Bool {
