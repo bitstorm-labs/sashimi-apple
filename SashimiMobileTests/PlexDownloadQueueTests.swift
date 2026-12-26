@@ -609,6 +609,35 @@ final class PlexDownloadQueueTests: XCTestCase {
         XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty, "the one it has, not another")
     }
 
+    /// The server has lost it, while others were let in: a new one waits for
+    /// a free place, and gets it once there is one.
+    func testAVideoTheServerLostWaitsForAFreePlace() async throws {
+        _ = try insertPrepared()
+        try await fillTheServer(leaving: 0)
+        // Still there when its permission is asked for anew, then gone.
+        PlexQueueServer.held = "/metadata/77"
+        try answerMedia(503)
+        try await wait("the permission is asked for") { !PlexQueueServer.requests("/metadata/77").isEmpty }
+        PlexQueueServer.preparing = "expired"
+        PlexQueueServer.held = nil
+        try await wait("the answer is in") { self.asking.isEmpty }
+        XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty)
+        XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
+
+        await manager.deleteDownload(itemId: "other1", serverID: serverID, userInitiated: false)
+        try await wait("a new one is asked for") { !PlexQueueServer.requests("/add").isEmpty }
+        try await wait("it goes on") { self.handedOverIDs.contains("77") }
+    }
+
+    /// Nothing waits for the sign-in any more, so nothing asks for it.
+    func testNoSignInIsAskedForOnceNothingWaits() async throws {
+        manager.signInForTesting = { _ in nil }
+        try enqueue()
+        try await wait("it is shown") { self.manager.serversToSignInTo.contains(self.serverID) }
+        await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
+        XCTAssertFalse(manager.serversToSignInTo.contains(serverID))
+    }
+
     /// Also when it isn't the server that says no.
     func testAfterAFailedConnectionTheNextOneStarts() async throws {
         try await fillTheServer()

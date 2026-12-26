@@ -16,6 +16,9 @@ enum PlexDownloadEntries {
     /// How long one keeps others from being prepared: it may be stuck.
     static let turn: TimeInterval = 60 * 60
 
+    /// The server is preparing enough for this device already.
+    struct NoRoom: Error {}
+
     static func holdsUpOthers(_ recordID: String) -> Bool {
         kept(recordID).map { DownloadClock.now.timeIntervalSince($0.added) < turn } ?? false
     }
