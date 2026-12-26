@@ -34,6 +34,9 @@ enum DownloadHandOffStep: Equatable {
     /// "Original" asks the server whether the source plays on this device
     /// first (PlaybackInfo), then hands over at the quality that implies.
     case checkOriginal
+    /// The server decides whether it may be downloaded, then says what to ask
+    /// for (`DownloadVideo.afterAsking`).
+    case askServer
     case fail(String)
 }
 
@@ -71,15 +74,34 @@ enum DownloadOriginalCheckOutcome: Equatable {
     case waitForSignIn
 }
 
+enum DownloadRefusalOutcome: Equatable {
+    case waitForNetwork, waitForSignIn
+    case fail(String)
+}
+
 enum DownloadHandOff {
     static var serverRemovedMessage: String { String(localized: "This download's server was removed.") }
 
-    static func step(quality: DownloadQuality, originalVerified: Bool, freeBytes: Int64) -> DownloadHandOffStep {
+    static func step(
+        quality: DownloadQuality, originalVerified: Bool, freeBytes: Int64, asksServer: Bool = false
+    ) -> DownloadHandOffStep {
         guard freeBytes >= DownloadQueuePolicy.minimumFreeBytes else {
             let available = ByteCountFormatter.string(fromByteCount: freeBytes, countStyle: .file)
             return .fail(String(localized: "Not enough disk space. Available: \(available)"))
         }
+        if asksServer { return .askServer }
         return quality == .original && !originalVerified ? .checkOriginal : .handOver
+    }
+
+    /// What becomes of a download the server gave no video for: no and unclear
+    /// both end it, with the reason; no answer is for later.
+    static func refusalOutcome(_ error: Error) -> DownloadRefusalOutcome {
+        switch error {
+        case PlexError.unauthorized: .waitForSignIn
+        // It answered, with nothing that says yes.
+        case PlexError.decoding: .fail(PlexDownloadRefusal.unclear.localizedDescription)
+        default: DownloadRetryPolicy.classify(error: error) == .transient ? .waitForNetwork : .fail(error.localizedDescription)
+        }
     }
 
     /// Each queued download's step, decided on its own: none waits for
@@ -127,6 +149,11 @@ enum DownloadHandOff {
 /// a tier's ceiling, often well above the real size): with nothing else in
 /// flight, a download is always handed over.
 struct DownloadDiskBudget {
+    #if DEBUG
+    /// Tests only: false when nothing fits.
+    static var admitsForTesting = true
+    #endif
+
     private var available: Int64
     private var hasCommitments: Bool
 
@@ -137,6 +164,9 @@ struct DownloadDiskBudget {
 
     /// Whether to hand a download over now; if so its size is reserved.
     mutating func admit(estimatedBytes: Int64?) -> Bool {
+        #if DEBUG
+        guard Self.admitsForTesting else { return false }
+        #endif
         let size = max(estimatedBytes ?? 0, 0)
         guard size <= available || !hasCommitments else { return false }
         available -= size

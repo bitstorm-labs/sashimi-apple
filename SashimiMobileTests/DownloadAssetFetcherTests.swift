@@ -61,6 +61,22 @@ final class DownloadAssetFetcherTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: picture.path))
     }
 
+    func testTheTokenStaysWithItsServerOnARedirect() async throws {
+        StubAssetProtocol.response = (200, Data("JPEGDATA".utf8))
+        StubAssetProtocol.redirectsTo = "https://elsewhere.example.test/poster.jpg"
+        defer { StubAssetProtocol.redirectsTo = nil }
+        var request = request
+        request.setValue("tok", forHTTPHeaderField: "X-Plex-Token")
+        let destination = directory.appendingPathComponent("poster.jpg")
+
+        try await stubbedFetcher().fetch(request, to: destination)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path))
+        let last = try XCTUnwrap(StubAssetProtocol.last)
+        XCTAssertEqual(last.url?.host, "elsewhere.example.test")
+        XCTAssertNil(last.value(forHTTPHeaderField: "X-Plex-Token"))
+    }
+
     func testErrorPageIsNotSavedAsTheImage() async {
         // A proxy's HTML 404 for a missing backdrop used to land on disk as
         // backdrop.jpg.
@@ -89,11 +105,22 @@ final class DownloadAssetFetcherTests: XCTestCase {
 /// Serves one canned response for every request.
 private final class StubAssetProtocol: URLProtocol {
     @Locked static var response: (status: Int, body: Data)?
+    @Locked static var redirectsTo: String?
+    @Locked static var last: URLRequest?
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        Self.last = request
+        if let target = Self.redirectsTo.flatMap(URL.init(string:)), let url = request.url, url != target,
+           let redirect = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString]) {
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: redirect)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         guard let url = request.url, let (status, body) = Self.response,
               let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) else {
             client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))

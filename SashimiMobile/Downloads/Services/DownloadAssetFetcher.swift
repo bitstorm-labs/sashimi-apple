@@ -36,7 +36,8 @@ struct DownloadAssetFetcher: Sendable {
     /// Moved on the main thread, where a download is cancelled and its folder
     /// deleted: a picture that arrives later used to bring the folder back.
     func fetch(_ request: URLRequest, to destination: URL) async throws {
-        let (tempURL, response) = try await session.download(for: request)
+        // The token stays with its own server.
+        let (tempURL, response) = try await session.download(for: request, delegate: SashimiImagePipeline.sessionDelegate)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             try? FileManager.default.removeItem(at: tempURL)
             throw FetchError.badStatus(http.statusCode)

@@ -307,6 +307,40 @@
         }
       }
     },
+    "Downloading from Plex needs a Plex Pass." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Herunterladen von Plex ist ein Plex Pass erforderlich."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para descargar de Plex se necesita un Plex Pass."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Plex Pass est nécessaire pour télécharger depuis Plex."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plexからダウンロードするには、Plex Passが必要です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para baixar do Plex, é preciso ter um Plex Pass."
+          }
+        }
+      }
+    },
     "Message sent." : {
       "localizations" : {
         "de" : {
@@ -1337,6 +1371,40 @@
         }
       }
     },
+    "The server's owner doesn't allow downloads from this library." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Besitzer des Servers erlaubt keine Downloads aus dieser Mediathek."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El propietario del servidor no permite descargas de esta biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le propriétaire du serveur n’autorise pas les téléchargements depuis cette bibliothèque."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーの所有者が、このライブラリからのダウンロードを許可していません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O proprietário do servidor não permite downloads desta biblioteca."
+          }
+        }
+      }
+    },
     "The server's security certificate was rejected. Check the server's HTTPS certificate." : {
       "localizations" : {
         "de" : {
@@ -1435,6 +1503,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este app não aceita comandos remotos, então não é possível interromper nem enviar mensagem a partir daqui."
+          }
+        }
+      }
+    },
+    "This Plex server didn't say whether downloads are allowed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Plex-Server hat nicht mitgeteilt, ob Downloads erlaubt sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex no indicó si se permiten las descargas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur Plex n’a pas indiqué si les téléchargements sont autorisés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexサーバーは、ダウンロードが許可されているかどうかを返しませんでした。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex não informou se os downloads são permitidos."
+          }
+        }
+      }
+    },
+    "This title is split over several files, so it can't be downloaded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Titel ist auf mehrere Dateien verteilt und kann daher nicht heruntergeladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este título está dividido en varios archivos, por lo que no se puede descargar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce titre est réparti sur plusieurs fichiers et ne peut donc pas être téléchargé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタイトルは複数のファイルに分かれているため、ダウンロードできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este título está dividido em vários arquivos e, por isso, não pode ser baixado."
+          }
+        }
+      }
+    },
+    "This Plex server sends its files from another address, so they can't be downloaded." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Plex-Server liefert seine Dateien von einer anderen Adresse aus, daher können sie nicht heruntergeladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex envía sus archivos desde otra dirección, por lo que no se pueden descargar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur Plex envoie ses fichiers depuis une autre adresse ; ils ne peuvent donc pas être téléchargés."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexサーバーは別のアドレスからファイルを送信するため、ダウンロードできません。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex envia os arquivos de outro endereço e, por isso, eles não podem ser baixados."
           }
         }
       }

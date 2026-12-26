@@ -192,7 +192,7 @@ struct ItemContextMenu: View {
                 } label: {
                     Label("Unwatched in Series", systemImage: "arrow.down.circle")
                 }
-                if let seriesId = item.seriesId {
+                if let seriesId = item.seriesId, SessionManager.shared.activeCapabilities.keepNextEpisodes {
                     let current = KeepNextEpisodesStore.shared.count(
                         serverID: SessionManager.shared.activeServerId, seriesId: seriesId
                     )

@@ -5,16 +5,20 @@ import Foundation
 /// it takes every request from here and applies "Download over Cellular"
 /// itself, so a source sets nothing of the sort.
 ///
-/// Made for one server with the token saved at that moment. The requests carry
+/// Made for one server with the token saved at that moment, for one round of
+/// questions: what holds for all of a server's titles is asked once. The requests carry
 /// that token in a header, never in the address. Calls that ask the server
 /// something (`playbackInfo`, `item`, `checkToken`) need a source made just
 /// then: they share the server's client, which an older token would replace.
 protocol DownloadSource: Sendable {
-    /// The video at `quality`; nil if no address can be made of it.
-    func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest?
+    /// Whether the server decides about a download before it starts.
+    var asksFirst: Bool { get }
+    var token: String { get }
+    func video(itemID: String, quality: DownloadQuality) -> DownloadVideo
     func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest?
-    /// One subtitle track as a file the player can read offline.
-    func subtitleRequest(itemID: String, streamIndex: Int) -> URLRequest?
+    /// One subtitle track as a file the player can read offline; nil if there
+    /// is none to fetch. Throws when that couldn't be found out.
+    func subtitleRequest(itemID: String, streamIndex: Int) async throws -> URLRequest?
     /// The title's media sources, as offline playback would use them.
     func playbackInfo(itemID: String, itemType: ItemType?) async throws -> PlaybackInfoResponse
     func item(_ itemID: String) async throws -> BaseItemDto
@@ -24,6 +28,25 @@ protocol DownloadSource: Sendable {
     func token(sentIn request: URLRequest?) -> DownloadSentToken
     /// Whether the server still accepts the token at all.
     func checkToken() async -> DownloadTokenCheck
+}
+
+enum DownloadVideo {
+    /// Its request, known without asking anybody; nil if no address can be
+    /// made of it.
+    case request(URLRequest?)
+    /// The server decides first, whatever the quality, and each time the
+    /// download starts over.
+    case afterAsking(@Sendable () async throws -> DownloadVideoAnswer)
+}
+
+struct DownloadVideoAnswer: Sendable {
+    /// A yes counts this long. A download that waited longer, for free space,
+    /// asks again before it starts.
+    static let lifetime: TimeInterval = 5 * 60
+
+    let request: URLRequest
+    /// What it is made from, for the size estimate.
+    let source: MediaSourceInfo
 }
 
 enum DownloadPicture {
@@ -42,6 +65,12 @@ enum DownloadSentToken {
 enum DownloadTokenCheck { case accepted, refused, unknown }
 
 struct JellyfinDownloadSource: DownloadSource {
+    #if DEBUG
+    /// Tests only: how many video requests were made.
+    nonisolated(unsafe) static var videosForTesting = 0
+    #endif
+
+    let asksFirst = false
     let server: ServerConfig
     let token: String
 
@@ -51,10 +80,13 @@ struct JellyfinDownloadSource: DownloadSource {
         )
     }
 
-    func videoRequest(itemID: String, quality: DownloadQuality) -> URLRequest? {
-        request(DownloadURLBuilder.downloadURL(
+    func video(itemID: String, quality: DownloadQuality) -> DownloadVideo {
+        #if DEBUG
+        Self.videosForTesting += 1
+        #endif
+        return .request(request(DownloadURLBuilder.downloadURL(
             itemId: itemID, quality: quality, serverURL: server.url, deviceId: server.sentDeviceId
-        ))
+        )))
     }
 
     func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest? {

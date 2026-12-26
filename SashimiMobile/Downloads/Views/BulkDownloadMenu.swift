@@ -43,6 +43,12 @@ final class BulkDownloadFlow: ObservableObject {
         self.serverID = serverID
     }
 
+    /// The client of this flow's server.
+    private var client: (any MediaServerClient)? {
+        guard let serverID, serverID != SessionManager.shared.activeServerId else { return SessionManager.shared.currentClient }
+        return SessionManager.shared.makeMediaClient(for: serverID)
+    }
+
     var availableQualities: [DownloadQuality] {
         DownloadQuality.allCases.filter { $0 != .original || originalAllowed }
     }
@@ -90,8 +96,9 @@ final class BulkDownloadFlow: ObservableObject {
 
     /// One of the series page's season/series scopes.
     func begin(_ scope: BulkDownloadScope, seasonEpisodes: [BaseItemDto], seriesId: String?) {
-        begin(title: scope.dialogTitle, unwatchedOnly: scope.isUnwatchedOnly) {
-            await BulkDownloadSource.episodes(for: scope, seasonEpisodes: seasonEpisodes, seriesId: seriesId)
+        begin(title: scope.dialogTitle, unwatchedOnly: scope.isUnwatchedOnly) { [client] in
+            guard let client else { return nil }
+            return await BulkDownloadSource.episodes(for: scope, seasonEpisodes: seasonEpisodes, seriesId: seriesId, client: client)
         } choose: { [weak self] source in
             let selected = BulkDownloadPlanner.select(scope, from: source)
             let pending = BulkDownloadPlanner.pending(selected) { self?.status(of: $0) }
@@ -103,9 +110,9 @@ final class BulkDownloadFlow: ObservableObject {
     func begin(_ scope: EpisodeDownloadScope, for episode: BaseItemDto) {
         let unwatchedOnly: Bool
         if case .thisAndNext = scope { unwatchedOnly = false } else { unwatchedOnly = true }
-        begin(title: scope.title, unwatchedOnly: unwatchedOnly, originalSample: episode) {
+        begin(title: scope.title, unwatchedOnly: unwatchedOnly, originalSample: episode) { [client] in
             guard let seriesId = episode.seriesId else { return nil }
-            return try? await JellyfinClient.shared.getEpisodes(seriesId: seriesId)
+            return try? await client?.getEpisodes(seriesId: seriesId)
         } choose: { [weak self] source in
             let status: (String) -> DownloadStatus? = { self?.status(of: $0) }
             let pending = EpisodeDownloadPlanner.select(scope, for: episode, seriesEpisodes: source, status: status)
@@ -150,7 +157,9 @@ final class BulkDownloadFlow: ObservableObject {
     /// Settings are per server; a nil serverID means the active one, as it
     /// does for the downloads this flow queues.
     var keepNextServerID: String? {
-        serverID ?? SessionManager.shared.activeServerId
+        guard let id = serverID ?? SessionManager.shared.activeServerId,
+              SessionManager.shared.capabilities(forServerID: id).keepNextEpisodes else { return nil }
+        return id
     }
 
     func keepNextCount(seriesId: String) -> Int {
@@ -203,14 +212,8 @@ final class BulkDownloadFlow: ObservableObject {
     func refreshOriginalAllowed(sample: BaseItemDto?) async {
         originalAllowed = false
         guard NetworkMonitor.shared.isOnline, let sample else { return }
-        do {
-            let info = try await JellyfinClient.shared.getPlaybackInfo(
-                itemId: sample.id, itemType: sample.type, engine: .avFoundation
-            )
-            originalAllowed = DeviceMediaCompatibility.canRemuxForDownload(info)
-        } catch {
-            originalAllowed = false
-        }
+        let check = try? await downloadManager.checkOriginal(itemID: sample.id, itemType: sample.type, serverID: serverID)
+        originalAllowed = check?.isAllowed ?? false
     }
 }
 
