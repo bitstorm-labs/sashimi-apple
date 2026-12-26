@@ -1,3 +1,4 @@
+import Combine
 import SwiftData
 import XCTest
 @testable import SashimiMobile
@@ -6,10 +7,14 @@ import XCTest
 private final class PinnedServer: URLProtocol {
     @Locked private static var asked: [URLRequest] = []
 
-    static func reset() { asked = [] }
+    /// Where it sends whoever asks for a video, if not nil.
+    @Locked static var sendsVideosTo: String?
+    @Locked static var isReachable = true
+
+    static func reset() { asked = []; sendsVideosTo = nil; isReachable = true }
     static func requests(_ suffix: String) -> [URLRequest] { asked.filter { $0.url?.path.hasSuffix(suffix) == true } }
 
-    override static func canInit(with request: URLRequest) -> Bool { request.url?.host == "pinned.stub" }
+    override static func canInit(with request: URLRequest) -> Bool { request.url?.host?.hasSuffix("pinned.stub") == true }
     override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
@@ -18,6 +23,18 @@ private final class PinnedServer: URLProtocol {
         var kept = request
         kept.httpBody = request.httpBody ?? request.httpBodyStream.map(Self.read)
         Self.asked.append(kept)
+        guard Self.isReachable else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        if url.lastPathComponent == "stream.mp4", let target = Self.sendsVideosTo.flatMap(URL.init(string:)),
+           let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString]) {
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let body = switch url.lastPathComponent {
         case "PlaybackInfo": """
             {"MediaSources":[{"Id":"m1","Container":"mkv","MediaStreams":[{"Type":"Video","Codec":"h264"},
@@ -58,6 +75,10 @@ final class DownloadRequestsPinnedTests: XCTestCase {
     private var previousCellular: Any?
     private var previousPath = (true, false, false)
     private var container: ModelContainer?
+    private var observation: AnyCancellable?
+    /// What the app's own session was given for the download. Noted at each
+    /// change of state: a task that finds no server is soon gone.
+    private var videoRequest: URLRequest?
     private var manager: DownloadManager { .shared }
     private var key: String { DownloadRecordKey.make(itemId: "ep", serverID: serverID) }
 
@@ -86,6 +107,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         let deviceKey = ServerDeviceID.keyPrefix + serverID
         XCTAssertTrue(KeychainHelper.save("device", forKey: deviceKey))
         addTeardownBlock { KeychainHelper.delete(forKey: deviceKey) }
+        observation = manager.$stateVersion.sink { [weak self] _ in self?.noteHandOver() }
         let monitor = NetworkMonitor.shared
         previousPath = (monitor.isConnected, monitor.isExpensive, monitor.isConstrained)
         previousCellular = UserDefaults.standard.object(forKey: DownloadNetworkPolicy.allowCellularKey)
@@ -99,6 +121,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        observation = nil
         await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
         NetworkMonitor.shared.pathDidChange(satisfied: previousPath.0, expensive: previousPath.1, constrained: previousPath.2)
         UserDefaults.standard.set(previousCellular, forKey: DownloadNetworkPolicy.allowCellularKey)
@@ -124,7 +147,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
 
         DownloadDiskBudget.admitsForTesting = true
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
-        XCTAssertNotNil(videoRequest)
+        try await wait("it is handed over") { self.videoRequest != nil }
         XCTAssertEqual(JellyfinDownloadSource.videosForTesting, made + 1)
 
         // Its pictures are on their way now: not into the next test.
@@ -144,8 +167,10 @@ final class DownloadRequestsPinnedTests: XCTestCase {
                 + "&MaxWidth=854&MaxHeight=480&AudioChannels=2&MaxAudioChannels=2"
         ]
         for (quality, link) in links {
+            videoRequest = nil
             manager.enqueueDownload(item: try episode(), quality: quality, serverID: serverID)
-            try assertAsset(try XCTUnwrap(videoRequest, "\(quality)"), link, overCellular: false)
+            try await wait("\(quality) is handed over") { self.videoRequest != nil }
+            try assertAsset(try XCTUnwrap(videoRequest), link, overCellular: false)
             await manager.deleteDownload(itemId: "ep", serverID: serverID, userInitiated: false)
         }
     }
@@ -159,6 +184,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         try await assertAsksForAVPlayer(question)
 
         manager.enqueueDownload(item: try episode(), quality: .original, serverID: serverID, originalCheck: check)
+        try await wait("it is handed over") { self.videoRequest != nil }
         try assertAsset(
             try XCTUnwrap(videoRequest),
             "/Videos/ep/stream.mp4?MediaSourceId=ep&VideoCodec=h264,hevc&AudioCodec=aac,ac3,eac3&Container=mp4"
@@ -168,10 +194,50 @@ final class DownloadRequestsPinnedTests: XCTestCase {
     }
 
     /// A video is bound to Wi-Fi unless the user says otherwise.
-    func testTheVideoMayUseCellularOnceAllowed() throws {
+    func testTheVideoMayUseCellularOnceAllowed() async throws {
         UserDefaults.standard.set(true, forKey: DownloadNetworkPolicy.allowCellularKey)
         manager.enqueueDownload(item: try episode(), quality: .low, serverID: serverID)
+        try await wait("it is handed over") { self.videoRequest != nil }
         try assertNetwork(try XCTUnwrap(videoRequest), overCellular: true)
+    }
+
+    /// Asked for once, without its content, before iOS gets it.
+    func testTheVideoIsAskedForAtItsServersOwnAddress() async throws {
+        PinnedServer.sendsVideosTo = base + "/files/ep.mp4"
+        manager.enqueueDownload(item: try episode(), quality: .low, serverID: serverID)
+        try await wait("it is handed over") { self.videoRequest != nil }
+        XCTAssertEqual(PinnedServer.requests("/stream.mp4").map(\.httpMethod), ["HEAD"])
+        let request = try XCTUnwrap(videoRequest)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.url?.path, "/base/Videos/ep/stream.mp4")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), header)
+    }
+
+    func testAVideoKeptElsewhereIsFetchedFromThere() async throws {
+        PinnedServer.sendsVideosTo = "http://files.pinned.stub/ep.mp4?key=1"
+        manager.enqueueDownload(item: try episode(), quality: .low, serverID: serverID)
+        try await wait("it is handed over") { self.videoRequest != nil }
+        let request = try XCTUnwrap(videoRequest)
+        XCTAssertEqual(request.url?.absoluteString, "http://files.pinned.stub/ep.mp4?key=1")
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(PinnedServer.requests("/ep.mp4").count, 0)
+        try assertNetwork(request, overCellular: false)
+    }
+
+    func testAVideoWaitsWhileItsServerDoesNotAnswer() async throws {
+        PinnedServer.isReachable = false
+        manager.enqueueDownload(item: try episode(), quality: .low, serverID: serverID)
+        try await wait("it is asked for") {
+            !PinnedServer.requests("/stream.mp4").isEmpty
+                && (Mirror(reflecting: self.manager).descendant("askingServer") as? Set<String>)?.isEmpty == true
+        }
+        XCTAssertNil(videoRequest)
+        XCTAssertEqual(manager.downloadStatus(for: "ep", serverID: serverID)?.status, .queued)
+
+        PinnedServer.isReachable = true
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("it goes on") { self.videoRequest != nil }
     }
 
     func testArtworkAndSubtitles() async throws {
@@ -236,14 +302,12 @@ final class DownloadRequestsPinnedTests: XCTestCase {
 
     // MARK: - Helpers
 
-    /// What the app's own session was given for the download.
-    private var videoRequest: URLRequest? {
-        guard let scheduled = Mirror(reflecting: manager).descendant("scheduledTasks") else { return nil }
+    private func noteHandOver() {
+        guard let scheduled = Mirror(reflecting: manager).descendant("scheduledTasks") else { return }
         for (_, entry) in Mirror(reflecting: scheduled).children
         where Mirror(reflecting: entry).descendant("value", "recordID") as? String == key {
-            return (Mirror(reflecting: entry).descendant("value", "task") as? URLSessionTask)?.originalRequest
+            videoRequest = (Mirror(reflecting: entry).descendant("value", "task") as? URLSessionTask)?.originalRequest
         }
-        return nil
     }
 
     private func only(_ suffix: String) throws -> URLRequest {

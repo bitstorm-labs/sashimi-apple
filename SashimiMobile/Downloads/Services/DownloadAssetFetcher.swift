@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Fetches a download's side assets (poster, backdrop, subtitle files) to disk.
 ///
@@ -45,6 +46,17 @@ struct DownloadAssetFetcher: Sendable {
         try await Self.place(tempURL, at: destination)
     }
 
+    /// `request`, or one for the address its server sends it on to: iOS is
+    /// given the address the video comes from. Asked for with HEAD, for which
+    /// Jellyfin doesn't start to convert anything.
+    func settled(_ request: URLRequest) async throws -> URLRequest {
+        var question = request
+        question.httpMethod = "HEAD"
+        let forwarding = Forwarding()
+        _ = try await session.data(for: question, delegate: forwarding)
+        return forwarding.target.map { URLRequest(url: $0) } ?? request
+    }
+
     @MainActor
     static func place(_ file: URL, at destination: URL) throws {
         guard !Task.isCancelled else {
@@ -60,5 +72,22 @@ struct DownloadAssetFetcher: Sendable {
         if let urlError = error as? URLError { return "URLError \(urlError.code.rawValue)" }
         if let fetchError = error as? FetchError, case .badStatus(let status) = fetchError { return "HTTP \(status)" }
         return String(describing: type(of: error))
+    }
+}
+
+/// Notes the first address that isn't the server's own, and goes no further.
+private final class Forwarding: NSObject, URLSessionTaskDelegate {
+    private let noted = OSAllocatedUnfairLock<URL?>(initialState: nil)
+    var target: URL? { noted.withLock { $0 } }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard !CredentialRedirectPolicy.keepsCredential(from: task.originalRequest?.url, to: request.url) else {
+            return completionHandler(request)
+        }
+        noted.withLock { $0 = request.url }
+        completionHandler(nil)
     }
 }

@@ -48,6 +48,9 @@ final class OriginalDownloadCheckTests: XCTestCase {
         try await super.setUp()
         OriginalStub.reset()
         JellyfinClient.testURLProtocolClasses = [OriginalStub.self]
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [OriginalStub.self]
+        DownloadAssetFetcher.sessionForTesting = URLSession(configuration: configuration)
         sandbox = FileManager.default.temporaryDirectory
             .appendingPathComponent("original-check-\(UUID().uuidString)", isDirectory: true)
         DownloadFileManager.rootOverrideForTests = sandbox
@@ -79,6 +82,7 @@ final class OriginalDownloadCheckTests: XCTestCase {
         if let previousContainer { manager.setModelContainer(previousContainer) }
         DownloadFileManager.rootOverrideForTests = nil
         JellyfinClient.testURLProtocolClasses = []
+        DownloadAssetFetcher.sessionForTesting = nil
         try? FileManager.default.removeItem(at: sandbox)
         try await super.tearDown()
     }

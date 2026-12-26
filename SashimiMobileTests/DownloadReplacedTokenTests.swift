@@ -188,7 +188,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
         let item = try refuse(sentToken: nil)
         try await wait("the refusal is handled") { self.refusalIsHandled }
         XCTAssertFalse(errors.contains("Server returned HTTP 401"))
-        XCTAssertTrue(handedOverAgain)
+        try await wait("it is handed over again") { self.handedOverAgain }
 
         try refuse(sentToken: nil, item: item)
         try await wait("the second refusal is handled") { self.refusalIsHandled }
@@ -295,8 +295,9 @@ final class DownloadReplacedTokenTests: XCTestCase {
         addTeardownBlock { KeychainHelper.delete(forKey: key) }
         manager.signInForTesting = { _ in (server, "tok") }
         manager.enqueueDownload(item: try episode("ep"), quality: .high, serverID: serverID)
+        watch(try XCTUnwrap(manager.downloadStatus(for: "ep", serverID: serverID)))
+        try await wait("it is handed over") { !self.handedOver.isEmpty }
 
-        noteHandOvers()
         let installID = try XCTUnwrap(UserDefaults.standard.string(forKey: "deviceId"))
         let link = try XCTUnwrap(try earlierRequest(token: "tok").url?.absoluteString)
         XCTAssertEqual(handedOver.values.map { $0.url?.absoluteString }, [link.replacingOccurrences(of: installID, with: "own-id")])
@@ -435,13 +436,15 @@ final class DownloadReplacedTokenTests: XCTestCase {
 
     // MARK: - Seasons
 
-    func testASeasonStarts() throws {
+    func testASeasonStarts() async throws {
         try signIn(token: "new")
-        manager.downloadSeason(episodes: [try episode("ep"), try episode("ep2")], quality: .high, serverID: serverID)
-        for id in ["ep", "ep2"] {
-            XCTAssertEqual(tasks(of: id).count, 1)
-            XCTAssertNil(manager.downloadStatus(for: id, serverID: serverID)?.errorMessage)
+        var started: Set<String> = []
+        observation = manager.$stateVersion.sink { [weak self] _ in
+            guard let self else { return }
+            started.formUnion(["ep", "ep2"].filter { !self.tasks(of: $0).isEmpty })
         }
+        manager.downloadSeason(episodes: [try episode("ep"), try episode("ep2")], quality: .high, serverID: serverID)
+        try await wait("both are handed over") { started == ["ep", "ep2"] }
     }
 
     func testASeasonQueuedWhileSignedOutGoesOnAfterTheSignIn() async throws {
@@ -506,7 +509,7 @@ final class DownloadReplacedTokenTests: XCTestCase {
         let cancel = Task { await manager.cancelDownload(itemId: "ep", serverID: serverID) }
         await Task.yield()
         try signIn(token: "new")
-        // Hands over whatever waits, in this same turn.
+        // Hands over whatever waits.
         manager.enqueueDownload(item: try episode("other"), quality: .high, serverID: serverID)
         await cancel.value
 

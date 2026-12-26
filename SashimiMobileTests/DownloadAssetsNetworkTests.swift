@@ -118,7 +118,8 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         await manager.retryDownload(itemId: "ep", serverID: serverID)
         try await Task.sleep(for: .seconds(1))
 
-        XCTAssertEqual(AssetStub.requests, [], "everything waits for Wi-Fi, not only the video")
+        // The video's address, without the video: iOS starts it on Wi-Fi by itself.
+        XCTAssertEqual(AssetStub.requests, ["/Videos/ep/stream.mp4"], "everything else waits for Wi-Fi, not only the video")
     }
 
     /// The video finished while the rest was waiting: the download is done,
