@@ -121,7 +121,9 @@ private final class PlexQueueServer: URLProtocol {
 /// #1221: a download from a Plex server, from the tap to its request.
 @MainActor
 final class PlexDownloadQueueTests: XCTestCase {
-    private let serverID = "plex-queue-server"
+    /// Each test's own: an answer that comes after its test has ended must not
+    /// count for the next one's download.
+    private let serverID = "plex-queue-server-\(UUID().uuidString)"
     private let base = "https://plex-queue.stub/base"
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
