@@ -7,7 +7,7 @@ import Foundation
 /// - `/Items/{id}/Images/{type}`: posters, backdrops, logos, cast
 /// - `/Users/{id}/Images/Primary`: people's own pictures
 /// - `/Videos/{id}/Trickplay/{width}/{sheet}.jpg`: scrub pictures
-/// - `/VirtualChannels/{id}/Logo`: channel logos
+/// - `/VirtualChannels/{id}/Logo` and `/VirtualChannels/Logos/{key}`: channel logos
 ///
 /// Plex:
 /// - `/photo/:/transcode`: a title's poster, backdrop or logo, sized by the server
@@ -68,15 +68,14 @@ struct PictureAddress: Equatable {
             if end[0] == "Items", jellyfinTypes.contains(end[3]) { return 4 }
             if end[0] == "Users", end[3] == "Primary" { return 4 }
         }
-        // The same with a slash after it: how Seerr gives a person's picture.
-        if let end = tail(path, 5), end[0] == "Users", isPlain(end[1]), end[2] == "Images", end[3] == "Primary", end[4].isEmpty {
-            return 5
-        }
         if let end = tail(path, 5), end[0] == "Videos", isPlain(end[1]), end[2] == "Trickplay", isNumber(end[3]),
            end[4].hasSuffix(".jpg"), isNumber(String(end[4].dropLast(4))) {
             return 5
         }
-        if let end = tail(path, 3), end[0] == "VirtualChannels", isPlain(end[1]), end[2] == "Logo" { return 3 }
+        if let end = tail(path, 3), end[0] == "VirtualChannels", isPlain(end[1]), isPlain(end[2]),
+           end[1] == "Logos" || end[2] == "Logo" {
+            return 3
+        }
         return nil
     }
 
@@ -110,5 +109,64 @@ struct PictureAddress: Equatable {
 
     private static func isNumber(_ text: String) -> Bool {
         !text.isEmpty && text.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+    }
+}
+
+/// A picture somewhere on the web, whose whole address a server gave: the cast
+/// on a Plex server. It is loaded without a sign-in
+/// (`SashimiImagePipeline.request(webPicture:)`), and a redirect leads only
+/// to another one (`CredentialRedirectGuard`).
+enum WebPicture {
+    /// Nil unless `address` is an https one on the web: not on a saved server
+    /// or in the home network, and not one the app makes itself.
+    static func url(_ address: String?) -> URL? {
+        address.flatMap(URL.init(string:)).flatMap { isOne($0) ? $0 : nil }
+    }
+
+    static func isOne(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
+              let host = url.host(percentEncoded: true), !host.isEmpty, host.allSatisfy(\.isASCII), !host.contains("%") else { return false }
+        return !isAtHome(url) && !SashimiImagePipeline.isOnSavedServer(url) && PictureAddress(url) == nil
+    }
+
+    private static let mark = "sashimi.webPicture"
+
+    /// `request` marked as one for such a picture. The mark stays in the app:
+    /// it is no header.
+    static func marked(_ request: URLRequest) -> URLRequest {
+        guard let marked = (request as NSURLRequest).mutableCopy() as? NSMutableURLRequest else { return request }
+        URLProtocol.setProperty(true, forKey: mark, in: marked)
+        return marked as URLRequest
+    }
+
+    static func isMarked(_ request: URLRequest) -> Bool {
+        URLProtocol.property(forKey: mark, in: request) != nil
+    }
+
+    /// Whether the address itself says it is on this device or this network,
+    /// however its numbers are written.
+    private static func isAtHome(_ url: URL) -> Bool {
+        guard var host = url.host?.lowercased() else { return true }
+        while host.hasSuffix(".") { host.removeLast() }
+        var v4 = in_addr()
+        if inet_aton(host, &v4) == 1 { return isPrivate(withUnsafeBytes(of: v4) { Array($0) }) }
+        var v6 = in6_addr()
+        if inet_pton(AF_INET6, host, &v6) == 1 {
+            let bytes = withUnsafeBytes(of: v6) { Array($0) }
+            // ::1 and ::, and an IPv4 address written as an IPv6 one.
+            if bytes[0..<10].allSatisfy({ $0 == 0 }) {
+                return bytes[10..<12].allSatisfy { $0 == 0 } || isPrivate(Array(bytes[12...]))
+            }
+            return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
+        }
+        // Names: one word, or an ending that home networks use.
+        return !host.contains(".") || [".localhost", ".local", ".lan", ".home.arpa", ".internal"].contains { host.hasSuffix($0) }
+    }
+
+    private static func isPrivate(_ octets: [UInt8]) -> Bool {
+        switch (octets[0], octets[1]) {
+        case (0, _), (10, _), (127, _), (169, 254), (172, 16...31), (192, 168), (100, 64...127): return true
+        default: return false
+        }
     }
 }

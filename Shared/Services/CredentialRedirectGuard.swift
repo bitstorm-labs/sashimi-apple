@@ -72,6 +72,12 @@ final class CredentialRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecke
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
+        // A picture on the web leads to another one, or there is none: the
+        // redirect itself is then the answer, which isn't a picture.
+        if let original = task.originalRequest, WebPicture.isMarked(original), request.url.map(WebPicture.isOne) != true {
+            completionHandler(nil)
+            return
+        }
         // Measured against the first request: that is the server the
         // credential was attached for.
         completionHandler(CredentialRedirectPolicy.redirected(request, from: task.originalRequest?.url))

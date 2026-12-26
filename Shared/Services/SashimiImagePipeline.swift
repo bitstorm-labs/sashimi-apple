@@ -80,7 +80,10 @@ enum SashimiImagePipeline {
     /// redirect anywhere; the header would otherwise follow it).
     static let sessionDelegate = CredentialRedirectGuard(trust: JellyfinClient.shared.certificateDelegate)
 
-    static let shared: ImagePipeline = {
+    static let shared = makePipeline(dataCache: try? DataCache(name: "com.mondominator.sashimi.images"))
+
+    /// `protocolClasses`: tests only, to see what goes out.
+    static func makePipeline(dataCache: (any DataCaching)?, protocolClasses: [AnyClass] = []) -> ImagePipeline {
         let configuration = URLSessionConfiguration.default
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
@@ -88,6 +91,7 @@ enum SashimiImagePipeline {
         // Nuke owns caching (memory + its own disk cache), so URLCache would
         // only duplicate bytes on disk.
         configuration.urlCache = nil
+        configuration.protocolClasses = protocolClasses + (configuration.protocolClasses ?? [])
 
         let dataLoader = JellyfinImageDataLoader(
             configuration: configuration,
@@ -96,14 +100,14 @@ enum SashimiImagePipeline {
 
         return ImagePipeline {
             $0.dataLoader = dataLoader
-            $0.dataCache = try? DataCache(name: "com.mondominator.sashimi.images")
+            $0.dataCache = dataCache
             $0.imageCache = ImageCache.shared
             // Artwork is immutable for a given item+tag, and Jellyfin serves it
             // without useful cache headers, so honouring the response would mean
             // re-fetching constantly.
             $0.dataCachePolicy = .storeAll
         }
-    }()
+    }
 
     /// Discards every cached image (disk and memory) once per
     /// `ImageCacheReset.currentVersion`. Call at launch, before any image loads.
@@ -146,6 +150,34 @@ enum SashimiImagePipeline {
             urlRequest.setValue(credential.token, forHTTPHeaderField: credential.header)
         }
         return ImageRequest(urlRequest: urlRequest)
+    }
+
+    /// A request for a picture whose whole address an answer gave: Seerr's and
+    /// the Watchlist's pictures. It never has a
+    /// sign-in, wherever the address leads. (Seerr can give a Jellyfin
+    /// person's picture; Jellyfin sends those to anyone.)
+    static func request(withoutSignIn url: URL) -> ImageRequest {
+        ImageRequest(urlRequest: withNoSignIn(url))
+    }
+
+    /// The same for a `WebPicture`, whose redirects have to lead to one too.
+    static func request(webPicture url: URL) -> ImageRequest {
+        ImageRequest(urlRequest: WebPicture.marked(withNoSignIn(url)))
+    }
+
+    /// Marked as scoped, with no server's sign-in: the loader adds none.
+    private static func withNoSignIn(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue("true", forHTTPHeaderField: scopedServerRequestHeader)
+        return request
+    }
+
+    /// Whether `url` is on the host of a saved server, at any of its addresses.
+    static func isOnSavedServer(_ url: URL) -> Bool {
+        func host(_ url: URL) -> String? {
+            url.host.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+        }
+        return (snapshot().servers ?? []).flatMap(serverURLs).contains { host($0) == host(url) }
     }
 
     /// `request` as the loader sends it. The sign-in goes with GETs for
@@ -346,6 +378,17 @@ enum SashimiImagePipeline {
         ImageCache.shared.costLimit = 128 * 1024 * 1024
         #endif
         ImageCache.shared.countLimit = 300
+    }
+}
+
+extension MediaServerClient {
+    /// The request for a cast member's picture. On a Plex server its whole
+    /// address comes with the title, so it goes without a sign-in.
+    func personImageRequest(_ person: PersonInfo, maxWidth: Int, serverURL: URL?, serverID: String?) -> ImageRequest? {
+        guard let tag = person.primaryImageTag,
+              let url = personImageURL(personId: person.id, maxWidth: maxWidth, tag: tag, serverURL: serverURL) else { return nil }
+        return kind == .plex
+            ? SashimiImagePipeline.request(webPicture: url) : SashimiImagePipeline.request(url: url, serverID: serverID)
     }
 }
 

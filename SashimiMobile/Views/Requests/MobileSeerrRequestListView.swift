@@ -185,7 +185,7 @@ struct MobileSeerrRequestListRow: View {
                     .font(.system(size: 9))
                     .foregroundStyle(MobileColors.textTertiary)
                 if let serverURL, let url = row.request.requestedBy?.avatarURL(server: serverURL) {
-                    LazyImage(url: url) { state in
+                    LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                         if let image = state.image { image.resizable().scaledToFill() }
                     }
                     .clipShape(Circle())

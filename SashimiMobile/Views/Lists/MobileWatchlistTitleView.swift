@@ -79,7 +79,7 @@ struct MobileWatchlistTitleView: View {
         ZStack(alignment: .bottomLeading) {
             ZStack {
                 if let url = model.backdropURL {
-                    LazyImage(url: url) { state in
+                    LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                         if let image = state.image { image.resizable().scaledToFill() }
                     }
                 } else if let poster = model.posterURL {

@@ -1,3 +1,4 @@
+import Nuke
 import XCTest
 @testable import Sashimi
 
@@ -70,9 +71,8 @@ final class PictureSignInTests: XCTestCase {
             pictures.append(await client.channelLogoURL(channelId: "0f3a-9b", key: "winter", mono: true))
             let sheet = await client.trickplayTileRequest(itemId: "0f3a", mediaSourceId: "0f3a", width: 320, sheetIndex: 4)
             pictures.append(sheet?.url)
-            // Requests' people come with the server's own picture of them.
-            pictures.append(try url(base.hasSuffix("/") ? "\(base)Users/0f3a/Images/Primary/?tag=t&quality=90"
-                                        : "\(base)/Users/0f3a/Images/Primary/?tag=t&quality=90"))
+            pictures.append(await client.channelLogoURL(key: "solstice-winter"))
+            pictures.append(await client.channelLogoURL(key: "nebula", mono: true))
             for picture in pictures {
                 let picture = try XCTUnwrap(picture)
                 XCTAssertEqual(tokens(picture, serverID: "pic-jf"), ["jf-tok", "jf-tok"], picture.absoluteString)
@@ -119,7 +119,8 @@ final class PictureSignInTests: XCTestCase {
         for path in ["", "/", "/Items", "/Items/a", "/Items/a/Images", "/Items/a/Images/Other", "/Items/a/Images/Primary/x",
                      "/Items/a/Images/Primary/", "/Items//Images/Primary", "/items/a/images/primary", "/Items/a%2Fb/Images/Primary",
                      "/Items/a/%49mages/Primary", "/x/Items/a/Images/Primary", "/x/../Items/a/Images/Primary", "/Users/a/Images/Logo",
-                     "/Videos/a/stream.mp4", "/Videos/a/Trickplay/320/x.jpg", "/VirtualChannels/a", "/photo/:/transcode"] {
+                     "/Videos/a/stream.mp4", "/Videos/a/Trickplay/320/x.jpg", "/VirtualChannels/a", "/VirtualChannels/Logos", "/VirtualChannels/Logos/",
+                     "/VirtualChannels/Logos/a%2Fb", "/VirtualChannels/Logos/a/b", "/VirtualChannels/Manage/a", "/photo/:/transcode"] {
             XCTAssertEqual(tokens(try url("https://media.example/base\(path)"), serverID: "pic-jf"), [nil, nil], path)
         }
         XCTAssertEqual(tokens(try url("https://media.example/Items/a/Images/Primary"), serverID: "pic-jf"), [nil, nil],
@@ -210,21 +211,157 @@ final class PictureSignInTests: XCTestCase {
 
     // MARK: - Cast
 
-    func testPlexCastPicturesComeFromPlexTV() throws {
-        let client = PlexClient(serverID: "pic-plex", baseURL: try url("https://plex.example:32400"), token: "plex-tok",
-                                accountUUID: "a", machineIdentifier: "m", defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    /// A Plex server takes its cast pictures from plex.tv or from elsewhere on
+    /// the web. An address at home or on a saved server isn't one of those.
+    func testPlexCastPicturesComeFromTheWeb() throws {
+        try save(jellyfin: "https://media.example/base", plex: "https://plex.example:32400")
+        let client = try plexClient()
         func picture(_ tag: String) -> String? {
             client.personImageURL(personId: "1", maxWidth: 100, tag: tag, serverURL: nil)?.absoluteString
         }
-        for tag in ["https://metadata-static.plex.tv/a/people/b.jpg", "https://plex.tv/a.jpg?x=1", "https://plex.tv:443/a.jpg",
-                    "https://Metadata-Static.Plex.TV/a.jpg"] {
+        for tag in ["https://metadata-static.plex.tv/a/people/b.jpg", "https://image.tmdb.org/t/p/original/a.jpg",
+                    "https://pictures.example:8443/a.jpg?x=1", "https://203.0.113.7/a.jpg", "https://172.32.0.1/a.jpg",
+                    "https://[2001:db8::1]/a.jpg"] {
             XCTAssertEqual(picture(tag), tag)
         }
-        for tag in ["http://metadata-static.plex.tv/a.jpg", "https://metadata-static.plex.tv:8443/a.jpg", "https://u@plex.tv/a.jpg",
-                    "https://u:p@plex.tv/a.jpg", "https://notplex.tv/a.jpg", "https://plex.tv.example/a.jpg",
-                    "https://pictures.example/a.jpg", "https://pictures.example%2F.plex.tv/a.jpg", "https://plex.example:32400/a.jpg",
+        for tag in ["http://image.tmdb.org/a.jpg", "https://u@pictures.example/a.jpg", "https://u:p@pictures.example/a.jpg",
+                    "https://media.example/a.jpg", "https://MEDIA.example.:9443/a.jpg", "https://plex.example:32400/a.jpg",
+                    "https://pictures.example/Items/a/Images/Primary", "https://pictures.example%2F.plex.tv/a.jpg",
+                    "https://localhost/a.jpg", "https://localhost./a.jpg", "https://nas/a.jpg", "https://nas.local/a.jpg",
+                    "https://nas.lan/a.jpg", "https://127.0.0.1/a.jpg", "https://127.1/a.jpg", "https://2130706433/a.jpg",
+                    "https://0x7f000001/a.jpg", "https://0.0.0.0/a.jpg", "https://10.0.0.5/a.jpg", "https://172.16.0.5/a.jpg",
+                    "https://192.168.1.5/a.jpg", "https://192.168.1.5./a.jpg", "https://169.254.1.5/a.jpg", "https://[::1]/a.jpg",
+                    "https://[::]/a.jpg", "https://[::ffff:192.168.1.5]/a.jpg", "https://[fe80::1]/a.jpg", "https://[fd00::1]/a.jpg",
                     "/library/people/1", ""] {
             XCTAssertNil(picture(tag), tag)
         }
     }
+
+    func testPlexCastPicturesGoWithoutTheSignInAndJellyfinOnesWithIt() async throws {
+        try save(jellyfin: "https://jf.example", plex: "https://plex.example")
+        let onPlex = PersonInfo(id: "1", name: "A", role: nil, type: "Actor", primaryImageTag: "https://image.tmdb.org/a.jpg")
+        for serverID in [nil, "pic-plex"] {
+            let request = try XCTUnwrap(try plexClient().personImageRequest(onPlex, maxWidth: 100, serverURL: nil, serverID: serverID))
+            let sent = try await PictureStub.sent(request)
+            XCTAssertEqual(sent.url?.host, "image.tmdb.org")
+            assertNoSignIn(sent)
+        }
+
+        let client = JellyfinClient(serverURL: try url("https://jf.example"), accessToken: "jf-tok", userId: "u", deviceId: "d")
+        let onJellyfin = PersonInfo(id: "0f3a", name: "A", role: nil, type: "Actor", primaryImageTag: "t")
+        for serverID in [nil, "pic-jf"] {
+            let request = try XCTUnwrap(client.personImageRequest(onJellyfin, maxWidth: 100, serverURL: nil, serverID: serverID))
+            let sent = try await PictureStub.sent(request)
+            XCTAssertEqual(sent.jellyfinImageToken, "jf-tok")
+        }
+        let noPicture = PersonInfo(id: "0f3a", name: "A", role: nil, type: "Actor", primaryImageTag: nil)
+        XCTAssertNil(client.personImageRequest(noPicture, maxWidth: 100, serverURL: nil, serverID: nil))
+    }
+
+    /// Every redirect of a cast picture leads to another picture on the web,
+    /// or there is no picture.
+    func testACastPictureIsRedirectedOnTheWebOnly() async throws {
+        try save(jellyfin: "https://jf.example", plex: "https://plex.example:32400")
+        let first = "https://pictures.example/a.jpg", second = "https://cdn.example/a.jpg"
+        let person = PersonInfo(id: "1", name: "A", role: nil, type: "Actor", primaryImageTag: first)
+        let picture = try XCTUnwrap(try plexClient().personImageRequest(person, maxWidth: 100, serverURL: nil, serverID: "pic-plex"))
+
+        let sent = try await PictureStub.sent(picture, redirects: [first: second, second: "https://image.tmdb.org/a.jpg"])
+        XCTAssertEqual(sent.url?.absoluteString, "https://image.tmdb.org/a.jpg")
+        assertNoSignIn(sent)
+
+        for end in ["http://image.tmdb.org/a.jpg", "https://jf.example/a.jpg", "https://plex.example:32400/identity",
+                    "https://192.168.1.5/a.jpg", "https://127.0.0.1/a.jpg", "https://nas.local/a.jpg"] {
+            for redirects in [[first: end], [first: second, second: end]] {
+                do {
+                    _ = try await PictureStub.sent(picture, redirects: redirects)
+                    XCTFail("a picture from \(end)")
+                } catch {
+                    XCTAssertEqual(PictureStub.last?.url?.absoluteString, redirects.count == 1 ? first : second, "\(end) isn't asked")
+                }
+            }
+        }
+
+        // Other pictures without a sign-in go where they are sent.
+        let avatar = SashimiImagePipeline.request(withoutSignIn: try url(first))
+        let followed = try await PictureStub.sent(avatar, redirects: [first: "http://192.168.1.5/a.jpg"])
+        XCTAssertEqual(followed.url?.host, "192.168.1.5")
+    }
+
+    // MARK: - Through the pipeline
+
+    /// Plain addresses, as `LazyImage(url:)` hands them over: the pipeline
+    /// itself adds the sign-in, to pictures only.
+    func testThePipelineAddsTheSignInToPicturesOnly() async throws {
+        try save(jellyfin: "https://jf.example", plex: "https://plex.example")
+        let jellyfin = try await PictureStub.sent(ImageRequest(url: try url("https://jf.example/Items/a/Images/Primary")))
+        XCTAssertEqual(jellyfin.jellyfinImageToken, "jf-tok")
+        let plex = try await PictureStub.sent(ImageRequest(url: try url("https://plex.example/library/parts/12/indexes/sd/3000")))
+        XCTAssertEqual(plex.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
+        for other in ["https://jf.example/Items/a", "https://plex.example/identity", "https://image.tmdb.org/a.jpg"] {
+            assertNoSignIn(try await PictureStub.sent(ImageRequest(url: try url(other))))
+        }
+    }
+
+    /// Seerr's and the Watchlist's pictures, wherever they are: also a Jellyfin
+    /// person's own picture, which Seerr can give as somebody's avatar.
+    func testAPictureFromAnAnswerGoesWithoutASignIn() async throws {
+        try save(jellyfin: "https://jf.example", plex: "https://plex.example")
+        for address in ["https://jf.example/Users/0f3a/Images/Primary", "https://jf.example/Users/0f3a/Images/Primary/?tag=t",
+                        "https://jf.example/Items/a/Images/Primary", "https://image.tmdb.org/a.jpg"] {
+            let sent = try await PictureStub.sent(SashimiImagePipeline.request(withoutSignIn: try url(address)))
+            XCTAssertEqual(sent.url, try url(address))
+            assertNoSignIn(sent, address)
+        }
+    }
+
+    private func assertNoSignIn(_ request: URLRequest, _ message: String = "", line: UInt = #line) {
+        for header in CredentialRedirectPolicy.credentialHeaders + ["X-Sashimi-Scoped-Server"] {
+            XCTAssertNil(request.value(forHTTPHeaderField: header), "\(header) \(message)", line: line)
+        }
+    }
+
+    private func plexClient() throws -> PlexClient {
+        PlexClient(serverID: "pic-plex", baseURL: try url("https://plex.example:32400"), token: "plex-tok", accountUUID: "a",
+                   machineIdentifier: "m", defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    }
+}
+
+/// Answers every picture, and keeps what was asked. Nothing leaves the simulator.
+private final class PictureStub: URLProtocol {
+    @Locked private(set) static var last: URLRequest?
+    @Locked private static var redirects: [String: String] = [:]
+
+    /// What the app's image pipeline sends for `request`.
+    static func sent(_ request: ImageRequest, redirects: [String: String] = [:]) async throws -> URLRequest {
+        last = nil
+        self.redirects = redirects
+        let pipeline = SashimiImagePipeline.makePipeline(dataCache: nil, protocolClasses: [PictureStub.self])
+        _ = try await pipeline.data(for: request)
+        return try XCTUnwrap(last)
+    }
+
+    override static func canInit(with request: URLRequest) -> Bool { true }
+    override static func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Self.last = request
+        if let url = request.url, let target = Self.redirects[url.absoluteString].flatMap(URL.init(string:)),
+           let redirect = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString]) {
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: redirect)
+            // The answer when the redirect isn't followed.
+            client?.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("picture".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
