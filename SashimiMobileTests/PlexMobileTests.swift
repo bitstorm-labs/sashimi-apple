@@ -172,6 +172,10 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         try await super.tearDown()
     }
 
+    private func item(_ type: String) throws -> BaseItemDto {
+        try JSONDecoder().decode(BaseItemDto.self, from: Data("{\"Id\":\"7\",\"Name\":\"Item\",\"Type\":\"\(type)\"}".utf8))
+    }
+
     /// Requests that only a Jellyfin client makes.
     private var jellyfinRequests: [String] {
         PlexHostStub.seen().filter { request in
@@ -251,6 +255,14 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
             )
             let onJellyfin = DownloadArtwork.serverImageURL(itemId: "0f3a", serverID: jellyfin.id, maxWidth: 180)
             XCTAssertEqual(onJellyfin?.absoluteString, "https://jellyfin.stub.test/base/Items/0f3a/Images/Primary?maxWidth=180")
+            // The offline show page looks up the logo the online page cached.
+            for serverID in [plexID, jellyfin.id] {
+                XCTAssertEqual(
+                    DownloadArtwork.serverImageURL(
+                        itemId: "7", serverID: serverID, imageType: "Logo", maxWidth: ImageSizing.mobileLogoWidth),
+                    DetailContentModel(item: try item("Series"), serverID: serverID).logoURL(for: "7")
+                )
+            }
             XCTAssertNil(DownloadArtwork.serverImageURL(itemId: "42", serverID: "removed", maxWidth: 180), "no other server's")
         }
     }

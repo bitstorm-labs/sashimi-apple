@@ -134,6 +134,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// launch, and never saved: a reverse proxy answers 404 by itself while
     /// the server restarts, which must not settle a whole library.
     private var goneThisLaunch: Set<String> = []
+    /// Downloads whose server had no poster for them when asked this launch.
+    private var posterlessThisLaunch: Set<String> = []
     /// By server ID, a saved token the server has refused: until another one
     /// is saved, that server counts as signed out (`serverSession`).
     private var refusedTokens: [String: String] = [:]
@@ -160,6 +162,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         let serverID: String
         let keyPath: String
         let fileName: String
+
+        var isPoster: Bool { destination.lastPathComponent != "backdrop.jpg" }
     }
 
     /// Queued downloads with no task yet, in queue order: being handed over,
@@ -1523,6 +1527,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
         goneThisLaunch.remove(key)
+        posterlessThisLaunch.remove(key)
         requeuedForToken.removeValue(forKey: key)
         preparedAgain.remove(key)
         allowedAt.removeValue(forKey: key)
@@ -2150,6 +2155,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadArtworkCompletion.clearAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
+        posterlessThisLaunch.removeAll()
         requeuedForToken.removeAll()
         preparedAgain.removeAll()
         allowedAt.removeAll()
@@ -2563,13 +2569,17 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     }
 
     /// Fetches the artwork and subtitle files a download is missing. Each is
-    /// checked until it has everything the server can give, then never again.
+    /// checked until it has everything the server can give, then never again,
+    /// but for a missing poster: the server may have one by the next launch.
     /// The caller holds the download's claim (`claimAssets`).
     private func fetchMissingAssets(for job: DownloadJob, context: ServerDownloadContext) async {
         let server = context.server
         let key = downloadKey(itemId: job.itemId, serverID: server.id)
-        let images = DownloadArtworkCompletion.isComplete(recordID: key) ? [] : missingArtwork(for: job, context: context)
+        var images = missingArtwork(for: job, context: context)
         if images.isEmpty { DownloadArtworkCompletion.markComplete(recordID: key) }
+        if DownloadArtworkCompletion.isComplete(recordID: key) {
+            images = posterlessThisLaunch.contains(key) ? [] : images.filter(\.isPoster)
+        }
         let needsSubtitles = !DownloadSubtitleCompletion.isComplete(recordID: key)
         guard needsSubtitles || !images.isEmpty, !goneThisLaunch.contains(key) else { return }
         // Wi-Fi may have gone while this ran.
@@ -2631,7 +2641,20 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             return await group.reduce(into: [ImageResult]()) { $0.append($1) }
         }
         let settled = results.allSatisfy { $0 == .saved || ($0 == .missing && serverAnswers) }
-        if settled, !Task.isCancelled { DownloadArtworkCompletion.markComplete(recordID: key) }
+        guard settled, !Task.isCancelled else { return }
+        DownloadArtworkCompletion.markComplete(recordID: key)
+        if images.contains(where: { $0.isPoster && !DownloadFileManager.fileExists(at: $0.destination) }) {
+            posterlessThisLaunch.insert(key)
+        }
+    }
+
+    /// Whether a poster is still to be asked for: the title's own or, for an
+    /// episode, its show's.
+    private func lacksPoster(_ record: DownloadedItem) -> Bool {
+        guard !posterlessThisLaunch.contains(record.recordID) else { return false }
+        let folder = DownloadFileManager.itemDirectory(for: record.itemId, serverID: record.serverID)
+        let names = record.itemType == .episode && record.seriesId != nil ? ["poster.jpg", "series_poster.jpg"] : ["poster.jpg"]
+        return names.contains { !DownloadFileManager.fileExists(at: folder.appendingPathComponent($0)) }
     }
 
     private enum ImageResult { case saved, missing, failed }
@@ -2837,8 +2860,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
                 guard mayFetchAssets, let context = mainContext,
                       let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
                 let settled = DownloadSubtitleCompletion.completed().intersection(DownloadArtworkCompletion.completed())
-                let skipped = settled.union(goneThisLaunch)
-                let targets = records.filter { $0.status != .failed && !skipped.contains($0.recordID) }
+                let targets = records
+                    .filter { $0.status != .failed && !goneThisLaunch.contains($0.recordID) }
+                    .filter { !settled.contains($0.recordID) || lacksPoster($0) }
                     .map { (itemId: $0.itemId, serverID: $0.serverID) }
                 for target in targets {
                     guard mayFetchAssets else { return }
