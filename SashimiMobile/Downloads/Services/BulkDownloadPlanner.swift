@@ -143,7 +143,7 @@ enum BulkDownloadSource {
         for scope: BulkDownloadScope,
         seasonEpisodes: [BaseItemDto],
         seriesId: String?,
-        client: any MediaServerClient = JellyfinClient.shared
+        client: any MediaServerClient
     ) async -> [BaseItemDto]? {
         if scope.spansSeries {
             guard let seriesId else { return nil }

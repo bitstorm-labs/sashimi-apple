@@ -29,14 +29,16 @@ final class PlexCapabilityGatingTests: XCTestCase {
     }
 
     func testPlexSideMenuHidesWhatPlexHasNot() {
-        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .settings])
+        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .downloads, .settings])
     }
 
-    /// Switching to Plex must not strand what was saved from Jellyfin.
-    func testDownloadsStayReachableOnPlexWhileTheDeviceHoldsAny() {
-        XCTAssertTrue(rail(.plex, downloads: true).contains(.downloads))
-        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: true))
-        XCTAssertFalse(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
+    /// Switching to a server without downloads must not strand saved ones.
+    func testDownloadsStayReachableWhileTheDeviceHoldsAny() {
+        var without = ServerCapabilities.plex
+        without.downloads = false
+        XCTAssertTrue(rail(without, downloads: true).contains(.downloads))
+        XCTAssertFalse(rail(without, downloads: false).contains(.downloads))
+        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
         XCTAssertTrue(RailOrder.showsDownloads(capabilities: .jellyfin, hasSavedDownloads: false))
     }
 
@@ -55,17 +57,17 @@ final class PlexCapabilityGatingTests: XCTestCase {
         XCTAssertEqual(entries.filter { $0.isListed(in: rows, capabilities: .jellyfin) }, entries)
     }
 
-    func testLongPressMenuOnPlexHasNoDownloads() throws {
-        for type in ["Movie", "Series"] {
+    func testLongPressMenuOnPlexOffersDownloads() throws {
+        for (type, actions) in [("Movie", [ItemContextAction.play, .download]), ("Series", [.play])] {
             XCTAssertEqual(
                 ItemContextAction.available(for: try item(type), isOnline: true, canManageChannels: false, hasDownload: false, capabilities: .plex),
-                [.play]
+                actions
             )
         }
         XCTAssertEqual(
             ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false,
                                         hasDownload: false, capabilities: .plex),
-            [.play]
+            [.play, .episodeDownloads]
         )
         XCTAssertEqual(
             ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false, hasDownload: false),
@@ -537,9 +539,8 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
         "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
-        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
-        "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
+        "Views/Offline/OfflineShowView.swift:syncImageURL": "a logo only from the cache; without one, the show's name",
+        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "only its session: the requests are DownloadSource's"
     ]
 
     func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {
