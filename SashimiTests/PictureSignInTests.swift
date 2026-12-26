@@ -341,7 +341,7 @@ final class PictureSignInTests: XCTestCase {
         "Sashimi/Views/Requests/SeerrRequestListSection.swift", "SashimiMobile/Views/Requests/MobileSeerrRequestListView.swift"
     ]
     /// Every plain `LazyImage(url:)`, with what it shows: addresses the app
-    /// makes itself, all on a Jellyfin server.
+    /// makes itself.
     private static let plainPictures: Set<String> = [
         "Sashimi/Views/Home/ChannelCardView.swift: JellyfinClient.shared.syncImageURL",
         "Sashimi/Views/Player/StationBanner.swift: logo",

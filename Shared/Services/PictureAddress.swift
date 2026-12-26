@@ -125,7 +125,9 @@ enum WebPicture {
 
     static func isOne(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", url.user == nil, url.password == nil,
-              let host = url.host(percentEncoded: true), !host.isEmpty, host.allSatisfy(\.isASCII), !host.contains("%") else { return false }
+              let host = url.host, !host.isEmpty,
+              host.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "-._:".unicodeScalars.contains($0)) })
+        else { return false }
         return !isAtHome(url) && !SashimiImagePipeline.isOnSavedServer(url) && PictureAddress(url) == nil
     }
 
@@ -146,22 +148,19 @@ enum WebPicture {
     /// Whether the address itself says it is on this device or this network,
     /// however its numbers are written.
     private static func isAtHome(_ url: URL) -> Bool {
-        guard var host = url.host?.lowercased() else { return true }
-        while host.hasSuffix(".") { host.removeLast() }
-        var v4 = in_addr()
-        if inet_aton(host, &v4) == 1 { return isPrivate(withUnsafeBytes(of: v4) { Array($0) }) }
-        var v6 = in6_addr()
-        if inet_pton(AF_INET6, host, &v6) == 1 {
-            let bytes = withUnsafeBytes(of: v6) { Array($0) }
-            // ::1 and ::, and an IPv4 address written as an IPv6 one.
-            if bytes[0..<10].allSatisfy({ $0 == 0 }) {
-                return bytes[10..<12].allSatisfy { $0 == 0 } || isPrivate(Array(bytes[12...]))
-            }
-            return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
+        switch HostAddress(url) {
+        case nil: return true
+        case .number(let bytes) where bytes.count == 4: return isPrivate(bytes)
+        case .number(let bytes):
+            return bytes[0..<12].allSatisfy { $0 == 0 }                       // :: and ::1
+                || bytes.starts(with: [0x00, 0x64, 0xFF, 0x9B, 0x00, 0x01])   // 64:ff9b:1::
+                || bytes[0] & 0xFE == 0xFC                                    // fc00:: and fd00::
+                || (bytes[0] == 0xFE && bytes[1] & 0x80 != 0)                 // fe80:: and fec0::
+        case .name(let name):
+            // One word, or an ending that home networks and Plex servers use.
+            let endings = [".localhost", ".local", ".lan", ".home.arpa", ".internal", ".plex.direct"]
+            return !name.contains(".") || endings.contains { name.hasSuffix($0) }
         }
-        // Names: one word, or an ending that home networks and Plex servers use.
-        let endings = [".localhost", ".local", ".lan", ".home.arpa", ".internal", ".plex.direct"]
-        return !host.contains(".") || endings.contains { host.hasSuffix($0) }
     }
 
     private static func isPrivate(_ octets: [UInt8]) -> Bool {
@@ -169,5 +168,41 @@ enum WebPicture {
         case (0, _), (10, _), (127, _), (169, 254), (172, 16...31), (192, 168), (100, 64...127): return true
         default: return false
         }
+    }
+}
+
+/// The host of an address: a name, or a number by its value, so that two ways
+/// to write one number are the same. An IPv6 number that stands for an IPv4
+/// one is that one.
+enum HostAddress: Equatable {
+    case name(String)
+    /// 4 bytes or 16.
+    case number([UInt8])
+
+    init?(_ url: URL) {
+        guard var host = url.host?.lowercased() else { return nil }
+        while host.hasSuffix(".") { host.removeLast() }
+        guard !host.isEmpty else { return nil }
+        var v4 = in_addr()
+        var v6 = in6_addr()
+        if inet_aton(host, &v4) == 1 {
+            self = .number(withUnsafeBytes(of: v4) { Array($0) })
+        } else if inet_pton(AF_INET6, host, &v6) == 1 {
+            let bytes = withUnsafeBytes(of: v6) { Array($0) }
+            self = .number(Self.ipv4(in: bytes) ?? bytes)
+        } else {
+            self = .name(host)
+        }
+    }
+
+    private static func ipv4(in bytes: [UInt8]) -> [UInt8]? {
+        if bytes.starts(with: [0x20, 0x02]) { return Array(bytes[2..<6]) }   // 2002:
+        let zeros = [UInt8](repeating: 0, count: 8)
+        let prefixes = [
+            zeros + [0x00, 0x00, 0xFF, 0xFF],                                // ::ffff:
+            zeros + [0xFF, 0xFF, 0x00, 0x00],                                // ::ffff:0:
+            [0x00, 0x64, 0xFF, 0x9B] + zeros                                 // 64:ff9b::
+        ]
+        return prefixes.contains { bytes.starts(with: $0) } ? Array(bytes[12...]) : nil
     }
 }
