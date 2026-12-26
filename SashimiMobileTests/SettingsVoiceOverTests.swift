@@ -32,12 +32,11 @@ final class SettingsVoiceOverTests: XCTestCase {
         for (key, value) in zip(rowKeys, savedRowData) { UserDefaults.standard.set(value, forKey: key) }
     }
 
-    private func show(_ page: some View) throws -> UIWindow {
+    private func show(_ page: some View) async throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: page)
-        window.makeKeyAndVisible()
         self.window = window
+        try await ScreenReader.present(page, in: window)
         return window
     }
 
@@ -50,7 +49,7 @@ final class SettingsVoiceOverTests: XCTestCase {
     func testAHomeRowIsSwitchedAndMovedWithoutDragging() async throws {
         let settings = HomeRowSettings.shared
         let first = try XCTUnwrap(settings.rows.first), second = try XCTUnwrap(settings.rows.dropFirst().first)
-        let page = try show(NavigationStack { HomeRowOrderView() })
+        let page = try await show(NavigationStack { HomeRowOrderView() })
         func element(_ name: String) -> NSObject? {
             ScreenReader.elements(in: page).first { $0.accessibilityLabel == name }
         }
@@ -78,7 +77,7 @@ final class SettingsVoiceOverTests: XCTestCase {
     func testTheAnswerToATVCodeIsSaid() async throws {
         for (code, answer) in [("123456", "TV signed in"), ("999999", QuickConnectApprovalViewModel.notFoundMessage)] {
             let model = QuickConnectApprovalViewModel(client: Server())
-            let page = try show(NavigationStack { MobileQuickConnectApprovalView(model: model, userName: "Ada", serverName: "Home") })
+            let page = try await show(NavigationStack { MobileQuickConnectApprovalView(model: model, userName: "Ada", serverName: "Home") })
             try await wait("the page is up") { ScreenReader.elements(in: page).contains { $0.accessibilityLabel == "Approve" } }
             model.code = code
             await model.approve()
