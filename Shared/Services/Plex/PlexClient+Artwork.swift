@@ -20,17 +20,19 @@ extension PlexClient {
         default:
             return nil
         }
+        guard PictureAddress.isPlain(itemId) else { return nil }
         var source = "/library/metadata/\(itemId)/\(path)"
-        if let tag, !tag.isEmpty { source += "/\(tag)" }
+        // A collection's version comes with a size of its own behind it.
+        // Without a version, the server sends the picture as it is now.
+        if let version = tag?.prefix(while: { $0 != "?" }), PictureAddress.isPlain(String(version)) { source += "/\(version)" }
         return Self.transcodeURL(base: serverURL ?? baseURL, path: source, width: maxWidth, height: height)
     }
 
-    /// Plex has no person image route of its own. Cast thumbs are absolute
-    /// plex.tv URLs carried in `tag`; anything else has no picture.
+    /// Plex has no person image route of its own. Cast thumbs are whole
+    /// addresses on the web carried in `tag`: plex.tv's, or those of wherever
+    /// the server takes its pictures from.
     nonisolated func personImageURL(personId: String, maxWidth: Int, tag: String?, serverURL: URL?) -> URL? {
-        guard let tag, let url = URL(string: tag),
-              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
-        return url
+        WebPicture.url(tag)
     }
 
     /// `{base}/photo/:/transcode?width=W&height=H&minSize=1&upscale=1&url=<path>`

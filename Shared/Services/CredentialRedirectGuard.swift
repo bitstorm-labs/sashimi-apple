@@ -27,9 +27,15 @@ enum CredentialRedirectPolicy {
     }
 
     /// `request` (the redirect URLSession is about to follow) without its
-    /// credential headers unless `keepsCredential` allows them.
+    /// credential headers unless `keepsCredential` allows them. A picture's
+    /// go on only to another picture of the same server.
     static func redirected(_ request: URLRequest, from original: URL?) -> URLRequest {
-        guard !keepsCredential(from: original, to: request.url) else { return request }
+        let picture = original.flatMap(PictureAddress.init)
+        let staysAPicture = picture == nil || picture == request.url.flatMap(PictureAddress.init)
+        return staysAPicture && keepsCredential(from: original, to: request.url) ? request : withoutCredentials(request)
+    }
+
+    static func withoutCredentials(_ request: URLRequest) -> URLRequest {
         var stripped = request
         for header in credentialHeaders {
             stripped.setValue(nil, forHTTPHeaderField: header)
@@ -66,6 +72,12 @@ final class CredentialRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecke
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
+        // A picture on the web leads to another one, or there is none: the
+        // redirect itself is then the answer, which isn't a picture.
+        if let original = task.originalRequest, WebPicture.isMarked(original), request.url.map(WebPicture.isOne) != true {
+            completionHandler(nil)
+            return
+        }
         // Measured against the first request: that is the server the
         // credential was attached for.
         completionHandler(CredentialRedirectPolicy.redirected(request, from: task.originalRequest?.url))
