@@ -726,6 +726,19 @@ final class PlexDownloadQueueTests: XCTestCase {
         XCTAssertFalse(DownloadFileManager.fileExists(at: folder))
     }
 
+    /// #1235: settled in an earlier launch, but its posters aren't there.
+    func testAMissingPosterIsSavedLater() async throws {
+        DownloadArtworkCompletion.markComplete(recordID: key)
+        DownloadSubtitleCompletion.markComplete(recordID: key)
+        try insertFinished()
+        await manager.backfillAssets()
+        let folder = DownloadFileManager.itemDirectory(for: "77", serverID: serverID)
+        try await wait("both posters are saved") {
+            ["poster.jpg", "series_poster.jpg"].allSatisfy { DownloadFileManager.fileExists(at: folder.appendingPathComponent($0)) }
+        }
+        XCTAssertTrue(PlexQueueServer.requests("/library/streams/13").isEmpty, "only the posters")
+    }
+
     func testArtworkAndTheSubtitlesThatAreFilesOfTheirOwn() async throws {
         try insertFinished()
         // Returns at once if a pass is under way: that one then goes round again.

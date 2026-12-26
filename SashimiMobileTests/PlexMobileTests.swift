@@ -231,6 +231,30 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
     }
 
+    /// #1235: the Downloads list asks for a missing picture on the download's
+    /// own server, the way that kind of server gives it, whichever is active.
+    func testADownloadsPictureComesFromItsOwnServer() async throws {
+        PlexHostStub.routes["/base/Users/AuthenticateByName"] = #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"tok","ServerId":"s"}"#
+        PlexHostStub.routes["/base/Users/u1"] = #"{"Id":"u1","Name":"me"}"#
+        try await session.login(
+            serverURL: try XCTUnwrap(URL(string: "https://jellyfin.stub.test/base")), username: "me", password: "pw")
+        let jellyfin = try XCTUnwrap(session.activeServer)
+        addTeardownBlock { @MainActor in await SessionManager.shared.removeServer(id: jellyfin.id) }
+
+        for active in [jellyfin.id, plexID] {
+            await session.switchServer(to: active)
+            XCTAssertEqual(session.activeServerId, active)
+            let onPlex = DownloadArtwork.serverImageURL(itemId: "42", serverID: plexID, maxWidth: 180)
+            XCTAssertEqual(
+                onPlex?.absoluteString,
+                "https://plex.stub.test:32400/photo/:/transcode?width=180&height=270&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F42%2Fthumb"
+            )
+            let onJellyfin = DownloadArtwork.serverImageURL(itemId: "0f3a", serverID: jellyfin.id, maxWidth: 180)
+            XCTAssertEqual(onJellyfin?.absoluteString, "https://jellyfin.stub.test/base/Items/0f3a/Images/Primary?maxWidth=180")
+            XCTAssertNil(DownloadArtwork.serverImageURL(itemId: "42", serverID: "removed", maxWidth: 180), "no other server's")
+        }
+    }
+
     func testSearchOnPlexAsksThatServerAndSaysWhenItFails() async {
         PlexHostStub.routes["/hubs/search"] = #"""
         {"MediaContainer":{"size":1,"Hub":[{"type":"movie","size":1,
