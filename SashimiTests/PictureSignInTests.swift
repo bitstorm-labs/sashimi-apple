@@ -141,6 +141,31 @@ final class PictureSignInTests: XCTestCase {
         }
     }
 
+    /// What the loader sends for a request as a view hands it over.
+    func testTheLoaderSendsTheSignInWithPicturesOnly() throws {
+        try save(jellyfin: "https://jf.example", plex: "https://plex.example")
+        func sent(_ address: String, method: String = "GET", own token: String? = nil) throws -> URLRequest {
+            var request = URLRequest(url: try url(address))
+            request.httpMethod = method
+            if let token { request.setValue(token, forHTTPHeaderField: "X-Plex-Token") }
+            return SashimiImagePipeline.authorized(request)
+        }
+        XCTAssertEqual(try sent("https://jf.example/Items/a/Images/Primary").jellyfinImageToken, "jf-tok")
+        XCTAssertNil(try sent("https://jf.example/Items/a").jellyfinImageToken)
+        XCTAssertNil(try sent("https://jf.example/Items/a/Images/Primary", method: "POST").jellyfinImageToken)
+
+        let moment = "https://plex.example/library/parts/12/indexes/sd/3000"
+        XCTAssertEqual(try sent(moment, own: "own").value(forHTTPHeaderField: "X-Plex-Token"), "own", "a scrub picture brings its own")
+        XCTAssertNil(try sent("https://plex.example/library/parts/12", own: "own").value(forHTTPHeaderField: "X-Plex-Token"))
+
+        // A request for a server that has none doesn't get another's.
+        let scoped = try XCTUnwrap(SashimiImagePipeline.request(
+            url: try url("https://jf.example/Items/a/Images/Primary"), serverID: "pic-plex").urlRequest)
+        let loaded = SashimiImagePipeline.authorized(scoped)
+        XCTAssertNil(loaded.jellyfinImageToken)
+        XCTAssertNil(loaded.value(forHTTPHeaderField: "X-Sashimi-Scoped-Server"), "the app's own mark stays in the app")
+    }
+
     // MARK: - Redirects
 
     /// The headers a picture's redirect goes on with.
