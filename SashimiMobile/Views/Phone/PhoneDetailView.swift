@@ -461,8 +461,10 @@ struct PhoneDetailView: View {
     @ViewBuilder
     private var metadataRow: some View {
         // Metadata line: date • runtime, then a blue "Ends at" (tvOS accent)
-        metadataLine
-            .font(MobileTypography.caption)
+        if !metadataParts.isEmpty || DetailText.endsAt(item) != nil {
+            metadataLine
+                .font(MobileTypography.caption)
+        }
 
         // Ratings + media (quality) chips + status: one line when they fit,
         // wrapping on narrow phones (375pt) instead of clipping the badge.

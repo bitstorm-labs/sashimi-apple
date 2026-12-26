@@ -168,7 +168,7 @@ struct SearchView: View {
         }
         .onChange(of: searchText) { _, text in
             // The keys say only their own letter.
-            if !text.isEmpty { Announcement.post(text) }
+            Announcement.post(text.isEmpty ? String(localized: "Search field is empty") : text)
             searchTask?.cancel()
             searchTask = Task {
                 try? await Task.sleep(for: .milliseconds(300))

@@ -177,7 +177,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     @Published var preparingItems: Set<String> = []
 
     // Toast notification
-    @Published var toastMessage: String?
+    @Published var toastMessage: String? { didSet { toastID += 1 } }
+    /// Tells the same message twice in a row apart.
+    private(set) var toastID = 0
 
     /// Automatic retries of failed downloads (see DownloadRetryPolicy).
     let retryStore = DownloadRetryStore()
