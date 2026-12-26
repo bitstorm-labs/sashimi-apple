@@ -95,12 +95,15 @@ final class QuickConnectTests: XCTestCase {
     func testApprovedRequestSignsInWithItsSecret() async throws {
         let stub = StubQuickConnect(answers: [.success(false), .success(false), .success(true)])
         let viewModel = model(stub)
-        var completions = 0
-        viewModel.onSignedIn = { completions += 1 }
+        var completions = 0, said: [String] = [], saidBeforeLeaving: [String] = []
+        Announcement.testObserver = { said.append($0) }
+        defer { Announcement.testObserver = nil }
+        viewModel.onSignedIn = { completions += 1; saidBeforeLeaving = said }
 
         viewModel.start(serverURL: try XCTUnwrap(server))
         await waitUntil(viewModel.phase == .signedIn)
 
+        XCTAssertEqual(saidBeforeLeaving, ["Signed in"], "said before the page goes away (#943)")
         let secrets = await stub.signedInSecrets
         let polls = await stub.stateCalls
         XCTAssertEqual(secrets, ["secret-1"], "signs in once, with the secret Initiate returned")

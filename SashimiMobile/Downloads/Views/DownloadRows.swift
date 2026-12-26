@@ -299,6 +299,7 @@ struct CompletedDownloadRow: View {
     /// Made by the pre-fix transcode URL (1 kbps video): offer to replace it.
     var needsRedownload = false
     var onRedownload: () -> Void = {}
+    let onSelect: () -> Void
     let onPlay: () -> Void
 
     var body: some View {
@@ -370,7 +371,7 @@ struct CompletedDownloadRow: View {
         .padding(.horizontal, MobileSpacing.md)
         .padding(.vertical, isEpisode ? 10 : MobileSpacing.md)
         .contentShape(Rectangle())
-        .downloadSelectable(isEditing, isSelected: isSelected, label: spokenText)
+        .downloadSelectable(isEditing, isSelected: isSelected, label: spokenText, onSelect: onSelect)
     }
 
     private var spokenText: String {
@@ -429,6 +430,7 @@ struct DownloadShowHeader: View {
     let selectedCount: Int
     let isFolded: Bool
     let onFold: () -> Void
+    let onSelect: () -> Void
     let onGoToShow: () -> Void
     let onRemoveWatched: () -> Void
 
@@ -450,6 +452,7 @@ struct DownloadShowHeader: View {
                     .accessibilityLabel(spokenText)
                     // While editing, this is what selects the show; the arrow beside it still folds.
                     .accessibilityAddTraits(isEditing ? (isAllSelected ? [.isHeader, .isButton, .isSelected] : [.isHeader, .isButton]) : .isHeader)
+                    .accessibilityAction(.default) { if isEditing { onSelect() } else { onFold() } }
                 Text(countText)
                     .font(MobileTypography.caption)
                     .foregroundStyle(MobileColors.textSecondary)
@@ -510,11 +513,12 @@ struct DownloadShowHeader: View {
 private extension View {
     /// While editing, the whole row is one thing to choose (#943).
     @ViewBuilder
-    func downloadSelectable(_ isEditing: Bool, isSelected: Bool, label: String) -> some View {
+    func downloadSelectable(_ isEditing: Bool, isSelected: Bool, label: String, onSelect: @escaping () -> Void) -> some View {
         if isEditing {
             accessibilityElement(children: .ignore)
                 .accessibilityLabel(label)
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction(.default, onSelect)
         } else {
             accessibilityElement(children: .contain)
         }

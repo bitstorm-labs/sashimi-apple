@@ -351,12 +351,13 @@ struct HomeRowOrderView: View {
         }
     }
 
-    /// Dragging, without a drag: the row's name moves it (#943).
-    private func move(_ entry: SideMenuOrder.Entry, by offset: Int) {
+    /// Dragging, without a drag: the row's name moves it, and says where to (#943).
+    private func move(_ entry: SideMenuOrder.Entry, _ name: String, by offset: Int) {
         let shown = entries
         guard let index = shown.firstIndex(of: entry),
               let moved = SideMenuOrder.movingDisplayed(shown, displayed: shown, from: index, by: offset) else { return }
         apply(moved)
+        Announcement.post("\(name), \(String(localized: "Item \(index + offset + 1) of \(shown.count)"))")
     }
 
     private func apply(_ moved: [SideMenuOrder.Entry]) {
@@ -364,13 +365,15 @@ struct HomeRowOrderView: View {
     }
 
     @ViewBuilder
-    private func movable(_ entry: SideMenuOrder.Entry, _ name: some View) -> some View {
+    private func movable(_ entry: SideMenuOrder.Entry, _ name: String, _ label: some View) -> some View {
         if showsSideMenu && !libraryLoadFinished {
-            name
+            label
         } else {
-            name.accessibilityElement(children: .combine)
-                .accessibilityAction(named: Text("Move Up")) { move(entry, by: -1) }
-                .accessibilityAction(named: Text("Move Down")) { move(entry, by: 1) }
+            label.accessibilityElement(children: .combine)
+                .accessibilityActions {
+                    if entry != entries.first { Button("Move Up") { move(entry, name, by: -1) } }
+                    if entry != entries.last { Button("Move Down") { move(entry, name, by: 1) } }
+                }
         }
     }
 
@@ -384,7 +387,7 @@ struct HomeRowOrderView: View {
             }
             .spokenSwitch(String(localized: "Show \(row.displayName) on Home"), isOn: row.isEnabled)
 
-            movable(entry, VStack(alignment: .leading, spacing: 2) {
+            movable(entry, row.displayName, VStack(alignment: .leading, spacing: 2) {
                 Text(row.displayName)
                 note(isOnHome: row.isEnabled, destination: row.railDestination)
             })
@@ -408,7 +411,7 @@ struct HomeRowOrderView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
-            movable(entry, VStack(alignment: .leading, spacing: 2) {
+            movable(entry, name(of: destination), VStack(alignment: .leading, spacing: 2) {
                 Text(name(of: destination))
                 Text("Side menu only")
                     .font(.caption)

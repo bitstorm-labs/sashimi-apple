@@ -67,11 +67,13 @@ final class SettingsVoiceOverTests: XCTestCase {
         let name = try XCTUnwrap(ScreenReader.elements(in: page).first {
             $0.accessibilityLabel?.hasPrefix(first.displayName) == true && $0.accessibilityCustomActions?.isEmpty == false
         })
+        XCTAssertFalse(try XCTUnwrap(name.accessibilityCustomActions).contains { $0.name == "Move Up" }, "nothing above the first row")
         let down = try XCTUnwrap(name.accessibilityCustomActions?.first { $0.name == "Move Down" })
         XCTAssertEqual(down.actionHandler?(down), true)
         // Rows the page leaves out (Requests) travel with the row they follow.
         let shown = settings.rows.map(\.id).filter { [first.id, second.id].contains($0) }
         XCTAssertEqual(shown, [second.id, first.id])
+        XCTAssertTrue(said.last?.hasPrefix("\(first.displayName), Item 2 of ") == true, "\(said)")
     }
 
     func testTheAnswerToATVCodeIsSaid() async throws {

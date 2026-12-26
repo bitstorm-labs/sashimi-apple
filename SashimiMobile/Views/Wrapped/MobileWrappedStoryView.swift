@@ -89,6 +89,7 @@ struct MobileWrappedStoryView: View {
             .background(Color(theme(for: card).background).ignoresSafeArea())
             .offset(y: dragOffset)
         }
+        .accessibilityAction(.escape, onClose)
         .statusBarHidden()
         .focusable()
         .focusEffectDisabled()
@@ -140,7 +141,6 @@ struct MobileWrappedStoryView: View {
         }
         .accessibilityAction(named: "Next card") { goNext() }
         .accessibilityAction(named: "Previous card") { goPrevious() }
-        .accessibilityAction(.escape, onClose)
         .onChange(of: clock.index) { _, _ in Announcement.post(spoken) }
     }
 

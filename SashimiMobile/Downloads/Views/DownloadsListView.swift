@@ -390,6 +390,7 @@ struct DownloadsListView: View {
                 selectedCount: selectedCount(in: group.items),
                 isFolded: foldStore.isFolded(group),
                 onFold: { fold { foldStore.toggle(group) } },
+                onSelect: { toggleAll(group.items) },
                 onGoToShow: { showRoute = ShowRoute(item: first.asSeriesDto, serverID: first.serverID) },
                 onRemoveWatched: {
                     requestRemoval(
@@ -459,6 +460,7 @@ struct DownloadsListView: View {
                 let target = (itemId: item.itemId, serverID: item.serverID)
                 Task { await downloadManager.redownload([target]) }
             },
+            onSelect: { toggle(item.recordID) },
             onPlay: { play(item) }
         )
         // The whole row plays; the play button keeps its own tap.

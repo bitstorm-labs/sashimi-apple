@@ -36,17 +36,48 @@ final class ListsVoiceOverTests: XCTestCase {
         #"{"Id":"film\#(number)","Name":"Film \#(number)","Type":"Movie","ProductionYear":2026}"#
     }
 
-    func testAListSaysWhichTitleIsShownAndWhatATapDoes() async throws {
+    private func startServer(_ routes: [String: (Int, String)]) async throws {
         JellyfinRouteStub.reset()
-        JellyfinRouteStub.routes = [
-            "GET /Playlists/L": (200, #"{"OpenAccess":true,"Shares":[],"ItemIds":["film1","film2"]}"#),
-            "GET /Playlists/L/Items": (200, #"{"Items":[\#(film(1)),\#(film(2))],"TotalRecordCount":2}"#)
-        ]
+        JellyfinRouteStub.routes = routes
         JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
         await JellyfinClient.shared.remakeSessionsForTesting()
         await JellyfinClient.shared.configure(
             serverURL: try XCTUnwrap(URL(string: "http://lists.stub")), accessToken: "t", userId: "u1"
         )
+    }
+
+    private func stopServer() async {
+        window?.rootViewController = nil
+        JellyfinClient.testURLProtocolClasses = []
+        await JellyfinClient.shared.clearCredentials()
+        await JellyfinClient.shared.remakeSessionsForTesting()
+        JellyfinRouteStub.reset()
+    }
+
+    /// A folder opens at once, so it never says it shows details first.
+    func testACollectionSaysWhichTitleIsShownAndWhatATapDoes() async throws {
+        let folder = #"{"Id":"trips","Name":"Trips","Type":"Folder"}"#
+        try await startServer([
+            "GET /Users/u1/Items": (200, #"{"Items":[\#(folder),\#(film(1)),\#(film(2))],"TotalRecordCount":3}"#)
+        ])
+        let collection = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"c","Name":"Holidays","Type":"BoxSet"}"#.utf8))
+        let page = try await show(NavigationStack { MobileContainerView(item: collection) })
+        func poster(_ title: String) -> NSObject? {
+            ScreenReader.elements(in: page).first { $0.accessibilityHint != nil && $0.accessibilityLabel?.hasPrefix(title) == true }
+        }
+        try await wait("the collection has loaded") { poster("Trips") != nil && poster("Film 1") != nil && poster("Film 2") != nil }
+        XCTAssertEqual(poster("Trips")?.accessibilityHint, "Opens its page")
+        XCTAssertTrue(try XCTUnwrap(poster("Film 1")).accessibilityTraits.contains(.selected))
+        XCTAssertFalse(try XCTUnwrap(poster("Film 2")).accessibilityTraits.contains(.selected))
+        XCTAssertEqual(poster("Film 2")?.accessibilityHint, "Shows its details at the top of the page")
+        await stopServer()
+    }
+
+    func testAListSaysWhichTitleIsShownAndWhatATapDoes() async throws {
+        try await startServer([
+            "GET /Playlists/L": (200, #"{"OpenAccess":true,"Shares":[],"ItemIds":["film1","film2"]}"#),
+            "GET /Playlists/L/Items": (200, #"{"Items":[\#(film(1)),\#(film(2))],"TotalRecordCount":2}"#)
+        ])
         let list = SharedList(id: "L", name: "Rainy days", ownerId: "u2", isPublic: true, imageTag: nil)
         let page = try await show(NavigationStack { MobileListDetailView(list: list) })
         func poster(_ number: Int) -> NSObject? {
@@ -61,12 +92,7 @@ final class ListsVoiceOverTests: XCTestCase {
         try await wait("the second is shown") { poster(2)?.accessibilityTraits.contains(.selected) == true }
         XCTAssertEqual(poster(2)?.accessibilityHint, "Opens its page")
         XCTAssertEqual(ScreenReader.unnamedButtons(in: page), [])
-
-        window?.rootViewController = nil
-        JellyfinClient.testURLProtocolClasses = []
-        await JellyfinClient.shared.clearCredentials()
-        await JellyfinClient.shared.remakeSessionsForTesting()
-        JellyfinRouteStub.reset()
+        await stopServer()
     }
 
     func testANewTitleOnAListSaysSo() async throws {
@@ -76,7 +102,7 @@ final class ListsVoiceOverTests: XCTestCase {
         XCTAssertEqual(ScreenReader.elements(in: page).compactMap(\.accessibilityLabel), ["Film 1, Movie, from 2026, NEW"])
     }
 
-    private func downloadRow(isEditing: Bool, isSelected: Bool = false) -> some View {
+    private func downloadRow(isEditing: Bool, isSelected: Bool = false, onSelect: @escaping () -> Void = {}) -> some View {
         let item = DownloadedItem(
             itemId: "ep", name: "The Keeper", itemType: .episode, quality: .high, serverID: "srv",
             seriesName: "Harbour", seasonNumber: 2, episodeNumber: 5, runTimeTicks: 52 * 60 * 10_000_000, seriesId: "show"
@@ -85,7 +111,7 @@ final class ListsVoiceOverTests: XCTestCase {
         item.totalBytes = 1_100_000_000
         return CompletedDownloadRow(
             item: item, isEpisode: true, watchState: DownloadWatchState(isPlayed: false, progress: 0.35),
-            isEditing: isEditing, isSelected: isSelected, onPlay: {}
+            isEditing: isEditing, isSelected: isSelected, onSelect: onSelect, onPlay: {}
         )
     }
 
@@ -100,11 +126,37 @@ final class ListsVoiceOverTests: XCTestCase {
     }
 
     func testWhileEditingADownloadIsOneThingToChoose() async throws {
-        let page = try await show(downloadRow(isEditing: true, isSelected: true))
+        var presses = 0
+        let page = try await show(downloadRow(isEditing: true, isSelected: true) { presses += 1 })
         try await wait("the row is there") { !ScreenReader.elements(in: page).isEmpty }
         let all = ScreenReader.all(in: page)
         XCTAssertEqual(all.count, 1, "\(all.map(\.accessibilityLabel))")
         XCTAssertTrue(try XCTUnwrap(all.first).accessibilityTraits.isSuperset(of: [.button, .selected]))
+        XCTAssertTrue(try XCTUnwrap(all.first).accessibilityActivate())
+        XCTAssertEqual(presses, 1)
+    }
+
+    func testAShowIsChosenWhileEditingAndFoldedOtherwise() async throws {
+        let item = DownloadedItem(
+            itemId: "ep", name: "The Keeper", itemType: .episode, quality: .high, serverID: "srv",
+            seriesName: "Harbour", seasonNumber: 2, episodeNumber: 5, runTimeTicks: 1, seriesId: "show"
+        )
+        for isEditing in [true, false] {
+            var pressed: [String] = []
+            let page = try await show(DownloadShowHeader(
+                episode: item, episodeCount: 3, watchedCount: 0, watchedBytes: 0, showsGoToShow: false,
+                isEditing: isEditing, selectedCount: 0, isFolded: false,
+                onFold: { pressed.append("fold") }, onSelect: { pressed.append("select") },
+                onGoToShow: {}, onRemoveWatched: {}
+            ))
+            func title() -> NSObject? {
+                ScreenReader.elements(in: page).first { $0.accessibilityLabel == "Harbour, 3 episodes" }
+            }
+            try await wait("the show is there") { title() != nil }
+            XCTAssertTrue(try XCTUnwrap(title()).accessibilityActivate())
+            XCTAssertEqual(pressed, [isEditing ? "select" : "fold"])
+            window?.isHidden = true
+        }
     }
 
     func testWrappedSaysEachCardAndCloses() async throws {
@@ -123,10 +175,14 @@ final class ListsVoiceOverTests: XCTestCase {
         try await wait("the second is said") { said.last?.hasSuffix("Item 2 of \(count)") == true }
         XCTAssertTrue(said.last?.hasPrefix("Time watched") == true, "\(said)")
 
-        var target = card()
-        while let current = target, !current.accessibilityPerformEscape() {
-            target = (current as? UIAccessibilityElement)?.accessibilityContainer as? NSObject ?? (current as? UIView)?.superview
+        // From the card and from the button beside it, the way VoiceOver looks for it.
+        for start in [card(), ScreenReader.elements(in: page).first { $0.accessibilityLabel == "Close" }] {
+            isClosed = false
+            var target = try XCTUnwrap(start) as NSObject?
+            while let current = target, !current.accessibilityPerformEscape() {
+                target = (current as? UIAccessibilityElement)?.accessibilityContainer as? NSObject ?? (current as? UIView)?.superview
+            }
+            XCTAssertTrue(isClosed, "the go-back gesture closes it from \(start?.accessibilityLabel ?? "")")
         }
-        XCTAssertTrue(isClosed, "the go-back gesture closes it")
     }
 }

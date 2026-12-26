@@ -133,6 +133,7 @@ struct MobileContainerView: View {
             .listSpotlightSelected(item.id == spotlightItem?.id)
         }
         .buttonStyle(.plain)
+        .listSpotlightSpoken(isShown: item.id == spotlightItem?.id, opensAtOnce: opensContents(item))
         .onAppear {
             // After a failure the notice's Retry asks again, not every card.
             guard !grid.loadMoreFailed, grid.isNearEnd(item.id) else { return }

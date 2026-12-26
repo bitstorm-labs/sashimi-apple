@@ -90,7 +90,9 @@ struct WrappedCardView: View {
     let posters: [String: UIImage]
     let layout: WrappedLayout
     /// Follows the text size on iPhone, iPad and Mac; Apple TV has none (#943).
-    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var chosenScale: CGFloat = 1
+    /// Grows with the chosen text size; smaller sizes leave the cards as they are.
+    private var textScale: CGFloat { max(chosenScale, 1) }
 
     init(card: WrappedCard, wrapped: Wrapped, theme: WrappedThemeColors,
          posters: [String: UIImage], layout: WrappedLayout) {
