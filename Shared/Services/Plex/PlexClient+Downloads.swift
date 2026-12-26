@@ -30,6 +30,18 @@ struct PlexDownloadable: Sendable {
     let source: MediaSourceInfo
     /// `/library/parts/{id}/{changedAt}/file.{ext}`.
     let filePath: String
+    /// The subtitle inside the file that the viewer has chosen on the server,
+    /// if it is text.
+    let chosenSubtitle: MediaStream?
+}
+
+/// A subtitle inside a video that a download can take along.
+struct DownloadSubtitleChoice: Identifiable, Hashable, Sendable {
+    let sourceID: String
+    let index: Int
+    let title: String
+
+    var id: Int { index }
 }
 
 /// What downloads ask of a Plex server (#1221).
@@ -62,7 +74,24 @@ extension PlexClient {
         guard let source = PlexTranslator.mediaSources(metadata).first, let path = partCache[source.id]?.key else {
             throw PlexError.httpStatus(404)
         }
-        return PlexDownloadable(source: source, filePath: path)
+        let chosen = metadata.media?.first?.parts?.first?.streams?
+            .first { $0.streamType == 3 && $0.selected == true && $0.key == nil }
+            .map(PlexTranslator.stream)
+        return PlexDownloadable(source: source, filePath: path, chosenSubtitle: chosen.flatMap { Self.burnsIn($0) ? nil : $0 })
+    }
+
+    /// The text subtitles inside the file, to choose one from: the server puts
+    /// only a chosen one into a download. None if the viewer has chosen a text
+    /// subtitle already.
+    func subtitlesToChoose(_ itemID: String) async throws -> [DownloadSubtitleChoice] {
+        let metadata = try await metadata(itemID).0
+        let texts = (metadata.media?.first?.parts?.first?.streams ?? []).filter { $0.streamType == 3 && !Self.burnsIn(PlexTranslator.stream($0)) }
+        guard let source = PlexTranslator.mediaSources(metadata).first, !texts.contains(where: { $0.selected == true }) else { return [] }
+        return texts.filter { $0.key == nil }.map(PlexTranslator.stream).compactMap { stream in
+            stream.index.map {
+                DownloadSubtitleChoice(sourceID: source.id, index: $0, title: stream.displayTitle ?? stream.language ?? "")
+            }
+        }
     }
 
     func libraries() async throws -> [PlexDirectory] {

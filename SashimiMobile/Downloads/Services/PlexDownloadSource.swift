@@ -17,15 +17,45 @@ struct PlexDownloadSource: DownloadSource {
     }
 
     func video(itemID: String, quality: DownloadQuality) -> DownloadVideo {
-        .afterAsking { [client, libraries, plexPass] in
+        .afterAsking { [self] in
+            let recordID = DownloadRecordKey.make(itemId: itemID, serverID: client.serverID)
             let title = try await client.downloadable(itemID, libraries: { try await libraries.answer() }, plexPass: { try await plexPass.answer() })
-            // The file as it is, so it has to open here as it is.
-            guard quality == .original, DeviceMediaCompatibility.canDirectPlayOnDevice(title.source),
-                  let request = await client.fileRequest(title.filePath) else { throw PlexError.unsupported }
+            let made = DownloadQuality.effectiveQuality(
+                requested: quality, sourceIsCompatible: DeviceMediaCompatibility.canRemuxForDownload(title.source))
+            var request: URLRequest?
+            // The file as it is, if it opens here and leaves no subtitle behind.
+            if made == .original, title.chosenSubtitle == nil, DeviceMediaCompatibility.canDirectPlayOnDevice(title.source) {
+                request = await client.fileRequest(title.filePath)
+            } else {
+                request = await client.videoRequest(try await entry(itemID, quality: made, title: title, recordID: recordID))
+            }
+            guard let request else { throw PlexError.decoding }
             // Only a file the server hands out itself.
             guard try await client.answersItself(request) else { throw PlexDownloadRefusal.sentElsewhere }
-            return DownloadVideoAnswer(request: request, source: title.source)
+            return DownloadVideoAnswer(request: request, source: title.source, quality: made)
         }
+    }
+
+    /// The one the server is preparing or has ready, else a new one.
+    private func entry(
+        _ itemID: String, quality: DownloadQuality, title: PlexDownloadable, recordID: String
+    ) async throws -> PlexDownloadEntry {
+        if let kept = PlexDownloadEntries.kept(recordID), kept.quality == quality,
+           PlexDownloadEntries.subtitle(recordID)?.index == title.chosenSubtitle?.index,
+           try await client.state(of: kept.entry) != .gone { return kept.entry }
+        var limits: PlexDownloadLimits?
+        if let bitrate = quality.maxBitrate, let width = quality.maxWidth {
+            limits = PlexDownloadLimits(bitsPerSecond: bitrate, width: width)
+        }
+        let entry = try await client.addDownload(itemID, limits: limits, withSubtitle: title.chosenSubtitle != nil)
+        let subtitle = title.chosenSubtitle.flatMap { stream in
+            stream.index.map {
+                let language = stream.language ?? stream.displayTitle ?? "und"
+                return PlexDownloadEntries.Subtitle(index: $0, language: language, title: stream.displayTitle ?? language)
+            }
+        }
+        PlexDownloadEntries.keep(.init(entry: entry, quality: quality, added: Date()), subtitle: subtitle, recordID: recordID)
+        return entry
     }
 
     func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest? {
@@ -53,6 +83,16 @@ struct PlexDownloadSource: DownloadSource {
     /// others.
     func playbackInfo(itemID: String, itemType: ItemType?) async throws -> PlaybackInfoResponse {
         PlaybackInfoResponse(mediaSources: try await client.downloadSources(itemID), playSessionId: nil)
+    }
+
+    func subtitlesToChoose(itemID: String) async -> [DownloadSubtitleChoice] {
+        (try? await client.subtitlesToChoose(itemID)) ?? []
+    }
+
+    /// Kept on the server, as a choice in the player is.
+    func choose(_ subtitle: DownloadSubtitleChoice, itemID: String) async {
+        await client.storeTrackPicks(
+            StreamTrackRequest(mediaSourceId: subtitle.sourceID, subtitleStreamIndex: subtitle.index), itemId: itemID)
     }
 
     func item(_ itemID: String) async throws -> BaseItemDto {

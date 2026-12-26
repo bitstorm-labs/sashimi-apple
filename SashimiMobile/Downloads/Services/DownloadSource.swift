@@ -47,6 +47,8 @@ struct DownloadVideoAnswer: Sendable {
     let request: URLRequest
     /// What it is made from, for the size estimate.
     let source: MediaSourceInfo
+    /// What it really is: Original can turn out not to play here.
+    let quality: DownloadQuality
 }
 
 enum DownloadPicture {

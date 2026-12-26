@@ -52,6 +52,7 @@ extension PlayerViewModel {
                     self.logTrackAvailability(for: observed)
                     self.applyPendingResumeSeekIfNeeded(generation: generation)
                     self.applyPendingInStreamSubtitle(on: observed)
+                    await self.turnOffTracksInside(observed)
                     await self.notePlayerAudioSelection(on: observed, generation: generation)
                 }
             }
