@@ -25,9 +25,8 @@ final class WrappedVoiceOverTests: XCTestCase {
         let wrapped = try JSONDecoder().decode(Wrapped.self, from: Data(WrappedFixtures.fullJSON.utf8))
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: TVWrappedStoryView(wrapped: wrapped, posters: [:], onClose: {}))
-        window.makeKeyAndVisible()
         defer { window.isHidden = true; window.rootViewController = nil }
+        try await ScreenReader.present(TVWrappedStoryView(wrapped: wrapped, posters: [:], onClose: {}), in: window)
         func card() -> NSObject? { ScreenReader.elements(in: window).first { $0.accessibilityLabel?.contains("Item ") == true } }
         // The limits only end a hang.
         for _ in 0..<600 where card() == nil { try await Task.sleep(for: .milliseconds(50)) }

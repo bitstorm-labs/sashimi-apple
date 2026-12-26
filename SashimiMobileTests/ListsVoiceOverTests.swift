@@ -18,12 +18,11 @@ final class ListsVoiceOverTests: XCTestCase {
         window = nil
     }
 
-    private func show(_ page: some View) throws -> UIWindow {
+    private func show(_ page: some View) async throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: page)
-        window.makeKeyAndVisible()
         self.window = window
+        try await ScreenReader.present(page, in: window)
         return window
     }
 
@@ -49,7 +48,7 @@ final class ListsVoiceOverTests: XCTestCase {
             serverURL: try XCTUnwrap(URL(string: "http://lists.stub")), accessToken: "t", userId: "u1"
         )
         let list = SharedList(id: "L", name: "Rainy days", ownerId: "u2", isPublic: true, imageTag: nil)
-        let page = try show(NavigationStack { MobileListDetailView(list: list) })
+        let page = try await show(NavigationStack { MobileListDetailView(list: list) })
         func poster(_ number: Int) -> NSObject? {
             ScreenReader.elements(in: page).first { $0.accessibilityLabel == "Film \(number), Movie, from 2026" }
         }
@@ -72,7 +71,7 @@ final class ListsVoiceOverTests: XCTestCase {
 
     func testANewTitleOnAListSaysSo() async throws {
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(film(1).utf8))
-        let page = try show(Button {} label: { ListPosterCard(item: item, isNew: true) })
+        let page = try await show(Button {} label: { ListPosterCard(item: item, isNew: true) })
         try await wait("the poster is there") { !ScreenReader.elements(in: page).isEmpty }
         XCTAssertEqual(ScreenReader.elements(in: page).compactMap(\.accessibilityLabel), ["Film 1, Movie, from 2026, NEW"])
     }
@@ -91,7 +90,7 @@ final class ListsVoiceOverTests: XCTestCase {
     }
 
     func testADownloadIsOneSentenceAndAPlayButton() async throws {
-        let page = try show(downloadRow(isEditing: false))
+        let page = try await show(downloadRow(isEditing: false))
         try await wait("the row is there") { !ScreenReader.elements(in: page).isEmpty }
         let read = ScreenReader.elements(in: page).compactMap(\.accessibilityLabel)
         XCTAssertEqual(read.count, 2, "\(read)")
@@ -101,7 +100,7 @@ final class ListsVoiceOverTests: XCTestCase {
     }
 
     func testWhileEditingADownloadIsOneThingToChoose() async throws {
-        let page = try show(downloadRow(isEditing: true, isSelected: true))
+        let page = try await show(downloadRow(isEditing: true, isSelected: true))
         try await wait("the row is there") { !ScreenReader.elements(in: page).isEmpty }
         let all = ScreenReader.all(in: page)
         XCTAssertEqual(all.count, 1, "\(all.map(\.accessibilityLabel))")
@@ -114,7 +113,7 @@ final class ListsVoiceOverTests: XCTestCase {
         var isClosed = false
         let wrapped = try XCTUnwrap(WrappedDemo.wrapped("full"))
         let count = WrappedPolicy.cards(for: wrapped).count
-        let page = try show(MobileWrappedStoryView(wrapped: wrapped, posters: [:]) { isClosed = true })
+        let page = try await show(MobileWrappedStoryView(wrapped: wrapped, posters: [:]) { isClosed = true })
         func card() -> NSObject? {
             ScreenReader.elements(in: page).first { $0.accessibilityLabel?.contains(" of \(count)") == true }
         }
