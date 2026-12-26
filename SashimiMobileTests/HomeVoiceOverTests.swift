@@ -58,12 +58,11 @@ final class HomeVoiceOverTests: XCTestCase {
         UserDefaults.standard.set(savedServer, forKey: "serverURL")
     }
 
-    private func show(_ page: some View) throws -> UIWindow {
+    private func show(_ page: some View) async throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: page)
-        window.makeKeyAndVisible()
         self.window = window
+        try await ScreenReader.present(page, in: window)
         return window
     }
 
@@ -78,7 +77,7 @@ final class HomeVoiceOverTests: XCTestCase {
     }
 
     func testEachCardIsOneSentenceWithItsNameFirst() async throws {
-        let home = try show(NavigationStack { PhoneHomeView() })
+        let home = try await show(NavigationStack { PhoneHomeView() })
         try await wait("Home has loaded") {
             let labels = self.labels(home)
             return labels.contains { $0.contains("Weather") } && labels.contains { $0.contains("Film 1") }
@@ -97,7 +96,7 @@ final class HomeVoiceOverTests: XCTestCase {
 
     /// The page behind the open side menu could still be wandered into.
     func testTheOpenSideMenuKeepsVoiceOverUntilItIsClosed() async throws {
-        let page = try show(MainNavigationView())
+        let page = try await show(MainNavigationView())
         func menuButton(_ name: String) -> NSObject? {
             ScreenReader.elements(in: page).first { $0.accessibilityLabel == name && $0.accessibilityFrame.width < 400 }
         }
@@ -118,7 +117,7 @@ final class HomeVoiceOverTests: XCTestCase {
 
     func testSearchSaysWhatItFound() async throws {
         XCTAssertTrue(SessionManager.shared.servers.isEmpty, "another test left a server behind")
-        _ = try show(MobileSearchView(query: .constant("heat")))
+        _ = try await show(MobileSearchView(query: .constant("heat")))
         try await wait("the outcome is said") { !self.said.isEmpty }
         XCTAssertEqual(said, ["No results found for \"heat\""])
     }
@@ -126,7 +125,7 @@ final class HomeVoiceOverTests: XCTestCase {
     func testShortMessagesAreSaidOutLoud() async throws {
         let film = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Heat","Type":"Movie"}"#.utf8))
         let model = HomeViewModel()
-        let page = try show(Color.black.continueWatchingRemovalToast(model).downloadToast {})
+        let page = try await show(Color.black.continueWatchingRemovalToast(model).downloadToast {})
         page.layoutIfNeeded()
 
         let notice = ContinueWatchingRemovalNotice.failed(film)
@@ -140,7 +139,7 @@ final class HomeVoiceOverTests: XCTestCase {
     /// A second message used to be taken down by the first one's timer.
     func testAListMessageIsSaidAndANewOneStays() async throws {
         let model = ListMessageModel()
-        let page = try show(ListMessageHost(model: model))
+        let page = try await show(ListMessageHost(model: model))
         page.layoutIfNeeded()
         model.message = "Renamed"
         try await wait("the first is said") { self.said == ["Renamed"] }

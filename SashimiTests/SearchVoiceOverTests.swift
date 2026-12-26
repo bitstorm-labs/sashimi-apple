@@ -20,12 +20,11 @@ final class SearchVoiceOverTests: XCTestCase {
         window = nil
     }
 
-    private func show(_ page: some View) throws -> UIWindow {
+    private func show(_ page: some View) async throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: page)
-        window.makeKeyAndVisible()
         self.window = window
+        try await ScreenReader.present(page, in: window)
         return window
     }
 
@@ -37,7 +36,7 @@ final class SearchVoiceOverTests: XCTestCase {
 
     func testTypingIsReadBackAndTheOutcomeSaid() async throws {
         XCTAssertTrue(SessionManager.shared.servers.isEmpty, "another test left a server behind")
-        let page = try show(SearchView())
+        let page = try await show(SearchView())
         func element(_ name: String) -> NSObject? { ScreenReader.elements(in: page).first { $0.accessibilityLabel == name } }
         try await wait("the keyboard is there") { element("H") != nil }
         XCTAssertNotNil(element("Space"))
@@ -51,7 +50,7 @@ final class SearchVoiceOverTests: XCTestCase {
     }
 
     func testLibraryButtonsSayTheirChoice() async throws {
-        let page = try show(HStack {
+        let page = try await show(HStack {
             SortMenuButton(currentOption: .dateAdded) { _ in }
             FilterMenuButton(currentFilter: .all, options: [.all]) { _ in }
             AlphabetScrollBar(alphabet: ["A"], selectedLetter: .constant(nil), committedLetter: .constant(nil))

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import XCTest
 
 /// Reads the screen the way VoiceOver does. In both apps' tests.
 @MainActor
@@ -12,6 +13,17 @@ enum ScreenReader {
         unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(1)
         return true
     }()
+
+    /// Shows a page and waits until it has appeared. SwiftUI skips `onChange`
+    /// for a press made before that, which only a test is quick enough to do.
+    static func present(_ page: some View, in window: UIWindow) async throws {
+        var hasAppeared = false
+        window.rootViewController = UIHostingController(rootView: page.onAppear { hasAppeared = true })
+        window.makeKeyAndVisible()
+        // The limit only ends a hang.
+        for _ in 0..<600 where !hasAppeared { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(hasAppeared, "the page has appeared")
+    }
 
     /// Everything with something to say, in reading order.
     static func elements(in object: NSObject) -> [NSObject] {
