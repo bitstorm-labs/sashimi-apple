@@ -78,7 +78,7 @@ private final class PlexQueueServer: URLProtocol {
         case "/base/identity": #"{"MediaContainer":{"machineIdentifier":"stub"}}"#
         case "/base/library/sections":
             #"{"MediaContainer":{"allowSync":false,"Directory":[{"key":"2","type":"show","title":"Shows","allowSync":\#(Self.allowsDownloads)}]}}"#
-        case "/base/library/metadata/77", "/base/library/metadata/78": """
+        case let path where ["77", "78", "79", "80"].contains { path == "/base/library/metadata/\($0)" }: """
             {"MediaContainer":{"librarySectionID":2,"Metadata":[{"ratingKey":"77","type":"episode","title":"Pilot","viewCount":1,
               "Media":[{"id":1,"container":"\(Self.container)","bitrate":4000,"Part":[{"id":5,
                 "key":"/library/parts/5/1700/file.\(Self.container)","container":"\(Self.container)","Stream":[
@@ -177,7 +177,7 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     override func tearDown() async throws {
         observation = nil
-        for id in ["77", "78", "other1", "other2", "other3"] {
+        for id in ["77", "78", "79", "80", "other1", "other2", "other3"] {
             await manager.deleteDownload(itemId: id, serverID: serverID, userInitiated: false)
         }
         DownloadClock.aheadForTesting = 0
@@ -607,6 +607,62 @@ final class PlexDownloadQueueTests: XCTestCase {
         try answerMedia(503)
         try await wait("it goes on") { self.handedOverIDs.contains("77") }
         XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty, "the one it has, not another")
+    }
+
+    /// The server has lost it, while others were let in: a new one waits for
+    /// a free place, and gets it once there is one.
+    func testAVideoTheServerLostWaitsForAFreePlace() async throws {
+        _ = try insertPrepared()
+        try await fillTheServer(leaving: 0)
+        // Still there when its permission is asked for anew, then gone.
+        PlexQueueServer.held = "/metadata/77"
+        try answerMedia(503)
+        try await wait("the permission is asked for") { !PlexQueueServer.requests("/metadata/77").isEmpty }
+        PlexQueueServer.preparing = "expired"
+        PlexQueueServer.held = nil
+        try await wait("the answer is in") { self.asking.isEmpty }
+        XCTAssertTrue(PlexQueueServer.requests("/add").isEmpty)
+        XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
+
+        await manager.deleteDownload(itemId: "other1", serverID: serverID, userInitiated: false)
+        try await wait("a new one is asked for") { !PlexQueueServer.requests("/add").isEmpty }
+        try await wait("it goes on") { self.handedOverIDs.contains("77") }
+    }
+
+    /// The server started anew and has lost them all: they don't wait for each
+    /// other, and still no more than a few are prepared at once.
+    func testVideosTheServerLostDoNotHoldUpEachOther() async throws {
+        let ids = ["77", "78", "79", "80"]
+        for (number, id) in ids.enumerated() {
+            keep(20 + number, recordID: DownloadRecordKey.make(itemId: id, serverID: serverID))
+        }
+        PlexQueueServer.container = "mkv"
+        PlexQueueServer.preparing = "expired"
+        var most = 0
+        let counting = manager.$stateVersion.sink { [weak self] _ in
+            guard let self else { return }
+            // The new ones are numbered from 1.
+            let prepared = ids.filter {
+                let entry = PlexDownloadEntries.kept(DownloadRecordKey.make(itemId: $0, serverID: self.serverID))?.entry
+                return (entry?.item ?? 20) < 20 && self.manager.downloadStatus(for: $0, serverID: self.serverID)?.status != .failed
+            }
+            most = max(most, prepared.count)
+        }
+        defer { counting.cancel() }
+
+        manager.downloadSeason(episodes: try ids.map(episode), quality: .original, serverID: serverID)
+        try await wait("new ones are asked for") { PlexQueueServer.requests("/add").count >= PlexDownloadEntries.limit }
+        try await wait("the questions end") { self.asking.isEmpty }
+        XCTAssertEqual(most, PlexDownloadEntries.limit)
+    }
+
+    /// Nothing waits for the sign-in any more, so nothing asks for it.
+    func testNoSignInIsAskedForOnceNothingWaits() async throws {
+        manager.signInForTesting = { _ in nil }
+        try enqueue()
+        try await wait("it is shown") { self.manager.serversToSignInTo.contains(self.serverID) }
+        await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
+        XCTAssertFalse(manager.serversToSignInTo.contains(serverID))
     }
 
     /// Also when it isn't the server that says no.

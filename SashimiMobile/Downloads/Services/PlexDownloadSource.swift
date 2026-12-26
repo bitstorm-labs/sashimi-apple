@@ -60,10 +60,16 @@ struct PlexDownloadSource: DownloadSource {
             if try await client.state(of: kept.entry) != .gone { return kept.entry }
             // The same wait goes on: it is not to last for ever.
             added = kept.added
+            // Lost, it takes up no room: not even while a new one has to wait.
+            await PlexDownloadEntries.finish(recordID)
         }
         var limits: PlexDownloadLimits?
         if let bitrate = quality.maxBitrate, let width = quality.maxWidth {
             limits = PlexDownloadLimits(bitsPerSecond: bitrate, width: width)
+        }
+        // The server may have lost the one that was let through as it had it.
+        guard await !DownloadManager.shared.isPreparingEnough(on: client.serverID, besides: recordID) else {
+            throw PlexDownloadEntries.NoRoom()
         }
         let entry = try await client.addDownload(itemID, limits: limits, withSubtitle: title.chosenSubtitle != nil)
         let subtitle = title.chosenSubtitle.flatMap { stream in

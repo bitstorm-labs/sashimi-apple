@@ -76,6 +76,8 @@ enum DownloadOriginalCheckOutcome: Equatable {
 
 enum DownloadRefusalOutcome: Equatable {
     case waitForNetwork, waitForSignIn
+    /// Until one of the others is in.
+    case waitForTurn
     case fail(String)
 }
 
@@ -98,6 +100,7 @@ enum DownloadHandOff {
     static func refusalOutcome(_ error: Error) -> DownloadRefusalOutcome {
         switch error {
         case PlexError.unauthorized: .waitForSignIn
+        case is PlexDownloadEntries.NoRoom: .waitForTurn
         // It answered, with nothing that says yes.
         case PlexError.decoding: .fail(PlexDownloadRefusal.unclear.localizedDescription)
         default: DownloadRetryPolicy.classify(error: error) == .transient ? .waitForNetwork : .fail(error.localizedDescription)

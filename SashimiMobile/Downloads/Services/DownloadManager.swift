@@ -998,6 +998,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         pendingJobs.removeValue(forKey: key)
         pendingOrder.removeAll { $0 == key }
         askingServer.remove(key)
+        noteSignIns([:])
     }
 
     /// Creates a background task for every queued download that has none,
@@ -1073,6 +1074,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             }
             if isWaiting { waiting.insert(serverID) } else { waiting.remove(serverID) }
         }
+        // Only while a download of its waits: nothing would look at it again.
+        waiting.formIntersection(pendingJobs.values.compactMap(\.serverID))
         if serversToSignInTo != waiting { serversToSignInTo = waiting }
     }
 
@@ -1141,7 +1144,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             return false
         }
         var budget = diskBudget(freeBytes: DownloadFileManager.availableDiskSpace())
-        guard !isPreparingEnough(on: job.serverID, besides: key), budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else {
+        // One the server already has takes up no more room.
+        guard PlexDownloadEntries.kept(key) != nil || !isPreparingEnough(on: job.serverID, besides: key),
+              budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else {
             // It couldn't start yet. Its turn comes when one of the others is
             // in (`landIncoming`).
             askingServer.remove(key)
@@ -1188,7 +1193,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             handOffPending()
         case .failure(let error):
             switch DownloadHandOff.refusalOutcome(error) {
-            case .waitForNetwork: break
+            case .waitForNetwork, .waitForTurn: break
             case .waitForSignIn: askAgainIfSignInChanged(serverID: job.serverID, askedWith: source.token)
             case .fail(let reason):
                 removePending(key)
@@ -1203,10 +1208,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
 
     /// Each video a server prepares takes up room there until it is fetched.
     /// A failed download's doesn't hold up the others, nor one the server has
-    /// been at for long. One the server already has takes up no more room.
-    private func isPreparingEnough(on serverID: String?, besides key: String) -> Bool {
-        guard PlexDownloadEntries.kept(key) == nil else { return false }
-        return PlexDownloadEntries.keptIDs.filter { other in
+    /// been at for long.
+    func isPreparingEnough(on serverID: String?, besides key: String) -> Bool {
+        PlexDownloadEntries.keptIDs.filter { other in
             guard other != key, PlexDownloadEntries.holdsUpOthers(other), let (itemId, owner) = DownloadRecordKey.split(other), owner == serverID,
                   let record = mainRecord(itemId: itemId, serverID: owner) else { return false }
             return record.status != .failed
@@ -2160,6 +2164,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadFoldStore.shared.removeAll()
 
         pendingJobs.removeAll()
+        noteSignIns([:])
         pendingOrder.removeAll()
         askingServer.removeAll()
         scheduledTasks.removeAll()
