@@ -55,8 +55,9 @@ final class TitlePageVoiceOverTests: XCTestCase {
         try JSONDecoder().decode(BaseItemDto.self, from: Data(json.utf8))
     }
 
-    /// Everything VoiceOver stops on, once the page has all of `names`.
-    private func read(_ page: some View, until names: [String]) async throws -> [NSObject] {
+    /// Everything VoiceOver stops on, once the page has all of `names` and the
+    /// heading. A title waits up to three seconds for its logo.
+    private func read(_ page: some View, until names: [String], heading: String? = nil) async throws -> [NSObject] {
         window?.isHidden = true
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -65,9 +66,12 @@ final class TitlePageVoiceOverTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: page)
         window.makeKeyAndVisible()
         self.window = window
-        func labels() -> [String] { ScreenReader.all(in: window).compactMap(\.accessibilityLabel) }
+        func isRead() -> Bool {
+            let all = ScreenReader.all(in: window)
+            return names.allSatisfy { name in labels(all).contains { $0.contains(name) } } && heading.map(headings(all).contains) ?? true
+        }
         // The limit only ends a hang.
-        for _ in 0..<600 where !names.allSatisfy({ name in labels().contains { $0.contains(name) } }) {
+        for _ in 0..<600 where !isRead() {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertEqual(ScreenReader.unnamedButtons(in: window), [])
@@ -81,7 +85,7 @@ final class TitlePageVoiceOverTests: XCTestCase {
 
     func testAShowsPage() async throws {
         let show = try item(#"{"Id":"s1","Name":"Harbour","Type":"Series"}"#)
-        let page = try await read(MediaDetailView(item: show), until: ["Part 3", "Ada Quill", "TMDB"])
+        let page = try await read(MediaDetailView(item: show), until: ["Part 3", "Ada Quill", "TMDB"], heading: "Harbour")
         let read = labels(page)
         XCTAssertTrue(read.contains("Episode 1, Part 1, 20 minutes, watched"), "\(read)")
         XCTAssertTrue(read.contains("Episode 3, Part 3, 20 minutes, 50% watched, current episode"), "\(read)")
@@ -96,7 +100,7 @@ final class TitlePageVoiceOverTests: XCTestCase {
 
     func testAnEpisodesPage() async throws {
         let row = try item(#"{"Id":"e3","Name":"Part 3","Type":"Episode","SeriesId":"s1","SeriesName":"Harbour","IndexNumber":3,"ParentIndexNumber":1,"RunTimeTicks":12000000000}"#)
-        let page = try await read(MediaDetailView(item: row), until: ["Dolby", "Part 4"])
+        let page = try await read(MediaDetailView(item: row), until: ["Dolby", "Part 4"], heading: "Season 1, Episode 3, Part 3")
         let read = labels(page)
         XCTAssertTrue(read.contains("Dolby Digital+ 5.1"), "\(read)")
         XCTAssertTrue(headings(page).contains("Season 1, Episode 3, Part 3"), "\(headings(page))")
