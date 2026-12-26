@@ -21,6 +21,18 @@ final class QuickConnectViewModel: ObservableObject {
         /// The server dropped the request (10 minutes) before it was approved.
         case expired
         case failed(String)
+
+        /// What VoiceOver says when it comes: the page changes by itself (#943).
+        /// `signedIn` often takes the page away, so `poll` says that one.
+        var spoken: String? {
+            switch self {
+            case .idle, .requesting, .signedIn: nil
+            case .waiting(let code): code.map(String.init).joined(separator: ", ")
+            case .signingIn: String(localized: "Signing in…")
+            case .expired: String(localized: "Code expired")
+            case .failed(let message): message
+            }
+        }
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -143,6 +155,7 @@ final class QuickConnectViewModel: ObservableObject {
                 try await service.signIn(serverURL: serverURL, secret: secret)
                 guard !Task.isCancelled else { return }
                 phase = .signedIn
+                Announcement.post(String(localized: "Signed in"))
                 onSignedIn?()
                 return
             } catch QuickConnectError.expired {

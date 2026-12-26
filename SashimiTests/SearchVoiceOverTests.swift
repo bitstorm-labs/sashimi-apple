@@ -46,6 +46,8 @@ final class SearchVoiceOverTests: XCTestCase {
         try await wait("the text is read back") { element("Search")?.accessibilityValue == "H" }
         try await wait("the outcome is said") { self.said.count == 2 }
         XCTAssertEqual(said, ["H", "No results found"])
+        XCTAssertTrue(try XCTUnwrap(element("Delete")).accessibilityActivate())
+        try await wait("an empty field is said") { self.said.last == "Search field is empty" }
         XCTAssertEqual(ScreenReader.unnamedButtons(in: page), [])
     }
 

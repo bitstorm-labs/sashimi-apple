@@ -23,6 +23,7 @@ struct ActiveDownloadRow: View {
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             DownloadPoster(item: item)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -132,7 +133,7 @@ struct ActiveDownloadRow: View {
         switch rowStatus {
         case .waiting(let reason):
             guard let fraction = detail?.display.fraction else { return "\(name), \(reason.activeLabel)" }
-            let percent = DownloadProgressText.percent(fraction).replacingOccurrences(of: "%", with: " percent")
+            let percent = DownloadProgressText.percent(fraction)
             return "\(name), \(reason.activeLabel), \(percent)"
         case .preparing:
             return String(localized: "\(name), preparing")

@@ -41,6 +41,7 @@ struct SettingsOptionRow: View {
             .focusHighlight(isFocused, cornerRadius: 16)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
+        .accessibilityLabel("\(title), \(subtitle)")
         .focused($isFocused)
     }
 }
@@ -67,6 +68,7 @@ struct SettingsInfoRow: View {
             RoundedRectangle(cornerRadius: 12)
                 .fill(SashimiTheme.cardBackground)
         )
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -114,6 +116,7 @@ struct SettingsToggleRow: View {
             }
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
+        .spokenSwitch(title, isOn: isOn)
         .padding(.horizontal, 24)
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,6 +137,7 @@ struct SettingsSection<Content: View>: View {
                 .font(Typography.bodySmall.weight(.semibold))
                 .foregroundStyle(SashimiTheme.textSecondary)
                 .padding(.leading, 8)
+                .accessibilityAddTraits(.isHeader)
 
             VStack(spacing: 8) {
                 content()
@@ -171,6 +175,7 @@ struct SettingsNavigationRow<Destination: View>: View {
             }
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
+        .accessibilityLabel(subtitle.isEmpty ? title : "\(title), \(subtitle)")
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
         .focusHighlight(isFocused, cornerRadius: 14)
@@ -212,6 +217,8 @@ struct SettingsPickerOptionRow: View {
             }
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
+        .accessibilityLabel(subtitle.isEmpty ? title : "\(title), \(subtitle)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
         .focusHighlight(isFocused, cornerRadius: 14)

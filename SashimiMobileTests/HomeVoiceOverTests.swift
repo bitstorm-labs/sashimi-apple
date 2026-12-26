@@ -134,6 +134,8 @@ final class HomeVoiceOverTests: XCTestCase {
         DownloadManager.shared.toastMessage = "Downloading 6 episodes"
         try await wait("the download is said") { self.said.contains("Downloading 6 episodes") }
         XCTAssertEqual(said, [notice.message, "Downloading 6 episodes"], "each once")
+        DownloadManager.shared.toastMessage = "Downloading 6 episodes"
+        try await wait("the same again is said again") { self.said.count == 3 }
     }
 
     /// A second message used to be taken down by the first one's timer.

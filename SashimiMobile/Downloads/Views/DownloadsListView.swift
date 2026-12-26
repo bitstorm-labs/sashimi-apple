@@ -313,6 +313,7 @@ struct DownloadsListView: View {
             Text(title)
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             trailing()
         }
@@ -364,6 +365,7 @@ struct DownloadsListView: View {
             Image(systemName: "internaldrive")
                 .font(.system(size: 18))
                 .foregroundStyle(MobileColors.textTertiary)
+                .accessibilityHidden(true)
         }
         .padding(.vertical, MobileSpacing.xs)
     }
@@ -388,6 +390,7 @@ struct DownloadsListView: View {
                 selectedCount: selectedCount(in: group.items),
                 isFolded: foldStore.isFolded(group),
                 onFold: { fold { foldStore.toggle(group) } },
+                onSelect: { toggleAll(group.items) },
                 onGoToShow: { showRoute = ShowRoute(item: first.asSeriesDto, serverID: first.serverID) },
                 onRemoveWatched: {
                     requestRemoval(
@@ -457,6 +460,7 @@ struct DownloadsListView: View {
                 let target = (itemId: item.itemId, serverID: item.serverID)
                 Task { await downloadManager.redownload([target]) }
             },
+            onSelect: { toggle(item.recordID) },
             onPlay: { play(item) }
         )
         // The whole row plays; the play button keeps its own tap.

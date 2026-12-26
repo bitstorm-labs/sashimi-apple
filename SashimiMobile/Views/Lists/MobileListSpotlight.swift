@@ -113,6 +113,7 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
                         .shadow(color: .black.opacity(0.6), radius: 6)
                         .lineLimit(2)
                         .minimumScaleFactor(0.7)
+                        .accessibilityAddTraits(.isHeader)
                     HStack(spacing: MobileSpacing.xs) {
                         if let tag = spotlight.tag {
                             Text(tag)
@@ -223,6 +224,14 @@ struct MobileListSpotlightDetailsButton: View {
 }
 
 extension View {
+    /// For the poster's button: which one is shown at the top, and that the
+    /// first tap only shows a title there (#943).
+    /// `opensAtOnce`: a folder, which a tap opens instead of showing.
+    func listSpotlightSpoken(isShown: Bool, opensAtOnce: Bool = false) -> some View {
+        accessibilityAddTraits(isShown ? .isSelected : [])
+            .accessibilityHint(isShown || opensAtOnce ? Text("Opens its page") : Text("Shows its details at the top of the page"))
+    }
+
     /// The selected poster's ring, around the picture (not its caption).
     func listSpotlightSelected(_ isSelected: Bool, width: CGFloat = PhoneSizing.posterWidth) -> some View {
         overlay(alignment: .top) {

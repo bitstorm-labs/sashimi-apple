@@ -44,7 +44,7 @@ final class DownloadMetadataLineTests: XCTestCase {
     private func row(subtitlesWait: Bool = false) -> some View {
         CompletedDownloadRow(
             item: episode(), isEpisode: true, watchState: .unwatched, communityRating: 7.8,
-            isEditing: false, isSelected: false, subtitlesWaitForWiFi: subtitlesWait, onPlay: {}
+            isEditing: false, isSelected: false, subtitlesWaitForWiFi: subtitlesWait, onSelect: {}, onPlay: {}
         )
     }
 

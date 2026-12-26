@@ -99,9 +99,24 @@ struct TVWrappedStoryView: View {
         .onTapGesture { clock.next() }
         .onPlayPauseCommand { remotePaused.toggle() }
         .onExitCommand(perform: onClose)
-        .accessibilityElement(children: .contain)
+        // One stop that stays put as the cards change, and says the new one.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: clock.next()
+            case .decrement: clock.previous()
+            @unknown default: break
+            }
+        }
         .accessibilityAction(named: "Next card") { clock.next() }
         .accessibilityAction(named: "Previous card") { clock.previous() }
+        .accessibilityAction(.escape, onClose)
+        .onChange(of: clock.index) { _, _ in Announcement.post(spoken) }
+    }
+
+    private var spoken: String {
+        WrappedCardText.spoken(card, wrapped: wrapped, position: min(clock.index, cards.count - 1) + 1, of: cards.count)
     }
 
     private var chrome: some View {

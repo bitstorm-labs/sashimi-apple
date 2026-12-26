@@ -320,12 +320,12 @@ final class DownloadProgressModelTests: XCTestCase {
         )
         XCTAssertEqual(
             DownloadProgressText.accessibilityLabel(for: estimated),
-            "43 percent, 182 MB of about 420 MB, 3.1 MB per second, about 2 min left"
+            "43%, 182 MB of about 420 MB, 3.1 MB per second, about 2 min left"
         )
         let exact = DownloadProgressDetail.make(
             receivedBytes: 182_000_000, exactTotalBytes: 420_000_000, estimatedTotalBytes: nil, bytesPerSecond: nil
         )
-        XCTAssertEqual(DownloadProgressText.accessibilityLabel(for: exact), "43 percent, 182 MB of 420 MB")
+        XCTAssertEqual(DownloadProgressText.accessibilityLabel(for: exact), "43%, 182 MB of 420 MB")
     }
 
     // MARK: - Row state

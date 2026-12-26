@@ -182,6 +182,8 @@ struct MobileRecentlyAddedCard: View {
     let isCircular: Bool
     let isLandscape: Bool
     let badgeCount: Int?
+    /// Says "NEW", which the caller draws over the card.
+    var isNew = false
     var serverURL: URL?
     var serverID: String?
     /// Artwork already on the device (offline Home); replaces the server image.
@@ -272,6 +274,7 @@ struct MobileRecentlyAddedCard: View {
             title: displayTitle,
             isPlayed: overrides.isPlayed(item),
             newCount: badgeCount,
+            isNew: isNew,
             quality: showQualityBadges && showsBadges ? item.qualityBadge : nil,
             rating: showReviewRatings && showsBadges ? item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) : nil
         )

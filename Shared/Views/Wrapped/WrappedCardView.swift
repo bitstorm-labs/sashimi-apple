@@ -30,6 +30,36 @@ enum WrappedCardText {
         return lines
     }
 
+    /// The whole card for VoiceOver, and where it is in the story (#943).
+    static func spoken(_ card: WrappedCard, wrapped: Wrapped, position: Int, of count: Int) -> String {
+        var parts: [String?]
+        switch card {
+        case .intro:
+            parts = [String(localized: "Sashimi Wrapped"), WrappedFormat.introTitle(year: wrapped.year),
+                     wrapped.since.flatMap { WrappedFormat.since($0) }]
+        case .time:
+            parts = [String(localized: "Time watched"), WrappedFormat.hours(wrapped.totalSeconds), WrappedFormat.daysLine(wrapped.totalSeconds)]
+        case .count:
+            parts = [String(localized: "What you watched"), WrappedFormat.counts(episodes: wrapped.episodes, movies: wrapped.movies)]
+        case .showOfYear:
+            parts = [String(localized: "Show of the year"), wrapped.showOfYear?.name,
+                     wrapped.showOfYear.map { WrappedFormat.showDetail(seconds: $0.seconds, episodes: $0.episodes) }]
+        case .topShows:
+            parts = [String(localized: "Your top shows")] + wrapped.topShows.prefix(5).enumerated().map {
+                "\($0.offset + 1), \($0.element.name), \(WrappedFormat.shortHours($0.element.seconds))"
+            }
+        case .movieOfYear:
+            parts = [String(localized: "Movie of the year"), wrapped.movieOfYear?.name, wrapped.movieOfYear.map { WrappedFormat.plays($0.plays) },
+                     wrapped.topGenre.flatMap { $0.isEmpty ? nil : String(localized: "Top genre: \($0)") }]
+        case .habits:
+            parts = [String(localized: "Your viewing habits"), wrapped.viewer?.label] + habitLines(for: wrapped)
+        case .summary:
+            parts = [String(localized: "Your \(String(wrapped.year)) on Sashimi")] + summaryTiles(for: wrapped).map { "\($0.title): \($0.value)" }
+        }
+        parts.append(String(localized: "Item \(position) of \(count)"))
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+
     /// Card 8's tiles; a tile without data is omitted.
     static func summaryTiles(for wrapped: Wrapped, locale: Locale = .current) -> [Tile] {
         func number(_ value: Int) -> String { value.formatted(.number.locale(locale)) }
@@ -59,6 +89,10 @@ struct WrappedCardView: View {
     let theme: WrappedThemeColors
     let posters: [String: UIImage]
     let layout: WrappedLayout
+    /// Follows the text size on iPhone, iPad and Mac; Apple TV has none (#943).
+    @ScaledMetric(relativeTo: .body) private var chosenScale: CGFloat = 1
+    /// Grows with the chosen text size; smaller sizes leave the cards as they are.
+    private var textScale: CGFloat { max(chosenScale, 1) }
 
     init(card: WrappedCard, wrapped: Wrapped, theme: WrappedThemeColors,
          posters: [String: UIImage], layout: WrappedLayout) {
@@ -79,7 +113,6 @@ struct WrappedCardView: View {
             .padding(.top, isTV ? 140 : 72)
             .padding(.bottom, isTV ? 80 : 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
@@ -100,13 +133,14 @@ struct WrappedCardView: View {
 
     private func label(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: isTV ? 32 : 15, weight: .semibold))
+            .font(.system(size: isTV ? 32 : 15 * textScale, weight: .semibold))
             .foregroundStyle(Color(theme.secondary))
     }
 
     private func big(_ text: String, size: CGFloat = 56) -> some View {
         Text(text)
-            .font(.system(size: isTV ? size * 1.7 : size, weight: .heavy))
+            // Big already: at most a fifth larger, so that long names fit.
+            .font(.system(size: isTV ? size * 1.7 : size * min(textScale, 1.2), weight: .heavy))
             .lineLimit(3)
             .minimumScaleFactor(0.5)
             .fixedSize(horizontal: false, vertical: true)
@@ -114,9 +148,9 @@ struct WrappedCardView: View {
 
     private func line(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: isTV ? 38 : 20, weight: .medium))
+            .font(.system(size: isTV ? 38 : 20 * textScale, weight: .medium))
             .foregroundStyle(Color(theme.secondary))
-            .lineLimit(2)
+            .lineLimit(textScale > 1.3 ? 3 : 2)
     }
 
     private func column(spacing: CGFloat = 14, @ViewBuilder _ rows: () -> some View) -> some View {
@@ -224,10 +258,10 @@ struct WrappedCardView: View {
                         .frame(height: isTV ? 120 : 64)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(show.name)
-                            .font(.system(size: isTV ? 36 : 18, weight: .semibold))
+                            .font(.system(size: isTV ? 36 : 18 * textScale, weight: .semibold))
                             .lineLimit(2)
                         Text(WrappedFormat.shortHours(show.seconds))
-                            .font(.system(size: isTV ? 28 : 14, weight: .medium))
+                            .font(.system(size: isTV ? 28 : 14 * textScale, weight: .medium))
                             .foregroundStyle(Color(theme.secondary))
                     }
                     Spacer(minLength: 0)
@@ -274,7 +308,7 @@ struct WrappedCardView: View {
         VStack(alignment: .leading, spacing: 4) {
             label(tile.title)
             Text(tile.value)
-                .font(.system(size: isTV ? 44 : 22, weight: .bold))
+                .font(.system(size: isTV ? 44 : 22 * min(textScale, 1.4), weight: .bold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.7)
         }

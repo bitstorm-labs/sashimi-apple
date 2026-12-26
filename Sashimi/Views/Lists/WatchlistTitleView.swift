@@ -277,6 +277,7 @@ private struct WatchlistSearchRow: View {
             ActionButton(title: isAdded ? WatchlistV2Text.added : WatchlistV2Text.add,
                          icon: isAdded ? "checkmark" : "plus", isActive: isAdded, action: onAdd)
                 .disabled(isAdded || isAdding)
+                .accessibilityLabel(WatchlistV2Text.spokenAdd(hit.title, isAdded: isAdded))
         }
     }
 

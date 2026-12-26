@@ -299,6 +299,7 @@ struct CompletedDownloadRow: View {
     /// Made by the pre-fix transcode URL (1 kbps video): offer to replace it.
     var needsRedownload = false
     var onRedownload: () -> Void = {}
+    let onSelect: () -> Void
     let onPlay: () -> Void
 
     var body: some View {
@@ -311,9 +312,11 @@ struct CompletedDownloadRow: View {
                 if isEpisode {
                     DownloadEpisodeThumbnail(item: item)
                         .modifier(DownloadWatchMarks(state: watchState))
+                        .accessibilityHidden(true)
                 } else {
                     DownloadPoster(item: item)
                         .modifier(DownloadWatchMarks(state: watchState, checkSize: 14))
+                        .accessibilityHidden(true)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -321,15 +324,19 @@ struct CompletedDownloadRow: View {
                         .font(MobileTypography.scaled(15, weight: .medium))
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(isEpisode ? 1 : 2)
+                        // Says the whole row; the pieces around it are hidden.
+                        .accessibilityLabel(spokenText)
 
                     if !isEpisode, item.seriesName != nil {
                         Text(item.name)
                             .font(MobileTypography.caption)
                             .foregroundStyle(MobileColors.textSecondary)
                             .lineLimit(1)
+                            .accessibilityHidden(true)
                     }
 
                     DownloadMetadataLine(item: item, communityRating: communityRating)
+                        .accessibilityHidden(true)
 
                     if needsRedownload, !isEditing {
                         LowQualityDownloadBadge(onRedownload: onRedownload)
@@ -364,6 +371,22 @@ struct CompletedDownloadRow: View {
         .padding(.horizontal, MobileSpacing.md)
         .padding(.vertical, isEpisode ? 10 : MobileSpacing.md)
         .contentShape(Rectangle())
+        .downloadSelectable(isEditing, isSelected: isSelected, label: spokenText, onSelect: onSelect)
+    }
+
+    private var spokenText: String {
+        var parts = [isEpisode ? SpokenText.episode(item.asBaseItemDto) : item.displayTitle]
+        if !isEpisode, item.seriesName != nil { parts.append(item.name) }
+        if watchState.isPlayed {
+            parts.append(String(localized: "watched"))
+        } else if watchState.progress > 0 {
+            parts.append(String(localized: "\(Int(watchState.progress * 100))% watched"))
+        }
+        parts.append(item.downloadQuality.shortLabel)
+        if let length = item.runTimeTicks.flatMap(SpokenText.duration) { parts.append(length) }
+        if let communityRating, communityRating > 0 { parts.append(SpokenText.tmdbRating(communityRating)) }
+        parts.append(item.formattedSize)
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var episodeLabel: String {
@@ -407,25 +430,33 @@ struct DownloadShowHeader: View {
     let selectedCount: Int
     let isFolded: Bool
     let onFold: () -> Void
+    let onSelect: () -> Void
     let onGoToShow: () -> Void
     let onRemoveWatched: () -> Void
 
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             if isEditing {
-                DownloadSelectionMark(isSelected: selectedCount == episodeCount, isPartial: selectedCount > 0)
+                DownloadSelectionMark(isSelected: isAllSelected, isPartial: selectedCount > 0)
+                    .accessibilityHidden(true)
             }
 
             DownloadPoster(item: episode)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.seriesName ?? episode.name)
                     .font(MobileTypography.scaled(17, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
+                    .accessibilityLabel(spokenText)
+                    // While editing, this is what selects the show; the arrow beside it still folds.
+                    .accessibilityAddTraits(isEditing ? (isAllSelected ? [.isHeader, .isButton, .isSelected] : [.isHeader, .isButton]) : .isHeader)
+                    .accessibilityAction(.default) { if isEditing { onSelect() } else { onFold() } }
                 Text(countText)
                     .font(MobileTypography.caption)
                     .foregroundStyle(MobileColors.textSecondary)
+                    .accessibilityHidden(true)
 
                 if !isEditing, let seriesId = episode.seriesId {
                     KeepNextEpisodesHeaderControl(serverID: episode.serverID, seriesId: seriesId)
@@ -466,11 +497,31 @@ struct DownloadShowHeader: View {
         }
         .padding(MobileSpacing.md)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .contain)
     }
+
+    private var isAllSelected: Bool { selectedCount == episodeCount }
 
     private var countText: String {
         if isEditing, selectedCount > 0 { return DownloadSelectionText.count(selectedCount, of: episodeCount) }
         return episodeCount == 1 ? String(localized: "1 episode") : String(localized: "\(episodeCount) episodes")
+    }
+
+    private var spokenText: String { "\(episode.seriesName ?? episode.name), \(countText)" }
+}
+
+private extension View {
+    /// While editing, the whole row is one thing to choose (#943).
+    @ViewBuilder
+    func downloadSelectable(_ isEditing: Bool, isSelected: Bool, label: String, onSelect: @escaping () -> Void) -> some View {
+        if isEditing {
+            accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction(.default, onSelect)
+        } else {
+            accessibilityElement(children: .contain)
+        }
     }
 }
 
@@ -486,6 +537,7 @@ struct FailedDownloadRow: View {
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             DownloadPoster(item: item)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.displayTitle)
@@ -501,6 +553,7 @@ struct FailedDownloadRow: View {
                 if let retryNote {
                     HStack(spacing: 4) {
                         Image(systemName: "clock.arrow.circlepath")
+                            .accessibilityHidden(true)
                         Text(retryNote)
                     }
                     .font(MobileTypography.scaled(12))
@@ -508,6 +561,7 @@ struct FailedDownloadRow: View {
                     .lineLimit(1)
                 }
             }
+            .accessibilityElement(children: .combine)
 
             Spacer()
 

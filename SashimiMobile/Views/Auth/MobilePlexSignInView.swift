@@ -59,6 +59,7 @@ struct MobilePlexSignInView: View {
         switch model.state {
         case .idle, .loadingServers, .adding, .done:
             ProgressView()
+                .accessibilityLabel("Loading...")
         case .awaitingWebPage, .awaitingCode:
             ProgressView("Waiting for Plex…")
         case .choosing(let choices):
@@ -68,6 +69,7 @@ struct MobilePlexSignInView: View {
                 Label("Couldn't Sign In to Plex", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(message)
+                    .announces(message)
             } actions: {
                 Button { Task { await model.start() } } label: { Text("Try Again").onServerTint() }
                     .buttonStyle(.borderedProminent)

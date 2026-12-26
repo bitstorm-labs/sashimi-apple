@@ -237,6 +237,7 @@ struct MobileWatchlistSearchView: View {
                         }
                     }
                     .labelStyle(.titleAndIcon)
+                    .accessibilityLabel(WatchlistV2Text.spokenAdd(hit.title, isAdded: model.isAdded(hit)))
                     .font(MobileTypography.scaled(13, weight: .semibold))
                     .buttonStyle(.bordered)
                     .tint(model.isAdded(hit) ? MobileColors.syncedText : MobileColors.accent)

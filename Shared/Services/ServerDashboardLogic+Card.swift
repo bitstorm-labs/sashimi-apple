@@ -82,6 +82,19 @@ extension ServerDashboardLogic {
         joinNamed([NamedSentence.stream(title: cardTitle(session.nowPlayingItem).title), viewerLine(session)], separator: ", ")
     }
 
+    /// The whole card: its name, the dot's meaning, how far it is, and the
+    /// lines of the card (#943).
+    static func spokenCard(_ session: DashboardSession) -> String {
+        let title = cardTitle(session.nowPlayingItem)
+        let state: String? = switch streamState(session) {
+        case .playing: String(localized: "Playing")
+        case .paused: String(localized: "Paused")
+        case .other: nil
+        }
+        let parts = [cardLabel(session), title.sub, title.ep, state, percentText(session)] + pills(session).map(\.text) + [footerReason(session), whereLabel(session)]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     /// The avatar letter. Initials only: the server ignores resize parameters
     /// on user images and sends multi-MB originals.
     static func initial(of name: String?) -> String {

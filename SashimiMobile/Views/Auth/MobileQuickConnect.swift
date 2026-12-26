@@ -111,6 +111,7 @@ struct MobileQuickConnectSections: View {
                 Button("Cancel", role: .cancel) {
                     onCancel()
                 }
+                .announces(viewModel.phase.spoken)
                 .frame(maxWidth: .infinity)
                 .spansRowSeparator()
             }

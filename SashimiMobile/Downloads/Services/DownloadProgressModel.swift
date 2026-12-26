@@ -298,12 +298,12 @@ enum DownloadProgressText {
         return lines
     }
 
-    /// The same information, spoken: "43 percent, 182 MB of about 420 MB,
+    /// The same information, spoken: "43%, 182 MB of about 420 MB,
     /// 3.1 MB per second, about 1 min left".
     static func accessibilityLabel(for detail: DownloadProgressDetail) -> String {
         var parts: [String] = []
         if let fraction = detail.display.fraction {
-            parts.append(percent(fraction).replacingOccurrences(of: "%", with: " percent"))
+            parts.append(percent(fraction))
         }
         let received = byteCount(detail.display.receivedBytes)
         if let total = detail.display.totalBytes {

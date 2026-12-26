@@ -59,6 +59,11 @@ final class SpokenTextTests: XCTestCase {
         XCTAssertEqual(ServerAvailabilityBadge.spoken(for: 1), "")
     }
 
+    func testAddSaysWhichTitle() {
+        XCTAssertEqual(WatchlistV2Text.spokenAdd("Heat", isAdded: false), "Add, Heat")
+        XCTAssertEqual(WatchlistV2Text.spokenAdd("Heat", isAdded: true), "Added, Heat")
+    }
+
     func testTimeLeft() {
         XCTAssertEqual(SpokenText.timeLeft(600_000_000), "1 minute left")
         XCTAssertEqual(SpokenText.timeLeft(300_000_000), "less than a minute left")
