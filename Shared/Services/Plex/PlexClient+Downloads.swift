@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Why a title on a Plex server can't be downloaded, as the viewer reads it.
 /// Not known for sure counts as no.
@@ -10,6 +11,9 @@ enum PlexDownloadRefusal: LocalizedError, Equatable {
     /// A film cut into parts: one of them alone isn't the film.
     case severalFiles
     case sentElsewhere
+    /// The server has no https address: a download that starts later could go
+    /// out over another network than the one it was asked for on.
+    case notSecure
 
     var errorDescription: String? {
         switch self {
@@ -18,6 +22,7 @@ enum PlexDownloadRefusal: LocalizedError, Equatable {
         case .unclear: String(localized: "This Plex server didn't say whether downloads are allowed.")
         case .severalFiles: String(localized: "This title is split over several files, so it can't be downloaded.")
         case .sentElsewhere: String(localized: "This Plex server sends its files from another address, so they can't be downloaded.")
+        case .notSecure: String(localized: "This Plex server has no secure connection, and downloads need one.")
         }
     }
 }
@@ -30,6 +35,18 @@ struct PlexDownloadable: Sendable {
     let source: MediaSourceInfo
     /// `/library/parts/{id}/{changedAt}/file.{ext}`.
     let filePath: String
+    /// The subtitle inside the file that the viewer has chosen on the server,
+    /// if it is text.
+    let chosenSubtitle: MediaStream?
+}
+
+/// A subtitle inside a video that a download can take along.
+struct DownloadSubtitleChoice: Identifiable, Hashable, Sendable {
+    let sourceID: String
+    let index: Int
+    let title: String
+
+    var id: Int { index }
 }
 
 /// What downloads ask of a Plex server (#1221).
@@ -62,25 +79,49 @@ extension PlexClient {
         guard let source = PlexTranslator.mediaSources(metadata).first, let path = partCache[source.id]?.key else {
             throw PlexError.httpStatus(404)
         }
-        return PlexDownloadable(source: source, filePath: path)
+        let chosen = metadata.media?.first?.parts?.first?.streams?
+            .first { $0.streamType == 3 && $0.selected == true && $0.key == nil }
+            .map(PlexTranslator.stream)
+        return PlexDownloadable(source: source, filePath: path, chosenSubtitle: chosen.flatMap { Self.burnsIn($0) ? nil : $0 })
+    }
+
+    /// The text subtitles inside the file, to choose one from: the server puts
+    /// only a chosen one into a download. None if the viewer has chosen a text
+    /// subtitle already.
+    func subtitlesToChoose(_ itemID: String) async throws -> [DownloadSubtitleChoice] {
+        let metadata = try await metadata(itemID).0
+        let texts = (metadata.media?.first?.parts?.first?.streams ?? []).filter { $0.streamType == 3 && !Self.burnsIn(PlexTranslator.stream($0)) }
+        guard let source = PlexTranslator.mediaSources(metadata).first, !texts.contains(where: { $0.selected == true }) else { return [] }
+        return texts.filter { $0.key == nil }.map(PlexTranslator.stream).compactMap { stream in
+            stream.index.map {
+                DownloadSubtitleChoice(sourceID: source.id, index: $0, title: stream.displayTitle ?? stream.language ?? "")
+            }
+        }
     }
 
     func libraries() async throws -> [PlexDirectory] {
         try await fetch("/library/sections").directories ?? []
     }
 
+    /// Whether a Plex server is what answers at its address.
+    func isThere() async -> Bool {
+        (try? await fetch("/identity"))?.machineIdentifier != nil
+    }
+
     /// Whether the server answers for a file itself, or on the same host after
-    /// a redirect. Only its first byte is asked for.
+    /// a redirect, without another address in between. Only its first byte is
+    /// asked for.
     func answersItself(_ request: URLRequest) async throws -> Bool {
         var request = request
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        let redirects = SameServerRedirects()
         do {
-            let (bytes, response) = try await session.bytes(for: request)
+            let (bytes, _) = try await session.bytes(for: request, delegate: redirects)
             bytes.task.cancel()
-            return CredentialRedirectPolicy.keepsCredential(from: request.url, to: response.url)
-        } catch {
+        } catch where !redirects.leftServer {
             throw PlexError.network
-        }
+        } catch {}
+        return !redirects.leftServer
     }
 
     /// The title's files, each with the subtitles that can be fetched beside it.
@@ -101,10 +142,31 @@ extension PlexClient {
         return (try await fetch(try metadataPath(ids.joined(separator: ","))).metadata ?? []).map { PlexTranslator.item($0, libraryName: nil) }
     }
 
+    /// Whether this is the address a download's video is asked for at.
+    static func isDownload(_ url: URL?) -> Bool {
+        isPreparedVideo(url) || url?.path.contains("/library/parts/") == true
+    }
+
     /// The file itself, as it is on the server.
     func fileRequest(_ path: String) -> URLRequest? {
         guard path.hasPrefix("/") else { return nil }
         return url(path, query: [URLQueryItem(name: "download", value: "1")]).map { authorizedRequest($0) }
+    }
+}
+
+/// Follows a redirect only on the server it started on, and remembers one that
+/// would have left it.
+private final class SameServerRedirects: NSObject, URLSessionTaskDelegate {
+    private let left = OSAllocatedUnfairLock(initialState: false)
+    var leftServer: Bool { left.withLock { $0 } }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let stays = CredentialRedirectPolicy.keepsCredential(from: task.originalRequest?.url, to: request.url)
+        if !stays { left.withLock { $0 = true } }
+        completionHandler(stays ? request : nil)
     }
 }
 

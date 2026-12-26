@@ -12,12 +12,15 @@ struct ActiveDownloadRow: View {
     /// cellular with "Download over Cellular" off): the row says so instead
     /// of looking stuck.
     var waitReason: DownloadWaitReason?
+    /// The name of the item's server while its downloads wait for the user to
+    /// sign in there.
+    var signInTo: String?
     let onCancel: () -> Void
 
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var rowStatus: DownloadRowStatus {
-        DownloadRowStatus.resolve(waitReason: waitReason, isPreparing: isPreparing, detail: detail)
+        DownloadRowStatus.resolve(waitReason: waitReason, isPreparing: isPreparing, detail: detail, signInTo: signInTo)
     }
 
     var body: some View {
@@ -99,6 +102,14 @@ struct ActiveDownloadRow: View {
                     DownloadStatusText(detail: detail)
                 }
             }
+        case .signIn(let server):
+            HStack(spacing: 6) {
+                Image(systemName: "person.crop.circle.badge.exclamationmark")
+                Text("Sign in to \(server)")
+            }
+            .font(MobileTypography.scaled(12))
+            .foregroundStyle(MobileColors.textSecondary)
+            .lineLimit(1)
         case .queued:
             Text("Queued")
                 .font(MobileTypography.scaled(12))
@@ -139,6 +150,8 @@ struct ActiveDownloadRow: View {
             return String(localized: "\(name), preparing")
         case .downloading(let detail):
             return String(localized: "\(name), downloading, \(DownloadProgressText.accessibilityLabel(for: detail))")
+        case .signIn(let server):
+            return "\(name), " + String(localized: "Sign in to \(server)")
         case .queued:
             return String(localized: "\(name), queued")
         }

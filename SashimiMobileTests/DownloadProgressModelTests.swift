@@ -345,6 +345,8 @@ final class DownloadProgressModelTests: XCTestCase {
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: true, detail: moving), .preparing)
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: nil), .queued)
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: moving), .downloading(moving))
+        XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: nil, signInTo: "Attic"), .signIn("Attic"))
+        XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: moving, signInTo: "Attic"), .downloading(moving))
         // Started, but the server hasn't sent anything: "Preparing...", not 0%.
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: nothingYet), .preparing)
     }

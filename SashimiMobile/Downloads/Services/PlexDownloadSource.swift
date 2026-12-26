@@ -17,15 +17,63 @@ struct PlexDownloadSource: DownloadSource {
     }
 
     func video(itemID: String, quality: DownloadQuality) -> DownloadVideo {
-        .afterAsking { [client, libraries, plexPass] in
-            let title = try await client.downloadable(itemID, libraries: { try await libraries.answer() }, plexPass: { try await plexPass.answer() })
-            // The file as it is, so it has to open here as it is.
-            guard quality == .original, DeviceMediaCompatibility.canDirectPlayOnDevice(title.source),
-                  let request = await client.fileRequest(title.filePath) else { throw PlexError.unsupported }
-            // Only a file the server hands out itself.
-            guard try await client.answersItself(request) else { throw PlexDownloadRefusal.sentElsewhere }
-            return DownloadVideoAnswer(request: request, source: title.source)
+        .afterAsking { [self] in
+            do {
+                return try await answer(itemID: itemID, quality: quality)
+            } catch PlexError.decoding {
+                // From something else than Plex, a Wi-Fi sign-in page say:
+                // nobody has answered yet.
+                throw await client.isThere() ? PlexError.decoding : PlexError.network
+            }
         }
+    }
+
+    private func answer(itemID: String, quality: DownloadQuality) async throws -> DownloadVideoAnswer {
+        guard client.baseURL.scheme?.lowercased() == "https" else { throw PlexDownloadRefusal.notSecure }
+        let recordID = DownloadRecordKey.make(itemId: itemID, serverID: client.serverID)
+        let title = try await client.downloadable(itemID, libraries: { try await libraries.answer() }, plexPass: { try await plexPass.answer() })
+        let made = DownloadQuality.effectiveQuality(
+            requested: quality, sourceIsCompatible: DeviceMediaCompatibility.canRemuxForDownload(title.source))
+        var request: URLRequest?
+        // The file as it is, if it opens here and leaves no subtitle behind.
+        if made == .original, title.chosenSubtitle == nil, DeviceMediaCompatibility.canDirectPlayOnDevice(title.source) {
+            request = await client.fileRequest(title.filePath)
+        } else {
+            request = await client.videoRequest(try await entry(itemID, quality: made, title: title, recordID: recordID))
+        }
+        guard let request else { throw PlexError.decoding }
+        // The server's address may have changed since.
+        guard request.url?.scheme?.lowercased() == "https" else { throw PlexDownloadRefusal.notSecure }
+        // Only a file the server hands out itself.
+        guard try await client.answersItself(request) else { throw PlexDownloadRefusal.sentElsewhere }
+        let askedAt = min(await libraries.askedAt, await plexPass.askedAt)
+        return DownloadVideoAnswer(request: request, source: title.source, quality: made, askedAt: askedAt)
+    }
+
+    /// The one the server is preparing or has ready, else a new one.
+    private func entry(
+        _ itemID: String, quality: DownloadQuality, title: PlexDownloadable, recordID: String
+    ) async throws -> PlexDownloadEntry {
+        var added = DownloadClock.now
+        if let kept = PlexDownloadEntries.kept(recordID), kept.quality == quality,
+           PlexDownloadEntries.subtitle(recordID)?.index == title.chosenSubtitle?.index {
+            if try await client.state(of: kept.entry) != .gone { return kept.entry }
+            // The same wait goes on: it is not to last for ever.
+            added = kept.added
+        }
+        var limits: PlexDownloadLimits?
+        if let bitrate = quality.maxBitrate, let width = quality.maxWidth {
+            limits = PlexDownloadLimits(bitsPerSecond: bitrate, width: width)
+        }
+        let entry = try await client.addDownload(itemID, limits: limits, withSubtitle: title.chosenSubtitle != nil)
+        let subtitle = title.chosenSubtitle.flatMap { stream in
+            stream.index.map {
+                let language = stream.language ?? stream.displayTitle ?? "und"
+                return PlexDownloadEntries.Subtitle(index: $0, language: language, title: stream.displayTitle ?? language)
+            }
+        }
+        await PlexDownloadEntries.keep(.init(entry: entry, quality: quality, added: added), subtitle: subtitle, recordID: recordID)
+        return entry
     }
 
     func artworkRequest(_ artwork: DownloadPicture, itemID: String) -> URLRequest? {
@@ -55,6 +103,16 @@ struct PlexDownloadSource: DownloadSource {
         PlaybackInfoResponse(mediaSources: try await client.downloadSources(itemID), playSessionId: nil)
     }
 
+    func subtitlesToChoose(itemID: String) async -> [DownloadSubtitleChoice] {
+        (try? await client.subtitlesToChoose(itemID)) ?? []
+    }
+
+    /// Kept on the server, as a choice in the player is.
+    func choose(_ subtitle: DownloadSubtitleChoice, itemID: String) async {
+        await client.storeTrackPicks(
+            StreamTrackRequest(mediaSourceId: subtitle.sourceID, subtitleStreamIndex: subtitle.index), itemId: itemID)
+    }
+
     func item(_ itemID: String) async throws -> BaseItemDto {
         try await client.getItem(itemId: itemID)
     }
@@ -77,19 +135,25 @@ struct PlexDownloadSource: DownloadSource {
 }
 
 /// An answer that holds for a whole round of questions: a season's episodes
-/// share their library and the viewer's Plex Pass. No answer isn't kept.
+/// share their library and the viewer's Plex Pass. Asked again once it is too
+/// old to count: iOS may have stopped the app in the middle of the round. No
+/// answer isn't kept.
 actor AskedOnce<Answer: Sendable> {
     private let ask: @Sendable () async throws -> Answer
     private var kept: Answer?
+    /// When the one kept was asked for, not when it came.
+    private(set) var askedAt = Date.distantPast
 
     init(_ ask: @escaping @Sendable () async throws -> Answer) {
         self.ask = ask
     }
 
     func answer() async throws -> Answer {
-        if let kept { return kept }
+        let now = DownloadClock.now
+        if let kept, now.timeIntervalSince(askedAt) < DownloadVideoAnswer.lifetime { return kept }
         let answer = try await ask()
         kept = answer
+        askedAt = now
         return answer
     }
 }

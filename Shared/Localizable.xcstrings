@@ -1371,6 +1371,40 @@
         }
       }
     },
+    "The server took too long to prepare this video." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat zu lange gebraucht, um dieses Video vorzubereiten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor tardó demasiado en preparar este vídeo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a mis trop de temps à préparer cette vidéo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーでのこのビデオの準備に時間がかかりすぎました。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor demorou demais para preparar este vídeo."
+          }
+        }
+      }
+    },
     "The server's owner doesn't allow downloads from this library." : {
       "localizations" : {
         "de" : {
@@ -1571,6 +1605,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Este título está dividido em vários arquivos e, por isso, não pode ser baixado."
+          }
+        }
+      }
+    },
+    "This Plex server has no secure connection, and downloads need one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Plex-Server hat keine sichere Verbindung, und Downloads brauchen eine."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex no tiene una conexión segura, y las descargas la necesitan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur Plex n’a pas de connexion sécurisée, et les téléchargements en ont besoin."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このPlexサーバーには安全な接続がありません。ダウンロードには安全な接続が必要です。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor Plex não tem uma conexão segura, e os downloads precisam de uma."
           }
         }
       }
@@ -54254,6 +54322,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Isto não está mais no servidor."
+          }
+        }
+      }
+    },
+    "The server couldn't prepare this video." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server konnte dieses Video nicht vorbereiten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor no pudo preparar este vídeo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas pu préparer cette vidéo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーはこのビデオを準備できませんでした。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não conseguiu preparar este vídeo."
+          }
+        }
+      }
+    },
+    "Include Subtitles?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untertitel einschließen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Incluir subtítulos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inclure des sous-titres ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕を含めますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Incluir legendas?"
+          }
+        }
+      }
+    },
+    "No Subtitles" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Untertitel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin subtítulos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun sous-titre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字幕なし"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem legendas"
+          }
+        }
+      }
+    },
+    "A download can include one of the subtitles inside this video. Plex remembers your choice." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Download kann einen der Untertitel in diesem Video enthalten. Plex merkt sich deine Auswahl."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una descarga puede incluir uno de los subtítulos de este vídeo. Plex recuerda tu elección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un téléchargement peut inclure l’un des sous-titres de cette vidéo. Plex mémorise votre choix."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ダウンロードには、このビデオ内の字幕を1つ含めることができます。選択内容はPlexに保存されます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um download pode incluir uma das legendas deste vídeo. O Plex lembra a sua escolha."
           }
         }
       }

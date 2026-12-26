@@ -209,9 +209,10 @@ class ProgressReportTestCase: XCTestCase {
 
     /// A finished download. `noted`: an earlier version of the app left it at
     /// its end and noted on it that the server is still to be told.
-    func insertDownload(noted: Bool = false) throws {
+    func insertDownload(noted: Bool = false, on server: String? = nil) throws {
+        let serverID = try server ?? serverID()
         let context = try XCTUnwrap(container).mainContext
-        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: try serverID())
+        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID)
         item.seriesId = "show"
         item.status = .completed
         item.videoFileName = "video.mp4"
@@ -222,7 +223,7 @@ class ProgressReportTestCase: XCTestCase {
         }
         context.insert(item)
         try context.save()
-        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: try serverID())
+        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: serverID)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("video".utf8).write(to: folder.appendingPathComponent("video.mp4"))
     }

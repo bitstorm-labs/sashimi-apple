@@ -29,14 +29,16 @@ final class PlexCapabilityGatingTests: XCTestCase {
     }
 
     func testPlexSideMenuHidesWhatPlexHasNot() {
-        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .settings])
+        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .downloads, .settings])
     }
 
-    /// Switching to Plex must not strand what was saved from Jellyfin.
-    func testDownloadsStayReachableOnPlexWhileTheDeviceHoldsAny() {
-        XCTAssertTrue(rail(.plex, downloads: true).contains(.downloads))
-        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: true))
-        XCTAssertFalse(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
+    /// Switching to a server without downloads must not strand saved ones.
+    func testDownloadsStayReachableWhileTheDeviceHoldsAny() {
+        var without = ServerCapabilities.plex
+        without.downloads = false
+        XCTAssertTrue(rail(without, downloads: true).contains(.downloads))
+        XCTAssertFalse(rail(without, downloads: false).contains(.downloads))
+        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
         XCTAssertTrue(RailOrder.showsDownloads(capabilities: .jellyfin, hasSavedDownloads: false))
     }
 
@@ -55,17 +57,17 @@ final class PlexCapabilityGatingTests: XCTestCase {
         XCTAssertEqual(entries.filter { $0.isListed(in: rows, capabilities: .jellyfin) }, entries)
     }
 
-    func testLongPressMenuOnPlexHasNoDownloads() throws {
-        for type in ["Movie", "Series"] {
+    func testLongPressMenuOnPlexOffersDownloads() throws {
+        for (type, actions) in [("Movie", [ItemContextAction.play, .download]), ("Series", [.play])] {
             XCTAssertEqual(
                 ItemContextAction.available(for: try item(type), isOnline: true, canManageChannels: false, hasDownload: false, capabilities: .plex),
-                [.play]
+                actions
             )
         }
         XCTAssertEqual(
             ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false,
                                         hasDownload: false, capabilities: .plex),
-            [.play]
+            [.play, .episodeDownloads]
         )
         XCTAssertEqual(
             ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false, hasDownload: false),
@@ -208,21 +210,25 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertEqual(MultiServerTitleDiscoveryError.noAvailableServerSessions.errorDescription, SavedServers.plexNotSupportedHere)
     }
 
-    /// A menu that slipped through must still not start a download, or send a
-    /// Plex token in a Jellyfin request.
-    func testADownloadFromPlexIsRefused() throws {
+    /// A download asks the Plex server, never a Jellyfin one, and a server
+    /// that doesn't say whether it is allowed gets no video request (#1221).
+    func testADownloadAsksPlexAndNeedsAClearYes() async throws {
+        PlexHostStub.routes["/library/metadata/42"] =
+            #"{"MediaContainer":{"librarySectionID":1,"Metadata":[{"ratingKey":"42","type":"movie","title":"Movie"}]}}"#
+        PlexHostStub.routes["/library/sections"] =
+            #"{"MediaContainer":{"Directory":[{"key":"1","type":"movie","title":"Films"}]}}"#
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Movie","Type":"Movie"}"#.utf8))
         let manager = DownloadManager.shared
-        let hadDownloads = manager.hasSavedDownloads
         manager.enqueueDownload(item: item, quality: .high)
-        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
-        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
+        for _ in 0..<400 where manager.downloadStatus(for: "42", serverID: plexID)?.status != .failed {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(
+            manager.downloadStatus(for: "42", serverID: plexID)?.errorMessage, PlexDownloadRefusal.unclear.localizedDescription)
         XCTAssertNil(manager.localVideoURL(for: "42", serverID: plexID))
-        // The multi-episode path queues its own records.
-        manager.downloadSeason(episodes: [item], quality: .high)
-        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
-        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
         XCTAssertEqual(jellyfinRequests, [])
+        await manager.deleteDownload(itemId: "42", serverID: plexID, userInitiated: false)
+        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
     }
 
     func testSearchOnPlexAsksThatServerAndSaysWhenItFails() async {
@@ -537,9 +543,8 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
         "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
-        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
-        "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
+        "Views/Offline/OfflineShowView.swift:syncImageURL": "a logo only from the cache; without one, the show's name",
+        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "only its session: the requests are DownloadSource's"
     ]
 
     func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {

@@ -40,13 +40,29 @@ enum DownloadVideo {
 }
 
 struct DownloadVideoAnswer: Sendable {
-    /// A yes counts this long. A download that waited longer, for free space,
-    /// asks again before it starts.
+    /// A yes counts this long, from when the question was sent: one that is
+    /// older is asked for again before the download is handed to iOS, which
+    /// may still start it later.
     static let lifetime: TimeInterval = 5 * 60
 
     let request: URLRequest
     /// What it is made from, for the size estimate.
     let source: MediaSourceInfo
+    /// What it really is: Original can turn out not to play here.
+    let quality: DownloadQuality
+    /// When the oldest of the permissions behind it was asked for.
+    let askedAt: Date
+}
+
+/// The time an answer's age is measured by.
+enum DownloadClock {
+    #if DEBUG
+    /// Tests only: how much later it is than it is.
+    nonisolated(unsafe) static var aheadForTesting: TimeInterval = 0
+    static var now: Date { Date().addingTimeInterval(aheadForTesting) }
+    #else
+    static var now: Date { Date() }
+    #endif
 }
 
 enum DownloadPicture {

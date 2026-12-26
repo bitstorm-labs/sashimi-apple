@@ -142,4 +142,62 @@ final class PlexDownloadsTests: XCTestCase {
             XCTAssertEqual(pass, expected)
         }
     }
+
+    // MARK: - The server's download queue
+
+    private func answer(_ container: String) -> (Int, String) { (200, #"{"MediaContainer":\#(container)}"#) }
+
+    /// What a real server took. A subtitle it may only draw into the picture is never asked for.
+    func testPreparingAVideo() async throws {
+        JellyfinRouteStub.routes["POST /downloadQueue"] = answer(#"{"DownloadQueue":[{"id":4,"itemCount":0}]}"#)
+        JellyfinRouteStub.routes["POST /downloadQueue/4/add"] = answer(#"{"AddedQueueItems":[{"key":"/library/metadata/47673","id":31}]}"#)
+        let client = try client()
+        for limits in [nil, PlexDownloadLimits(bitsPerSecond: 8_000_000, width: 1280)] {
+            JellyfinRouteStub.recorded = []
+            let entry = try await client.addDownload(movie, limits: limits, withSubtitle: limits == nil)
+            XCTAssertEqual(entry, PlexDownloadEntry(queue: 4, item: 31))
+
+            let request = try XCTUnwrap(JellyfinRouteStub.requests("POST", "/downloadQueue/4/add").last)
+            XCTAssertEqual(request.query["keys"], "/library/metadata/47673")
+            XCTAssertEqual(request.query["subtitles"], limits == nil ? "embedded" : "none")
+            XCTAssertEqual(request.query["videoBitrate"], limits == nil ? nil : "8000")
+            XCTAssertEqual(request.query["videoResolution"], limits == nil ? nil : "1280x720")
+            XCTAssertNil(request.query["X-Plex-Token"])
+            let profile = try XCTUnwrap(request.headers["X-Plex-Client-Profile-Extra"])
+            XCTAssertTrue(profile.contains("subtitleCodec=mov_text"))
+            // Made smaller, never as HEVC.
+            XCTAssertEqual(profile.contains("hevc"), limits == nil)
+        }
+    }
+
+    func testHowFarAVideoIs() async throws {
+        let client = try client()
+        let entry = PlexDownloadEntry(queue: 4, item: 31)
+        for (status, expected) in [
+            ("deciding", .preparing), ("waiting", .preparing), ("processing", .preparing),
+            ("available", .ready), ("error", .gone), ("expired", .gone)
+        ] as [(String, PlexDownloadState)] {
+            JellyfinRouteStub.routes["GET /downloadQueue/4/items/31"] = answer(#"{"DownloadQueueItem":[{"id":31,"status":"\#(status)"}]}"#)
+            let state = try await client.state(of: entry)
+            XCTAssertEqual(state, expected, status)
+        }
+        JellyfinRouteStub.routes["GET /downloadQueue/4/items/31"] = (404, "")
+        let missing = try await client.state(of: entry)
+        XCTAssertEqual(missing, .gone)
+    }
+
+    /// Only a text subtitle inside the file, and only the viewer's own choice.
+    func testTheChosenSubtitle() async throws {
+        let recorded = try body("metadata-movie")
+        for (chosen, expected) in [(nil, nil), (442533, 442533), (1442534, nil), (1442535, nil)] as [(Int?, Int?)] {
+            var answer = recorded
+            if let chosen { answer = recorded.replacingOccurrences(of: "\"id\": \(chosen),", with: "\"id\": \(chosen), \"selected\": true,") }
+            JellyfinRouteStub.routes["GET /library/metadata/47673"] = (200, answer)
+            let title = try await downloadable(.active)
+            XCTAssertEqual(title.chosenSubtitle?.index, expected, "\(chosen ?? 0)")
+            // Nothing to ask once a text subtitle is chosen; an image can't come along.
+            let choices = try await client().subtitlesToChoose(movie).map(\.index)
+            XCTAssertEqual(choices, chosen == nil || chosen == 1442534 ? [442532, 442533] : [], "\(chosen ?? 0)")
+        }
+    }
 }

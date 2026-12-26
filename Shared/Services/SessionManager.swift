@@ -1505,6 +1505,7 @@ final class SessionManager: ObservableObject {
     ///
     /// Not a token another saved server has too: that one stays signed in.
     private func revokeServerSession(_ serverID: String) {
+        offlinePositions?.willRemoveServer(serverID)
         let token = servers.first { $0.id == serverID }.flatMap { self.token(for: $0) }
         guard let token, !isHeld(token, besides: serverID), let client = makeClient(for: serverID) else {
             ScopedJellyfinClients.remove(serverID: serverID)

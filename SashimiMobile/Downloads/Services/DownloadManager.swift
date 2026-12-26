@@ -64,17 +64,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     var signInForTesting: ((_ serverID: String?) -> (server: ServerConfig, token: String)?)?
     /// Tests only: stands in for the Plex account signed in on this device.
     var plexPassForTesting: PlexPass?
-    /// Tests only: how much later it is than it is.
-    var clockAheadForTesting: TimeInterval = 0
     #endif
-
-    private var now: Date {
-        #if DEBUG
-        return Date().addingTimeInterval(clockAheadForTesting)
-        #else
-        return Date()
-        #endif
-    }
 
     private struct ServerDownloadContext {
         let server: ServerConfig
@@ -106,7 +96,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         var originalVerified = false
         /// What the server said to ask for, if it had to be asked.
         var request: URLRequest?
-        var answeredAt: Date?
+        var askedAt: Date?
         let itemType: ItemType?
         let runTimeTicks: Int64?
         let seriesId: String?
@@ -150,6 +140,16 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// By download key, the token a refused download was last put back in the
     /// queue for: each token does that once (`downloadRefused`).
     private var requeuedForToken: [String: String] = [:]
+    /// By server ID, a saved token the server refused when asked about a
+    /// download. Asked again on every pass: it may be back by then.
+    private var refusedWhenAsked: [String: String] = [:]
+    /// Servers whose queued downloads wait for the user to sign in.
+    @Published private(set) var serversToSignInTo: Set<String> = []
+    /// Downloads the server was asked to prepare a second time.
+    private var preparedAgain: Set<String> = []
+    /// When the server was last asked whether a download is allowed. Not
+    /// saved: after a relaunch it is asked again.
+    private var allowedAt: [String: Date] = [:]
     private var isBackfillingAssets = false
     private var backfillAssetsAgain = false
 
@@ -168,6 +168,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private var pendingOrder: [String] = []
     /// Pending downloads the server is being asked about.
     private var askingServer: Set<String> = []
+    /// By server ID, the last round of questions that one was asked.
+    private var lastRound: [String?: Task<Void, Never>] = [:]
     /// taskIdentifier -> the download it runs.
     private var scheduledTasks: [Int: ScheduledTask] = [:]
     /// What each scheduled download's row last showed (see recomputeSchedule).
@@ -278,6 +280,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func appBecameActive() {
         fillRebuiltMetadata()
         guard hasReconciled else { return }
+        Task {
+            await saveEmbeddedSubtitles()
+            await clearPreparedVideos()
+        }
         resumeFailedDownloads(inForeground: true)
         handOffPending()
     }
@@ -747,6 +753,131 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         clearProgress(for: key)
         appliedSlots.removeValue(forKey: key)
         forgetEstimate(for: key)
+        preparedAgain.remove(key)
+        PlexDownloadEntries.finish(key)
+        Task {
+            await saveEmbeddedSubtitles()
+            await clearPreparedVideos()
+        }
+    }
+
+    // MARK: - Videos a Plex server prepares (#1221)
+
+    /// The server answers for a video it is still preparing, or no longer has.
+    /// While it is at work the task is set up again for later, so that the
+    /// video comes in with the app in the background too.
+    private func preparedVideoIsMissing(status: Int, taskId: Int, entry: DownloadTaskMap.Entry, sent: URLRequest) async {
+        guard isCurrent(taskId, entry) else { return }
+        let key = entry.recordID
+        var state: PlexDownloadState?
+        let kept = PlexDownloadEntries.kept(key)
+        if let kept, let source = serverContext(for: entry.serverID)?.source as? PlexDownloadSource {
+            state = await withBackgroundTime("prepared-video") { try? await source.client.state(of: kept.entry) }
+        }
+        guard isCurrent(taskId, entry) else { return }
+        let step = kept.map {
+            PlexDownloadEntries.step(status: status, state: state, added: $0.added, allowedAt: allowedAt[key])
+        } ?? .prepareAgain
+        switch step {
+        case .askLater(let delay):
+            forgetTask(taskId)
+            startTask(sent, itemId: entry.itemId, serverID: entry.serverID, after: delay)
+            return
+        case .giveUp:
+            failForGood(taskId, entry: entry, message: String(localized: "The server took too long to prepare this video."))
+            return
+        case .askAgainWhetherAllowed: break
+        case .prepareAgain:
+            PlexDownloadEntries.finish(key)
+            guard preparedAgain.insert(key).inserted else {
+                preparedAgain.remove(key)
+                failTask(taskId, entry: entry, message: String(localized: "The server couldn't prepare this video."), kind: .transient)
+                return
+            }
+        }
+        forgetTask(taskId)
+        requeueInterrupted(itemId: entry.itemId, serverID: entry.serverID)
+        recomputeSchedule()
+        // In the background too.
+        handOffPending()
+    }
+
+    /// Trying again wouldn't help, so what the server prepared isn't kept.
+    private func failForGood(_ taskId: Int, entry: DownloadTaskMap.Entry, message: String) {
+        guard isCurrent(taskId, entry) else { return }
+        PlexDownloadEntries.finish(entry.recordID)
+        failTask(taskId, entry: entry, message: message, kind: .permanent)
+        Task { await clearPreparedVideos() }
+    }
+
+    /// A server is about to leave the list, and its token with it: what it
+    /// prepared goes now or, if it doesn't answer, when it expires there.
+    func willRemoveServer(_ serverID: String) {
+        guard let source = serverContext(for: serverID)?.source as? PlexDownloadSource else { return }
+        let kept = PlexDownloadEntries.keptIDs.filter { DownloadRecordKey.split($0)?.serverID == serverID }
+        let entries = kept.compactMap { PlexDownloadEntries.kept($0)?.entry } + (PlexDownloadEntries.done[serverID] ?? [])
+        guard !entries.isEmpty else { return }
+        Task {
+            await withBackgroundTime("prepared-videos") {
+                for entry in entries { try? await source.client.removeDownload(entry) }
+            }
+        }
+    }
+
+    /// Takes what is fetched or no longer wanted off the servers. What one
+    /// doesn't answer for waits for the next time.
+    private func clearPreparedVideos() async {
+        for (serverID, entries) in PlexDownloadEntries.done {
+            if isRemoved(serverID) { PlexDownloadEntries.forget(entries, serverID: serverID) }
+            guard let source = serverContext(for: serverID)?.source as? PlexDownloadSource else { continue }
+            await withBackgroundTime("prepared-videos") {
+                for entry in entries {
+                    do {
+                        try await source.client.removeDownload(entry)
+                    } catch PlexError.network, PlexError.unauthorized {
+                        return
+                    } catch {
+                        // Refused: asking again wouldn't change that.
+                    }
+                    PlexDownloadEntries.forget([entry], serverID: serverID)
+                }
+            }
+        }
+    }
+
+    /// The text track inside a finished video goes into a file beside it, like
+    /// any other download's subtitles.
+    private func saveEmbeddedSubtitles() async {
+        for (key, subtitle) in PlexDownloadEntries.subtitles {
+            guard let (itemId, serverID) = DownloadRecordKey.split(key),
+                  let record = mainRecord(itemId: itemId, serverID: serverID), record.isComplete,
+                  let video = record.videoFileURL else { continue }
+            let file = DownloadFileManager.subtitlePath(
+                for: itemId, index: subtitle.index, language: subtitle.language, serverID: serverID)
+            let lines: Result<[EmbeddedSubtitles.Line], Error>
+            do {
+                lines = .success(try await EmbeddedSubtitles.lines(in: video))
+            } catch {
+                lines = .failure(error)
+            }
+            // Deleted meanwhile, or started over: its folder is gone.
+            guard PlexDownloadEntries.subtitle(key) == subtitle,
+                  mainRecord(itemId: itemId, serverID: serverID)?.isComplete == true else { continue }
+            PlexDownloadEntries.forgetSubtitle(key)
+            let saved: Bool
+            do {
+                saved = try EmbeddedSubtitles.save(lines.get(), to: file)
+            } catch {
+                logger.error("Could not save the subtitles of \(itemId, privacy: .public): \((error as NSError).code, privacy: .public)")
+                saved = false
+            }
+            guard saved else { continue }
+            persistence.addSubtitle(
+                itemId: itemId, serverID: serverID, language: subtitle.language, displayTitle: subtitle.title,
+                subtitleIndex: subtitle.index,
+                fileName: DownloadFileManager.subtitleFileName(index: subtitle.index, language: subtitle.language)
+            )
+        }
     }
 
     /// At launch, before anything is queued again: records and files are made
@@ -876,7 +1007,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func handOffPending() {
         guard hasReconciled else { return }
         let freeBytes = DownloadFileManager.availableDiskSpace()
-        var budget = DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
+        var budget = diskBudget(freeBytes: freeBytes)
         var questions: [(key: String, source: any DownloadSource)] = []
         // Read once per server: each one is a Keychain read.
         var sessions: [String?: ServerSession] = [:]
@@ -923,41 +1054,98 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
                 markFailed(itemId: job.itemId, serverID: job.serverID, message: message, kind: .permanent)
             }
         }
+        noteSignIns(sessions)
         ask(questions)
+    }
+
+    private func diskBudget(freeBytes: Int64) -> DownloadDiskBudget {
+        DownloadDiskBudget(freeBytes: freeBytes, inFlightRemainingBytes: inFlightRemainingBytes())
+    }
+
+    /// For the rows: which of these servers downloads wait to be signed in to.
+    private func noteSignIns(_ sessions: [String?: ServerSession]) {
+        var waiting = serversToSignInTo
+        for case (let serverID?, let session) in sessions {
+            let isWaiting = switch session {
+            case .signedOut: true
+            case .signedIn(let context): refusedWhenAsked[serverID] == context.token
+            case .removed: false
+            }
+            if isWaiting { waiting.insert(serverID) } else { waiting.remove(serverID) }
+        }
+        if serversToSignInTo != waiting { serversToSignInTo = waiting }
     }
 
     private func ask(_ questions: [(key: String, source: any DownloadSource)]) {
         guard !questions.isEmpty else { return }
         questions.forEach { askingServer.insert($0.key) }
+        askInTurn(questions.filter { !$0.source.asksFirst }, after: nil)
+        // One at a time on each server: how many it prepares already counts.
+        let asking = Dictionary(grouping: questions.filter(\.source.asksFirst)) { DownloadRecordKey.split($0.key)?.serverID }
+        for (serverID, questions) in asking {
+            lastRound[serverID] = askInTurn(questions, after: lastRound[serverID])
+        }
+    }
+
+    @discardableResult
+    private func askInTurn(
+        _ questions: [(key: String, source: any DownloadSource)], after previous: Task<Void, Never>?
+    ) -> Task<Void, Never>? {
+        guard !questions.isEmpty else { return nil }
         // The answers need the network; finish them even if the app is
         // backgrounded straight after queueing.
-        let backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "check-original-downloads")
-        Task { [weak self] in
-            defer {
-                if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask) }
-            }
+        let time = BackgroundTime("check-original-downloads")
+        return Task { [weak self] in
+            defer { time.end() }
+            await previous?.value
+            var hasNewSignIn = false
+            var refused: Set<String> = []
             for (key, source) in questions {
-                if source.asksFirst {
-                    await self?.askServer(key: key, source: source)
-                } else {
+                guard source.asksFirst else {
                     await self?.checkOriginal(key: key)
+                    continue
+                }
+                guard let self else { return }
+                if refused.contains(source.token) {
+                    self.askingServer.remove(key)
+                } else if self.isSignedIn(with: source, for: key) {
+                    if await self.askServer(key: key, source: source) { refused.insert(source.token) }
+                } else {
+                    self.askingServer.remove(key)
+                    hasNewSignIn = true
                 }
             }
+            if hasNewSignIn { self?.handOffPending() }
         }
+    }
+
+    /// Not once the server was signed out or signed in to anew: a round of
+    /// questions can take long.
+    private func isSignedIn(with source: any DownloadSource, for key: String) -> Bool {
+        guard case .signedIn(let context) = serverSession(for: DownloadRecordKey.split(key)?.serverID) else { return false }
+        return context.token == source.token
     }
 
     /// Whether the server still has to be asked: it hasn't said yes yet, or
     /// too long ago, or to a sign-in it no longer has.
     private func needsAnswer(_ job: DownloadJob, from source: any DownloadSource) -> Bool {
         guard source.asksFirst else { return false }
-        guard let request = job.request, let answeredAt = job.answeredAt else { return true }
-        return now.timeIntervalSince(answeredAt) >= DownloadVideoAnswer.lifetime || source.token(sentIn: request) == .replaced
+        guard let request = job.request, let askedAt = job.askedAt else { return true }
+        return DownloadClock.now.timeIntervalSince(askedAt) >= DownloadVideoAnswer.lifetime || source.token(sentIn: request) == .replaced
     }
 
-    private func askServer(key: String, source: any DownloadSource) async {
+    /// - Returns: whether the server refused the sign-in.
+    private func askServer(key: String, source: any DownloadSource) async -> Bool {
         guard let job = pendingJobs[key], case .afterAsking(let ask) = source.video(itemID: job.itemId, quality: job.quality) else {
             askingServer.remove(key)
-            return
+            return false
+        }
+        var budget = diskBudget(freeBytes: DownloadFileManager.availableDiskSpace())
+        guard !isPreparingEnough(on: job.serverID, besides: key), budget.admit(estimatedBytes: estimatedBytes(for: job, key: key)) else {
+            // It couldn't start yet. Its turn comes when one of the others is
+            // in (`landIncoming`).
+            askingServer.remove(key)
+            return false
         }
         let answer: Result<DownloadVideoAnswer, Error>
         do {
@@ -965,32 +1153,73 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         } catch {
             answer = .failure(error)
         }
+        var isRefused = false
+        if case .failure(PlexError.unauthorized) = answer { isRefused = true }
+        if let serverID = job.serverID {
+            refusedWhenAsked[serverID] = isRefused ? source.token : nil
+            noteSignIns([serverID: serverSession(for: serverID)])
+        }
 
         askingServer.remove(key)
-        // Cancelled while the server was asked, or queued again as another.
-        guard var current = pendingJobs[key] else { return }
+        guard var current = pendingJobs[key] else {
+            // Cancelled while the server was asked: it may have begun.
+            if !scheduledTasks.values.contains(where: { $0.recordID == key }) {
+                PlexDownloadEntries.finish(key)
+                PlexDownloadEntries.forgetSubtitle(key)
+                await clearPreparedVideos()
+            }
+            return isRefused
+        }
+        // Queued again as another meanwhile.
         guard current.quality == job.quality else {
             handOffPending()
-            return
+            return isRefused
         }
         switch answer {
         case .success(let video):
+            allowedAt[key] = video.askedAt
             noteSource(video.source, for: key)
             current.request = video.request
-            current.answeredAt = now
+            current.askedAt = video.askedAt
             // The answer covers that too.
             current.originalVerified = true
+            saveQuality(video.quality, of: &current)
             pendingJobs[key] = current
             handOffPending()
         case .failure(let error):
             switch DownloadHandOff.refusalOutcome(error) {
-            case .waitForNetwork: return
+            case .waitForNetwork: break
             case .waitForSignIn: askAgainIfSignInChanged(serverID: job.serverID, askedWith: source.token)
             case .fail(let reason):
                 removePending(key)
+                // Allowed before, and prepared since.
+                PlexDownloadEntries.finish(key)
                 markFailed(itemId: job.itemId, serverID: job.serverID, message: reason, kind: .permanent)
+                await clearPreparedVideos()
             }
         }
+        return isRefused
+    }
+
+    /// Each video a server prepares takes up room there until it is fetched.
+    /// A failed download's doesn't hold up the others, nor one the server has
+    /// been at for long. One the server already has takes up no more room.
+    private func isPreparingEnough(on serverID: String?, besides key: String) -> Bool {
+        guard PlexDownloadEntries.kept(key) == nil else { return false }
+        return PlexDownloadEntries.keptIDs.filter { other in
+            guard other != key, PlexDownloadEntries.holdsUpOthers(other), let (itemId, owner) = DownloadRecordKey.split(other), owner == serverID,
+                  let record = mainRecord(itemId: itemId, serverID: owner) else { return false }
+            return record.status != .failed
+        }.count >= PlexDownloadEntries.limit
+    }
+
+    private func saveQuality(_ quality: DownloadQuality, of job: inout DownloadJob) {
+        if quality != job.quality, let record = mainRecord(itemId: job.itemId, serverID: job.serverID) {
+            // The main context is what the @Query-backed rows observe.
+            record.downloadQuality = quality
+            try? mainContext?.save()
+        }
+        job.quality = quality
     }
 
     /// Things may have changed while the server was asked, and the queue
@@ -1041,6 +1270,18 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         return OriginalDownloadCheck(itemID: itemID, info: info)
     }
 
+    /// Subtitles inside the video to choose one from: the server leaves the
+    /// others out of a download.
+    func subtitlesToChoose(itemID: String, serverID: String?) async -> [DownloadSubtitleChoice] {
+        let source = serverContext(for: serverID ?? SessionManager.shared.activeServerId)?.source as? PlexDownloadSource
+        return await source?.subtitlesToChoose(itemID: itemID) ?? []
+    }
+
+    func choose(_ subtitle: DownloadSubtitleChoice, itemID: String, serverID: String?) async {
+        let source = serverContext(for: serverID ?? SessionManager.shared.activeServerId)?.source as? PlexDownloadSource
+        await source?.choose(subtitle, itemID: itemID)
+    }
+
     /// For Original: downgrades to High unless the source can direct-play
     /// here, persisting the downgrade so the row shows what is downloaded.
     /// If the server can't be reached the download stays queued and the
@@ -1069,13 +1310,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         case .waitForSignIn:
             askAgainIfSignInChanged(serverID: job.serverID, askedWith: askedWith)
         case .quality(let effective):
-            if effective != job.quality, let context = mainContext,
-               let record = mainRecord(itemId: job.itemId, serverID: job.serverID) {
-                // The main context is what the @Query-backed rows observe.
-                record.downloadQuality = effective
-                try? context.save()
-            }
-            job.quality = effective
+            saveQuality(effective, of: &job)
             job.originalVerified = true
             pendingJobs[key] = job
             handOffPending()
@@ -1098,13 +1333,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         case .request(let request): request
         case .afterAsking: job.request
         }
-        guard var downloadRequest = request else {
+        guard let request else {
             markFailed(itemId: itemId, serverID: serverID, message: String(localized: "Could not build download URL"), kind: .permanent)
             return
         }
-        // Per task: each request carries the cellular / Low Data Mode rule
-        // in force when it was created (see reconcileTaskNetworkAccess).
-        DownloadNetworkPolicy.apply(to: &downloadRequest, allowCellular: DownloadNetworkPolicy.allowsCellular)
         if job.quality != .original {
             DownloadEncodingAudit.markEncodedWithVideoBitrate(recordID: key)
         }
@@ -1121,19 +1353,28 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             return
         }
 
-        let task = backgroundSession.downloadTask(with: downloadRequest)
-        DownloadTaskMap.add(task.taskIdentifier, itemId: itemId, serverID: serverID)
-        scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: downloadRequest.url), task: task)
-        byteCounts.removeValue(forKey: key)
-        speedTrackers.removeValue(forKey: key)
         updateEstimateInput(for: key) { input in
             input.quality = job.quality.rawValue
             input.runTimeTicks = job.runTimeTicks
         }
+        startTask(request, itemId: itemId, serverID: serverID)
+        fetchAssets(for: job, context: context)
+    }
+
+    private func startTask(_ request: URLRequest, itemId: String, serverID: String?, after delay: TimeInterval = 0) {
+        let key = downloadKey(itemId: itemId, serverID: serverID)
+        // Per task: each request carries the cellular / Low Data Mode rule
+        // in force when it was created (see reconcileTaskNetworkAccess).
+        var request = request
+        DownloadNetworkPolicy.apply(to: &request, allowCellular: DownloadNetworkPolicy.allowsCellular)
+        let task = backgroundSession.downloadTask(with: request)
+        if delay > 0 { task.earliestBeginDate = Date().addingTimeInterval(delay) }
+        DownloadTaskMap.add(task.taskIdentifier, itemId: itemId, serverID: serverID)
+        scheduledTasks[task.taskIdentifier] = ScheduledTask(recordID: key, host: Self.hostKey(for: request.url), task: task)
+        byteCounts.removeValue(forKey: key)
+        speedTrackers.removeValue(forKey: key)
         task.resume()
         recomputeSchedule()
-
-        fetchAssets(for: job, context: context)
     }
 
     nonisolated private static func hostKey(for url: URL?) -> String {
@@ -1279,6 +1520,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadArtworkCompletion.forget(recordID: key)
         goneThisLaunch.remove(key)
         requeuedForToken.removeValue(forKey: key)
+        preparedAgain.remove(key)
+        allowedAt.removeValue(forKey: key)
     }
 
     /// Deletes a download's files. Failing that, its record must stay, or
@@ -1310,6 +1553,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         retryStore.clear(itemId: itemId, serverID: serverID)
         DownloadSubtitlesOnServer.set(false, recordID: key)
         DownloadOwner.set(nil, recordID: key)
+        PlexDownloadEntries.finish(key)
+        PlexDownloadEntries.forgetSubtitle(key)
+        Task { await clearPreparedVideos() }
+        // Another one's turn to be prepared.
+        if !pendingJobs.isEmpty { handOffPending() }
         return true
     }
 
@@ -1434,7 +1682,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private func sendReports(in line: PlaybackReportLine) async {
         await PlaybackReportDelivery.shared.send(line) {
             guard SessionManager.shared.isSignedIn(as: line.userID, toServer: line.serverID) else { return nil }
-            return SessionManager.shared.makeClient(for: line.serverID)
+            return SessionManager.shared.makeMediaClient(for: line.serverID)
         }
     }
 
@@ -1475,6 +1723,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             return
         }
         forgetState(of: key)
+        PlexDownloadEntries.restartWait(key)
 
         for subtitle in record.subtitles {
             mainContext?.delete(subtitle)
@@ -1898,6 +2147,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
         requeuedForToken.removeAll()
+        preparedAgain.removeAll()
+        allowedAt.removeAll()
+        PlexDownloadEntries.finishAll()
+        Task { await clearPreparedVideos() }
         DownloadOwner.clearAll()
         UserDefaults.standard.removeObject(forKey: Self.recoveredKey)
         retriesInFlight.removeAll()
@@ -2082,6 +2335,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         appliedSlots.removeValue(forKey: entry.recordID)
         forgetTask(taskId)
         recomputeSchedule()
+        // Another one's turn, if a Plex server was preparing this one.
+        if !pendingJobs.isEmpty { handOffPending() }
     }
 
     /// With the server's token as it is now, not as it was when a download
@@ -2638,11 +2893,21 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
         // A background download task reports HTTP 4xx/5xx here (not as a
         // transport error), with the error page as the "downloaded" body.
+        // From somewhere else, it isn't the server's answer at all.
+        if let asked = downloadTask.originalRequest?.url, PlexClient.isDownload(asked), let answered = downloadTask.response?.url,
+           !CredentialRedirectPolicy.keepsCredential(from: asked, to: answered) {
+            Task { @MainActor in
+                self.failForGood(taskId, entry: entry, message: PlexDownloadRefusal.sentElsewhere.localizedDescription)
+            }
+            return
+        }
         if let status = Self.failedHTTPStatus(of: downloadTask.response) {
             let sent = downloadTask.originalRequest
             Task { @MainActor in
                 if status == 401 {
                     await self.downloadRefused(taskId: taskId, entry: entry, sent: sent)
+                } else if [404, 503].contains(status), let sent, PlexClient.isPreparedVideo(sent.url) {
+                    await self.preparedVideoIsMissing(status: status, taskId: taskId, entry: entry, sent: sent)
                 } else {
                     self.failTask(taskId, entry: entry, message: Self.message(forHTTPStatus: status),
                                   kind: DownloadRetryPolicy.classify(httpStatusCode: status))
@@ -2694,6 +2959,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
+        // An error page is not the video.
+        guard Self.failedHTTPStatus(of: downloadTask.response) == nil else { return }
         let taskId = downloadTask.taskIdentifier
         // totalBytesExpectedToWrite is -1 for transcoded content (unknown size)
         let progress = totalBytesExpectedToWrite > 0
@@ -2741,7 +3008,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 
         Task { @MainActor in
             guard let entry = DownloadTaskMap.entry(taskId) else { return }
-            let (itemId, serverID, key) = (entry.itemId, entry.serverID, entry.recordID)
+            let (itemId, serverID) = (entry.itemId, entry.serverID)
             let end = DownloadTaskEnd.resolve(
                 error: error,
                 appIsActive: UIApplication.shared.applicationState == .active,
@@ -2760,10 +3027,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
                 self.forgetTask(taskId)
                 self.requeueInterrupted(itemId: itemId, serverID: serverID)
             case .fail(let kind):
-                self.markFailed(itemId: itemId, serverID: serverID, message: error.localizedDescription, kind: kind)
-                self.clearProgress(for: key)
-                self.appliedSlots.removeValue(forKey: key)
-                self.forgetTask(taskId)
+                self.failTask(taskId, entry: entry, message: error.localizedDescription, kind: kind)
             }
             self.recomputeSchedule()
         }

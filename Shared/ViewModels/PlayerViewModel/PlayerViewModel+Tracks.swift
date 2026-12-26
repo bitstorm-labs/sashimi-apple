@@ -615,6 +615,14 @@ extension PlayerViewModel {
         (client.kind == .plex || receiver.stream != nil) && stream.index != nil && stream.index == activeTrackRequest?.subtitleStreamIndex
     }
 
+    /// A download's subtitles come from the files beside it. Where one was
+    /// taken from inside the video, that track would show as well.
+    func turnOffTracksInside(_ playerItem: AVPlayerItem) async {
+        guard isOfflinePlayback, offlineSubtitles.contains(where: \.isFromInsideTheVideo),
+              let group = try? await playerItem.asset.loadMediaSelectionGroup(for: .legible) else { return }
+        playerItem.select(nil, in: group)
+    }
+
     /// Selects the stream's own text rendition (Plex's segmented WebVTT).
     /// Automatic media selection is off for this player, so nothing shows
     /// until it is chosen explicitly.
