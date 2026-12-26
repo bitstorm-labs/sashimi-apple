@@ -394,7 +394,7 @@ struct LowQualityDownloadBadge: View {
     }
 }
 
-/// The show's poster and name, a way to fold its episodes away, with a way to its page (the seasons and
+/// The show's poster and name, a way to fold its episodes away, a way to its page (the seasons and
 /// episodes that aren't downloaded live there) and a way to clear the
 /// episodes already watched.
 struct DownloadShowHeader: View {
