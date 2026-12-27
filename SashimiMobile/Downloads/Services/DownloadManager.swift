@@ -154,6 +154,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private var allowedAt: [String: Date] = [:]
     private var isBackfillingAssets = false
     private var backfillAssetsAgain = false
+    /// Servers `backfillAssets` couldn't reach in this pass: not asked for the
+    /// pictures of every other download too.
+    private var outOfReachThisPass: Set<String> = []
 
     private struct ImageDownload {
         let request: URLRequest?
@@ -2580,6 +2583,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         if DownloadArtworkCompletion.isComplete(recordID: key) {
             images = posterlessThisLaunch.contains(key) ? [] : images.filter(\.isPoster)
         }
+        if outOfReachThisPass.contains(server.id) { images = [] }
         let needsSubtitles = !DownloadSubtitleCompletion.isComplete(recordID: key)
         guard needsSubtitles || !images.isEmpty, !goneThisLaunch.contains(key) else { return }
         // Wi-Fi may have gone while this ran.
@@ -2660,7 +2664,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     private enum ImageResult { case saved, missing, failed }
 
     private func downloadImage(_ asset: ImageDownload) async -> ImageResult {
-        guard let request = asset.request.map(assetRequest) else { return .failed }
+        guard !outOfReachThisPass.contains(asset.serverID), let request = asset.request.map(assetRequest) else { return .failed }
         do {
             try await DownloadAssetFetcher.live().fetch(request, to: asset.destination)
             // With its server: an unscoped write could land on another
@@ -2680,6 +2684,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             )
             if case DownloadAssetFetcher.FetchError.badStatus(let status) = error {
                 return DownloadArtworkCompletion.isMissing(httpStatus: status) ? .missing : .failed
+            }
+            if isBackfillingAssets, let error = error as? URLError, error.code != .cancelled {
+                outOfReachThisPass.insert(asset.serverID)
             }
             return .failed
         }
@@ -2708,6 +2715,9 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             return .found(mediaSource)
         } catch JellyfinError.httpError(statusCode: 404), PlexError.httpStatus(404) {
             return .gone
+        } catch JellyfinError.networkError, PlexError.network {
+            if isBackfillingAssets, !Task.isCancelled { outOfReachThisPass.insert(server.id) }
+            return .failed
         } catch {
             return .failed
         }
@@ -2853,10 +2863,14 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             return
         }
         isBackfillingAssets = true
-        defer { isBackfillingAssets = false }
+        defer {
+            isBackfillingAssets = false
+            outOfReachThisPass = []
+        }
         await withBackgroundTime("download-assets") {
             repeat {
                 backfillAssetsAgain = false
+                outOfReachThisPass = []
                 guard mayFetchAssets, let context = mainContext,
                       let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) else { return }
                 let settled = DownloadSubtitleCompletion.completed().intersection(DownloadArtworkCompletion.completed())

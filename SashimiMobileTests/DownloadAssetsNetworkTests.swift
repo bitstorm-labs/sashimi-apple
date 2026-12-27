@@ -16,7 +16,12 @@ private final class AssetStub: URLProtocol {
     private static let lock = NSLock()
     private var isStopped = false
 
-    static func reset() { lock.withLock { asked = []; overCellular = []; statuses = [:]; playbackInfoDelay = 0; streams = english } }
+    static func reset() {
+        lock.withLock { asked = []; overCellular = []; statuses = [:]; unreachable = []; playbackInfoDelay = 0; streams = english }
+    }
+    /// Paths that end like one of these find no server. Playback info is best
+    /// left out: the client tries it again for several seconds.
+    @Locked static var unreachable: [String] = []
     /// Paths ending in `suffix` answer `status` from now on.
     static func answer(_ suffix: String, with status: Int?) { lock.withLock { statuses[suffix] = status } }
     static var requests: [String] { lock.withLock { asked } }
@@ -32,6 +37,10 @@ private final class AssetStub: URLProtocol {
             Self.asked.append(url.path)
             if request.allowsCellularAccess || request.allowsExpensiveNetworkAccess { Self.overCellular.append(url.path) }
             return Self.statuses.first { url.path.hasSuffix($0.key) }?.value ?? 200
+        }
+        if Self.unreachable.contains(where: { url.path.hasSuffix($0) }) {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
         }
         let body = url.path.hasSuffix("/PlaybackInfo") ? "{\"MediaSources\":[{\"Id\":\"m1\",\"MediaStreams\":[\(Self.lock.withLock { Self.streams })]}]}" : "DATA"
         let answer = { [self] in
@@ -327,6 +336,31 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertEqual(AssetStub.requests, asked)
     }
 
+    /// A server that can't be reached isn't asked for every other download's
+    /// pictures in the same pass; the next pass starts afresh.
+    func testAServerOutOfReachIsAskedForPicturesOnceAPass() async throws {
+        try await settledOnWiFi()
+        for id in ["ep", "ep2", "ep3"] {
+            try insert(.completed, id: id)
+            markSettled(id)
+        }
+        addTeardownBlock { @MainActor in
+            for id in ["ep2", "ep3"] {
+                await DownloadManager.shared.deleteDownload(itemId: id, serverID: "assets-server", userInitiated: false)
+            }
+        }
+        AssetStub.unreachable = ["/Primary"]
+        await manager.backfillAssets()
+        let titles = Set(AssetStub.requests.compactMap { path in ["ep", "ep2", "ep3"].first { path.contains("/\($0)/") } })
+        XCTAssertEqual(titles.count, 1, "\(AssetStub.requests)")
+
+        AssetStub.unreachable = []
+        await manager.backfillAssets()
+        for id in ["ep", "ep2", "ep3"] {
+            XCTAssertTrue(DownloadFileManager.fileExists(at: DownloadFileManager.posterPath(for: id, serverID: serverID)), id)
+        }
+    }
+
     /// A missing poster keeps to the network rules too.
     func testAMissingPosterWaitsForWiFi() async throws {
         try await onCellular()
@@ -436,7 +470,8 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     /// As an earlier launch left it.
-    private func markSettled() {
+    private func markSettled(_ id: String = "ep") {
+        let key = DownloadRecordKey.make(itemId: id, serverID: serverID)
         DownloadArtworkCompletion.markComplete(recordID: key)
         DownloadSubtitleCompletion.markComplete(recordID: key)
     }
@@ -492,9 +527,9 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     @discardableResult
-    private func insert(_ status: DownloadStatus) throws -> DownloadedItem {
+    private func insert(_ status: DownloadStatus, id: String = "ep") throws -> DownloadedItem {
         let context = try XCTUnwrap(container).mainContext
-        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID, seriesId: "show")
+        let item = DownloadedItem(itemId: id, name: "Pilot", itemType: .episode, quality: .high, serverID: serverID, seriesId: "show")
         item.status = status
         context.insert(item)
         try context.save()
