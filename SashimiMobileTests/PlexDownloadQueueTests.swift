@@ -3,9 +3,19 @@ import SwiftData
 import XCTest
 @testable import SashimiMobile
 
-/// A Plex server at `plex-queue.stub/base`: one episode, whose library allows
-/// downloads or not.
+/// A Plex server at `base`: one episode, whose library allows downloads or
+/// not.
 private final class PlexQueueServer: URLProtocol {
+    /// Another one for each test: what the test before it still asks for, as
+    /// for posters after a hand-over, is no question of this one's.
+    @Locked private(set) static var host = ""
+    static var base: String { "https://\(host)/base" }
+
+    static func start() {
+        host = "\(UUID().uuidString.lowercased()).plex-queue.stub"
+        reset()
+    }
+
     @Locked private static var asked: [URLRequest] = []
     @Locked static var allowsDownloads = true
     @Locked static var container = "mp4"
@@ -55,7 +65,10 @@ private final class PlexQueueServer: URLProtocol {
     override func stopLoading() {}
 
     override func startLoading() {
-        guard let url = request.url else { return }
+        guard let url = request.url, url.host?.hasSuffix(Self.host) == true else {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
         Self.asked.append(request)
         guard Self.isReachable else {
             client?.urlProtocol(self, didFailWithError: URLError(Self.failure))
@@ -63,7 +76,7 @@ private final class PlexQueueServer: URLProtocol {
         }
         var target = url.path.contains("/parts/") ? Self.redirectsTo : nil
         if url.path.hasSuffix("/media") { target = Self.sendsVideosTo }
-        if Self.sendsBack, url.host != "plex-queue.stub" { target = "https://plex-queue.stub/base/back/file.mp4" }
+        if Self.sendsBack, url.host != Self.host { target = Self.base + "/back/file.mp4" }
         if let target = target.flatMap(URL.init(string:)),
            let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": target.absoluteString]) {
             var next = request
@@ -124,7 +137,7 @@ final class PlexDownloadQueueTests: XCTestCase {
     /// Each test's own: an answer that comes after its test has ended must not
     /// count for the next one's download.
     private let serverID = "plex-queue-server-\(UUID().uuidString)"
-    private let base = "https://plex-queue.stub/base"
+    private var base: String { PlexQueueServer.base }
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
     private var previousCellular: Any?
@@ -141,7 +154,7 @@ final class PlexDownloadQueueTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        PlexQueueServer.reset()
+        PlexQueueServer.start()
         DownloadClock.aheadForTesting = 0
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
@@ -197,6 +210,15 @@ final class PlexDownloadQueueTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: PlexDownloadEntries.key)
         try? FileManager.default.removeItem(at: sandbox)
         try await super.tearDown()
+    }
+
+    /// What a test before it asked for doesn't count for this one.
+    func testAnotherTestsRequestIsNotCounted() async throws {
+        let earlier = try XCTUnwrap(URL(string: base + "/library/metadata/77"))
+        PlexQueueServer.start()
+        let answer = try? await XCTUnwrap(DownloadAssetFetcher.sessionForTesting).data(from: earlier)
+        XCTAssertNil(answer)
+        XCTAssertTrue(PlexQueueServer.requests("/metadata/77").isEmpty)
     }
 
     func testAnAllowedDownloadAsksForTheFile() async throws {
@@ -343,13 +365,13 @@ final class PlexDownloadQueueTests: XCTestCase {
         // Straight there, or there and back.
         for sendsBack in [false, true] {
             PlexQueueServer.reset()
-            PlexQueueServer.redirectsTo = "https://other.plex-queue.stub/file.mp4"
+            PlexQueueServer.redirectsTo = "https://other.\(PlexQueueServer.host)/file.mp4"
             PlexQueueServer.sendsBack = sendsBack
             try enqueue()
             try await waitForFailure(PlexDownloadRefusal.sentElsewhere)
             XCTAssertTrue(handedOver.isEmpty)
             let asked = PlexQueueServer.requests("/file.mp4")
-            XCTAssertEqual(Set(asked.map { $0.url?.host }), ["plex-queue.stub"], "nothing is asked of the other address")
+            XCTAssertEqual(Set(asked.map { $0.url?.host }), [PlexQueueServer.host], "nothing is asked of the other address")
             await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
         }
     }
@@ -357,7 +379,7 @@ final class PlexDownloadQueueTests: XCTestCase {
     /// The download may start later, on another network.
     func testAServerWithoutASecureConnectionIsNotDownloadedFrom() async throws {
         let server = ServerConfig(
-            id: serverID, name: "Stub", url: try XCTUnwrap(URL(string: "http://plex-queue.stub/base")), username: "me", userId: "u1",
+            id: serverID, name: "Stub", url: try XCTUnwrap(URL(string: "http://\(PlexQueueServer.host)/base")), username: "me", userId: "u1",
             kind: .plex)
         manager.signInForTesting = { _ in (server, "tok") }
         PlexQueueServer.container = "mkv"
@@ -540,7 +562,7 @@ final class PlexDownloadQueueTests: XCTestCase {
     /// iOS follows a redirect of a download by itself.
     func testAVideoThatCameFromAnotherAddressIsThrownAway() async throws {
         let item = try insertPrepared()
-        PlexQueueServer.sendsVideosTo = "https://other.plex-queue.stub/film.mp4"
+        PlexQueueServer.sendsVideosTo = "https://other.\(PlexQueueServer.host)/film.mp4"
         try answerMedia(200)
         try await wait("it ends") { item.status == .failed || item.isComplete }
         XCTAssertEqual(item.errorMessage, PlexDownloadRefusal.sentElsewhere.localizedDescription)

@@ -132,6 +132,10 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
 
+      - name: Every text is translated
+        if: ${{ !inputs.tests_only }}
+        run: scripts/check-translations.rb ~/Library/Developer/Xcode/DerivedData/Sashimi-*/Build/Intermediates.noindex/Sashimi.build/Release*
+
       - name: Create tvOS Simulator
         # Runner images periodically drop preinstalled runtimes/devices; fetch
         # the runtime and create a device explicitly (download alone creates none).
@@ -338,6 +342,9 @@ jobs:
               | xcpretty --color
           done
 
+      - name: Every text is translated
+        run: scripts/check-translations.rb ~/Library/Developer/Xcode/DerivedData/Sashimi-*/Build/Intermediates.noindex/Sashimi.build/Release*
+
   swiftlint:
     name: SwiftLint
     if: ${{ !inputs.tests_only }}
@@ -455,6 +462,9 @@ jobs:
 
       - name: Release merge wait tests
         run: ruby scripts/test/wait_for_merge_test.rb
+
+      - name: Translation check tests
+        run: ruby scripts/test/check_translations_test.rb
 
       - name: Failed version bump refresh tests
         run: ruby scripts/test/refresh_bump_test.rb
