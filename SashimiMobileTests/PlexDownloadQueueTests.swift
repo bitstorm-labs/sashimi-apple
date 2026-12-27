@@ -745,9 +745,12 @@ final class PlexDownloadQueueTests: XCTestCase {
         try insertFinished()
         // Returns at once if a pass is under way: that one then goes round again.
         await manager.backfillAssets()
-        // Which ones, not how many times: the test before this one may have
-        // asked for the same just as it ended.
-        func asked() -> Set<String> { Set(PlexQueueServer.requests("/photo/:/transcode").compactMap { $0.url?.absoluteString }) }
+        // Which of its own, not how many times: the test before this one may
+        // have asked for the same, or for another title's, just as it ended.
+        func asked() -> Set<String> {
+            Set(PlexQueueServer.requests("/photo/:/transcode").compactMap { $0.url?.absoluteString.removingPercentEncoding }
+                .filter { $0.contains("/library/metadata/77/") || $0.contains("/library/metadata/70/") })
+        }
         try await wait("everything is there") { DownloadSubtitleCompletion.isComplete(recordID: self.key) && asked().count >= 3 }
 
         let pictures = PlexQueueServer.requests("/photo/:/transcode")
