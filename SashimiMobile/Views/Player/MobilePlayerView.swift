@@ -170,6 +170,7 @@ struct MobilePlayerView: View {
                 viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID, userID: viewModel.userID)
                 await viewModel.loadMedia(
                     item: item,
+                    startFromBeginning: startFromBeginning,
                     localFileURL: localFileURL,
                     offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID)
                 )
@@ -177,15 +178,12 @@ struct MobilePlayerView: View {
                 // Goes through the view model rather than seeking directly: the
                 // resume position is applied when the item reports .readyToPlay,
                 // so a seek issued here would be overwritten a moment later.
-                // A position past the played line starts over instead of
-                // resuming in the credits.
-                if let offlineTicks = DownloadManager.shared.offlinePlaybackPosition(for: item.id, serverID: serverID),
-                   offlineTicks > 0,
-                   !OfflinePlaybackRules.isPlayed(positionTicks: offlineTicks, runTimeTicks: item.runTimeTicks) {
-                    let serverTicks = item.userData?.playbackPositionTicks ?? 0
-                    if offlineTicks > serverTicks {
-                        viewModel.overrideResumePosition(ticks: offlineTicks)
-                    }
+                if viewModel.currentItem?.id == item.id,
+                   let ticks = OfflinePlaybackRules.resumeTicks(
+                       local: DownloadManager.shared.offlinePlaybackPosition(for: item.id, serverID: serverID),
+                       server: item.userData?.playbackPositionTicks,
+                       runTimeTicks: item.runTimeTicks, startsFromBeginning: startFromBeginning) {
+                    viewModel.overrideResumePosition(ticks: ticks)
                 }
             }
             acknowledgePlaybackHandoff()
@@ -400,8 +398,9 @@ struct MobilePlayerView: View {
         // livePositionTicks, not the player's clock: until the resume seek
         // lands the clock reads zero, and closing in that window used to save
         // zero over the stored position (#593).
+        // Nor is zero one to save: nothing of it was played.
         guard localFileURL != nil, !viewModel.playbackEnded, viewModel.player != nil,
-              let ticks = viewModel.livePositionTicks() else { return nil }
+              let ticks = viewModel.livePositionTicks(), ticks > 0 else { return nil }
         DownloadManager.shared.savePlaybackPosition(
             itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, playID: viewModel.playID,
             positionTicks: ticks, finished: false)

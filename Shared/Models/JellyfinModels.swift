@@ -643,35 +643,6 @@ struct LibraryViewsResponse: Codable {
     }
 }
 
-// MARK: - Chapters
-
-struct ChapterInfo: Codable, Equatable {
-    let startPositionTicks: Int64
-    let name: String?
-    let imageTag: String?
-
-    enum CodingKeys: String, CodingKey {
-        case startPositionTicks = "StartPositionTicks"
-        case name = "Name"
-        case imageTag = "ImageTag"
-    }
-
-    var startSeconds: Double {
-        Double(startPositionTicks) / 10_000_000.0
-    }
-}
-
-extension BaseItemDto {
-    /// The server's chapters in playing order, for a player that has no list
-    /// of its own. A single chapter is the whole title, so it is none.
-    var playerChapters: [EngineChapter] {
-        guard let chapters, chapters.count > 1 else { return [] }
-        return chapters
-            .map { EngineChapter(title: $0.name, startSeconds: $0.startSeconds) }
-            .sorted { $0.startSeconds < $1.startSeconds }
-    }
-}
-
 extension BaseItemDto {
     /// An episode of Season 0. Specials play after the regular seasons.
     var isSpecial: Bool { type == .episode && parentIndexNumber == 0 }

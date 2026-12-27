@@ -152,7 +152,8 @@ struct DownloadsListView: View {
                 server: watchStore.serverStates[item.recordID],
                 runTimeTicks: item.runTimeTicks,
                 localPositionTicks: item.lastPlaybackPositionTicks,
-                localNeedsSync: downloadManager.hasUnsentPosition(item)
+                localNeedsSync: downloadManager.hasUnsentPosition(item),
+                isWatchedUnsent: downloadManager.isWatchedUnsent(item)
             )
         }
         return states

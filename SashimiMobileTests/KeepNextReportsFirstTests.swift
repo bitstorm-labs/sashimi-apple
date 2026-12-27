@@ -232,6 +232,12 @@ class ProgressReportTestCase: XCTestCase {
         try XCTUnwrap(container).mainContext.fetch(FetchDescriptor<DownloadedItem>())
     }
 
+    /// Reads the download as it is stored now.
+    func stored<Value>(_ read: (DownloadedItem) -> Value) throws -> Value {
+        let context = ModelContext(try XCTUnwrap(container))
+        return read(try XCTUnwrap(context.fetch(FetchDescriptor<DownloadedItem>()).first))
+    }
+
     /// Whether the server is still to be told, for the user signed in now.
     func isPending() throws -> Bool {
         // Read afresh: a note is cleared on another context.

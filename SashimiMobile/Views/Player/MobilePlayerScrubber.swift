@@ -125,7 +125,8 @@ struct PlayerScrubber: View {
         onSeek: @escaping (Double) -> Void
     ) {
         self.snapshot = snapshot
-        self.chapters = chapters
+        // The file can be shorter than the server says the title is.
+        self.chapters = chapters.filter { $0.isWithin(seconds: snapshot.duration) }
         self.preview = preview
         self.previewWidth = previewWidth
         self.onScrubbing = onScrubbing

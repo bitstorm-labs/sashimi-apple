@@ -2008,6 +2008,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             serverID: record.serverID,
             positionTicks: positionTicks,
             isUnsent: queueServerID == nil,
+            finished: finished,
             didSave: Self.noteOfflineProgressChanged
         )
     }
@@ -2019,6 +2020,15 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         let users = PlaybackReportStore.shared.usersOfUnsentDownload(itemID: record.itemId, serverID: serverID)
         // Asked for every row of a list, and the user takes a look-up.
         return !users.isEmpty && users.contains(currentUserID(of: serverID))
+    }
+
+    /// Whether the server is still to be told that this download was watched:
+    /// it may have been opened again since, and be left somewhere else now.
+    func isWatchedUnsent(_ record: DownloadedItem) -> Bool {
+        guard let serverID = record.serverID ?? SessionManager.shared.activeServerId else { return false }
+        let reports = PlaybackReportStore.shared.unsentDownloadReports(itemID: record.itemId, serverID: serverID)
+            .filter { PlaybackReportDelivery.isWatched($0, runTimeTicks: record.runTimeTicks) }
+        return !reports.isEmpty && reports.map(\.userID).contains(currentUserID(of: serverID))
     }
 
     /// Sends what is queued, the downloads' positions with it.

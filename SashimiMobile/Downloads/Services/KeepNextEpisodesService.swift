@@ -176,7 +176,7 @@ final class KeepNextEpisodesService {
         return KeepNextEpisodesPlanner.Download(
             itemId: record.itemId,
             dateAdded: record.dateAdded,
-            isWatchedLocally: watchedLocally,
+            isWatchedLocally: watchedLocally || DownloadManager.shared.isWatchedUnsent(record),
             hasUnsentProgress: DownloadManager.shared.hasUnsentPosition(record)
         )
     }

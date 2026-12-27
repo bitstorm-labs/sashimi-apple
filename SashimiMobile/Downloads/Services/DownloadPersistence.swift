@@ -122,11 +122,14 @@ final class DownloadPersistence {
     /// `didSave` runs on the persistence queue once the position is stored,
     /// so the offline screens can re-read it (they fetch on their own context).
     /// `isUnsent`: no server to queue it for yet, so the download keeps note.
+    /// `finished`: played to its end, which is its runtime if the server gave
+    /// none: without one it wouldn't count as watched.
     func savePlaybackPosition(
         itemId: String,
         serverID: String? = nil,
         positionTicks: Int64,
         isUnsent: Bool,
+        finished: Bool = false,
         didSave: (@Sendable () -> Void)? = nil
     ) {
         queue.async { [weak self] in
@@ -134,6 +137,7 @@ final class DownloadPersistence {
                   let record = self.record(itemId: itemId, serverID: serverID, in: context) else { return }
             record.lastPlaybackPositionTicks = positionTicks
             record.needsProgressSync = isUnsent
+            if finished, positionTicks > 0, (record.runTimeTicks ?? 0) <= 0 { record.runTimeTicks = positionTicks }
             try? context.save()
             didSave?()
         }

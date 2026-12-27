@@ -54,22 +54,24 @@ enum DownloadWatchPolicy {
     /// playback. The server is authoritative, except that a local position the
     /// server has not received yet (`localNeedsSync`) is newer than anything it
     /// returned. With no server state (never fetched, offline), the local
-    /// position alone decides.
+    /// position alone decides. `isWatchedUnsent`: watched, and opened again
+    /// before the server was told; it stays watched, as it will there.
     static func resolve(
         server: ServerWatchState?,
         runTimeTicks: Int64?,
         localPositionTicks: Int64,
-        localNeedsSync: Bool
+        localNeedsSync: Bool,
+        isWatchedUnsent: Bool = false
     ) -> DownloadWatchState {
         let localFraction = fraction(localPositionTicks, of: runTimeTicks)
 
         if let server, !(localNeedsSync && localPositionTicks > 0) {
             let serverFraction = fraction(server.positionTicks, of: runTimeTicks)
-            return DownloadWatchState(isPlayed: server.played, progress: barProgress(serverFraction))
+            return DownloadWatchState(isPlayed: server.played || isWatchedUnsent, progress: barProgress(serverFraction))
         }
 
         let playedLocally = localFraction >= playedFraction
-        let played = playedLocally || (server?.played ?? false)
+        let played = playedLocally || isWatchedUnsent || (server?.played ?? false)
         return DownloadWatchState(
             isPlayed: played,
             progress: playedLocally ? 0 : barProgress(localFraction)

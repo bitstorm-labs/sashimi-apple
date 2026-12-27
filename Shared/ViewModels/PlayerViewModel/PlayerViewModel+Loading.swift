@@ -113,6 +113,11 @@ extension PlayerViewModel {
             self.endObserver = nil
         }
         retirePlayer(forReload: true)
+        // Where the outgoing title was, or was to go on from, says nothing
+        // about this one.
+        resumePositionTicks = 0
+        pendingResumeTicks = 0
+        playbackStartDate = nil
         // Loading from the same moment the old player goes, as changeQuality
         // and recovery already do. Set after the await below, it left a
         // window — the whole transcode DELETE round trip — with no player,
