@@ -102,4 +102,13 @@ final class SeasonDetailViewModel: ObservableObject {
         ) else { return }
         episodes = fresh
     }
+
+    /// An administrator changed a title: shown here if it is on this page.
+    func titleDidChange(id: String) async {
+        guard id == season.id || id == series?.id || episodes.contains(where: { $0.id == id }),
+              let fresh = try? await client.getItem(itemId: id) else { return }
+        if season.id == id { season = fresh }
+        if series?.id == id { series = fresh }
+        if let index = episodes.firstIndex(where: { $0.id == id }) { episodes[index] = fresh }
+    }
 }

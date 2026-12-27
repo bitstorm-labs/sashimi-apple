@@ -248,6 +248,10 @@ struct MobileLibraryBrowseView: View {
             guard let change = PlayedStateChange.from(note) else { return }
             Task { await grid.refreshItem(id: change.itemId) }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { note in
+            guard let id = note.object as? String else { return }
+            Task { await grid.refreshItem(id: id) }
+        }
         }
         }
     }

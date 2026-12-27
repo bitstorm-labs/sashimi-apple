@@ -337,13 +337,13 @@ private struct MobileInfoBarArtwork: View {
     var body: some View {
         switch artwork {
         case .channelAvatar(let seriesId):
-            image(seriesId: seriesId, type: "Primary", width: Int(metrics.avatarSize * 3)) { image in
+            image(seriesId: seriesId, type: "Primary", width: metrics.avatarPixelWidth) { image in
                 image.resizable().aspectRatio(contentMode: .fill)
             } fallback: {
                 Color.clear
             }
         case .seriesLogo(let seriesId):
-            image(seriesId: seriesId, type: "Logo", width: Int(metrics.logoMaxWidth * 3)) { image in
+            image(seriesId: seriesId, type: "Logo", width: metrics.logoPixelWidth) { image in
                 image.resizable().aspectRatio(contentMode: .fit)
             } fallback: {
                 if let seriesName {

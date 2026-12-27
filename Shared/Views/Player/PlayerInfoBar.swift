@@ -21,6 +21,10 @@ struct PlayerInfoBarMetrics: Equatable {
     var chipSpacing: CGFloat
     var clockFont: CGFloat
 
+    /// The widths the series' pictures are asked for at.
+    var avatarPixelWidth: Int { Int(avatarSize * 3) }
+    var logoPixelWidth: Int { Int(logoMaxWidth * 3) }
+
     /// Apple TV: the sizes the tvOS player has always used.
     static let tv = PlayerInfoBarMetrics(
         rowSpacing: 12, avatarSize: 80, avatarSpacing: 20, seriesNameFont: 28,

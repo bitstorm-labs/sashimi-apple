@@ -42,7 +42,9 @@ Sashimi only communicates with:
 
 1. **Your Jellyfin Server** - All media browsing, streaming, and playback progress is sent directly to your own Jellyfin server. This communication is between your device and your server only.
 
-2. **No Third-Party Services** - Sashimi does not use any analytics, tracking, crash reporting, or advertising services.
+2. **Picture providers, for administrators** - In Edit Artwork, the pictures on offer load straight from the providers your Jellyfin server uses, such as The Movie Database.
+
+3. **No Third-Party Services** - Sashimi does not use any analytics, tracking, crash reporting, or advertising services.
 
 ## Data Storage Security
 

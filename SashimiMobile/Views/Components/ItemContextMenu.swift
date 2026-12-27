@@ -53,6 +53,8 @@ final class ItemActionRouter: ObservableObject {
     /// A context menu's bulk episode download, run by the app root's
     /// `BulkDownloadFlow` (a context menu can't present its own dialogs).
     @Published var episodeDownload: EpisodeDownloadRequest?
+    /// Edit Metadata or Edit Artwork.
+    @Published var titleEdit: TitleEditRequest?
     /// A context-menu mark the server refused; the app root shows it.
     @Published var failureMessage: String?
 }
@@ -155,6 +157,11 @@ struct ItemContextMenu: View {
             } label: {
                 Label("Add to Channel…", systemImage: "rectangle.stack.badge.plus")
             }
+        }
+
+        // The app root presents them, which it can't over a sheet.
+        if playerHandoff == nil, NetworkMonitor.shared.isOnline {
+            TitleEditMenuItems(item: item, serverID: nil) { ItemActionRouter.shared.titleEdit = $0 }
         }
     }
 

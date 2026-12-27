@@ -4,7 +4,8 @@ import Foundation
 /// goes with these and no others (`SashimiImagePipeline`).
 ///
 /// Jellyfin, after the server's own address:
-/// - `/Items/{id}/Images/{type}`: posters, backdrops, logos, cast
+/// - `/Items/{id}/Images/{type}`: posters, backdrops, logos, cast; with a
+///   number after it, one of several backdrops
 /// - `/Users/{id}/Images/Primary`: people's own pictures
 /// - `/Videos/{id}/Trickplay/{width}/{sheet}.jpg`: scrub pictures
 /// - `/VirtualChannels/{id}/Logo` and `/VirtualChannels/Logos/{key}`: channel logos
@@ -67,6 +68,10 @@ struct PictureAddress: Equatable {
         if let end = tail(path, 4), end[2] == "Images", isPlain(end[1]) {
             if end[0] == "Items", jellyfinTypes.contains(end[3]) { return 4 }
             if end[0] == "Users", end[3] == "Primary" { return 4 }
+        }
+        if let end = tail(path, 5), end[0] == "Items", isPlain(end[1]), end[2] == "Images", jellyfinTypes.contains(end[3]),
+           isNumber(end[4]) {
+            return 5
         }
         if let end = tail(path, 5), end[0] == "Videos", isPlain(end[1]), end[2] == "Trickplay", isNumber(end[3]),
            end[4].hasSuffix(".jpg"), isNumber(String(end[4].dropLast(4))) {

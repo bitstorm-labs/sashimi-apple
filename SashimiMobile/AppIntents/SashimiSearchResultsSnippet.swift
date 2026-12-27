@@ -99,7 +99,7 @@ private struct SashimiIntentPosterView: View {
     @ObservedObject private var sessionManager = SessionManager.shared
 
     private var imageURL: URL? {
-        DownloadArtwork.serverImageURL(itemId: entity.itemID, serverID: entity.serverID, maxWidth: 400)
+        DownloadArtwork.serverImageURL(itemId: entity.itemID, serverID: entity.serverID, maxWidth: DownloadArtwork.Width.snippet.pixels)
     }
 
     var body: some View {

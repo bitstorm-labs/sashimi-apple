@@ -255,6 +255,11 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
             )
             let onJellyfin = DownloadArtwork.serverImageURL(itemId: "0f3a", serverID: jellyfin.id, maxWidth: 180)
             XCTAssertEqual(onJellyfin?.absoluteString, "https://jellyfin.stub.test/base/Items/0f3a/Images/Primary?maxWidth=180")
+            // The same id on both servers: each still gives its own title's picture.
+            XCTAssertEqual(
+                DownloadArtwork.serverImageURL(itemId: "42", serverID: jellyfin.id, maxWidth: 180)?.absoluteString,
+                "https://jellyfin.stub.test/base/Items/42/Images/Primary?maxWidth=180"
+            )
             // The offline show page looks up the logo the online page cached.
             for serverID in [plexID, jellyfin.id] {
                 XCTAssertEqual(

@@ -982,6 +982,17 @@ final class SessionManager: ObservableObject {
         serverDashboardDenied = false
     }
 
+    /// The server refused an administrator's request in `session`
+    /// (`editingIdentity`): whoever is signed in is no administrator any more.
+    func noteAdministratorRefused(session: String) {
+        guard session == editingIdentity else { return }
+        policyGeneration += 1
+        isAdministrator = false
+    }
+
+    /// Who edits titles on which server: a new value means somebody else.
+    var editingIdentity: String { "\(activeSessionIdentity):\(currentUser?.id ?? "")" }
+
     /// A Server dashboard request came back 401/403: stop offering it.
     func noteServerDashboardDenied() {
         serverDashboardDenied = true

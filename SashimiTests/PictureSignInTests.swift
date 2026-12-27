@@ -61,7 +61,7 @@ final class PictureSignInTests: XCTestCase {
             try save(jellyfin: base, plex: "https://plex.example:32400")
             let server = try url(base)
             let client = JellyfinClient(serverURL: server, accessToken: "jf-tok", userId: "u", deviceId: "d")
-            var pictures = ["Primary", "Backdrop", "Thumb", "Logo", "Banner", "Art", "Screenshot"].map {
+            var pictures = ["Primary", "Backdrop", "Thumb", "Logo", "Banner", "Art", "Screenshot", "Backdrop/1"].map {
                 client.syncImageURL(itemId: "0f3a-9b", imageType: $0, maxWidth: 400, tag: "t1", serverURL: server)
             }
             pictures.append(client.syncImageURL(itemId: "0f3a", imageType: "Primary", maxWidth: 400, tag: nil, serverURL: server))
@@ -117,6 +117,7 @@ final class PictureSignInTests: XCTestCase {
     func testOtherAddressesOnAServerCarryNoSignIn() throws {
         try save(jellyfin: "https://media.example/base", plex: "https://plex.example:32400")
         for path in ["", "/", "/Items", "/Items/a", "/Items/a/Images", "/Items/a/Images/Other", "/Items/a/Images/Primary/x",
+                     "/Items/a/Images/Backdrop/1/x", "/Items/a/Images/Other/1", "/x/Items/a/Images/Backdrop/1",
                      "/Items/a/Images/Primary/", "/Items//Images/Primary", "/items/a/images/primary", "/Items/a%2Fb/Images/Primary",
                      "/Items/a/%49mages/Primary", "/x/Items/a/Images/Primary", "/x/../Items/a/Images/Primary", "/Users/a/Images/Logo",
                      "/Videos/a/stream.mp4", "/Videos/a/Trickplay/320/x.jpg", "/VirtualChannels/a", "/VirtualChannels/Logos", "/VirtualChannels/Logos/",
