@@ -579,7 +579,6 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
         "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Offline/OfflineShowView.swift:syncImageURL": "a logo only from the cache; without one, the show's name",
         "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "only its session: the requests are DownloadSource's"
     ]
 
