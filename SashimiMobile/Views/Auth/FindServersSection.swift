@@ -5,6 +5,8 @@ import SwiftUI
 struct FindServersSection: View {
     @ObservedObject var finder: LocalServerFinder
     let network: LocalNetwork
+    /// To tell a server found from these when they have the same name.
+    let saved: [ServerConfig]
     @Binding var serverURL: String
 
     var body: some View {
@@ -29,7 +31,7 @@ struct FindServersSection: View {
     }
 
     private func row(_ server: ServerDiscovery.DiscoveredServer) -> some View {
-        let address = server.url?.absoluteString ?? ""
+        let address = server.url.absoluteString
         return Button {
             serverURL = address
         } label: {
@@ -39,11 +41,16 @@ struct FindServersSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(server.name)
                             .foregroundStyle(.primary)
-                        Text(verbatim: "\(server.address):\(server.port)")
+                            .lineLimit(2)
+                        Text(verbatim: server.id)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        ForEach(server.notes(found: finder.servers, saved: saved), id: \.self) { note in
+                            Text(note)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                    .lineLimit(2)
                 } icon: {
                     Image(systemName: "server.rack")
                         .foregroundStyle(.tint)

@@ -88,13 +88,14 @@ final class EditArtworkModel: ObservableObject {
         return editing.client.syncImageURL(itemId: itemID, imageType: image.type + place, maxWidth: maxWidth, tag: image.tag)
     }
 
-    /// One that fails leaves the pictures there are.
+    /// One that fails leaves no pictures: those there were may have changed.
     func load() async {
         loadFailure = nil
         do {
             images = try await editing.here().getArtwork(itemId: itemID)
         } catch {
             loadFailure = reason(error)
+            if loadFailure != nil { images = nil }
         }
     }
 
@@ -124,33 +125,42 @@ final class EditArtworkModel: ObservableObject {
     @discardableResult
     func use(_ offer: OfferedArtwork, as kind: ArtworkKind) -> Task<Void, Never>? {
         guard let url = offer.url else { return nil }
-        return change(String(localized: "Couldn't Use That Picture")) { [self] in
+        return change(String(localized: "Couldn't Use That Picture")) { [self] _ in
             try await editing.here().useArtwork(itemId: itemID, type: kind.type, url: url)
             closeOffers()
         }
     }
 
     /// The server goes by a picture's place alone, and another may be there
-    /// by now: it is looked up again first.
+    /// by now: it is looked for among those there are then.
     @discardableResult
     func delete(_ image: TitleArtwork) -> Task<Void, Never>? {
-        change(String(localized: "Couldn't Delete the Picture")) { [self] in
-            let now = try await editing.here().getArtwork(itemId: itemID)
+        change(String(localized: "Couldn't Delete the Picture")) { [self] now in
             guard let found = now.first(where: { $0.type == image.type && $0.tag == image.tag && ($0.tag != nil || $0.index == image.index) }) else { return }
             try await editing.here().deleteArtwork(itemId: itemID, artwork: found)
         }
     }
 
-    /// One at a time, and not called off when the page closes.
-    private func change(_ failed: String, _ work: @escaping () async throws -> Void) -> Task<Void, Never>? {
+    /// One at a time, and not called off when the page closes. `work` gets the
+    /// pictures there are now. They are read first, in any case: a read gives
+    /// up soon without a network, and a change only after minutes.
+    private func change(_ failed: String, _ work: @escaping ([TitleArtwork]) async throws -> Void) -> Task<Void, Never>? {
         guard !isBusy else { return nil }
         isBusy = true
         failure = nil
         return Task {
             defer { isBusy = false }
+            let now: [TitleArtwork]
+            do {
+                now = try await editing.here().getArtwork(itemId: itemID)
+            } catch {
+                // Nothing was sent, so nothing has changed.
+                self.failure = reason(error).map { EditFailure(title: failed, reason: $0) }
+                return
+            }
             var failure: EditFailure?
             do {
-                try await work()
+                try await work(now)
             } catch {
                 failure = reason(error).map { EditFailure(title: failed, reason: $0) }
             }

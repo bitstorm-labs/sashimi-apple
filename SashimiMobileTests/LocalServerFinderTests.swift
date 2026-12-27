@@ -40,8 +40,10 @@ final class LocalServerFinderTests: XCTestCase {
         let network = StubNetwork { address in
             switch address {
             // The advertised address is often one for outside the home.
-            case "192.168.1.20", "192.168.1.21": .reply(Self.reply("one", "Living Room", "https://jellyfin.example.com:9096"))
-            case "192.168.1.30": .reply(Self.reply("two", "Attic", "http://192.168.1.30"))
+            case "192.168.1.20": .reply(Self.reply("one", "Living Room", "http://jellyfin.example.com:9096"))
+            // A copy of it, with its server ID. The port is one for https.
+            case "192.168.1.21": .reply(Self.reply("one", "Living Room", "https://jellyfin.example.com:8920"))
+            case "192.168.1.30": .reply(Self.reply("two", "Attic", "http://192.168.1.30/jellyfin"))
             case "192.168.1.40": .reply(Data("not Jellyfin".utf8))
             default: .nothing
             }
@@ -49,8 +51,9 @@ final class LocalServerFinderTests: XCTestCase {
         await search(network)
 
         XCTAssertEqual(finder.state, .finished)
-        XCTAssertEqual(finder.servers.map { "\($0.name) \($0.port)" }.sorted(), ["Attic 8096", "Living Room 9096"])
-        XCTAssertTrue(finder.servers.allSatisfy { $0.address.hasPrefix("192.168.1.") }, "\(finder.servers)")
+        XCTAssertEqual(
+            finder.servers.map { "\($0.name) \($0.id)" }.sorted(),
+            ["Attic 192.168.1.30:8096/jellyfin", "Living Room 192.168.1.20:9096", "Living Room 192.168.1.21:8096"])
         XCTAssertEqual(network.asked.count, 254)
         XCTAssertEqual(network.pauses, 254, "every address is followed by a pause")
     }
@@ -195,6 +198,91 @@ final class FindServersPageTests: XCTestCase {
         }
     }
 
+    func testServersWithOneNameSaySo() async throws {
+        let network = StubNetwork { address in
+            switch address {
+            case "192.168.1.20": .reply(LocalServerFinderTests.reply("one", "Living Room", nil))
+            case "192.168.1.21": .reply(LocalServerFinderTests.reply("two", "Living Room", nil))
+            case "192.168.1.30": .reply(LocalServerFinderTests.reply("three", "Cabin", nil))
+            case "192.168.1.40": .reply(LocalServerFinderTests.reply("four", "Attic", nil))
+            default: .nothing
+            }
+        }
+        let saved = [("Living Room", "https://jellyfin.example.com", "one"), ("Cabin", "https://cabin.example.com", "other")].map {
+            ServerConfig(id: $0.0, name: $0.0, url: URL(string: $0.1) ?? URL(fileURLWithPath: "/"), username: "me", userId: "u", jellyfinID: $0.2)
+        }
+        let session = SessionManager(restoreOnLaunch: false, initialServers: saved)
+        for width in [393, 820] as [CGFloat] {
+            try await open(network, width: width, session: session)
+            try await tap(find)
+            try await see("Attic")
+            keepPicture("\(Int(width))-same-names")
+            func said(_ start: String) -> [String] { labels().filter { $0.hasPrefix(start) } }
+            let rooms = said("Living Room")
+            XCTAssertEqual(rooms.count, 2, "\(labels())")
+            XCTAssertTrue(rooms.allSatisfy { $0.contains("Another server here has the same name") }, "\(rooms)")
+            XCTAssertEqual(rooms.filter { $0.contains("at jellyfin.example.com, but a different server") }.count, 1, "\(rooms)")
+            XCTAssertEqual(rooms.filter { $0.contains("Same name as your saved server at jellyfin.example.com") }.count, 2, "\(rooms)")
+            XCTAssertEqual(said("Cabin").filter { $0.contains("at cabin.example.com, but a different server") }.count, 1)
+            XCTAssertFalse(said("Attic").contains { $0.contains("ame name") })
+        }
+    }
+
+    // MARK: Quick Connect
+
+    func testTheCodePageShowsWhichServerItIsFor() async throws {
+        for width in [393, 820] as [CGFloat] {
+            try await open(StubNetwork { _ in .nothing }, width: width, at: "http://found.stub:8096")
+            try await tap("Use Quick Connect")
+            // Not on the home network and not https: asked first, as for a password.
+            try await see("found.stub is not on your home network and doesn't use https, so your sign-in would travel unencrypted.")
+            XCTAssertFalse(FoundServer.asked.contains { $0.contains("Initiate") }, "asked for a code before the answer")
+            try await tap("Sign In Anyway")
+            try await see("4, 8, 2, 9, 1, 7")
+            try await see("Sign in to http://found.stub:8096")
+            try await see("Unencrypted connection")
+            keepPicture("\(Int(width))-code-http")
+            FoundServer.asked = []
+        }
+    }
+
+    /// Quick Connect sends no password, so a yes to it doesn't cover one.
+    func testAYesToQuickConnectIsNoneToSendingThePassword() async throws {
+        try await open(StubNetwork { _ in .nothing }, at: "http://found.stub:8096", username: "me")
+        try await tap("Use Quick Connect")
+        try await see("found.stub is not on your home network and doesn't use https, so your sign-in would travel unencrypted.")
+        try await tap("Sign In Anyway")
+        try await see("4, 8, 2, 9, 1, 7")
+        // The page's own Cancel, above, only leaves the page.
+        try await wait("the code can be left") { elements().last { $0.accessibilityLabel == "Cancel" }?.accessibilityActivate() == true }
+        try await see("Use Quick Connect")
+        try await wait("somebody can sign in") {
+            elements().last { $0.accessibilityLabel == "Sign In" && $0.accessibilityTraits.contains(.button) }?.accessibilityActivate() == true
+        }
+        try await see("found.stub is not on your home network and doesn't use https, so your password would travel unencrypted.")
+        XCTAssertFalse(FoundServer.asked.contains { $0.contains("Authenticate") }, "sent before the answer")
+    }
+
+    func testTheExampleAddressIsNoLink() async throws {
+        try await open(StubNetwork { _ in .nothing })
+        try await see("Example: https://jellyfin.example.com")
+        XCTAssertEqual(element("Example: ")?.accessibilityTraits.contains(.link), false)
+        XCTAssertFalse(elements().contains { $0.accessibilityTraits.contains(.link) }, "\(labels())")
+        let colors = try colors(in: XCTUnwrap(element("Example: ")).accessibilityFrame)
+        XCTAssertTrue(colors.contains { $0.red > 90 }, "nothing is drawn there")
+        XCTAssertFalse(colors.contains { $0.blue > $0.red + 60 }, "in the color of a link")
+        keepPicture("example")
+    }
+
+    func testAServerAtHomeNeedsNoWarning() async throws {
+        try await open(StubNetwork { _ in .nothing }, at: "http://192.168.1.20:8096")
+        try await tap("Use Quick Connect")
+        try await see("4, 8, 2, 9, 1, 7")
+        try await see("Sign in to http://192.168.1.20:8096")
+        XCTAssertNil(element("Unencrypted connection"))
+        keepPicture("393-code")
+    }
+
     func testAnAddressCanBeTypedWhenTheNetworkIsRefused() async throws {
         try await open(StubNetwork { _ in .notAllowed })
         try await tap(find)
@@ -228,14 +316,19 @@ final class FindServersPageTests: XCTestCase {
     /// Ends the test: whatever comes next needs what isn't there.
     private struct NotShown: Error {}
 
-    private func open(_ network: StubNetwork, width: CGFloat = 393) async throws {
+    /// `address`: past the address page, at a saved server's sign-in.
+    private func open(
+        _ network: StubNetwork, width: CGFloat = 393, session: SessionManager = .shared, at address: String? = nil,
+        username: String? = nil
+    ) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window?.isHidden = true
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: width, height: 852)
         window.rootViewController = UIHostingController(rootView: NavigationStack {
-            MobileAuthView(onCancel: {}, localNetwork: network.asNetwork).navigationBarTitleDisplayMode(.inline)
-        }.environmentObject(SessionManager.shared).preferredColorScheme(.dark))
+            MobileAuthView(onCancel: {}, prefillServerURL: address.flatMap(URL.init(string:)), prefillUsername: username, localNetwork: network.asNetwork)
+                .navigationBarTitleDisplayMode(.inline)
+        }.environmentObject(session).preferredColorScheme(.dark))
         window.makeKeyAndVisible()
         self.window = window
     }
@@ -286,6 +379,20 @@ final class FindServersPageTests: XCTestCase {
             (view as? UITextField) ?? view.subviews.lazy.compactMap(find).first
         }
         return try XCTUnwrap(window.flatMap(find), "no address field")
+    }
+
+    private func colors(in frame: CGRect) throws -> [(red: Int, blue: Int)] {
+        let window = try XCTUnwrap(window)
+        let width = Int(frame.width), height = Int(frame.height)
+        let picture = UIGraphicsImageRenderer(bounds: frame).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(try XCTUnwrap(picture.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return stride(from: 0, to: bytes.count, by: 4).map { (Int(bytes[$0]), Int(bytes[$0 + 2])) }
     }
 
     private func keepPicture(_ name: String) {
@@ -359,7 +466,13 @@ private final class FoundServer: URLProtocol {
               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil) else { return }
         Self.asked.append(url.absoluteString)
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(#"{"Id":"one","ServerName":"Living Room","Version":"10.11.0"}"#.utf8))
+        let code = #"{"Secret":"s","Code":"482917","Authenticated":false}"#
+        let answer = switch url.path {
+        case "/QuickConnect/Enabled": "true"
+        case "/QuickConnect/Initiate", "/QuickConnect/Connect": code
+        default: #"{"Id":"one","ServerName":"Living Room","Version":"10.11.0"}"#
+        }
+        client?.urlProtocol(self, didLoad: Data(answer.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }

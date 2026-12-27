@@ -296,6 +296,45 @@ final class EditTitlePagesTests: XCTestCase {
         XCTAssertNotNil(pictures.offers?.failure)
     }
 
+    /// No network: a change to the pictures says so after one quick read.
+    func testAPictureIsOnlyChangedOnceTheServerAnswers() async throws {
+        let model = try await artwork()
+        let first = try XCTUnwrap(model.images?.first)
+        JellyfinRouteStub.transportFailures = ["GET \(images)"]
+        for change in [{ model.use(self.offer("https://image.example/a.jpg"), as: .poster) }, { model.delete(first) }] {
+            let reads = sent("GET", images).count
+            await change()?.value
+            XCTAssertEqual(sent("GET", images).count, reads + 1)
+            XCTAssertNotNil(model.failure)
+            XCTAssertFalse(model.isBusy)
+        }
+        XCTAssertFalse(JellyfinRouteStub.requests(host: "edit.stub.test").contains { $0.method != "GET" })
+        XCTAssertEqual(model.images?.count, 3, "nothing was sent, so they are as they were")
+        XCTAssertNil(model.loadFailure)
+        XCTAssertEqual(changed, [])
+    }
+
+    /// The change is done, and the new pictures don't come: the page says so.
+    func testOldPicturesAreNotShownAfterAChange() async throws {
+        let model = try await artwork()
+        JellyfinRouteStub.routes["POST /Items/m1/RemoteImages/Download"] = (204, "")
+        JellyfinRouteStub.delays["POST /Items/m1/RemoteImages/Download"] = 0.3
+        let use = model.use(offer("https://image.example/a.jpg"), as: .poster)
+        for _ in 0..<600 where sent("POST", "/Items/m1/RemoteImages/Download").isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        JellyfinRouteStub.transportFailures = ["GET \(images)"]
+        await use?.value
+        XCTAssertEqual(sent("POST", "/Items/m1/RemoteImages/Download").count, 1)
+        XCTAssertNil(model.failure, "the change itself went well")
+        XCTAssertNil(model.images)
+        XCTAssertNotNil(model.loadFailure)
+        XCTAssertEqual(changed, ["m1"])
+
+        JellyfinRouteStub.transportFailures = []
+        await model.load()
+        XCTAssertEqual(model.images?.count, 3)
+        XCTAssertNil(model.loadFailure)
+    }
+
     /// The answer is lost: it may have been saved.
     func testALostAnswerToASaveRefreshesOpenPages() async throws {
         let model = try await metadata()

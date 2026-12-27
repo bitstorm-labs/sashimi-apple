@@ -35,7 +35,7 @@ struct MobileRequestsSettingsView: View {
                 } else if session.isActive {
                     LabeledContent("Request server", value: session.serverURL?.host ?? session.serverURL?.absoluteString ?? "")
                 } else {
-                    TextField("Request server", text: $serverText, prompt: Text("https://requests.example.com"))
+                    TextField("Request server", text: $serverText, prompt: Text(String(localized: "https://requests.example.com")))
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .autocorrectionDisabled()
