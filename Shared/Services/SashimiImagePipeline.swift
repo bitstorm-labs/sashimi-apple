@@ -174,10 +174,8 @@ enum SashimiImagePipeline {
 
     /// Whether `url` is on the host of a saved server, at any of its addresses.
     static func isOnSavedServer(_ url: URL) -> Bool {
-        func host(_ url: URL) -> String? {
-            url.host.map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
-        }
-        return (snapshot().servers ?? []).flatMap(serverURLs).contains { host($0) == host(url) }
+        guard let host = HostAddress(url) else { return false }
+        return (snapshot().servers ?? []).flatMap(serverURLs).contains { HostAddress($0) == host }
     }
 
     /// `request` as the loader sends it. The sign-in goes with GETs for

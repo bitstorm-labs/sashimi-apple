@@ -130,17 +130,15 @@ struct DownloadMetadataLine: View {
 
 @MainActor
 enum DownloadArtwork {
-    static func serverImageURL(itemId: String, serverID: String?, maxWidth: Int) -> URL? {
-        let serverURL: URL?
-        if let serverID {
-            serverURL = SessionManager.shared.servers.first(where: { $0.id == serverID })?.url
-        } else {
-            serverURL = SessionManager.shared.serverURL
-        }
-        guard let serverURL else { return nil }
-        return serverURL
-            .appendingPathComponent("Items/\(itemId)/Images/Primary")
-            .appending(queryItems: [URLQueryItem(name: "maxWidth", value: "\(maxWidth)")])
+    /// The picture on the title's own server, the way that kind of server
+    /// gives it. Nil when the server is no longer saved, or is signed out and
+    /// gives none without a sign-in: never another server's.
+    static func serverImageURL(itemId: String, serverID: String?, imageType: String = "Primary", maxWidth: Int) -> URL? {
+        let session = SessionManager.shared
+        let client = session.screenClient(forServerID: serverID)
+        guard let owner = serverID ?? session.activeServerId,
+              let server = session.servers.first(where: { $0.id == owner }), client.kind == server.kind else { return nil }
+        return client.syncImageURL(itemId: itemId, imageType: imageType, maxWidth: maxWidth, tag: nil, serverURL: server.url)
     }
 
     /// The poster saved with the download, in the record's own folder; nil when

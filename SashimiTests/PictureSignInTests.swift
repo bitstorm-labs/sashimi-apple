@@ -221,9 +221,11 @@ final class PictureSignInTests: XCTestCase {
         }
         for tag in ["https://metadata-static.plex.tv/a/people/b.jpg", "https://image.tmdb.org/t/p/original/a.jpg",
                     "https://pictures.example:8443/a.jpg?x=1", "https://203.0.113.7/a.jpg", "https://172.32.0.1/a.jpg",
-                    "https://[2001:db8::1]/a.jpg"] {
+                    "https://[2001:db8::1]/a.jpg", "https://[64:ff9b::203.0.113.7]/a.jpg", "https://[2002:cb00:7107::1]/a.jpg"] {
             XCTAssertEqual(picture(tag), tag)
         }
+        let name = "https://b\u{FC}cher2.example/a.jpg"
+        XCTAssertEqual(picture(name), try url(name).absoluteString, "a name with an umlaut is a name like any other")
         for tag in ["http://image.tmdb.org/a.jpg", "https://u@pictures.example/a.jpg", "https://u:p@pictures.example/a.jpg",
                     "https://media.example/a.jpg", "https://MEDIA.example.:9443/a.jpg", "https://plex.example:32400/a.jpg",
                     "https://pictures.example/Items/a/Images/Primary", "https://pictures.example%2F.plex.tv/a.jpg",
@@ -232,8 +234,22 @@ final class PictureSignInTests: XCTestCase {
                     "https://0x7f000001/a.jpg", "https://0.0.0.0/a.jpg", "https://10.0.0.5/a.jpg", "https://172.16.0.5/a.jpg",
                     "https://192.168.1.5/a.jpg", "https://192.168.1.5./a.jpg", "https://169.254.1.5/a.jpg", "https://[::1]/a.jpg",
                     "https://[::]/a.jpg", "https://[::ffff:192.168.1.5]/a.jpg", "https://[fe80::1]/a.jpg", "https://[fd00::1]/a.jpg",
-                    "https://192-168-1-5.0f3a.plex.direct:32400/a.jpg", "/library/people/1", ""] {
+                    "https://192-168-1-5.0f3a.plex.direct:32400/a.jpg", "https://[fec0::1]/a.jpg",
+                    "https://[64:ff9b::192.168.1.5]/a.jpg", "https://[64:ff9b:1::1]/a.jpg", "https://[2002:c0a8:105::1]/a.jpg",
+                    "https://[::ffff:0:192.168.1.5]/a.jpg", "https://b%2Fc.example/a.jpg", "/library/people/1", ""] {
             XCTAssertNil(picture(tag), tag)
+        }
+    }
+
+    /// A saved server's number is the same one however it is written.
+    func testASavedServersNumberIsComparedByValue() throws {
+        try save(jellyfin: "https://203.0.113.7:8920", plex: "https://[2001:db8::1]:32400")
+        for address in ["https://203.0.113.7/a.jpg", "https://3405803783/a.jpg", "https://0xcb007107/a.jpg", "https://203.0.113.7./a.jpg",
+                        "https://[::ffff:203.0.113.7]/a.jpg", "https://[2001:db8::1]/a.jpg", "https://[2001:0DB8:0:0:0:0:0:1]/a.jpg"] {
+            XCTAssertTrue(SashimiImagePipeline.isOnSavedServer(try url(address)), address)
+        }
+        for address in ["https://203.0.113.8/a.jpg", "https://[2001:db8::2]/a.jpg", "https://image.tmdb.org/a.jpg"] {
+            XCTAssertFalse(SashimiImagePipeline.isOnSavedServer(try url(address)), address)
         }
     }
 
@@ -242,6 +258,7 @@ final class PictureSignInTests: XCTestCase {
         let onPlex = PersonInfo(id: "1", name: "A", role: nil, type: "Actor", primaryImageTag: "https://image.tmdb.org/a.jpg")
         for serverID in [nil, "pic-plex"] {
             let request = try XCTUnwrap(try plexClient().personImageRequest(onPlex, maxWidth: 100, serverURL: nil, serverID: serverID))
+            XCTAssertTrue(WebPicture.isMarked(try XCTUnwrap(request.urlRequest)), "its redirects keep to the web")
             let sent = try await PictureStub.sent(request)
             XCTAssertEqual(sent.url?.host, "image.tmdb.org")
             assertNoSignIn(sent)
@@ -251,6 +268,7 @@ final class PictureSignInTests: XCTestCase {
         let onJellyfin = PersonInfo(id: "0f3a", name: "A", role: nil, type: "Actor", primaryImageTag: "t")
         for serverID in [nil, "pic-jf"] {
             let request = try XCTUnwrap(client.personImageRequest(onJellyfin, maxWidth: 100, serverURL: nil, serverID: serverID))
+            XCTAssertFalse(WebPicture.isMarked(try XCTUnwrap(request.urlRequest)))
             let sent = try await PictureStub.sent(request)
             XCTAssertEqual(sent.jellyfinImageToken, "jf-tok")
         }
@@ -313,6 +331,49 @@ final class PictureSignInTests: XCTestCase {
             XCTAssertEqual(sent.url, try url(address))
             assertNoSignIn(sent, address)
         }
+    }
+
+    /// The views that show a picture whose whole address an answer gave.
+    private static let answerPictures: Set<String> = [
+        "Shared/Views/SeerrArtwork.swift", "Shared/Services/SessionManager+Avatar.swift",
+        "Sashimi/Views/Lists/WatchlistTitleView.swift", "SashimiMobile/Views/Lists/MobileWatchlistTitleView.swift",
+        "Sashimi/Views/Requests/SeerrDetailView.swift", "SashimiMobile/Views/Requests/MobileSeerrDetailView.swift",
+        "Sashimi/Views/Requests/SeerrRequestListSection.swift", "SashimiMobile/Views/Requests/MobileSeerrRequestListView.swift"
+    ]
+    /// Every plain `LazyImage(url:)`, with what it shows: addresses the app
+    /// makes itself.
+    private static let plainPictures: Set<String> = [
+        "Sashimi/Views/Home/ChannelCardView.swift: JellyfinClient.shared.syncImageURL",
+        "Sashimi/Views/Player/StationBanner.swift: logo",
+        "SashimiMobile/Views/Home/MobileChannelsRow.swift: JellyfinClient.shared.syncImageURL",
+        "SashimiMobile/Views/Lists/MobileWatchlistView.swift: JellyfinClient.shared.syncImageURL",
+        "SashimiMobile/Views/Lists/MobileWatchlistTitleView.swift: JellyfinClient.shared.syncImageURL",
+        "SashimiMobile/Views/Components/MobileContinueWatchingCard.swift: url",
+        "Shared/Views/ChannelLogoKeyView.swift: url",
+        "Shared/Views/ChannelLogoView.swift: url",
+        "Shared/Views/UpNextCardView.swift: logo"
+    ]
+
+    /// Pictures from answers ask for no sign-in where they are shown. A new
+    /// plain `LazyImage(url:)` fails this until it is listed on purpose.
+    func testPicturesFromAnswersAreShownWithoutASignIn() throws {
+        var answers: Set<String> = [], plain: Set<String> = []
+        let plainUse = try NSRegularExpression(pattern: #"LazyImage\(\s*url:\s*([\w.]+)"#)
+        for folder in ["Sashimi", "SashimiMobile", "Shared"] {
+            let base = TVSeamAuditTests.repoRoot.appendingPathComponent(folder)
+            let files = try XCTUnwrap(FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil))
+            for case let file as URL in files where file.pathExtension == "swift" {
+                let path = folder + file.path.dropFirst(base.path.count)
+                let code = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+                    .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+                if code.contains("SashimiImagePipeline.request(withoutSignIn:") { answers.insert(path) }
+                for use in plainUse.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+                    plain.insert("\(path): \(Range(use.range(at: 1), in: code).map { String(code[$0]) } ?? "")")
+                }
+            }
+        }
+        XCTAssertEqual(answers.symmetricDifference(Self.answerPictures).sorted(), [])
+        XCTAssertEqual(plain.symmetricDifference(Self.plainPictures).sorted(), [])
     }
 
     private func assertNoSignIn(_ request: URLRequest, _ message: String = "", line: UInt = #line) {

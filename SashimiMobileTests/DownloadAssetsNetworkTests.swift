@@ -296,6 +296,49 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertTrue(isSettled)
     }
 
+    /// #1235: the server had no poster in an earlier launch and has one now.
+    func testAMissingPosterIsSavedOnceTheServerHasOne() async throws {
+        try await settledOnWiFi()
+        try insert(.completed)
+        markSettled()
+
+        AssetStub.answer("/Primary", with: 503)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, [])
+        AssetStub.answer("/Primary", with: nil)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, ["poster.jpg", "series_poster.jpg"], "the posters, and nothing else that was settled")
+
+        let asked = AssetStub.requests
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, asked)
+    }
+
+    /// A title without a poster is asked about once a launch, not on every pass.
+    func testAServerWithoutAPosterIsAskedOnceALaunch() async throws {
+        try await settledOnWiFi()
+        try insert(.completed)
+        markSettled()
+        AssetStub.answer("/Primary", with: 404)
+        await manager.backfillAssets()
+        let asked = AssetStub.requests
+        XCTAssertEqual(asked.filter { $0.hasSuffix("/Primary") }.count, 2, "the still and the show's poster")
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, asked)
+    }
+
+    /// A missing poster keeps to the network rules too.
+    func testAMissingPosterWaitsForWiFi() async throws {
+        try await onCellular()
+        try insert(.completed)
+        markSettled()
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, [])
+        onWiFi()
+        try await wait("the posters arrive") { self.onDisk == ["poster.jpg", "series_poster.jpg"] }
+        XCTAssertEqual(AssetStub.cellularRequests, [])
+    }
+
     func testWithCellularAllowedNothingWaits() async throws {
         UserDefaults.standard.set(true, forKey: DownloadNetworkPolicy.allowCellularKey)
         try await onCellular()
@@ -390,6 +433,12 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         AssetStub.answer("/Stream.vtt", with: 503)
         await manager.backfillAssets()
         XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
+    }
+
+    /// As an earlier launch left it.
+    private func markSettled() {
+        DownloadArtworkCompletion.markComplete(recordID: key)
+        DownloadSubtitleCompletion.markComplete(recordID: key)
     }
 
     private func title(streams: String) throws -> BaseItemDto {

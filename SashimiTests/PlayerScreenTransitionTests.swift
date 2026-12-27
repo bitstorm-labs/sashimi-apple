@@ -158,7 +158,8 @@ final class PlayerScreenTransitionTests: XCTestCase {
         window.makeKeyAndVisible()
         player.play()
 
-        await fulfillment(of: [ready], timeout: 10)
+        // Goes on at the first frame; a busy machine took longer than 10 seconds.
+        await fulfillment(of: [ready], timeout: 60)
         XCTAssertEqual(reports.first, false, "not ready before a frame")
         player.pause()
         window.isHidden = true

@@ -121,7 +121,9 @@ private final class PlexQueueServer: URLProtocol {
 /// #1221: a download from a Plex server, from the tap to its request.
 @MainActor
 final class PlexDownloadQueueTests: XCTestCase {
-    private let serverID = "plex-queue-server"
+    /// Each test's own: an answer that comes after its test has ended must not
+    /// count for the next one's download.
+    private let serverID = "plex-queue-server-\(UUID().uuidString)"
     private let base = "https://plex-queue.stub/base"
     private var sandbox = FileManager.default.temporaryDirectory
     private var previousContainer: ModelContainer?
@@ -724,6 +726,19 @@ final class PlexDownloadQueueTests: XCTestCase {
         // It goes on at once; this only gives a wrong file the time to appear.
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertFalse(DownloadFileManager.fileExists(at: folder))
+    }
+
+    /// #1235: settled in an earlier launch, but its posters aren't there.
+    func testAMissingPosterIsSavedLater() async throws {
+        DownloadArtworkCompletion.markComplete(recordID: key)
+        DownloadSubtitleCompletion.markComplete(recordID: key)
+        try insertFinished()
+        await manager.backfillAssets()
+        let folder = DownloadFileManager.itemDirectory(for: "77", serverID: serverID)
+        try await wait("both posters are saved") {
+            ["poster.jpg", "series_poster.jpg"].allSatisfy { DownloadFileManager.fileExists(at: folder.appendingPathComponent($0)) }
+        }
+        XCTAssertTrue(PlexQueueServer.requests("/library/streams/13").isEmpty, "only the posters")
     }
 
     func testArtworkAndTheSubtitlesThatAreFilesOfTheirOwn() async throws {
