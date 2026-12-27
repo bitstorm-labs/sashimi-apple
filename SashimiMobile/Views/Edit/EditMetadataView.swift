@@ -7,13 +7,12 @@ struct EditMetadataView: View {
     @State private var editedPerson: PersonDraft?
     @Environment(\.dismiss) private var dismiss
 
-    init(itemID: String, editing: TitleEditing) {
-        _model = StateObject(wrappedValue: EditMetadataModel(itemID: itemID, editing: editing))
-    }
+    /// It holds others, which the server locks and unlocks with it.
+    private let holdsOthers: Bool
 
-    /// Tests and previews: a model that has loaded already.
-    init(model: EditMetadataModel) {
-        _model = StateObject(wrappedValue: model)
+    init(item: BaseItemDto, editing: TitleEditing) {
+        _model = StateObject(wrappedValue: EditMetadataModel(itemID: item.id, editing: editing))
+        holdsOthers = [.series, .season, .boxSet].contains(item.type)
     }
 
     var body: some View {
@@ -39,10 +38,7 @@ struct EditMetadataView: View {
                 }
         }
         .interactiveDismissDisabled(model.isChanged || model.isSaving)
-        .alert("Discard your changes?", isPresented: $asksToDiscard) {
-            Button("Discard Changes", role: .destructive) { dismiss() }
-            Button("Keep Editing", role: .cancel) {}
-        }
+        .discardQuestion($asksToDiscard) { dismiss() }
         .editFailureAlert($model.saveFailure)
         .onChange(of: model.isDone) { _, isDone in if isDone { dismiss() } }
         .task { await model.load() }
@@ -67,11 +63,15 @@ struct EditMetadataView: View {
     }
 
     private func form(_ edit: Binding<TitleEdit>) -> some View {
-        Form {
+        let before = model.before ?? edit.wrappedValue
+        return Form {
             Section {
                 Toggle("Lock This Title", isOn: edit.isLocked)
             } footer: {
-                Text("A metadata refresh leaves a locked title alone. The lock next to a field keeps only that field.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("A metadata refresh leaves a locked title alone. The lock next to a field keeps only that field.")
+                    if holdsOthers { Text("Locking or unlocking this title does the same to everything in it.") }
+                }
             }
             Section {
                 field("Title", edit.name, lock: .name, problem: edit.wrappedValue.isNameMissing ? "A title is required." : nil)
@@ -81,10 +81,10 @@ struct EditMetadataView: View {
                 field("Overview", edit.overview, lock: .overview, isLong: true)
             }
             Section {
-                field("Year", edit.year, problem: edit.wrappedValue.isYearWrong ? "Enter four digits." : nil)
+                field("Year", edit.year, problem: edit.wrappedValue.isYearWrong(since: before) ? "Enter four digits." : nil)
                     .keyboardType(.numberPad)
                 PremiereDateRow(date: edit.premiereDate, year: edit.wrappedValue.year)
-                field("Rating", edit.communityRating, problem: edit.wrappedValue.isRatingWrong ? "Enter a number from 0 to 10." : nil)
+                field("Rating", edit.communityRating, problem: edit.wrappedValue.isRatingWrong(since: before) ? "Enter a number from 0 to 10." : nil)
                     .keyboardType(.decimalPad)
                 field("Parental Rating", edit.officialRating, lock: .officialRating)
                     .autocorrectionDisabled()
@@ -332,11 +332,20 @@ struct PersonDraft: Identifiable {
 }
 
 private struct EditPersonView: View {
-    @State var draft: PersonDraft
+    @State private var draft: PersonDraft
+    @State private var asksToDiscard = false
+    private let before: EditedPerson
     /// Nil removes the person.
     let finish: (EditedPerson?) -> Void
     @Environment(\.dismiss) private var dismiss
 
+    init(draft: PersonDraft, finish: @escaping (EditedPerson?) -> Void) {
+        _draft = State(initialValue: draft)
+        before = draft.person
+        self.finish = finish
+    }
+
+    private var isChanged: Bool { draft.person != before }
     private var name: String { draft.person.name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var kinds: [String] {
@@ -365,7 +374,7 @@ private struct EditPersonView: View {
             .navigationTitle(draft.index == nil ? LocalizedStringKey("Add Person") : LocalizedStringKey("Edit Person"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { if isChanged { asksToDiscard = true } else { dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         draft.person.name = name
@@ -377,5 +386,7 @@ private struct EditPersonView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .interactiveDismissDisabled(isChanged)
+        .discardQuestion($asksToDiscard) { dismiss() }
     }
 }

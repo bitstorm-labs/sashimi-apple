@@ -48,6 +48,13 @@ extension View {
         sheet(item: request) { TitleEditorSheet(request: $0) }
     }
 
+    func discardQuestion(_ isAsked: Binding<Bool>, discard: @escaping () -> Void) -> some View {
+        alert("Discard your changes?", isPresented: isAsked) {
+            Button("Discard Changes", role: .destructive, action: discard)
+            Button("Keep Editing", role: .cancel) {}
+        }
+    }
+
     func editFailureAlert(_ failure: Binding<EditFailure?>) -> some View {
         alert(
             failure.wrappedValue?.title ?? "",
@@ -68,7 +75,7 @@ private struct TitleEditorSheet: View {
     var body: some View {
         Group {
             switch request.page {
-            case .metadata: EditMetadataView(itemID: request.item.id, editing: request.editing)
+            case .metadata: EditMetadataView(item: request.item, editing: request.editing)
             case .artwork: EditArtworkView(item: request.item, editing: request.editing)
             }
         }

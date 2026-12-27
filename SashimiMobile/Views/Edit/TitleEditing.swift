@@ -87,8 +87,16 @@ final class EditMetadataModel: ObservableObject {
         self.editing = editing
     }
 
-    var isChanged: Bool { edit != before || typed.values.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
-    var canSave: Bool { isChanged && !isSaving && edit?.isValid == true }
+    var isChanged: Bool { isEdited || typed.values.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty } }
+    var canSave: Bool {
+        guard let before, let edit else { return false }
+        return isChanged && !isSaving && edit.isValid(since: before)
+    }
+
+    private var isEdited: Bool {
+        guard let before, let edit else { return false }
+        return edit.isChanged(since: before)
+    }
 
     func load() async {
         guard before == nil else { return }
@@ -123,7 +131,7 @@ final class EditMetadataModel: ObservableObject {
         Words.allCases.forEach(addTyped)
         guard let before, let edit else { return nil }
         // What was typed was there already.
-        guard edit != before else {
+        guard isEdited else {
             isDone = true
             return nil
         }
@@ -131,16 +139,22 @@ final class EditMetadataModel: ObservableObject {
         saveFailure = nil
         return Task {
             defer { isSaving = false }
+            var isSent = false
             do {
                 // Asked for again: what has changed there since the page
                 // opened stays, unless it was changed here too.
                 let item = edit.applied(to: try await current(), since: before)
-                try await editing.here().updateItem(itemId: itemID, item: JSONEncoder().encode(item))
+                let body = try JSONEncoder().encode(item)
+                let client = try editing.here()
+                isSent = true
+                try await client.updateItem(itemId: itemID, item: body)
                 NotificationCenter.default.post(name: .sashimiTitleDidChange, object: itemID)
                 isDone = true
             } catch is TitleEditing.IsOver {
                 isDone = true
             } catch {
+                // It may have been saved, with only the answer lost.
+                if isSent { NotificationCenter.default.post(name: .sashimiTitleDidChange, object: itemID) }
                 saveFailure = EditFailure(title: String(localized: "Couldn't Save Your Changes"), reason: editing.reason(error))
             }
         }

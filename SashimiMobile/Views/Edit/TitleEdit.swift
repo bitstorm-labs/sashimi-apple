@@ -81,9 +81,34 @@ struct TitleEdit: Equatable {
     // MARK: - What can be saved
 
     var isNameMissing: Bool { name.trimmed.isEmpty }
-    var isYearWrong: Bool { !year.trimmed.isEmpty && !(Int(year.trimmed).map { (1000...9999).contains($0) } ?? false) }
-    var isRatingWrong: Bool { !communityRating.trimmed.isEmpty && !(rating.map { (0...10).contains($0) } ?? false) }
-    var isValid: Bool { !isNameMissing && !isYearWrong && !isRatingWrong }
+
+    /// What the server had already is no mistake made here: it stays.
+    func isYearWrong(since before: TitleEdit) -> Bool {
+        year.trimmed != before.year && !year.trimmed.isEmpty && !(Int(year.trimmed).map { (1000...9999).contains($0) } ?? false)
+    }
+
+    func isRatingWrong(since before: TitleEdit) -> Bool {
+        communityRating.trimmed != before.communityRating && !communityRating.trimmed.isEmpty
+            && !(rating.map { (0...10).contains($0) } ?? false)
+    }
+
+    func isValid(since before: TitleEdit) -> Bool {
+        !isNameMissing && !isYearWrong(since: before) && !isRatingWrong(since: before)
+    }
+
+    /// Whether anything was changed. A lock switched on and off again, or an
+    /// ID typed and deleted, is no change.
+    func isChanged(since before: TitleEdit) -> Bool { settled != before.settled }
+
+    private var settled: TitleEdit {
+        var edit = self
+        for field in [\TitleEdit.name, \.sortName, \.originalTitle, \.tagline, \.overview, \.year, \.communityRating, \.officialRating] {
+            edit[keyPath: field] = edit[keyPath: field].trimmed
+        }
+        edit.providerIDs = providerIDs.mapValues(\.trimmed).filter { !$0.value.isEmpty }
+        edit.lockedFields.sort()
+        return edit
+    }
 
     private var rating: Double? { Double(communityRating.trimmed.replacingOccurrences(of: ",", with: ".")) }
 
@@ -95,7 +120,8 @@ struct TitleEdit: Equatable {
 
     /// What to send: `current`, the title as the server has it now, with what
     /// differs from `before` put in. The server replaces a title with what it
-    /// gets, so all the rest has to go back as it came.
+    /// gets, so all the rest has to go back as it came, but for the lists it
+    /// leaves alone when they are missing.
     func applied(to current: [String: JSONValue], since before: TitleEdit) -> [String: JSONValue] {
         var item = current
         func change<Value: Equatable>(_ field: String, _ value: (TitleEdit) -> Value, to json: (Value) -> JSONValue) {
@@ -129,6 +155,12 @@ struct TitleEdit: Equatable {
             item[field] = empty
         }
         for field in Self.notDetails { item[field] = nil }
+        // The server leaves these alone when they aren't sent, and its answer
+        // may lack some of them: people hidden from this account, or whose
+        // entry is gone. Sent back, the list would take those off the title.
+        if people == before.people { item["People"] = nil }
+        if studios == before.studios { item["Studios"] = nil }
+        if tagline.trimmed == before.tagline.trimmed { item["Taglines"] = nil }
         return item
     }
 

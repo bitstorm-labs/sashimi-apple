@@ -422,13 +422,6 @@ extension DetailContentModel {
     func titleDidChange(id: String) async {
         let isPageTitle = id == item.id || id == series?.id || id == item.seriesId
         guard isOnline, isPageTitle || seasons.contains(where: { $0.id == id }) || episodes.contains(where: { $0.id == id }) else { return }
-        if isPageTitle {
-            // The logo's address stays the same when the logo changes.
-            if let url = logoURL(for: id) {
-                SashimiImagePipeline.shared.cache.removeCachedImage(for: SashimiImagePipeline.request(url: url, serverID: serverID))
-            }
-            DetailLogo.forgetMissing()
-        }
         guard let fresh = try? await client.getItem(itemId: id) else { return }
         if item.id == id { item = fresh }
         if series?.id == id { series = fresh }

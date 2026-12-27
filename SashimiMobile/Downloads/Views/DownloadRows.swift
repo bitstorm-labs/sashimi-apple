@@ -130,6 +130,19 @@ struct DownloadMetadataLine: View {
 
 @MainActor
 enum DownloadArtwork {
+    /// The widths the server's pictures are asked for at.
+    enum Width: CaseIterable {
+        case row, still, snippet
+
+        @MainActor var pixels: Int {
+            switch self {
+            case .row: return ImageSizing.pixelWidth(points: 60)
+            case .still: return ImageSizing.pixelWidth(points: 112)
+            case .snippet: return 400
+            }
+        }
+    }
+
     /// The picture on the title's own server, the way that kind of server
     /// gives it. Nil when the server is no longer saved, or is signed out and
     /// gives none without a sign-in: never another server's.
@@ -176,7 +189,7 @@ struct DownloadPoster: View {
                 .frame(width: 60, height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         } else if let url = DownloadArtwork.serverImageURL(
-            itemId: item.seriesId ?? item.itemId, serverID: item.serverID, maxWidth: ImageSizing.pixelWidth(points: 60)
+            itemId: item.seriesId ?? item.itemId, serverID: item.serverID, maxWidth: DownloadArtwork.Width.row.pixels
         ) {
             LazyImage(request: SashimiImagePipeline.request(url: url, serverID: item.serverID)) { state in
                 if let image = state.image {
@@ -212,7 +225,7 @@ struct DownloadEpisodeThumbnail: View {
 
     var body: some View {
         let url = OfflineImageHelper.thumbnailURL(for: item.itemId, serverID: item.serverID)
-            ?? DownloadArtwork.serverImageURL(itemId: item.itemId, serverID: item.serverID, maxWidth: ImageSizing.pixelWidth(points: 112))
+            ?? DownloadArtwork.serverImageURL(itemId: item.itemId, serverID: item.serverID, maxWidth: DownloadArtwork.Width.still.pixels)
         Group {
             if let url {
                 LazyImage(request: SashimiImagePipeline.request(url: url, serverID: item.serverID)) { state in

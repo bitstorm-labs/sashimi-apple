@@ -19,8 +19,8 @@ private final class AssetStub: URLProtocol {
     static func reset() {
         lock.withLock { asked = []; overCellular = []; statuses = [:]; unreachable = []; playbackInfoDelay = 0; streams = english }
     }
-    /// Paths that end like one of these find no server. Playback info is best
-    /// left out: the client tries it again for several seconds.
+    /// Paths that end like one of these find no server. The client tries
+    /// playback info again for several seconds.
     @Locked static var unreachable: [String] = []
     /// Paths ending in `suffix` answer `status` from now on.
     static func answer(_ suffix: String, with status: Int?) { lock.withLock { statuses[suffix] = status } }
@@ -339,16 +339,7 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     /// A server that can't be reached isn't asked for every other download's
     /// pictures in the same pass; the next pass starts afresh.
     func testAServerOutOfReachIsAskedForPicturesOnceAPass() async throws {
-        try await settledOnWiFi()
-        for id in ["ep", "ep2", "ep3"] {
-            try insert(.completed, id: id)
-            markSettled(id)
-        }
-        addTeardownBlock { @MainActor in
-            for id in ["ep2", "ep3"] {
-                await DownloadManager.shared.deleteDownload(itemId: id, serverID: "assets-server", userInitiated: false)
-            }
-        }
+        try await threePosterless()
         AssetStub.unreachable = ["/Primary"]
         await manager.backfillAssets()
         let titles = Set(AssetStub.requests.compactMap { path in ["ep", "ep2", "ep3"].first { path.contains("/\($0)/") } })
@@ -358,6 +349,29 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         await manager.backfillAssets()
         for id in ["ep", "ep2", "ep3"] {
             XCTAssertTrue(DownloadFileManager.fileExists(at: DownloadFileManager.posterPath(for: id, serverID: serverID)), id)
+        }
+    }
+
+    /// The same when it doesn't even answer for the first title.
+    func testAServerThatDoesntAnswerForATitleIsNotAskedForPictures() async throws {
+        try await threePosterless()
+        AssetStub.unreachable = ["/PlaybackInfo"]
+        await manager.backfillAssets()
+        let asked = Set(AssetStub.requests)
+        XCTAssertEqual(asked.count, 1, "\(asked)")
+        XCTAssertTrue(asked.first?.hasSuffix("/PlaybackInfo") == true, "\(asked)")
+    }
+
+    private func threePosterless() async throws {
+        try await settledOnWiFi()
+        for id in ["ep", "ep2", "ep3"] {
+            try insert(.completed, id: id)
+            markSettled(id)
+        }
+        addTeardownBlock { @MainActor in
+            for id in ["ep2", "ep3"] {
+                await DownloadManager.shared.deleteDownload(itemId: id, serverID: "assets-server", userInitiated: false)
+            }
         }
     }
 

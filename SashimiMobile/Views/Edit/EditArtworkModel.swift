@@ -157,6 +157,7 @@ final class EditArtworkModel: ObservableObject {
             guard !isOver else { return }
             // Also after a failure: it may have been done, with only the
             // answer lost.
+            UntaggedPictures.forget(itemID: itemID, client: editing.client)
             await load()
             NotificationCenter.default.post(name: .sashimiTitleDidChange, object: itemID)
             self.failure = failure

@@ -1,4 +1,6 @@
 @testable import SashimiMobile
+import Nuke
+import UIKit
 import XCTest
 
 /// #1232: what goes back to the server when an administrator edits a title.
@@ -24,7 +26,8 @@ final class TitleEditTests: XCTestCase {
         change(&edit)
         let now = try item(current ?? Self.heat)
         let sent = edit.applied(to: now, since: before)
-        XCTAssertEqual(Set(now.keys).subtracting(sent.keys), ["MediaSources", "MediaStreams", "Chapters", "Trickplay", "UserData"])
+        let left = Set(now.keys).subtracting(sent.keys).subtracting(["People", "Studios", "Taglines"])
+        XCTAssertEqual(left, ["MediaSources", "MediaStreams", "Chapters", "Trickplay", "UserData"])
         return sent.filter { now[$0.key] != $0.value }
     }
 
@@ -39,6 +42,65 @@ final class TitleEditTests: XCTestCase {
         // Also through the encoder.
         let whole = try item()
         XCTAssertEqual(try JSONDecoder().decode([String: JSONValue].self, from: JSONEncoder().encode(whole)), whole)
+    }
+
+    /// The server's answer may lack people it knows, and it replaces the whole
+    /// cast with what it is sent: nothing is sent unless it was changed.
+    func testListsTheServerLeavesAloneAreOnlySentWhenChanged() throws {
+        let before = TitleEdit(try item())
+        var edit = before
+        edit.name = "Heat 2"
+        var sent = edit.applied(to: try item(), since: before)
+        for list in ["People", "Studios", "Taglines"] { XCTAssertNil(sent[list], list) }
+        XCTAssertEqual(sent["Genres"], .strings(["Crime"]), "the server can't do without it")
+        XCTAssertEqual(sent["Tags"], .strings(["la"]), "nor this")
+        edit.people.removeLast()
+        sent = edit.applied(to: try item(), since: before)
+        XCTAssertEqual(sent["People"]?.values.count, 1)
+        XCTAssertNil(sent["Studios"])
+    }
+
+    func testDecimalsAreSentAsTheyCame() throws {
+        let before = TitleEdit(try item())
+        let body = try JSONEncoder().encode(before.applied(to: try item(), since: before))
+        let text = try XCTUnwrap(String(data: body, encoding: .utf8))
+        for field in [#""CommunityRating":7.9"#, #""AspectRatio":2.39"#] {
+            XCTAssertNotNil(text.range(of: "\(NSRegularExpression.escapedPattern(for: field))[,}]", options: .regularExpression), text)
+        }
+    }
+
+    func testAChangeTakenBackIsNone() throws {
+        let before = TitleEdit(try item())
+        func isChanged(_ change: (inout TitleEdit) -> Void) -> Bool {
+            var edit = before
+            change(&edit)
+            return edit.isChanged(since: before)
+        }
+        XCTAssertFalse(isChanged { $0.toggleLock(.genres); $0.toggleLock(.genres) })
+        XCTAssertFalse(isChanged { $0.toggleLock(.name); $0.toggleLock(.name) }, "a lock that was on, off and on")
+        XCTAssertFalse(isChanged { $0.providerIDs["Tvdb"] = "" })
+        XCTAssertFalse(isChanged { $0.overview += " " })
+        XCTAssertTrue(isChanged { $0.toggleLock(.genres) })
+        XCTAssertTrue(isChanged { $0.year = "abc" }, "not to be lost without asking")
+        // Two locks taken off and put back in another order.
+        XCTAssertFalse(isChanged { $0.lockedFields.reverse() })
+    }
+
+    /// Odd values the server has already don't keep another field from being saved.
+    func testOldValuesDontBlockSaving() throws {
+        let old = try item(#"{"Id":"m1","Name":"Heat","ProductionYear":0,"CommunityRating":11.5}"#)
+        let before = TitleEdit(old)
+        var edit = before
+        edit.overview = "New"
+        XCTAssertTrue(edit.isValid(since: before))
+        let sent = edit.applied(to: old, since: before)
+        XCTAssertEqual(sent["ProductionYear"], .integer(0))
+        XCTAssertEqual(sent["CommunityRating"], .number(11.5))
+        edit.year = "1"
+        XCTAssertFalse(edit.isValid(since: before))
+        edit.year = "0"
+        edit.communityRating = "12"
+        XCTAssertFalse(edit.isValid(since: before))
     }
 
     func testEachFieldIsSentUnderItsOwnName() throws {
@@ -96,9 +158,10 @@ final class TitleEditTests: XCTestCase {
 
     func testWhatCanBeSaved() throws {
         func isValid(_ change: (inout TitleEdit) -> Void) throws -> Bool {
-            var edit = TitleEdit(try item())
+            let before = TitleEdit(try item())
+            var edit = before
             change(&edit)
-            return edit.isValid
+            return edit.isValid(since: before)
         }
         XCTAssertTrue(try isValid { _ in })
         XCTAssertTrue(try isValid { $0.year = ""; $0.communityRating = "10" })
@@ -204,11 +267,44 @@ final class EditTitlePagesTests: XCTestCase {
         XCTAssertFalse(model.isDone)
         XCTAssertTrue(model.canSave)
         XCTAssertEqual(refusals, 0)
-        XCTAssertEqual(changed, [])
+        XCTAssertEqual(changed, ["m1"], "it may have been saved: open pages look")
 
         JellyfinRouteStub.routes["POST /Items/m1"] = (403, "")
         await model.save()?.value
         XCTAssertEqual(refusals, 1)
+    }
+
+    /// No network: the page isn't held for minutes, and nothing is sent.
+    func testAReadThatFailsIsNotTriedAgain() async throws {
+        let model = try await metadata()
+        model.edit?.name = "Heat 2"
+        let reads = sent("GET", load).count
+        JellyfinRouteStub.transportFailures = ["GET \(load)", "GET \(images)", "GET /Items/m1/RemoteImages"]
+        await model.save()?.value
+        XCTAssertEqual(sent("GET", load).count, reads + 1)
+        XCTAssertEqual(sent("POST", "/Items/m1").count, 0)
+        XCTAssertNotNil(model.saveFailure)
+        XCTAssertFalse(model.isSaving)
+        XCTAssertEqual(changed, [], "nothing was sent")
+
+        let pictures = EditArtworkModel(itemID: "m1", editing: try editing())
+        await pictures.load()
+        XCTAssertEqual(sent("GET", images).count, 1)
+        XCTAssertNotNil(pictures.loadFailure)
+        await pictures.choose(.poster).value
+        XCTAssertEqual(sent("GET", "/Items/m1/RemoteImages").count, 1)
+        XCTAssertNotNil(pictures.offers?.failure)
+    }
+
+    /// The answer is lost: it may have been saved.
+    func testALostAnswerToASaveRefreshesOpenPages() async throws {
+        let model = try await metadata()
+        model.edit?.name = "Heat 2"
+        JellyfinRouteStub.transportFailures = ["POST /Items/m1"]
+        await model.save()?.value
+        XCTAssertEqual(changed, ["m1"])
+        XCTAssertNotNil(model.saveFailure)
+        XCTAssertFalse(model.isDone)
     }
 
     func testNothingIsSavedForSomebodyElse() async throws {
@@ -344,6 +440,30 @@ final class EditTitlePagesTests: XCTestCase {
 
     // MARK: - After a change
 
+    /// Changed from a poster's menu, with no page open: the pictures whose
+    /// address doesn't change are gone from the cache.
+    func testAChangeDropsThePicturesWithoutATag() async throws {
+        let model = try await artwork()
+        JellyfinRouteStub.routes["POST /Items/m1/RemoteImages/Download"] = (204, "")
+        let cache = SashimiImagePipeline.shared.cache
+        let base = "https://edit.stub.test/Items/m1/Images/"
+        let small = ImageSizing.pixelWidth(points: 60)
+        let own = try ["Logo?maxWidth=\(ImageSizing.mobileLogoWidth)", "Logo?maxWidth=480", "Logo?maxWidth=720",
+                       "Primary?maxWidth=90", "Primary?maxWidth=120", "Primary?maxWidth=\(small)"]
+            .map { SashimiImagePipeline.request(url: try XCTUnwrap(URL(string: base + $0))) }
+        let other = SashimiImagePipeline.request(
+            url: try XCTUnwrap(URL(string: "https://edit.stub.test/Items/m2/Images/Logo?maxWidth=\(ImageSizing.mobileLogoWidth)")))
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).image { $0.fill(CGRect(x: 0, y: 0, width: 2, height: 2)) }
+        for request in own + [other] {
+            cache.storeCachedImage(ImageContainer(image: picture), for: request)
+            XCTAssertTrue(cache.containsCachedImage(for: request))
+        }
+        await model.use(offer("https://image.example/a.jpg"), as: .logo)?.value
+        for request in own { XCTAssertFalse(cache.containsCachedImage(for: request), request.url?.absoluteString ?? "") }
+        XCTAssertTrue(cache.containsCachedImage(for: other), "another title's stays")
+        cache.removeCachedImage(for: other)
+    }
+
     func testPagesShowTheChangedTitle() async throws {
         let client = FakeMediaServerClient(kind: .jellyfin)
         let show = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"show","Name":"Old","Type":"Series"}"#.utf8))
@@ -355,11 +475,78 @@ final class EditTitlePagesTests: XCTestCase {
         await page.titleDidChange(id: "show")
         XCTAssertEqual(page.item.name, "New")
     }
+}
 
-    /// Only for administrators of the server the title is on.
-    func testNobodyElseGetsAPage() {
-        let session = SessionManager.shared
-        XCTAssertFalse(session.isAdministrator, "tests run signed out")
+/// Who gets the pages: signed in for real, to a server that answers.
+@MainActor
+final class EditTitleSignInTests: XCTestCase {
+    private let session = SessionManager.shared
+    private var added: [String] = []
+
+    override func setUp() async throws {
+        try await super.setUp()
+        try XCTSkipUnless(session.servers.isEmpty, "needs a test host with no saved servers")
+        JellyfinRouteStub.reset()
+        JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
+    }
+
+    override func tearDown() async throws {
+        for id in added { await session.removeServer(id: id) }
+        added = []
+        JellyfinClient.testURLProtocolClasses = []
+        JellyfinRouteStub.reset()
+        try await super.tearDown()
+    }
+
+    private func signIn(_ user: String, host: String, isAdministrator: Bool) async throws -> String {
+        let json = #"{"Id":"\#(user)","Name":"\#(user)","Policy":{"IsAdministrator":\#(isAdministrator)}}"#
+        JellyfinRouteStub.routes["POST /Users/AuthenticateByName"] = (200, #"{"User":\#(json),"AccessToken":"tok-\#(user)","ServerId":"s"}"#)
+        JellyfinRouteStub.routes["GET /Users/\(user)"] = (200, json)
+        try await session.login(serverURL: try XCTUnwrap(URL(string: "https://\(host)")), username: user, password: "pw")
+        let id = try XCTUnwrap(session.activeServerId)
+        if !added.contains(id) { added.append(id) }
+        for _ in 0..<200 where JellyfinRouteStub.requests("GET", "/Users/\(user)", host: host).isEmpty || session.isAdministrator != isAdministrator {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(session.isAdministrator, isAdministrator)
+        return id
+    }
+
+    func testOnlyAdministratorsOfTheTitlesOwnServer() async throws {
+        XCTAssertNil(TitleEditing(serverID: nil), "signed out")
+        let viewer = try await signIn("viewer", host: "one.stub.test", isAdministrator: false)
         XCTAssertNil(TitleEditing(serverID: nil))
+        XCTAssertNil(TitleEditing(serverID: viewer))
+
+        let own = try await signIn("admin", host: "two.stub.test", isAdministrator: true)
+        XCTAssertEqual(TitleEditing(serverID: nil)?.serverID, own)
+        XCTAssertEqual(TitleEditing(serverID: own)?.serverID, own)
+        XCTAssertNil(TitleEditing(serverID: viewer), "an administrator, but not of that server")
+        XCTAssertNil(TitleEditing(serverID: "removed"))
+        let title = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Heat","Type":"Movie"}"#.utf8))
+        XCTAssertNotNil(TitleEditRequest(.metadata, of: title, serverID: own))
+        XCTAssertNil(TitleEditRequest(.metadata, of: title, serverID: viewer))
+    }
+
+    func testAPageIsOverOnceSomebodyElseIsSignedIn() async throws {
+        let first = try await signIn("admin", host: "two.stub.test", isAdministrator: true)
+        let identity = session.editingIdentity
+        XCTAssertTrue(identity.contains(first) && identity.contains("admin"), identity)
+        let page = try XCTUnwrap(TitleEditing(serverID: nil))
+        XCTAssertTrue(page.isStillHere())
+
+        _ = try await signIn("other", host: "three.stub.test", isAdministrator: true)
+        XCTAssertNotEqual(session.editingIdentity, identity)
+        XCTAssertFalse(page.isStillHere())
+        XCTAssertThrowsError(try page.here())
+        // A late refusal is about the first one, not whoever is here now.
+        page.wasRefused()
+        XCTAssertTrue(session.isAdministrator)
+
+        let now = try XCTUnwrap(TitleEditing(serverID: nil))
+        now.wasRefused()
+        XCTAssertFalse(session.isAdministrator)
+        XCTAssertNil(TitleEditing(serverID: nil))
+        XCTAssertTrue(now.isStillHere(), "what was typed stays on the page")
     }
 }

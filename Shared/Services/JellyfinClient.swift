@@ -2892,12 +2892,15 @@ actor JellyfinClient {
     }
 
     // MARK: - Editing (administrators)
+    //
+    // Somebody waits for what is read here, and the page may stay open until
+    // it is in: asked once, on the sign-in steps' short budget.
 
     /// All the server says about a title, as it came: to change some of it and
     /// give the whole back (`updateItem`).
     func getItemToEdit(itemId: String) async throws -> Data {
         guard let userId else { throw JellyfinError.notConfigured }
-        return try await request(path: "/Users/\(userId)/Items/\(itemId)")
+        return try await request(path: "/Users/\(userId)/Items/\(itemId)", isSignInStep: true)
     }
 
     /// Replaces a title's details with `item`, which has to be whole.
@@ -2906,16 +2909,17 @@ actor JellyfinClient {
     }
 
     func getArtwork(itemId: String) async throws -> [TitleArtwork] {
-        try JSONDecoder().decode([TitleArtwork].self, from: try await request(path: "/Items/\(itemId)/Images"))
+        try JSONDecoder().decode([TitleArtwork].self, from: try await request(path: "/Items/\(itemId)/Images", isSignInStep: true))
     }
 
     /// What the server's providers have for a title, in its own language or in
-    /// all of them.
+    /// all of them. Asked once too, but the server has to ask the providers:
+    /// that may take a while, and the page can be closed meanwhile.
     func getOfferedArtwork(itemId: String, type: String, allLanguages: Bool) async throws -> [OfferedArtwork] {
         let data = try await request(path: "/Items/\(itemId)/RemoteImages", queryItems: [
             URLQueryItem(name: "type", value: type),
             URLQueryItem(name: "includeAllLanguages", value: String(allLanguages))
-        ])
+        ], retryCount: maxRetries)
         return try JSONDecoder().decode(OfferedArtworkPage.self, from: data).images ?? []
     }
 

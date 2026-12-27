@@ -57356,6 +57356,40 @@
           }
         }
       }
+    },
+    "Locking or unlocking this title does the same to everything in it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird dieser Titel gesperrt oder entsperrt, gilt das auch für alles, was dazugehört."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al bloquear o desbloquear este título, se hace lo mismo con todo lo que contiene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verrouiller ou déverrouiller ce titre fait de même pour tout ce qu’il contient."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このタイトルをロックまたはロック解除すると、含まれるすべてのものにも適用されます。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear ou desbloquear este título faz o mesmo com tudo o que ele contém."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
