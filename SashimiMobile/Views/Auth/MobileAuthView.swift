@@ -27,7 +27,7 @@ struct MobileAuthView: View {
     /// A plain-http address off the local network the warning is open for,
     /// and the one the person already agreed to send the password to
     /// (`PlainHttpWarning`).
-    @State private var plainHttpWarningURL: URL?
+    @State private var plainHttpQuestion: PlainHttpQuestion?
     @State private var plainHttpAcceptedURL: URL?
     /// Quick Connect sign-in (#901), offered only when the server has it on.
     @StateObject private var quickConnect = QuickConnectViewModel()
@@ -73,19 +73,19 @@ struct MobileAuthView: View {
         .alert(
             PlainHttpWarning.title,
             isPresented: Binding(
-                get: { plainHttpWarningURL != nil },
-                set: { if !$0 { plainHttpWarningURL = nil } }
+                get: { plainHttpQuestion != nil },
+                set: { if !$0 { plainHttpQuestion = nil } }
             ),
-            presenting: plainHttpWarningURL
-        ) { url in
-            Button("Cancel", role: .cancel) { plainHttpWarningURL = nil }
+            presenting: plainHttpQuestion
+        ) { question in
+            Button("Cancel", role: .cancel) { plainHttpQuestion = nil }
             Button(PlainHttpWarning.confirmLabel) {
-                plainHttpWarningURL = nil
-                plainHttpAcceptedURL = url
-                signIn()
+                plainHttpQuestion = nil
+                plainHttpAcceptedURL = question.url
+                if question.isForQuickConnect { startQuickConnect() } else { signIn() }
             }
-        } message: { url in
-            Text(PlainHttpWarning.message(url))
+        } message: { question in
+            Text(question.message)
         }
         // Leaving the screen (signed in, sheet dismissed) stops any poll or
         // sign-in under way and drops the typed password: a server must not
@@ -151,7 +151,7 @@ struct MobileAuthView: View {
                 .disabled(serverURL.isEmpty || isConnecting)
             }
 
-            FindServersSection(finder: serverFinder, network: localNetwork, serverURL: $serverURL)
+            FindServersSection(finder: serverFinder, network: localNetwork, saved: sessionManager.servers, serverURL: $serverURL)
         }
     }
 
@@ -196,9 +196,9 @@ struct MobileAuthView: View {
                     isAvailable: quickConnect.isAvailable,
                     serverURL: normalizedServerURL,
                     isSigningIn: isConnecting
-                ), let url = normalizedServerURL {
+                ) {
                     Button {
-                        quickConnect.start(serverURL: url)
+                        startQuickConnect()
                     } label: {
                         Label("Use Quick Connect", systemImage: "qrcode")
                             .frame(maxWidth: .infinity)
@@ -260,11 +260,20 @@ struct MobileAuthView: View {
         }
     }
 
+    private func startQuickConnect() {
+        guard let url = normalizedServerURL else { return }
+        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
+            plainHttpQuestion = PlainHttpQuestion(url: url, isForQuickConnect: true)
+            return
+        }
+        quickConnect.start(serverURL: url)
+    }
+
     private func signIn() {
         guard !username.isEmpty, let url = normalizedServerURL else { return }
         // Asked once per address; the alert's "Sign In Anyway" comes back here.
         if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpWarningURL = url
+            plainHttpQuestion = PlainHttpQuestion(url: url)
             return
         }
 

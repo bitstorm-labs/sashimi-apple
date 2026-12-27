@@ -57390,6 +57390,346 @@
           }
         }
       }
+    },
+    "Same name as your saved server at %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gleicher Name wie dein gespeicherter Server unter %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismo nombre que tu servidor guardado en %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même nom que votre serveur enregistré à l’adresse %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのサーバ（%@）と同じ名前です"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesmo nome do seu servidor salvo em %@"
+          }
+        }
+      }
+    },
+    "Same name as your saved server at %@, but a different server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gleicher Name wie dein gespeicherter Server unter %@, aber ein anderer Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismo nombre que tu servidor guardado en %@, pero es otro servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même nom que votre serveur enregistré à l’adresse %@, mais c’est un autre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのサーバ（%@）と同じ名前ですが、別のサーバです"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesmo nome do seu servidor salvo em %@, mas é outro servidor"
+          }
+        }
+      }
+    },
+    "Same name and address as your saved server, but a different server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gleicher Name und gleiche Adresse wie dein gespeicherter Server, aber ein anderer Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismo nombre y dirección que tu servidor guardado, pero es otro servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même nom et même adresse que votre serveur enregistré, mais c’est un autre serveur"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのサーバと名前もアドレスも同じですが、別のサーバです"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesmo nome e endereço do seu servidor salvo, mas é outro servidor"
+          }
+        }
+      }
+    },
+    "Same name as your saved Plex server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gleicher Name wie dein gespeicherter Plex-Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mismo nombre que tu servidor Plex guardado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même nom que votre serveur Plex enregistré"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存済みのPlexサーバと同じ名前です"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesmo nome do seu servidor Plex salvo"
+          }
+        }
+      }
+    },
+    "Another server here has the same name" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein anderer Server hier hat denselben Namen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otro servidor de esta lista tiene el mismo nombre"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un autre serveur de cette liste porte le même nom"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じ名前のサーバがほかにもあります"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro servidor desta lista tem o mesmo nome"
+          }
+        }
+      }
+    },
+    "Unencrypted connection" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unverschlüsselte Verbindung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexión sin cifrar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion non chiffrée"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暗号化されていない接続"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexão não criptografada"
+          }
+        }
+      }
+    },
+    "%@ is not on your home network and doesn't use https, so your password would travel unencrypted. Sign in anyway?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht in deinem Heimnetzwerk und verwendet kein https. Dein Passwort würde unverschlüsselt übertragen. Trotzdem anmelden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está en tu red doméstica y no usa https, así que tu contraseña viajaría sin cifrar. ¿Iniciar sesión de todos modos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’est pas sur votre réseau domestique et n’utilise pas https : votre mot de passe serait transmis sans chiffrement. Se connecter quand même ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@は自宅のネットワーク上になく、httpsも使用していないため、パスワードが暗号化されずに送信されます。このままサインインしますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está na sua rede doméstica e não usa https, então sua senha seria enviada sem criptografia. Entrar mesmo assim?"
+          }
+        }
+      }
+    },
+    "%@ is not on your home network and doesn't use https, so your sign-in would travel unencrypted. Sign in anyway?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ist nicht in deinem Heimnetzwerk und verwendet kein https. Deine Anmeldung würde unverschlüsselt übertragen. Trotzdem anmelden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no está en tu red doméstica y no usa https, así que tu inicio de sesión viajaría sin cifrar. ¿Iniciar sesión de todos modos?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ n’est pas sur votre réseau domestique et n’utilise pas https : votre connexion serait transmise sans chiffrement. Se connecter quand même ?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@は自宅のネットワーク上になく、httpsも使用していないため、サインイン情報が暗号化されずに送信されます。このままサインインしますか？"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ não está na sua rede doméstica e não usa https, então seu login seria enviado sem criptografia. Entrar mesmo assim?"
+          }
+        }
+      }
+    },
+    "Sign In Anyway" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Iniciar sesión de todos modos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter quand même"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このままサインイン"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar mesmo assim"
+          }
+        }
+      }
+    },
+    "Not signed in. Use an https address to keep your password private." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht angemeldet. Verwende eine https-Adresse, damit dein Passwort privat bleibt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No has iniciado sesión. Usa una dirección https para mantener privada tu contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non connecté. Utilisez une adresse https pour garder votre mot de passe confidentiel."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインしていません。パスワードを保護するには、httpsのアドレスを使用してください。"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você não entrou. Use um endereço https para manter sua senha privada."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

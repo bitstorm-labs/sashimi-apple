@@ -36,20 +36,27 @@ final class ServerDiscovery: ObservableObject {
     /// not feel hung when nothing is there.
     nonisolated private static let listenSeconds: TimeInterval = 3
 
+    /// Nobody has more on one network.
+    nonisolated static let maxServers = 20
+
+    /// A server that answered. The name and the server id are what it calls
+    /// itself; where it is, is where the answer came from.
     struct DiscoveredServer: Identifiable, Hashable {
-        /// Jellyfin's own server id, so repeated probes dedupe to one entry
-        /// rather than stacking.
-        let id: String
+        /// What it says its Jellyfin id is. Servers copied from one another share it.
+        let serverID: String
         let name: String
         let address: String
         let port: Int
+
+        /// For the screen, and what tells one server from another.
+        var id: String { "\(address):\(port)" }
 
         // Discovered servers are addressed over plain HTTP on purpose:
         // discovery only reaches the local network, where Jellyfin's default
         // setup is HTTP, and a self-signed HTTPS guess would fail validation
         // anyway. Users can still type an https:// URL manually.
         var url: URL? {
-            URL(string: "http://\(address):\(port)")
+            URL(string: "http://\(id)")
         }
     }
 
@@ -66,17 +73,15 @@ final class ServerDiscovery: ObservableObject {
         }
     }
 
-    func startDiscovery() {
+    func startDiscovery(asking probe: @escaping @Sendable () async -> [DiscoveredServer] = probeNetwork) {
         guard !isSearching else { return }
         isSearching = true
         discoveredServers = []
 
         listenTask = Task { [weak self] in
-            let replies = await Self.probeNetwork()
+            let replies = await probe()
             guard let self, !Task.isCancelled else { return }
-            for reply in replies where !self.discoveredServers.contains(where: { $0.id == reply.id }) {
-                self.discoveredServers.append(reply)
-            }
+            self.discoveredServers = replies
             self.isSearching = false
         }
     }
@@ -86,7 +91,7 @@ final class ServerDiscovery: ObservableObject {
     /// Runs off the main actor on a blocking BSD socket: Network.framework has
     /// no first-class broadcast send, and a datagram listener would still need
     /// the same receive loop.
-    nonisolated private static func probeNetwork() async -> [DiscoveredServer] {
+    nonisolated static func probeNetwork() async -> [DiscoveredServer] {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(returning: blockingProbe())
@@ -149,36 +154,91 @@ final class ServerDiscovery: ObservableObject {
             let sourceIP = String(cString: inet_ntoa(from.sin_addr))
             guard let server = Self.server(fromReply: Data(buffer[0..<received]), sourceIP: sourceIP) else { continue }
 
-            if !found.contains(where: { $0.id == server.id }) {
-                found.append(server)
-            }
+            add(server, to: &found)
         }
         return found
     }
 
+    /// Lists each address once.
+    nonisolated static func add(_ server: DiscoveredServer, to found: inout [DiscoveredServer]) {
+        guard found.count < maxServers, !found.contains(where: { $0.id == server.id }) else { return }
+        found.append(server)
+    }
+
     /// Nil for an answer that isn't Jellyfin's.
     ///
-    /// Prefers the responder's source IP over the reply's `Address`: that field
-    /// carries whatever the admin set as the public URL (often an external
-    /// hostname), which is not what we want for a server we just found on the
-    /// LAN.
+    /// Its address is the one the answer came from. The reply's `Address`
+    /// carries whatever the admin set as the public URL, often an external
+    /// hostname: only its port is of use here.
     nonisolated static func server(fromReply data: Data, sourceIP: String) -> DiscoveredServer? {
-        guard let reply = try? JSONDecoder().decode(DiscoveryReply.self, from: data) else { return nil }
+        guard let reply = try? JSONDecoder().decode(DiscoveryReply.self, from: data),
+              !reply.id.allSatisfy(\.isWhitespace) else { return nil }
+        let name = plainName(reply.name)
         return DiscoveredServer(
-            id: reply.id, name: reply.name, address: sourceIP, port: port(fromAdvertised: reply.address) ?? 8096
+            serverID: reply.id, name: name.isEmpty ? "Jellyfin" : name, address: sourceIP,
+            port: port(fromAdvertised: reply.address) ?? 8096
         )
     }
 
+    /// On one line, of a length a list has room for, and read in the order it
+    /// is written.
+    nonisolated static func plainName(_ name: String) -> String {
+        let unseen: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
+        let plain = String(String.UnicodeScalarView(name.unicodeScalars.map { unseen.contains($0.properties.generalCategory) ? " " : $0 }))
+        return String(plain.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
+    }
+
     /// Pulls the port out of the advertised address, since the reply carries no
-    /// separate port field and the server may not be on the default 8096.
+    /// separate port field and the server may not be on the default 8096. Nil
+    /// for a port that is for https: `url` is http, which that port doesn't speak.
     nonisolated static func port(fromAdvertised address: String?) -> Int? {
         guard let address,
-              let components = URLComponents(string: address.contains("://") ? address : "http://\(address)")
+              let components = URLComponents(string: address.contains("://") ? address : "http://\(address)"),
+              components.scheme?.lowercased() == "http", let port = components.port, 1...65_535 ~= port
         else { return nil }
-        return components.port
+        return port
     }
 
     deinit {
         listenTask?.cancel()
+    }
+}
+
+extension ServerDiscovery.DiscoveredServer {
+    /// What to say beside it when its name doesn't tell it from others: from
+    /// those `found` with it, and from those `saved`. A saved server found at
+    /// another address is most often the same one, reached from outside until
+    /// now, so then this only says where that is.
+    func notes(found: [Self], saved: [ServerConfig]) -> [String] {
+        let alike = saved.filter { isNamed($0.name) || isNamed($0.displayName) }
+        var notes: [String] = []
+        let jellyfin = alike.filter { $0.kind == .jellyfin }
+        let here = jellyfin.filter { ServerEditRequest.normalize($0.url) == url }
+        let candidates = here.isEmpty ? jellyfin : here
+        if let other = candidates.first(where: { $0.jellyfinID == serverID }) ?? candidates.first {
+            // As the found ones are shown, without http:// or https://.
+            let address = other.displayAddress.components(separatedBy: "://").dropFirst().joined(separator: "://")
+            let isDifferent = other.jellyfinID.map { $0 != serverID } ?? false
+            switch (here.isEmpty, isDifferent) {
+            case (true, false):
+                notes.append(String(localized: "Same name as your saved server at \(address)"))
+            case (true, true):
+                notes.append(String(localized: "Same name as your saved server at \(address), but a different server"))
+            case (false, true):
+                notes.append(String(localized: "Same name and address as your saved server, but a different server"))
+            case (false, false):
+                break
+            }
+        } else if !alike.isEmpty {
+            notes.append(String(localized: "Same name as your saved Plex server"))
+        }
+        if found.contains(where: { $0.id != id && isNamed($0.name) }) {
+            notes.append(String(localized: "Another server here has the same name"))
+        }
+        return notes
+    }
+
+    private func isNamed(_ other: String) -> Bool {
+        name.caseInsensitiveCompare(ServerDiscovery.plainName(other)) == .orderedSame
     }
 }

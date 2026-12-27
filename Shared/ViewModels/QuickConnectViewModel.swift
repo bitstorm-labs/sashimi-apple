@@ -36,8 +36,8 @@ final class QuickConnectViewModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .idle
-    /// Whether to offer Quick Connect at all: true only when the server says
-    /// it's enabled.
+    /// Whether to offer Quick Connect at all: true when the server says it's
+    /// enabled, or wasn't asked (`refreshAvailability`).
     @Published private(set) var isAvailable = false
     /// Why the server couldn't be asked about Quick Connect (a rejected
     /// certificate, an unknown host), shown where the button would be. Nil
@@ -56,7 +56,8 @@ final class QuickConnectViewModel: ObservableObject {
     private let maxConsecutiveFailures: Int
     /// The running request; tests await its end.
     private(set) var pollTask: Task<Void, Never>?
-    private var serverURL: URL?
+    /// The server the latest code is for, for the code screen to show.
+    @Published private(set) var serverURL: URL?
 
     init(
         service: QuickConnectService = LiveQuickConnectService.shared,
@@ -80,9 +81,18 @@ final class QuickConnectViewModel: ObservableObject {
 
     /// Asks `serverURL` whether it accepts Quick Connect. Nil (no valid
     /// address yet) hides the button.
-    func refreshAvailability(for serverURL: URL?) async {
+    ///
+    /// One picked from the servers found, `isOnlyPicked`, isn't asked: nothing
+    /// goes there before the person has seen the address and chosen to sign
+    /// in. The button is there meanwhile, and says so if the server has it off.
+    func refreshAvailability(for serverURL: URL?, isOnlyPicked: Bool = false) async {
         guard let serverURL else {
             isAvailable = false
+            unavailableReason = nil
+            return
+        }
+        guard !isOnlyPicked else {
+            isAvailable = true
             unavailableReason = nil
             return
         }

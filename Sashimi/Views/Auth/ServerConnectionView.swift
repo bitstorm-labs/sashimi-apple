@@ -45,6 +45,7 @@ struct ServerConnectionView: View {
     /// the server + username are filled and focus jumps to the password.
     var prefillServerURL: URL?
     var prefillUsername: String?
+    var findServers: @Sendable () async -> [ServerDiscovery.DiscoveredServer] = { await ServerDiscovery.probeNetwork() }
 
     @EnvironmentObject private var sessionManager: SessionManager
     @StateObject private var serverDiscovery = ServerDiscovery()
@@ -55,12 +56,15 @@ struct ServerConnectionView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
     @State private var showDiscoveredServers = false
+    /// Filled in from the servers found. Nothing is sent there until the
+    /// person, who sees it in the field, signs in.
+    @State private var pickedURL: URL?
     /// The sign-in attempt in flight, so the user can cancel it (#476).
     @State private var signInTask: Task<Void, Never>?
     /// A plain-http address off the local network the warning is open for,
     /// and the one the viewer already agreed to send the password to
     /// (`PlainHttpWarning`).
-    @State private var plainHttpWarningURL: URL?
+    @State private var plainHttpQuestion: PlainHttpQuestion?
     @State private var plainHttpAcceptedURL: URL?
     /// Quick Connect (#800): offered only when the server has it enabled.
     @StateObject private var quickConnect = QuickConnectViewModel()
@@ -153,33 +157,34 @@ struct ServerConnectionView: View {
         .alert(
             PlainHttpWarning.title,
             isPresented: Binding(
-                get: { plainHttpWarningURL != nil },
-                set: { if !$0 { plainHttpWarningURL = nil } }
+                get: { plainHttpQuestion != nil },
+                set: { if !$0 { plainHttpQuestion = nil } }
             ),
-            presenting: plainHttpWarningURL
-        ) { url in
+            presenting: plainHttpQuestion
+        ) { question in
             Button("Cancel", role: .cancel) {
-                plainHttpWarningURL = nil
-                errorMessage = PlainHttpWarning.declinedMessage
+                plainHttpQuestion = nil
+                if !question.isForQuickConnect { errorMessage = PlainHttpWarning.declinedMessage }
             }
             Button(PlainHttpWarning.confirmLabel) {
-                plainHttpWarningURL = nil
-                plainHttpAcceptedURL = url
-                connect()
+                plainHttpQuestion = nil
+                plainHttpAcceptedURL = question.url
+                if question.isForQuickConnect { startQuickConnect(at: question.url) } else { connect() }
             }
-        } message: { url in
-            Text(PlainHttpWarning.message(url))
+        } message: { question in
+            Text(question.message)
         }
         // Back on the code screen returns to the form instead of leaving it.
         .onExitCommand(perform: quickConnect.isActive ? { cancelQuickConnect() } : nil)
-        // Re-ask the server whenever the address settles on a valid URL.
+        // Re-ask the server whenever a typed address settles on a valid URL.
         .task(id: validServerURL) {
             let url = validServerURL
-            if url != nil {
+            let isOnlyPicked = url != nil && url == pickedURL
+            if url != nil, !isOnlyPicked {
                 try? await Task.sleep(for: .milliseconds(400))
                 guard !Task.isCancelled else { return }
             }
-            await quickConnect.refreshAvailability(for: url)
+            await quickConnect.refreshAvailability(for: url, isOnlyPicked: isOnlyPicked)
         }
         .onChange(of: quickConnect.phase) { _, phase in
             switch phase {
@@ -197,6 +202,14 @@ struct ServerConnectionView: View {
     private var validServerURL: URL? {
         guard serverAddressValidation.isValid else { return nil }
         return ServerEditRequest.normalize(serverAddress)
+    }
+
+    private func startQuickConnect(at url: URL) {
+        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
+            plainHttpQuestion = PlainHttpQuestion(url: url, isForQuickConnect: true)
+            return
+        }
+        quickConnect.start(serverURL: url)
     }
 
     private func cancelQuickConnect() {
@@ -224,6 +237,7 @@ struct ServerConnectionView: View {
                         .textInputAutocapitalization(.never)
                         .onChange(of: serverAddress) { _, newValue in
                             validateServerAddress(newValue)
+                            showDiscoveredServers = false
                         }
 
                     // Validation status icon
@@ -256,7 +270,7 @@ struct ServerConnectionView: View {
             // Server discovery button
             Button {
                 showDiscoveredServers = true
-                serverDiscovery.startDiscovery()
+                serverDiscovery.startDiscovery(asking: findServers)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "antenna.radiowaves.left.and.right")
@@ -279,50 +293,67 @@ struct ServerConnectionView: View {
                     if serverDiscovery.isSearching {
                         ProgressView()
                             .scaleEffect(0.8)
+                    } else if isChoosingServer {
+                        // Some may be further down than the screen shows.
+                        Text(verbatim: "\(serverDiscovery.discoveredServers.count)")
+                            .font(.headline)
+                            .foregroundStyle(SashimiTheme.textTertiary)
                     }
                 }
 
-                if serverDiscovery.discoveredServers.isEmpty && !serverDiscovery.isSearching {
+                if isChoosingServer {
+                    let list = FoundServersList(servers: serverDiscovery.discoveredServers, saved: sessionManager.servers, pick: pick)
+                    ViewThatFits(in: .vertical) {
+                        list
+                        ScrollView { list }
+                    }
+                    .frame(maxHeight: 450)
+                } else if !serverDiscovery.isSearching {
                     Text("No servers found on your network")
                         .font(.callout)
                         .foregroundStyle(SashimiTheme.textTertiary)
                         .padding(.vertical, 8)
-                } else {
-                    ForEach(serverDiscovery.discoveredServers) { server in
-                        Button {
-                            if let url = server.url {
-                                serverAddress = url.absoluteString
-                                showDiscoveredServers = false
-                                focusedField = .username
-                            }
-                        } label: {
-                            HStack {
-                                Image(systemName: "server.rack")
-                                    .foregroundStyle(SashimiTheme.accent)
-                                VStack(alignment: .leading) {
-                                    Text(server.name)
-                                        .foregroundStyle(SashimiTheme.textPrimary)
-                                    Text("\(server.address):\(server.port)")
-                                        .font(.caption)
-                                        .foregroundStyle(SashimiTheme.textTertiary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .foregroundStyle(SashimiTheme.textTertiary)
-                            }
-                            .padding()
-                            .background(SashimiTheme.cardBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                        .buttonStyle(.plain)
-                    }
                 }
             }
             .padding()
             .background(Color.white.opacity(0.05))
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            // Wider than the form, so that what is said beside a name fits on a line.
+            .padding(.horizontal, isChoosingServer ? -SignInMessage.overhang : 0)
         }
 
+        if isChoosingServer {
+            Button("Cancel") {
+                stopChoosingServer()
+            }
+        } else {
+            credentials
+        }
+    }
+    .frame(maxWidth: 600)
+    }
+
+    /// The servers found take the place of the rest of the form: there is no
+    /// room for both.
+    private var isChoosingServer: Bool {
+        showDiscoveredServers && !serverDiscovery.discoveredServers.isEmpty
+    }
+
+    private func pick(_ server: ServerDiscovery.DiscoveredServer) {
+        guard let url = server.url else { return }
+        pickedURL = url
+        serverAddress = url.absoluteString
+        stopChoosingServer()
+    }
+
+    private func stopChoosingServer() {
+        showDiscoveredServers = false
+        // Next pass: this one brings the field back.
+        DispatchQueue.main.async { focusedField = .username }
+    }
+
+    @ViewBuilder
+    private var credentials: some View {
         // Username Field with validation
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
@@ -333,6 +364,7 @@ struct ServerConnectionView: View {
                     .textInputAutocapitalization(.never)
                     .onChange(of: username) { _, newValue in
                         validateUsername(newValue)
+                        showDiscoveredServers = false
                     }
 
                 // Validation status icon
@@ -398,7 +430,7 @@ struct ServerConnectionView: View {
         } else if quickConnect.isAvailable, let url = validServerURL {
             // Directly below Connect, so Down from Connect reaches it.
             Button {
-                quickConnect.start(serverURL: url)
+                startQuickConnect(at: url)
             } label: {
                 Label("Sign in with Quick Connect", systemImage: "qrcode")
                     .frame(maxWidth: .infinity)
@@ -410,8 +442,6 @@ struct ServerConnectionView: View {
             SignInMessage(text: reason, font: .caption)
                 .foregroundStyle(.secondary)
         }
-    }
-    .frame(maxWidth: 600)
     }
 
     private var isFormValid: Bool {
@@ -507,7 +537,7 @@ struct ServerConnectionView: View {
 
         // Asked once per address; the alert's "Sign In Anyway" comes back here.
         if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpWarningURL = url
+            plainHttpQuestion = PlainHttpQuestion(url: url)
             return
         }
 

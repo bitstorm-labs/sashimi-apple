@@ -10,8 +10,22 @@ struct QuickConnectPanel: View {
 
     var body: some View {
         VStack(spacing: 40) {
-            Text("Quick Connect")
-                .font(.title2.bold())
+            VStack(spacing: 12) {
+                Text("Quick Connect")
+                    .font(.title2.bold())
+                // Which server the code is for: approving it signs in there.
+                if let url = viewModel.serverURL {
+                    Text("Sign in to \(ServerConfig.displayAddress(url))")
+                        .font(.callout)
+                        .foregroundStyle(SashimiTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                    if PlainHttpWarning.needsWarning(url) {
+                        Label(PlainHttpWarning.title, systemImage: "lock.open")
+                            .font(.callout)
+                            .foregroundStyle(.yellow)
+                    }
+                }
+            }
 
             content
 
