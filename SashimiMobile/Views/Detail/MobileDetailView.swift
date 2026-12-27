@@ -1,4 +1,5 @@
 import SwiftUI
+import Nuke
 import NukeUI
 
 // swiftlint:disable file_length type_body_length
@@ -990,24 +991,20 @@ struct MobileCastCard: View {
     let action: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
-    private var imageURL: URL? {
-        guard person.primaryImageTag != nil else { return nil }
+    private var imageRequest: ImageRequest? {
         let serverURL = serverID.flatMap { id in
             SessionManager.shared.servers.first(where: { $0.id == id })?.url
         } ?? SessionManager.shared.serverURL
-        return SessionManager.shared.screenClient(forServerID: serverID).personImageURL(
-            personId: person.id,
-            maxWidth: ImageSizing.pixelWidth(points: 70),
-            tag: person.primaryImageTag,
-            serverURL: serverURL
+        return SessionManager.shared.screenClient(forServerID: serverID).personImageRequest(
+            person, maxWidth: ImageSizing.pixelWidth(points: 70), serverURL: serverURL, serverID: serverID
         )
     }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: MobileSpacing.xs) {
-                if let url = imageURL {
-                    LazyImage(request: SashimiImagePipeline.request(url: url, serverID: serverID)) { state in
+                if let imageRequest {
+                    LazyImage(request: imageRequest) { state in
                         if let image = state.image {
                             image
                                 .resizable().scaledToFill()

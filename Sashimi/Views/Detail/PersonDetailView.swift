@@ -70,14 +70,10 @@ struct PersonDetailView: View {
 
     @ViewBuilder
     private var personImage: some View {
-        if person.primaryImageTag != nil,
-           let imageURL = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageURL(
-               personId: person.id,
-               maxWidth: 320,
-               tag: person.primaryImageTag,
-               serverURL: personServerURL
-           ) {
-            LazyImage(request: SashimiImagePipeline.request(url: imageURL, serverID: originatingServerID)) { state in
+        if let request = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageRequest(
+            person, maxWidth: 320, serverURL: personServerURL, serverID: originatingServerID
+        ) {
+            LazyImage(request: request) { state in
                 if let image = state.image {
                     image
                         .resizable().scaledToFill()

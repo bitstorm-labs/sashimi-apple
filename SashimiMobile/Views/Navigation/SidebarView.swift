@@ -400,8 +400,8 @@ struct MainNavigationView: View {
             Image(systemName: "person.fill")
                 .font(MobileTypography.scaled(17))
                 .foregroundStyle(MobileColors.onAccent)
-            if let imageURL = sessionManager.avatarURL {
-                LazyImage(url: imageURL) { state in
+            if let avatar = sessionManager.avatarRequest {
+                LazyImage(request: avatar) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
                     }

@@ -88,7 +88,7 @@ struct WatchlistTitleView: View {
     private var backdrop: some View {
         SpotlightBackdrop { frame in
             if let url = model.backdropURL {
-                LazyImage(url: url) { state in
+                LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                     if let image = state.image {
                         image.resizable().aspectRatio(contentMode: .fill)
                     }

@@ -7,6 +7,8 @@ final class PlexArtworkTests: XCTestCase {
     private let suite = "PlexArtworkTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
     private let base = "https://plex.example:32400"
+    /// A poster, as `syncImageURL` asks a server for it.
+    private let poster = "/photo/:/transcode?width=1&height=1&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F7%2Fthumb"
     private var savedServers: Any?
     private var savedServerURL: Any?
     private var savedActiveID: Any?
@@ -164,7 +166,7 @@ final class PlexArtworkTests: XCTestCase {
 
     func testPipelineSendsPlexTokenForPlexServer() throws {
         try savePlexServer(id: "plex-art", token: "plex-tok")
-        let url = try XCTUnwrap(URL(string: "\(base)/photo/:/transcode?width=1"))
+        let url = try XCTUnwrap(URL(string: "\(base)\(poster)"))
 
         let unscoped = SashimiImagePipeline.request(url: url).urlRequest
         XCTAssertEqual(unscoped?.value(forHTTPHeaderField: "X-Plex-Token"), "plex-tok")
@@ -187,11 +189,10 @@ final class PlexArtworkTests: XCTestCase {
     func testLegacyTokenOnlyForLegacyServerOrigin() throws {
         try setLegacy(url: "https://jf.example:8920/base", token: "legacy-tok")
         XCTAssertEqual(try headers("https://jf.example:8920/base/Items/a/Images/Primary").emby, "legacy-tok")
-        XCTAssertNil(try headers("https://elsewhere.example/img.jpg").emby)
-        XCTAssertNil(try headers("https://abc.1-2-3-4.plex.direct:32400/photo").emby)
-        XCTAssertNil(try headers("https://jf.example:9999/x").emby, "different port is a different origin")
-        XCTAssertEqual(try headers("https://jf.example:8920/elsewhere/x").emby, "legacy-tok",
-                       "the mirror's origin outside the saved path still gets the mirrored server's token")
+        XCTAssertNil(try headers("https://elsewhere.example/base/Items/a/Images/Primary").emby)
+        XCTAssertNil(try headers("https://abc.1-2-3-4.plex.direct:32400/Items/a/Images/Primary").emby)
+        XCTAssertNil(try headers("https://jf.example:9999/base/Items/a/Images/Primary").emby, "different port is a different origin")
+        XCTAssertNil(try headers("https://jf.example:8920/elsewhere/Items/a/Images/Primary").emby, "outside the server's own path")
     }
 
     /// An intent on the default server writes the mirror for it while the
@@ -207,7 +208,7 @@ final class PlexArtworkTests: XCTestCase {
         UserDefaults.standard.set("https://jf.example:8920/base", forKey: "serverURL")
         UserDefaults.standard.set(mirrored.userId, forKey: "userId")
 
-        XCTAssertEqual(try headers("https://jf.example:8920/elsewhere/x").emby, "default-tok")
+        XCTAssertEqual(try headers("https://jf.example:8920/base/Items/a/Images/Primary").emby, "default-tok")
     }
 
     func testJellyfinSavedServerStillGetsEmbyToken() throws {
@@ -225,10 +226,10 @@ final class PlexArtworkTests: XCTestCase {
             serverID: "plex-repoint", baseURL: try XCTUnwrap(URL(string: base)), token: "t",
             accountUUID: "a", machineIdentifier: "m", defaults: defaults)
         let relay = "https://relay.example:8443"
-        XCTAssertNil(try headers("\(relay)/photo/:/transcode").plex, "not yet known")
+        XCTAssertNil(try headers("\(relay)\(poster)").plex, "not yet known")
         await client.repoint(baseURL: try XCTUnwrap(URL(string: relay)))
-        XCTAssertEqual(try headers("\(relay)/photo/:/transcode").plex, "plex-tok")
-        XCTAssertNil(try headers("\(relay)/photo/:/transcode").emby)
+        XCTAssertEqual(try headers("\(relay)\(poster)").plex, "plex-tok")
+        XCTAssertNil(try headers("\(relay)\(poster)").emby)
     }
 
     func testPlexDirectAndRelayConnectionURIsMatch() throws {
@@ -239,20 +240,20 @@ final class PlexArtworkTests: XCTestCase {
             PlexConnectionInfo(uri: relay, isLocal: false, isRelay: true)
         ])
         try save([server], tokens: ["plex-multi": "multi-tok"])
-        XCTAssertEqual(try headers("\(direct.absoluteString)/photo/:/transcode").plex, "multi-tok")
-        XCTAssertEqual(try headers("\(relay.absoluteString)/photo/:/transcode").plex, "multi-tok")
+        XCTAssertEqual(try headers("\(direct.absoluteString)\(poster)").plex, "multi-tok")
+        XCTAssertEqual(try headers("\(relay.absoluteString)\(poster)").plex, "multi-tok")
     }
 
     func testTwoServersOneOriginSendNoCredential() throws {
         let one = try plexServer(id: "plex-a")
         let two = try plexServer(id: "plex-b")
         try save([one, two], tokens: ["plex-a": "tok-a", "plex-b": "tok-b"])
-        let result = try headers("\(base)/photo/:/transcode")
+        let result = try headers("\(base)\(poster)")
         XCTAssertNil(result.plex)
         XCTAssertNil(result.emby)
         // An explicit server scope still picks its own credential.
         let scoped = SashimiImagePipeline.request(
-            url: try XCTUnwrap(URL(string: "\(base)/photo/:/transcode")), serverID: "plex-b").urlRequest
+            url: try XCTUnwrap(URL(string: "\(base)\(poster)")), serverID: "plex-b").urlRequest
         XCTAssertEqual(scoped?.value(forHTTPHeaderField: "X-Plex-Token"), "tok-b")
     }
 
@@ -263,7 +264,7 @@ final class PlexArtworkTests: XCTestCase {
         let deep = try plexServer(id: "plex-deep", url: "https://deep.example/a/b/c/d", connections: [rootConn])
         let shallow = try plexServer(id: "plex-shallow", url: "\(base)/x")
         try save([deep, shallow], tokens: ["plex-deep": "deep-tok", "plex-shallow": "shallow-tok"])
-        XCTAssertEqual(try headers("\(base)/x/photo").plex, "shallow-tok")
+        XCTAssertEqual(try headers("\(base)/x\(poster)").plex, "shallow-tok")
     }
 
     func testLegacyServerURLOnPlexHostNeverGetsLegacyCredential() throws {
@@ -272,7 +273,7 @@ final class PlexArtworkTests: XCTestCase {
         try save([jellyfin], tokens: [jellyfin.id: "legacy-tok"])
         UserDefaults.standard.set(jellyfin.id, forKey: "activeServerId")
         UserDefaults.standard.set("https://abc.192-0-2-5.plex.direct:32400", forKey: "serverURL")
-        let result = try headers("https://abc.192-0-2-5.plex.direct:32400/photo/:/transcode")
+        let result = try headers("https://abc.192-0-2-5.plex.direct:32400/Items/a/Images/Primary")
         XCTAssertNil(result.emby)
         XCTAssertNil(result.plex)
     }
@@ -291,12 +292,19 @@ final class PlexArtworkTests: XCTestCase {
                        "no active server: the first saved, as before")
     }
 
-    func testJellyfinAndPlexOnOneOriginSendNoCredential() throws {
+    /// Behind one address, a picture's own path says whose it is.
+    func testJellyfinAndPlexOnOneOriginEachGetTheirOwn() throws {
         let jf = ServerConfig(id: "jf-mix", name: "jf", url: try XCTUnwrap(URL(string: base)), username: "u", userId: "u")
         try save([jf, try plexServer(id: "plex-mix")], tokens: ["jf-mix": "j", "plex-mix": "p"])
-        let result = try headers("\(base)/x")
-        XCTAssertNil(result.emby)
-        XCTAssertNil(result.plex)
+        let other = try headers("\(base)/x")
+        XCTAssertNil(other.emby)
+        XCTAssertNil(other.plex)
+        let plex = try headers("\(base)\(poster)")
+        XCTAssertNil(plex.emby)
+        XCTAssertEqual(plex.plex, "p")
+        let jellyfin = try headers("\(base)/Items/a/Images/Primary")
+        XCTAssertEqual(jellyfin.emby, "j")
+        XCTAssertNil(jellyfin.plex)
     }
 }
 
@@ -323,10 +331,10 @@ extension PlexArtworkTests {
             PlexConnectionInfo(uri: direct, isLocal: true, isRelay: false)
         ])
         try save([server], tokens: ["plex-own": "own-tok"])
-        XCTAssertEqual(try scopedHeaders("\(base)/photo/:/transcode", serverID: "plex-own").plex, "own-tok")
-        XCTAssertEqual(try scopedHeaders("\(direct.absoluteString)/photo/:/transcode", serverID: "plex-own").plex,
+        XCTAssertEqual(try scopedHeaders("\(base)\(poster)", serverID: "plex-own").plex, "own-tok")
+        XCTAssertEqual(try scopedHeaders("\(direct.absoluteString)\(poster)", serverID: "plex-own").plex,
                        "own-tok")
-        XCTAssertNil(try scopedHeaders("https://elsewhere.example/photo", serverID: "plex-own").plex)
+        XCTAssertNil(try scopedHeaders("https://elsewhere.example\(poster)", serverID: "plex-own").plex)
     }
 
     func testScopedPlexRequestOnRepointedLiveAddressGetsPlexToken() async throws {
@@ -335,9 +343,9 @@ extension PlexArtworkTests {
             serverID: "plex-live", baseURL: try XCTUnwrap(URL(string: base)), token: "t",
             accountUUID: "a", machineIdentifier: "m", defaults: defaults)
         let relay = "https://relay.example:8443"
-        XCTAssertNil(try scopedHeaders("\(relay)/photo", serverID: "plex-live").plex)
+        XCTAssertNil(try scopedHeaders("\(relay)\(poster)", serverID: "plex-live").plex)
         await client.repoint(baseURL: try XCTUnwrap(URL(string: relay)))
-        XCTAssertEqual(try scopedHeaders("\(relay)/photo", serverID: "plex-live").plex, "live-tok")
+        XCTAssertEqual(try scopedHeaders("\(relay)\(poster)", serverID: "plex-live").plex, "live-tok")
     }
 
     func testScopedJellyfinRequestOnItsOwnServerStillGetsEmbyToken() throws {
@@ -357,9 +365,9 @@ extension PlexArtworkTests {
             PlexConnectionInfo(uri: https, isLocal: true, isRelay: false)
         ])
         try save([server], tokens: ["plex-http": "http-tok"])
-        XCTAssertNil(try headers("\(http.absoluteString)/photo").plex)
-        XCTAssertNil(try scopedHeaders("\(http.absoluteString)/photo", serverID: "plex-http").plex)
-        XCTAssertEqual(try headers("\(https.absoluteString)/photo").plex, "http-tok")
+        XCTAssertNil(try headers("\(http.absoluteString)\(poster)").plex)
+        XCTAssertNil(try scopedHeaders("\(http.absoluteString)\(poster)", serverID: "plex-http").plex)
+        XCTAssertEqual(try headers("\(https.absoluteString)\(poster)").plex, "http-tok")
     }
 
     /// A legacy single-server install (or one mid-migration) has a scoped
@@ -369,7 +377,7 @@ extension PlexArtworkTests {
         let result = try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "legacy-server")
         XCTAssertEqual(result.emby, "legacy-tok")
         XCTAssertNil(result.plex)
-        XCTAssertNil(try scopedHeaders("https://jf.example:8920/x", serverID: "unknown-no-token").emby)
+        XCTAssertNil(try scopedHeaders("https://jf.example:8920/Items/a/Images/Primary", serverID: "unknown-no-token").emby)
     }
 
     /// A saved list that won't decode (one entry from a newer build) can't say
@@ -389,8 +397,8 @@ extension PlexArtworkTests {
     func testLegacyScopedFallbackRefusesPlexHosts() throws {
         try save([], tokens: ["legacy-server": "legacy-tok"])
         XCTAssertNil(try scopedHeaders("https://metadata-static.plex.tv/people/abc.jpg", serverID: "legacy-server").emby)
-        XCTAssertNil(try scopedHeaders("https://plex.tv/x", serverID: "legacy-server").emby)
-        XCTAssertNil(try scopedHeaders("https://192-0-2-5.abc.plex.direct:32400/photo", serverID: "legacy-server").emby)
+        XCTAssertNil(try scopedHeaders("https://plex.tv/Items/a/Images/Primary", serverID: "legacy-server").emby)
+        XCTAssertNil(try scopedHeaders("https://192-0-2-5.abc.plex.direct:32400/Items/a/Images/Primary", serverID: "legacy-server").emby)
     }
 
     /// No `servers` key at all (a legacy single-server install) keeps the

@@ -74,7 +74,7 @@ struct SeerrDetailView: View {
             SashimiTheme.background
             SpotlightBackdrop { frame in
                 if let url = SeerrImages.backdrop(model.details?.backdropPath, pixelWidth: frame.requestPixelWidth) {
-                    LazyImage(url: url) { state in
+                    LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                         if let image = state.image {
                             image.resizable().aspectRatio(contentMode: .fill)
                         }

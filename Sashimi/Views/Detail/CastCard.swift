@@ -1,4 +1,5 @@
 import SwiftUI
+import Nuke
 import NukeUI
 
 struct CastCard: View {
@@ -9,24 +10,20 @@ struct CastCard: View {
     let action: () -> Void
     @FocusState private var isFocused: Bool
 
-    private var imageURL: URL? {
-        guard person.primaryImageTag != nil else { return nil }
+    private var imageRequest: ImageRequest? {
         let serverURL = serverID.flatMap { id in
             SessionManager.shared.servers.first(where: { $0.id == id })?.url
         } ?? SessionManager.shared.serverURL
-        return SessionManager.shared.screenClient(forServerID: serverID).personImageURL(
-            personId: person.id,
-            maxWidth: 200,
-            tag: person.primaryImageTag,
-            serverURL: serverURL
+        return SessionManager.shared.screenClient(forServerID: serverID).personImageRequest(
+            person, maxWidth: 200, serverURL: serverURL, serverID: serverID
         )
     }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                if let imageURL {
-                    LazyImage(request: SashimiImagePipeline.request(url: imageURL, serverID: serverID)) { state in
+                if let imageRequest {
+                    LazyImage(request: imageRequest) { state in
                         if let image = state.image {
                             image.resizable().scaledToFill()
                         } else {

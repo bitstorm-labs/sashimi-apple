@@ -555,8 +555,8 @@ struct MainTabView: View {
                             )
                         )
                         .frame(width: 52, height: 52)
-                    if let imageURL = sessionManager.avatarURL {
-                        LazyImage(url: imageURL) { state in
+                    if let avatar = sessionManager.avatarRequest {
+                        LazyImage(request: avatar) { state in
                             if let image = state.image {
                                 image.resizable().scaledToFill()
                             } else {
