@@ -25,6 +25,8 @@ struct MobileDetailView: View {
     @State private var selectedServerMedia: ServerMediaResult?
     // Admin menu (tvOS parity): File Info / Refresh Metadata / Delete
     @State private var showingFileInfo = false
+    /// Edit Metadata or Edit Artwork.
+    @State private var editRequest: TitleEditRequest?
     @State private var showingDeleteConfirm = false
     @State private var seasonWatchRequest: SeasonWatchRequest?
     /// The season page (#760): Go to Season, or a season tab tapped again.
@@ -82,7 +84,8 @@ struct MobileDetailView: View {
     private var isCovered: Bool {
         playingItem != nil || startOverItem != nil || showingEpisodeDetail != nil || showingPersonDetail != nil
             || selectedServerMedia != nil || channelTarget != nil || seasonWatchRequest != nil
-            || showingAddToList || showingFileInfo || showingDeleteConfirm || missingSeasons.presented != nil
+            || showingAddToList || showingFileInfo || showingDeleteConfirm || editRequest != nil
+            || missingSeasons.presented != nil
     }
 
     var body: some View {
@@ -202,6 +205,11 @@ struct MobileDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
             Task { await model.refreshPlaybackState() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { note in
+            guard let id = note.object as? String else { return }
+            Task { await model.titleDidChange(id: id) }
+        }
+        .titleEditor($editRequest)
         .alert("File Info", isPresented: $showingFileInfo) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -268,6 +276,7 @@ struct MobileDetailView: View {
             } label: {
                 Label("File Info", systemImage: "info.circle")
             }
+            TitleEditMenuItems(item: item, serverID: serverID) { editRequest = $0 }
             if model.serverActions.refreshMetadata {
                 Button {
                     Task { await model.refreshMetadata() }

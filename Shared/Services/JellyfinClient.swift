@@ -2891,6 +2891,49 @@ actor JellyfinClient {
         _ = try await request(path: "/Items/\(itemId)/Refresh", method: "POST", queryItems: queryItems)
     }
 
+    // MARK: - Editing (administrators)
+
+    /// All the server says about a title, as it came: to change some of it and
+    /// give the whole back (`updateItem`).
+    func getItemToEdit(itemId: String) async throws -> Data {
+        guard let userId else { throw JellyfinError.notConfigured }
+        return try await request(path: "/Users/\(userId)/Items/\(itemId)")
+    }
+
+    /// Replaces a title's details with `item`, which has to be whole.
+    func updateItem(itemId: String, item: Data) async throws {
+        _ = try await request(path: "/Items/\(itemId)", method: "POST", body: item)
+    }
+
+    func getArtwork(itemId: String) async throws -> [TitleArtwork] {
+        try JSONDecoder().decode([TitleArtwork].self, from: try await request(path: "/Items/\(itemId)/Images"))
+    }
+
+    /// What the server's providers have for a title, in its own language or in
+    /// all of them.
+    func getOfferedArtwork(itemId: String, type: String, allLanguages: Bool) async throws -> [OfferedArtwork] {
+        let data = try await request(path: "/Items/\(itemId)/RemoteImages", queryItems: [
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "includeAllLanguages", value: String(allLanguages))
+        ])
+        return try JSONDecoder().decode(OfferedArtworkPage.self, from: data).images ?? []
+    }
+
+    /// The server fetches the picture at `url` itself. Asked only once: a
+    /// backdrop would be added again.
+    func useArtwork(itemId: String, type: String, url: String) async throws {
+        _ = try await request(path: "/Items/\(itemId)/RemoteImages/Download", method: "POST", queryItems: [
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "imageUrl", value: url)
+        ])
+    }
+
+    /// Asked only once: the next backdrop has moved up to its place by then.
+    func deleteArtwork(itemId: String, artwork: TitleArtwork) async throws {
+        _ = try await request(
+            path: "/Items/\(itemId)/Images/\(artwork.type)/\(artwork.index ?? 0)", method: "DELETE", retryCount: maxRetries)
+    }
+
     func getItem(itemId: String) async throws -> BaseItemDto {
         guard let userId else { throw JellyfinError.notConfigured }
 

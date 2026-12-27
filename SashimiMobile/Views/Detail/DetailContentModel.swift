@@ -418,6 +418,25 @@ extension DetailContentModel {
         }
     }
 
+    /// An administrator changed a title: shown here if it is on this page.
+    func titleDidChange(id: String) async {
+        let isPageTitle = id == item.id || id == series?.id || id == item.seriesId
+        guard isOnline, isPageTitle || seasons.contains(where: { $0.id == id }) || episodes.contains(where: { $0.id == id }) else { return }
+        if isPageTitle {
+            // The logo's address stays the same when the logo changes.
+            if let url = logoURL(for: id) {
+                SashimiImagePipeline.shared.cache.removeCachedImage(for: SashimiImagePipeline.request(url: url, serverID: serverID))
+            }
+            DetailLogo.forgetMissing()
+        }
+        guard let fresh = try? await client.getItem(itemId: id) else { return }
+        if item.id == id { item = fresh }
+        if series?.id == id { series = fresh }
+        if selectedSeason?.id == id { selectedSeason = fresh }
+        if let index = seasons.firstIndex(where: { $0.id == id }) { seasons[index] = fresh }
+        if let index = episodes.firstIndex(where: { $0.id == id }) { episodes[index] = fresh }
+    }
+
     /// Whether the item is gone, and the page with it.
     func deleteItem() async -> Bool {
         guard serverActions.delete else { return false }

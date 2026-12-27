@@ -305,6 +305,7 @@ struct ContentView: View {
         ) {
             Button("OK", role: .cancel) {}
         }
+        .titleEditor($itemActions.titleEdit)
         .sheet(item: $itemActions.channelTarget) { target in
             MobileAddToChannelSheet(target: target)
                 .dismissesOnOutsideTap()

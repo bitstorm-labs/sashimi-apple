@@ -60,6 +60,8 @@ final class TVSeamAuditTests: XCTestCase {
         "deleteItem": ["Shared/Services/MediaServer/ServerCapabilities.swift"],
         "favorites": ["Sashimi/Views/Detail/MediaDetailView+Actions.swift", "Sashimi/Views/Detail/MediaDetailView+MoreMenu.swift"],
         "refreshMetadata": ["Shared/Services/MediaServer/ServerCapabilities.swift"],
+        // Edit Metadata and Edit Artwork (iPhone, iPad, Mac), by the same rule.
+        "editItem": ["Shared/Services/MediaServer/ServerCapabilities.swift"],
         // PersonDetailView opens only from the cast row.
         "personFilmography": ["Sashimi/Views/Detail/MediaDetailView+Cast.swift"],
         // SashimiTV: the rail entry (guide), the Home row's model, reminders,

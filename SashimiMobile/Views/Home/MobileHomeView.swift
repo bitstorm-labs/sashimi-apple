@@ -112,6 +112,9 @@ struct MobileHomeView: View {
             guard phase == .active else { return }
             Task { await viewModel.refreshIfStale() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { _ in
+            Task { await viewModel.loadContent() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
             Task {
                 try? await Task.sleep(for: .seconds(0.5))

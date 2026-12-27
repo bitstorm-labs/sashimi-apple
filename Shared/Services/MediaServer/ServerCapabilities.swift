@@ -16,6 +16,8 @@ struct ServerCapabilities: Equatable, Sendable {
     var keepNextEpisodes: Bool
     var deleteItem: Bool
     var refreshMetadata: Bool
+    /// Edit Metadata and Edit Artwork.
+    var editItem: Bool
     var favorites: Bool
     var settingsSync: Bool
     var remoteControl: Bool
@@ -37,6 +39,7 @@ struct ServerCapabilities: Equatable, Sendable {
         keepNextEpisodes = value
         deleteItem = value
         refreshMetadata = value
+        editItem = value
         favorites = value
         settingsSync = value
         remoteControl = value
@@ -66,13 +69,19 @@ struct ServerCapabilities: Equatable, Sendable {
 /// - Delete: the item's own `CanDelete`, the server's answer for this user
 ///   (content deletion is a per-user and per-library policy; being an
 ///   administrator is not enough on its own).
-/// Both go through the active server's client, and administrator rights are
+/// - Edit Metadata and Edit Artwork (not on Apple TV): administrators, on
+///   the kinds of titles Jellyfin's own editor is for.
+/// All go through the active server's client, and administrator rights are
 /// known only for the active server, so a page pinned to another saved
-/// server offers neither. Showing them to everyone used to end in a 403,
+/// server offers none. Showing them to everyone used to end in a 403,
 /// after a destructive confirmation in Delete's case.
 struct ItemServerActions: Equatable {
     let refreshMetadata: Bool
     let delete: Bool
+    let edit: Bool
+
+    /// Not people, channels or the libraries themselves.
+    private static let editable: Set<ItemType> = [.movie, .series, .season, .episode, .video, .boxSet]
 
     static func resolve(
         for item: BaseItemDto,
@@ -82,7 +91,9 @@ struct ItemServerActions: Equatable {
     ) -> ItemServerActions {
         ItemServerActions(
             refreshMetadata: onActiveServer && capabilities.refreshMetadata && isAdministrator,
-            delete: onActiveServer && capabilities.deleteItem && item.canDelete == true
+            delete: onActiveServer && capabilities.deleteItem && item.canDelete == true,
+            edit: onActiveServer && capabilities.editItem && isAdministrator
+                && item.type.map(editable.contains) == true
         )
     }
 }

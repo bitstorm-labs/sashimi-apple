@@ -45,6 +45,8 @@ Mac Catalyst.
 - **Server dashboard** for Jellyfin administrators: who is watching, with Stop and
   Send message
 - Administrators can also add a title to a channel or manage channels from the app
+- On iPhone, iPad and Mac, Jellyfin administrators can edit a title's details and
+  choose its artwork (Edit Metadata, Edit Artwork)
 - Credentials kept in the Keychain
 
 **Apple TV**
@@ -85,8 +87,8 @@ their repositories.
 Two more things on the server help:
 - **Hardware transcoding.** Auto quality works best when the server can transcode
   quickly, because it falls back to a transcode when the original won't fit.
-- **Administrator account.** The Server dashboard and channel management only
-  appear for Jellyfin administrators.
+- **Administrator account.** The Server dashboard, channel management, Edit
+  Metadata and Edit Artwork only appear for Jellyfin administrators.
 
 ## Requirements
 

@@ -32,14 +32,14 @@ final class MediaServerSeamTests: XCTestCase {
 
     func testJellyfinCapabilitiesAreAllTrue() {
         let all = flags(.jellyfin)
-        XCTAssertEqual(all.count, 18)
+        XCTAssertEqual(all.count, 19)
         XCTAssertEqual(all.filter { !$0.value }.keys.sorted(), [])
     }
 
     /// Plex has only adaptive quality (its link is measured too) and downloads.
     func testPlexCapabilitiesAreAllFalseButTwo() {
         let all = flags(.plex)
-        XCTAssertEqual(all.count, 18)
+        XCTAssertEqual(all.count, 19)
         XCTAssertEqual(all.filter(\.value).keys.sorted(), ["adaptiveQuality", "downloads"])
     }
 
