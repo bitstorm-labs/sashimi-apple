@@ -167,7 +167,7 @@ struct RequestsSettingsView: View {
                     .font(Typography.bodySmall.weight(.medium))
                     .foregroundStyle(SashimiTheme.textPrimary)
             } else {
-                TextField("https://requests.example.com", text: $serverText)
+                TextField(String(localized: "https://requests.example.com"), text: $serverText)
                     .textContentType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)

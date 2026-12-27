@@ -62,10 +62,9 @@ struct ServerConnectionView: View {
     /// The sign-in attempt in flight, so the user can cancel it (#476).
     @State private var signInTask: Task<Void, Never>?
     /// A plain-http address off the local network the warning is open for,
-    /// and the one the viewer already agreed to send the password to
-    /// (`PlainHttpWarning`).
+    /// and those the viewer already said yes to (`PlainHttpWarning`).
     @State private var plainHttpQuestion: PlainHttpQuestion?
-    @State private var plainHttpAcceptedURL: URL?
+    @State private var plainHttpAccepted: Set<PlainHttpQuestion> = []
     /// Quick Connect (#800): offered only when the server has it enabled.
     @StateObject private var quickConnect = QuickConnectViewModel()
 
@@ -168,14 +167,15 @@ struct ServerConnectionView: View {
             }
             Button(PlainHttpWarning.confirmLabel) {
                 plainHttpQuestion = nil
-                plainHttpAcceptedURL = question.url
+                plainHttpAccepted.insert(question)
                 if question.isForQuickConnect { startQuickConnect(at: question.url) } else { connect() }
             }
         } message: { question in
             Text(question.message)
         }
-        // Back on the code screen returns to the form instead of leaving it.
-        .onExitCommand(perform: quickConnect.isActive ? { cancelQuickConnect() } : nil)
+        // Back on the code screen, or in the list of servers found, returns to
+        // the form instead of leaving it.
+        .onExitCommand(perform: stepBack)
         // Re-ask the server whenever a typed address settles on a valid URL.
         .task(id: validServerURL) {
             let url = validServerURL
@@ -204,9 +204,16 @@ struct ServerConnectionView: View {
         return ServerEditRequest.normalize(serverAddress)
     }
 
+    private var stepBack: (() -> Void)? {
+        if quickConnect.isActive { return cancelQuickConnect }
+        return isChoosingServer ? stopChoosingServer : nil
+    }
+
     private func startQuickConnect(at url: URL) {
-        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpQuestion = PlainHttpQuestion(url: url, isForQuickConnect: true)
+        showDiscoveredServers = false
+        let question = PlainHttpQuestion(url: url, isForQuickConnect: true)
+        if PlainHttpWarning.needsWarning(url), !plainHttpAccepted.contains(question) {
+            plainHttpQuestion = question
             return
         }
         quickConnect.start(serverURL: url)
@@ -230,7 +237,8 @@ struct ServerConnectionView: View {
             // Server Address Field with validation
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
-                    TextField("Server Address (e.g., http://192.168.1.100:8096)", text: $serverAddress)
+                    // Not the literal itself: SwiftUI makes a link of the address in it.
+                    TextField(String(localized: "Server Address (e.g., http://192.168.1.100:8096)"), text: $serverAddress)
                         .textFieldStyle(.plain)
                         .focused($focusedField, equals: .serverAddress)
                         .autocorrectionDisabled()
@@ -280,6 +288,8 @@ struct ServerConnectionView: View {
                 .foregroundStyle(SashimiTheme.accentText)
             }
             .buttonStyle(.plain)
+            // What is found takes the place of the sign-in's Cancel and errors.
+            .disabled(isLoading)
         }
 
         // Discovered servers list
@@ -340,7 +350,7 @@ struct ServerConnectionView: View {
     }
 
     private func pick(_ server: ServerDiscovery.DiscoveredServer) {
-        guard let url = server.url else { return }
+        let url = server.url
         pickedURL = url
         serverAddress = url.absoluteString
         stopChoosingServer()
@@ -400,6 +410,9 @@ struct ServerConnectionView: View {
             .background(Color.white.opacity(0.1))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .focused($focusedField, equals: .password)
+            // As with the fields above: servers found late don't take the form
+            // away from somebody who has gone on.
+            .onChange(of: password) { showDiscoveredServers = false }
 
         if let errorMessage {
             SignInMessage(text: errorMessage)
@@ -519,6 +532,7 @@ struct ServerConnectionView: View {
 
     private func connect() {
         hasAttemptedSubmit = true
+        showDiscoveredServers = false
 
         // Run all validations
         validateServerAddress(serverAddress)
@@ -535,9 +549,10 @@ struct ServerConnectionView: View {
             return
         }
 
-        // Asked once per address; the alert's "Sign In Anyway" comes back here.
-        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpQuestion = PlainHttpQuestion(url: url)
+        // Asked once per address and way in; the alert's "Sign In Anyway" comes back here.
+        let question = PlainHttpQuestion(url: url)
+        if PlainHttpWarning.needsWarning(url), !plainHttpAccepted.contains(question) {
+            plainHttpQuestion = question
             return
         }
 

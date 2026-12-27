@@ -38,6 +38,8 @@ final class ServerDiscovery: ObservableObject {
 
     /// Nobody has more on one network.
     nonisolated static let maxServers = 20
+    /// So that one machine can't fill the list and leave no room for the others.
+    nonisolated static let maxPerAddress = 4
 
     /// A server that answered. The name and the server id are what it calls
     /// itself; where it is, is where the answer came from.
@@ -46,17 +48,33 @@ final class ServerDiscovery: ObservableObject {
         let serverID: String
         let name: String
         let address: String
-        let port: Int
-
-        /// For the screen, and what tells one server from another.
-        var id: String { "\(address):\(port)" }
-
         // Discovered servers are addressed over plain HTTP on purpose:
         // discovery only reaches the local network, where Jellyfin's default
         // setup is HTTP, and a self-signed HTTPS guess would fail validation
         // anyway. Users can still type an https:// URL manually.
-        var url: URL? {
-            URL(string: "http://\(id)")
+        let url: URL
+
+        /// For the screen, and what tells one server from another: where `url`
+        /// leads, without the http://.
+        var id: String { String(url.absoluteString.dropFirst("http://".count)) }
+
+        /// `path` is the base path it is under, as in "/jellyfin". Mostly empty.
+        ///
+        /// Nil unless that makes an address of just these parts.
+        init?(serverID: String, name: String, address: String, port: Int, path: String = "") {
+            guard !address.isEmpty, path.isEmpty || path.hasPrefix("/") else { return nil }
+            var parts = URLComponents()
+            parts.scheme = "http"
+            parts.host = address
+            parts.port = port
+            parts.path = path
+            guard let url = parts.url, let read = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  url.host == address, read.host == address, read.port == port, read.percentEncodedPath == path,
+                  read.user == nil, read.password == nil, read.query == nil, read.fragment == nil else { return nil }
+            self.serverID = serverID
+            self.name = name
+            self.address = address
+            self.url = url
         }
     }
 
@@ -92,14 +110,15 @@ final class ServerDiscovery: ObservableObject {
     /// no first-class broadcast send, and a datagram listener would still need
     /// the same receive loop.
     nonisolated static func probeNetwork() async -> [DiscoveredServer] {
-        await withCheckedContinuation { continuation in
+        let networks = await LocalSubnet.current()
+        return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: blockingProbe())
+                continuation.resume(returning: blockingProbe(on: networks))
             }
         }
     }
 
-    nonisolated private static func blockingProbe() -> [DiscoveredServer] {
+    nonisolated private static func blockingProbe(on networks: [LocalSubnet]) -> [DiscoveredServer] {
         let sock = socket(AF_INET, SOCK_DGRAM, 0)
         guard sock >= 0 else {
             logger.error("discovery: socket() failed")
@@ -152,16 +171,25 @@ final class ServerDiscovery: ObservableObject {
             guard received > 0 else { continue }
 
             let sourceIP = String(cString: inet_ntoa(from.sin_addr))
-            guard let server = Self.server(fromReply: Data(buffer[0..<received]), sourceIP: sourceIP) else { continue }
-
-            add(server, to: &found)
+            take(Data(buffer[0..<received]), from: sourceIP, on: networks, to: &found)
         }
         return found
     }
 
+    /// Only what this device's own networks answer: `url` is for at home.
+    nonisolated static func take(_ reply: Data, from address: String, on networks: [LocalSubnet], to found: inout [DiscoveredServer]) {
+        // Should the system not say which networks those are, any at home.
+        let isHere = networks.isEmpty
+            ? PlaybackSelection.isLocalServer(URL(string: "http://\(address)"))
+            : networks.contains { $0.contains(address) }
+        guard isHere, let server = server(fromReply: reply, sourceIP: address) else { return }
+        add(server, to: &found)
+    }
+
     /// Lists each address once.
     nonisolated static func add(_ server: DiscoveredServer, to found: inout [DiscoveredServer]) {
-        guard found.count < maxServers, !found.contains(where: { $0.id == server.id }) else { return }
+        guard found.count < maxServers, !found.contains(where: { $0.id == server.id }),
+              found.filter({ $0.address == server.address }).count < maxPerAddress else { return }
         found.append(server)
     }
 
@@ -169,34 +197,44 @@ final class ServerDiscovery: ObservableObject {
     ///
     /// Its address is the one the answer came from. The reply's `Address`
     /// carries whatever the admin set as the public URL, often an external
-    /// hostname: only its port is of use here.
+    /// hostname: only its port and its path are of use here.
     nonisolated static func server(fromReply data: Data, sourceIP: String) -> DiscoveredServer? {
         guard let reply = try? JSONDecoder().decode(DiscoveryReply.self, from: data),
               !reply.id.allSatisfy(\.isWhitespace) else { return nil }
         let name = plainName(reply.name)
         return DiscoveredServer(
             serverID: reply.id, name: name.isEmpty ? "Jellyfin" : name, address: sourceIP,
-            port: port(fromAdvertised: reply.address) ?? 8096
+            port: port(fromAdvertised: reply.address) ?? 8096, path: path(fromAdvertised: reply.address)
         )
-    }
-
-    /// On one line, of a length a list has room for, and read in the order it
-    /// is written.
-    nonisolated static func plainName(_ name: String) -> String {
-        let unseen: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
-        let plain = String(String.UnicodeScalarView(name.unicodeScalars.map { unseen.contains($0.properties.generalCategory) ? " " : $0 }))
-        return String(plain.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
     }
 
     /// Pulls the port out of the advertised address, since the reply carries no
     /// separate port field and the server may not be on the default 8096. Nil
     /// for a port that is for https: `url` is http, which that port doesn't speak.
     nonisolated static func port(fromAdvertised address: String?) -> Int? {
-        guard let address,
-              let components = URLComponents(string: address.contains("://") ? address : "http://\(address)"),
+        guard let components = components(of: address),
               components.scheme?.lowercased() == "http", let port = components.port, 1...65_535 ~= port
         else { return nil }
         return port
+    }
+
+    /// The base path of the advertised address. One with anything unusual in
+    /// it, or too long to be shown, is left out.
+    nonisolated static func path(fromAdvertised address: String?) -> String {
+        guard var path = components(of: address)?.percentEncodedPath, path.hasPrefix("/") else { return "" }
+        while path.hasSuffix("/") { path.removeLast() }
+        let plain = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._~-")
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
+        guard path.count <= 100, parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.allSatisfy(plain.contains) })
+        else { return "" }
+        return path
+    }
+
+    /// Nil for one that names no host.
+    nonisolated private static func components(of address: String?) -> URLComponents? {
+        guard let address, let components = URLComponents(string: address.contains("://") ? address : "http://\(address)"),
+              components.host?.isEmpty == false else { return nil }
+        return components
     }
 
     deinit {

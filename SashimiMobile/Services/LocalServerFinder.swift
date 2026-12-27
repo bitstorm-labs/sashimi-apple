@@ -88,7 +88,7 @@ final class LocalServerFinder: ObservableObject {
         case .notAllowed:
             state = .notAllowed
         case .reply(let data):
-            guard let server = ServerDiscovery.server(fromReply: data, sourceIP: address), server.url != nil else { return }
+            guard let server = ServerDiscovery.server(fromReply: data, sourceIP: address) else { return }
             ServerDiscovery.add(server, to: &servers)
         }
     }

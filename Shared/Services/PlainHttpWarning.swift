@@ -35,7 +35,10 @@ enum PlainHttpWarning {
 }
 
 /// The question before a sign-in at `url` goes on.
-struct PlainHttpQuestion: Equatable {
+///
+/// A yes counts for this sign-in only: Quick Connect sends no password, so
+/// agreeing to it doesn't cover one.
+struct PlainHttpQuestion: Hashable {
     let url: URL
     /// The sign-in it holds up: Quick Connect, or the one with a password.
     var isForQuickConnect = false

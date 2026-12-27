@@ -31,7 +31,7 @@ struct FindServersSection: View {
     }
 
     private func row(_ server: ServerDiscovery.DiscoveredServer) -> some View {
-        let address = server.url?.absoluteString ?? ""
+        let address = server.url.absoluteString
         return Button {
             serverURL = address
         } label: {

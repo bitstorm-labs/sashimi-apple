@@ -43,7 +43,7 @@ final class LocalServerFinderTests: XCTestCase {
             case "192.168.1.20": .reply(Self.reply("one", "Living Room", "http://jellyfin.example.com:9096"))
             // A copy of it, with its server ID. The port is one for https.
             case "192.168.1.21": .reply(Self.reply("one", "Living Room", "https://jellyfin.example.com:8920"))
-            case "192.168.1.30": .reply(Self.reply("two", "Attic", "http://192.168.1.30"))
+            case "192.168.1.30": .reply(Self.reply("two", "Attic", "http://192.168.1.30/jellyfin"))
             case "192.168.1.40": .reply(Data("not Jellyfin".utf8))
             default: .nothing
             }
@@ -53,7 +53,7 @@ final class LocalServerFinderTests: XCTestCase {
         XCTAssertEqual(finder.state, .finished)
         XCTAssertEqual(
             finder.servers.map { "\($0.name) \($0.id)" }.sorted(),
-            ["Attic 192.168.1.30:8096", "Living Room 192.168.1.20:9096", "Living Room 192.168.1.21:8096"])
+            ["Attic 192.168.1.30:8096/jellyfin", "Living Room 192.168.1.20:9096", "Living Room 192.168.1.21:8096"])
         XCTAssertEqual(network.asked.count, 254)
         XCTAssertEqual(network.pauses, 254, "every address is followed by a pause")
     }
@@ -246,6 +246,34 @@ final class FindServersPageTests: XCTestCase {
         }
     }
 
+    /// Quick Connect sends no password, so a yes to it doesn't cover one.
+    func testAYesToQuickConnectIsNoneToSendingThePassword() async throws {
+        try await open(StubNetwork { _ in .nothing }, at: "http://found.stub:8096", username: "me")
+        try await tap("Use Quick Connect")
+        try await see("found.stub is not on your home network and doesn't use https, so your sign-in would travel unencrypted.")
+        try await tap("Sign In Anyway")
+        try await see("4, 8, 2, 9, 1, 7")
+        // The page's own Cancel, above, only leaves the page.
+        try await wait("the code can be left") { elements().last { $0.accessibilityLabel == "Cancel" }?.accessibilityActivate() == true }
+        try await see("Use Quick Connect")
+        try await wait("somebody can sign in") {
+            elements().last { $0.accessibilityLabel == "Sign In" && $0.accessibilityTraits.contains(.button) }?.accessibilityActivate() == true
+        }
+        try await see("found.stub is not on your home network and doesn't use https, so your password would travel unencrypted.")
+        XCTAssertFalse(FoundServer.asked.contains { $0.contains("Authenticate") }, "sent before the answer")
+    }
+
+    func testTheExampleAddressIsNoLink() async throws {
+        try await open(StubNetwork { _ in .nothing })
+        try await see("Example: https://jellyfin.example.com")
+        XCTAssertEqual(element("Example: ")?.accessibilityTraits.contains(.link), false)
+        XCTAssertFalse(elements().contains { $0.accessibilityTraits.contains(.link) }, "\(labels())")
+        let colors = try colors(in: XCTUnwrap(element("Example: ")).accessibilityFrame)
+        XCTAssertTrue(colors.contains { $0.red > 90 }, "nothing is drawn there")
+        XCTAssertFalse(colors.contains { $0.blue > $0.red + 60 }, "in the color of a link")
+        keepPicture("example")
+    }
+
     func testAServerAtHomeNeedsNoWarning() async throws {
         try await open(StubNetwork { _ in .nothing }, at: "http://192.168.1.20:8096")
         try await tap("Use Quick Connect")
@@ -290,14 +318,15 @@ final class FindServersPageTests: XCTestCase {
 
     /// `address`: past the address page, at a saved server's sign-in.
     private func open(
-        _ network: StubNetwork, width: CGFloat = 393, session: SessionManager = .shared, at address: String? = nil
+        _ network: StubNetwork, width: CGFloat = 393, session: SessionManager = .shared, at address: String? = nil,
+        username: String? = nil
     ) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         window?.isHidden = true
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: width, height: 852)
         window.rootViewController = UIHostingController(rootView: NavigationStack {
-            MobileAuthView(onCancel: {}, prefillServerURL: address.flatMap(URL.init(string:)), localNetwork: network.asNetwork)
+            MobileAuthView(onCancel: {}, prefillServerURL: address.flatMap(URL.init(string:)), prefillUsername: username, localNetwork: network.asNetwork)
                 .navigationBarTitleDisplayMode(.inline)
         }.environmentObject(session).preferredColorScheme(.dark))
         window.makeKeyAndVisible()
@@ -350,6 +379,20 @@ final class FindServersPageTests: XCTestCase {
             (view as? UITextField) ?? view.subviews.lazy.compactMap(find).first
         }
         return try XCTUnwrap(window.flatMap(find), "no address field")
+    }
+
+    private func colors(in frame: CGRect) throws -> [(red: Int, blue: Int)] {
+        let window = try XCTUnwrap(window)
+        let width = Int(frame.width), height = Int(frame.height)
+        let picture = UIGraphicsImageRenderer(bounds: frame).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(try XCTUnwrap(picture.cgImage), in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return stride(from: 0, to: bytes.count, by: 4).map { (Int(bytes[$0]), Int(bytes[$0 + 2])) }
     }
 
     private func keepPicture(_ name: String) {

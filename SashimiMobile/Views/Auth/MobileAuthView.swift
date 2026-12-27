@@ -25,10 +25,9 @@ struct MobileAuthView: View {
     /// The sign-in attempt in flight, so the user can cancel it (#476).
     @State private var signInTask: Task<Void, Never>?
     /// A plain-http address off the local network the warning is open for,
-    /// and the one the person already agreed to send the password to
-    /// (`PlainHttpWarning`).
+    /// and those the person already said yes to (`PlainHttpWarning`).
     @State private var plainHttpQuestion: PlainHttpQuestion?
-    @State private var plainHttpAcceptedURL: URL?
+    @State private var plainHttpAccepted: Set<PlainHttpQuestion> = []
     /// Quick Connect sign-in (#901), offered only when the server has it on.
     @StateObject private var quickConnect = QuickConnectViewModel()
     @StateObject private var serverFinder = LocalServerFinder()
@@ -81,7 +80,7 @@ struct MobileAuthView: View {
             Button("Cancel", role: .cancel) { plainHttpQuestion = nil }
             Button(PlainHttpWarning.confirmLabel) {
                 plainHttpQuestion = nil
-                plainHttpAcceptedURL = question.url
+                plainHttpAccepted.insert(question)
                 if question.isForQuickConnect { startQuickConnect() } else { signIn() }
             }
         } message: { question in
@@ -133,7 +132,8 @@ struct MobileAuthView: View {
             } header: {
                 Text("Enter your Jellyfin server address")
             } footer: {
-                Text("Example: https://jellyfin.example.com")
+                // Not the literal itself: SwiftUI makes a link of the address in it.
+                Text(String(localized: "Example: https://jellyfin.example.com"))
             }
 
             Section {
@@ -262,8 +262,9 @@ struct MobileAuthView: View {
 
     private func startQuickConnect() {
         guard let url = normalizedServerURL else { return }
-        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpQuestion = PlainHttpQuestion(url: url, isForQuickConnect: true)
+        let question = PlainHttpQuestion(url: url, isForQuickConnect: true)
+        if PlainHttpWarning.needsWarning(url), !plainHttpAccepted.contains(question) {
+            plainHttpQuestion = question
             return
         }
         quickConnect.start(serverURL: url)
@@ -271,9 +272,10 @@ struct MobileAuthView: View {
 
     private func signIn() {
         guard !username.isEmpty, let url = normalizedServerURL else { return }
-        // Asked once per address; the alert's "Sign In Anyway" comes back here.
-        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpQuestion = PlainHttpQuestion(url: url)
+        // Asked once per address and way in; the alert's "Sign In Anyway" comes back here.
+        let question = PlainHttpQuestion(url: url)
+        if PlainHttpWarning.needsWarning(url), !plainHttpAccepted.contains(question) {
+            plainHttpQuestion = question
             return
         }
 
