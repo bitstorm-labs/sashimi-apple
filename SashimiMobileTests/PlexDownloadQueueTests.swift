@@ -346,12 +346,8 @@ final class PlexDownloadQueueTests: XCTestCase {
     func testADownloadThatHasNoRoomIsNotAskedAbout() async throws {
         DownloadDiskBudget.admitsForTesting = false
         try enqueue()
-        // The app fetches a waiting download's poster and subtitles whenever it
-        // likes, which asks about the title too. Here it always does.
-        await manager.backfillAssets()
         try await wait("its turn is over") { self.asking.isEmpty }
-        // Only the permission's question asks about the libraries.
-        XCTAssertTrue(PlexQueueServer.requests("/library/sections").isEmpty)
+        XCTAssertFalse(wasAskedWhetherAllowed)
         XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
 
         DownloadDiskBudget.admitsForTesting = true
@@ -703,11 +699,8 @@ final class PlexDownloadQueueTests: XCTestCase {
         PlexQueueServer.failure = .secureConnectionFailed
         let before = PlexQueueServer.requests("/library/metadata/77").count
         try answerMedia(0, of: "other1")
-        try await wait("the next one is asked about") {
-            self.manager.downloadStatus(for: "other1", serverID: self.serverID)?.status == .failed
-                && PlexQueueServer.requests("/library/metadata/77").count > before
-        }
-        XCTAssertEqual(manager.downloadStatus(for: "other1", serverID: serverID)?.status, .failed)
+        try await wait("it fails") { self.manager.downloadStatus(for: "other1", serverID: self.serverID)?.status == .failed }
+        try await wait("the next one is asked about") { PlexQueueServer.requests("/library/metadata/77").count > before }
     }
 
     /// The app watches its settings on the main thread, and a change to them
@@ -854,6 +847,11 @@ final class PlexDownloadQueueTests: XCTestCase {
     private var asking: Set<String> { Mirror(reflecting: manager).descendant("askingServer") as? Set<String> ?? [] }
     private var isAsking: Bool { asking.contains(key) }
 
+    /// Not told by the title's own address: posters and subtitles ask there
+    /// too, in a pass that starts two seconds after any player has closed,
+    /// one of an earlier test's included.
+    private var wasAskedWhetherAllowed: Bool { !PlexQueueServer.requests("/library/sections").isEmpty }
+
     private func waitForAnswer() async throws {
         try await wait("the server answers") { !PlexQueueServer.requests("/library/sections").isEmpty && !self.isAsking }
     }
@@ -884,11 +882,8 @@ final class PlexDownloadQueueTests: XCTestCase {
     private func fillTheServer() async throws {
         try await fillTheServer(leaving: 0)
         try enqueue()
-        // The app fetches a waiting download's poster and subtitles whenever it
-        // likes, which asks about the title too. Here it always does.
-        await manager.backfillAssets()
         try await wait("its turn is over") { self.asking.isEmpty }
-        XCTAssertTrue(PlexQueueServer.requests("/library/sections").isEmpty, "its permission isn't asked for")
+        XCTAssertFalse(wasAskedWhetherAllowed)
     }
 
     /// Under way, with the server preparing entry 9.

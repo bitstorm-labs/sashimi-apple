@@ -528,14 +528,27 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         byKeepNext: Bool = false
     ) {
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
-        guard canDownload(from: resolvedServerID),
-              enqueue(item: item, quality: quality, serverID: resolvedServerID, originalCheck: originalCheck) else { return }
+        guard canDownload(from: resolvedServerID) else { return }
+        guard enqueue(item: item, quality: quality, serverID: resolvedServerID, originalCheck: originalCheck) else {
+            if !byKeepNext { noteDownloadedByHand([item.id], serverID: resolvedServerID) }
+            return
+        }
         retryStore.clear(itemId: item.id, serverID: resolvedServerID)
         KeepNextEpisodesStore.shared.noteQueued(
             recordID: downloadKey(itemId: item.id, serverID: resolvedServerID), byKeepNext: byKeepNext)
         // Downloaded again by hand: Keep Next may manage it again.
         if let resolvedServerID { KeepNextEpisodesStore.shared.clearRemoved(itemId: item.id, serverID: resolvedServerID) }
         announceIfWaitingForNetwork(count: 1)
+    }
+
+    /// The user asked for these and they are here already, maybe because Keep
+    /// Next queued them: they are the user's now, and stay once watched.
+    func noteDownloadedByHand(_ itemIds: [String], serverID: String?) {
+        let serverID = serverID ?? SessionManager.shared.activeServerId
+        for itemId in itemIds {
+            guard let record = mainRecord(itemId: itemId, serverID: serverID) else { continue }
+            KeepNextEpisodesStore.shared.noteQueued(recordID: record.recordID, byKeepNext: false)
+        }
     }
 
     private func enqueue(
@@ -654,6 +667,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         let new = downloadKey(itemId: itemId, serverID: serverID)
         DownloadKeyMigration.rebindLegacy(itemId: itemId, to: serverID)
         retryStore.rebind(itemId: itemId, to: serverID)
+        KeepNextEpisodesStore.shared.rebindQueued(from: old, to: new)
         if let input = estimateInputs.removeValue(forKey: old), estimateInputs[new] == nil {
             estimateInputs[new] = input
         }
@@ -1581,7 +1595,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         retryStore.clear(itemId: itemId, serverID: serverID)
         DownloadSubtitlesOnServer.set(false, recordID: key)
         DownloadOwner.set(nil, recordID: key)
-        KeepNextEpisodesStore.shared.noteQueued(recordID: key, byKeepNext: false)
+        KeepNextEpisodesStore.shared.forgetQueued(recordID: key)
         PlexDownloadEntries.finish(key)
         PlexDownloadEntries.forgetSubtitle(key)
         Task { await clearPreparedVideos() }
@@ -2162,12 +2176,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         for episode in inserted {
             addPending(DownloadJob(item: episode, quality: quality, serverID: serverID))
         }
+        // Also those that were here already.
+        noteDownloadedByHand(episodes.map(\.id), serverID: serverID)
         let insertedCount = inserted.count
         guard insertedCount > 0 else { return }
-        for episode in inserted {
-            retryStore.clear(itemId: episode.id, serverID: serverID)
-            KeepNextEpisodesStore.shared.noteQueued(recordID: downloadKey(itemId: episode.id, serverID: serverID), byKeepNext: false)
-        }
+        inserted.forEach { retryStore.clear(itemId: $0.id, serverID: serverID) }
         if let serverID {
             inserted.forEach { KeepNextEpisodesStore.shared.clearRemoved(itemId: $0.id, serverID: serverID) }
         }
@@ -2243,8 +2256,13 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         // Delete all records, on the main context so the list and the
         // manager's own reads see it at once.
         if let context = mainContext, let records = try? context.fetch(FetchDescriptor<DownloadedItem>()) {
-            for record in records where deleteFiles(itemId: record.itemId, serverID: record.serverID, record: record) {
-                context.delete(record)
+            for record in records {
+                if deleteFiles(itemId: record.itemId, serverID: record.serverID, record: record) {
+                    context.delete(record)
+                } else {
+                    // Whose it was is forgotten above: never Keep Next's to delete.
+                    KeepNextEpisodesStore.shared.noteQueued(recordID: record.recordID, byKeepNext: false)
+                }
             }
             try? context.save()
         }
