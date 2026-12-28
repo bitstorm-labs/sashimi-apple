@@ -346,6 +346,9 @@ final class PlexDownloadQueueTests: XCTestCase {
     func testADownloadThatHasNoRoomIsNotAskedAbout() async throws {
         DownloadDiskBudget.admitsForTesting = false
         try enqueue()
+        // The app fetches a waiting download's poster and subtitles whenever it
+        // likes, which asks about the title too. Here it always does.
+        await manager.backfillAssets()
         try await wait("its turn is over") { self.asking.isEmpty }
         XCTAssertTrue(PlexQueueServer.requests("/metadata/77").isEmpty)
         XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
@@ -876,6 +879,9 @@ final class PlexDownloadQueueTests: XCTestCase {
     private func fillTheServer() async throws {
         try await fillTheServer(leaving: 0)
         try enqueue()
+        // The app fetches a waiting download's poster and subtitles whenever it
+        // likes, which asks about the title too. Here it always does.
+        await manager.backfillAssets()
         try await wait("its turn is over") { self.asking.isEmpty }
         XCTAssertTrue(PlexQueueServer.requests("/library/metadata/77").isEmpty)
     }
