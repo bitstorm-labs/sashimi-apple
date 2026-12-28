@@ -67,7 +67,7 @@ final class ReportServer: URLProtocol {
             let played = Self.lock.withLock { Self.watcher == token }
             // Watched after it was downloaded: Keep Next may delete it.
             let date = played ? #","LastPlayedDate":"2099-01-01T00:00:00Z""# : ""
-            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)\#(date)}}"#
+            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","SeriesId":"show","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)\#(date)}}"#
             let send = { [self] in answer(url, 200, #"{"Items":[\#(item)],"TotalRecordCount":1}"#) }
             let isKeepNext = url.path.hasPrefix("/Shows/")
             // The app itself runs too: its Home asks at the same address for

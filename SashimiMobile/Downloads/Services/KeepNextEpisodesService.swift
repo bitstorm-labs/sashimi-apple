@@ -10,7 +10,7 @@ extension Notification.Name {
 }
 
 /// Keeps each opted-in show's next episodes downloaded: deletes the episodes
-/// watched since they were downloaded and queues the next unwatched ones
+/// it queued itself once they are watched and queues the next unwatched ones
 /// through DownloadManager. Runs, debounced, when the app becomes active,
 /// when the network comes back (or Wi-Fi does, with "Download over
 /// Cellular" off), after playback stops and after a download completes;
@@ -134,14 +134,11 @@ final class KeepNextEpisodesService {
               let current = store.setting(serverID: setting.serverID, seriesId: setting.seriesId) else { return }
 
         let records = DownloadManager.shared.seriesRecords(seriesId: setting.seriesId, serverID: setting.serverID)
-        // On a Plex server only what this queued itself is deleted. Jellyfin
-        // shows had the setting before that was noted: there any will do.
-        let onlyQueuedHere = client.kind == .plex
         let plan = KeepNextEpisodesPlanner.plan(
             episodes: serverEpisodes.map(Self.plannerEpisode),
             downloads: records.map { record in
                 var download = Self.plannerDownload(record)
-                download.mayDelete = !onlyQueuedHere || store.wasQueuedHere(recordID: record.recordID)
+                download.mayDelete = store.mayDelete(recordID: record.recordID, on: client.kind)
                 return download
             },
             count: current.count,
