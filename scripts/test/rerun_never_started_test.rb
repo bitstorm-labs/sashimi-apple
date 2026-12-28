@@ -139,6 +139,60 @@ class RerunNeverStartedTest < Minitest::Test
     assert_raises(RuntimeError) { RerunNeverStarted.ended(pause: ->(_) {}) { { "status" => "in_progress" } } }
   end
 
+  # A person can be quicker: the run is then queued or running again, or over,
+  # and there is nothing left to do (not an error, which sends a mail).
+  def test_a_run_that_was_rerun_already_is_not_waited_for
+    %w[queued in_progress completed].each do |status|
+      pauses = 0
+      run = RerunNeverStarted.ended(attempt: "1", pause: ->(_) { pauses += 1 }) { { "status" => status, "run_attempt" => 2 } }
+      assert_equal [2, 0], [run["run_attempt"], pauses], status
+    end
+  end
+
+  def test_the_attempt_that_ended_is_still_waited_for
+    ["1", "", nil].each do |attempt|
+      states = %w[in_progress completed]
+      run = RerunNeverStarted.ended(attempt: attempt, pause: ->(_) {}) { { "status" => states.shift, "run_attempt" => 1 } }
+      assert_equal "completed", run["status"], attempt.inspect
+    end
+  end
+
+  def test_nothing_is_rerun_after_someone_else_did
+    assert_equal "CI run 5 (attempt 2): none it was re-run already\n", main_output(attempt: "1")
+  end
+
+  def test_without_an_attempt_the_run_is_judged_as_before
+    ["", nil, "2"].each { |attempt| assert_match(/: job 3$/, main_output(attempt: attempt), attempt.inspect) }
+  end
+
+  def test_the_workflow_says_which_attempt_ended
+    env = workflow("rerun-never-started")["jobs"]["rerun"]["steps"].last["env"]
+    assert_equal "${{ github.event.workflow_run.run_attempt }}", env["RUN_ATTEMPT"]
+  end
+
+  # What `main` prints for a finished second attempt with one job left without a runner.
+  def main_output(attempt:)
+    dropped = job(3, "cancelled", never: true)
+    api = lambda do |*args|
+      case args.join(" ")
+      when %r{/runs/5$}
+        { "name" => "CI", "status" => "completed", "event" => "push", "run_attempt" => 2,
+          "run_number" => 1, "workflow_id" => 1, "head_branch" => "main" }
+      when /jobs\?/ then { "jobs" => [dropped] }
+      when /annotations/ then [{ "message" => NOT_ACQUIRED }]
+      when /workflows/ then { "workflow_runs" => [] }
+      end
+    end
+    repo = ENV["GH_REPO"]
+    ENV["GH_REPO"] = "owner/repo"
+    real = RerunNeverStarted.method(:gh)
+    RerunNeverStarted.define_singleton_method(:gh, &api)
+    capture_io { RerunNeverStarted.main("5", attempt) }.first
+  ensure
+    RerunNeverStarted.define_singleton_method(:gh, real) if real
+    ENV["GH_REPO"] = repo
+  end
+
   # GitHub sends no workflow_run event for a release that Auto release started,
   # so Release has to ask, after every job that could be left without a runner.
   def test_automatic_releases_ask_for_the_restart_themselves
