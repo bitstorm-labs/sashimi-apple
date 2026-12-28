@@ -331,6 +331,9 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
         }
 
         let search = await session.search(query: query)
+        if let named = spoken.playback.namedByWholePhrase(search.results) {
+            return named.map(SashimiMediaEntity.init(result:))
+        }
         if !search.results.isEmpty {
             return search.results.map(SashimiMediaEntity.init(result:))
         }
@@ -454,23 +457,29 @@ enum SashimiMediaSearchQuery {
         SashimiPhraseLanguage.current?.read(rawValue)
     }
 
-    /// The title without English wrappers.
-    static func englishTerm(_ rawValue: String) -> String {
+    /// The title without English wrappers. One command is cut at most (#1217),
+    /// and none when the caller has cut it.
+    static func englishTerm(_ rawValue: String, commandCut: Bool = false) -> String {
         var value = SashimiPhrasePattern.collapseWhitespace(rawValue)
         guard !value.isEmpty else { return value }
 
-        for pattern in Patterns.wrappers {
+        for pattern in Patterns.appWrappers {
             value = pattern.removing(from: value)
+        }
+        if !commandCut, let command = Patterns.commands.first(where: { $0.matches(value) }) {
+            value = command.removing(from: value)
         }
         return value.trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\n\t"))
     }
 
-    /// Applied in order: the app name, then the command around the title.
+    /// The app name is cut first, then the command around the title.
     private enum Patterns {
         static let openCommand = SashimiPhrasePattern(#"^\s*(?:please\s+)?(?:open|go\s+to|show(?:\s+me)?)\b"#)
-        static let wrappers = [
+        static let appWrappers = [
             #"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#,
-            #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#,
+            #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#
+        ].map(SashimiPhrasePattern.init)
+        static let commands = [
             #"^\s*(?:search|find|show|look\s+up)\s+(?:(?:in|on)\s+)?(?:the\s+)?sashimi(?:\s+app)?(?:\s+for)?\s*"#,
             #"^\s*(?:please\s+)?(?:play|resume|watch|start|open|go\s+to)\s+"#,
             #"^\s*(?:search|find|show(?:\s+me)?|look\s+up)(?:\s+for)?\s+"#,
@@ -538,7 +547,7 @@ extension SashimiMediaEntityQuery: IntentValueQuery {
         }
 
         return ServerMediaResultGrouping.groups(
-            from: search.results,
+            from: spoken.playback.namedByWholePhrase(search.results) ?? search.results,
             preferredServerID: session.activeServerID
         )
         .prefix(6)

@@ -74,10 +74,10 @@ struct SashimiTitleSearchIntent: AppIntent {
         // resolves this discoverable action instead, the request still stays
         // inside Sashimi rather than falling through to Apple Music.
         let spoken = await SashimiSpokenRequest.read(searchTerm, in: session)
-        let query = spoken.query
-        let playbackRequest = spoken.playback
-        if playbackRequest.hasExplicitPlaybackDirective,
-           let entity = try await SashimiMediaPlaybackResolver.target(for: playbackRequest) {
+        var query = spoken.query
+        if spoken.playback.hasExplicitPlaybackDirective,
+           let found = try await SashimiMediaPlaybackResolver.target(for: spoken.playback) {
+            let (entity, playbackRequest) = found
             let dialog = SashimiPlaybackDialog.make(for: playbackRequest, entity: entity)
 
             if case .season = playbackRequest.selection {
@@ -127,7 +127,9 @@ struct SashimiTitleSearchIntent: AppIntent {
 
         // One card per title (a title on two servers used to show twice, so
         // "Open X" listed cards instead of opening it), active server first.
-        let entities = SashimiSearchCards.entities(from: search.results, preferredServerID: session.activeServerID)
+        let named = spoken.playback.namedByWholePhrase(search.results)
+        if named != nil { query = spoken.playback.asWholeTitle.title }
+        let entities = SashimiSearchCards.entities(from: named ?? search.results, preferredServerID: session.activeServerID)
         guard !entities.isEmpty else {
             throw SashimiSiriIntentError.noResults
         }
