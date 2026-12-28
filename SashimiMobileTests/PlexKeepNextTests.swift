@@ -62,12 +62,12 @@ final class PlexKeepNextTests: ProgressReportTestCase {
         XCTAssertEqual(message(of: "901"), PlexDownloadRefusal.ownerForbids.localizedDescription)
 
         let lists = listings
-        let questions = JellyfinRouteStub.requests("GET", "/library/sections").count
+        let questions = JellyfinRouteStub.requests("GET", "/library/metadata/901").count
         sync()
         try await wait("another sync") { self.listings > lists }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(downloads, ["901"])
-        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/library/sections").count, questions)
+        XCTAssertEqual(JellyfinRouteStub.requests("GET", "/library/metadata/901").count, questions)
     }
 
     // MARK: - Helpers
