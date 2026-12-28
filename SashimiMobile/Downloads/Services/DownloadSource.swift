@@ -22,6 +22,9 @@ protocol DownloadSource: Sendable {
     /// The title's media sources, as offline playback would use them.
     func playbackInfo(itemID: String, itemType: ItemType?) async throws -> PlaybackInfoResponse
     func item(_ itemID: String) async throws -> BaseItemDto
+    /// The title's chapters and scrubbing pictures, for the file a download
+    /// is made from.
+    func timeline(itemID: String) async throws -> DownloadTimelineOffer
 
     /// Which token a request made by a source of this kind carries. Asked
     /// about a download the server refused, perhaps queued by an older version.
@@ -125,6 +128,24 @@ struct JellyfinDownloadSource: DownloadSource {
 
     func item(_ itemID: String) async throws -> BaseItemDto {
         try await client.getItem(itemId: itemID)
+    }
+
+    func timeline(itemID: String) async throws -> DownloadTimelineOffer {
+        let item = try await client.getItem(itemId: itemID)
+        var offer = DownloadTimelineOffer(chapters: item.chapters ?? [])
+        // The size the player asks for online. The title's own id is that of
+        // its first file.
+        guard let layout = TrickplayChoice.info(for: item, mediaSourceId: nil),
+              let sheets = DownloadTimeline.sheetCount(layout) else { return offer }
+        var requests: [URLRequest] = []
+        for sheet in 0..<sheets {
+            guard let request = await client.trickplayTileRequest(
+                itemId: itemID, mediaSourceId: item.id, width: layout.width, sheetIndex: sheet) else { return offer }
+            requests.append(request)
+        }
+        offer.layout = layout
+        offer.pictures = .sheets(requests)
+        return offer
     }
 
     func token(sentIn request: URLRequest?) -> DownloadSentToken {

@@ -66,6 +66,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         PinnedServer.reset()
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
+        DownloadTimelineCompletion.set(false, recordID: key)
         JellyfinClient.testURLProtocolClasses = [PinnedServer.self]
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [PinnedServer.self]
@@ -178,7 +179,7 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         try insert()
         // Returns at once if a pass is under way: that one then goes round again.
         await manager.backfillAssets()
-        try await wait("everything is asked for") { PinnedServer.requests("").count >= 5 }
+        try await wait("everything is asked for") { PinnedServer.requests("").count >= 6 }
 
         try assertCall(only("/PlaybackInfo"), "POST", "/Items/ep/PlaybackInfo", overCellular: false)
         try await assertAsksForAVPlayer(only("/PlaybackInfo"))
@@ -186,7 +187,11 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         try assertAsset(only("/Items/ep/Images/Backdrop"), "/Items/ep/Images/Backdrop?maxWidth=1280&quality=80", overCellular: false)
         try assertAsset(only("/Items/show/Images/Primary"), "/Items/show/Images/Primary?maxWidth=400&quality=90", overCellular: false)
         try assertAsset(only(".vtt"), "/Videos/ep/ep/Subtitles/2/Stream.vtt", overCellular: false)
-        XCTAssertEqual(PinnedServer.requests("").count, 5)
+        // For the chapters and scrubbing pictures.
+        let title = try only("/Users/u1/Items/ep")
+        XCTAssertEqual(title.httpMethod, "GET")
+        XCTAssertFalse(title.allowsCellularAccess)
+        XCTAssertEqual(PinnedServer.requests("").count, 6)
     }
 
     /// Rebuilt from its file, a download asks for its name.
@@ -194,6 +199,8 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         let waiting = UserDefaults.standard.object(forKey: DownloadLibraryRebuilder.needsMetadataKey)
         addTeardownBlock { UserDefaults.standard.set(waiting, forKey: DownloadLibraryRebuilder.needsMetadataKey) }
         try insert()
+        // Its chapters come with the same question.
+        DownloadTimelineCompletion.set(true, recordID: key)
         UserDefaults.standard.set([key], forKey: DownloadLibraryRebuilder.needsMetadataKey)
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await wait("the title is asked for") { !PinnedServer.requests("/Items/ep").isEmpty }

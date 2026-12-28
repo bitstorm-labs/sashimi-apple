@@ -168,11 +168,13 @@ struct MobilePlayerView: View {
                 // A download rolls into the next downloaded episode of its
                 // show, with the same Up Next / end card as online.
                 viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID, userID: viewModel.userID)
+                let timeline = DownloadManager.shared.offlineTimeline(for: item, serverID: serverID)
                 await viewModel.loadMedia(
-                    item: item,
+                    item: timeline.item,
                     startFromBeginning: startFromBeginning,
                     localFileURL: localFileURL,
-                    offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID)
+                    offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID),
+                    offlinePictures: timeline.pictures
                 )
                 // For offline content, apply locally-saved position if newer than server data.
                 // Goes through the view model rather than seeking directly: the

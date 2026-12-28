@@ -9,7 +9,8 @@ extension PlayerViewModel {
         item: BaseItemDto,
         startFromBeginning: Bool = false,
         localFileURL: URL? = nil,
-        offlineSubtitles: [OfflineSubtitle] = []
+        offlineSubtitles: [OfflineSubtitle] = [],
+        offlinePictures: OfflinePictures? = nil
     ) async {
         playbackAttempt += 1
         // This load's generation. Every await below can return into a player
@@ -73,6 +74,7 @@ extension PlayerViewModel {
             upNext = nil
         }
         self.offlineSubtitles = offlineSubtitles
+        self.offlinePictures = offlinePictures
         // Tear down everything tied to the previous player first — auto-play
         // next episode reuses this ViewModel, and observers left on the old
         // player crash when it deallocates (same teardown as changeQuality).

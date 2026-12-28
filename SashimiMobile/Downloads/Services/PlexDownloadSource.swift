@@ -123,6 +123,15 @@ struct PlexDownloadSource: DownloadSource {
         try await client.getItem(itemId: itemID)
     }
 
+    func timeline(itemID: String) async throws -> DownloadTimelineOffer {
+        guard client.baseURL.scheme?.lowercased() == "https" else { throw PlexDownloadRefusal.notSecure }
+        let timeline = try await client.downloadTimeline(itemID)
+        guard let index = timeline.index, index.url?.scheme?.lowercased() == "https" else {
+            return DownloadTimelineOffer(chapters: timeline.chapters)
+        }
+        return DownloadTimelineOffer(chapters: timeline.chapters, layout: timeline.layout, pictures: .index(index))
+    }
+
     func token(sentIn request: URLRequest?) -> DownloadSentToken {
         guard let sent = request?.value(forHTTPHeaderField: "X-Plex-Token") else { return .unknown }
         return sent == client.token ? .current : .replaced

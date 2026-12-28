@@ -70,11 +70,16 @@ struct MobilePlayerTimeline: View {
         _loader = StateObject(wrappedValue: TrickplayLoader(client: viewModel.client))
     }
 
-    /// Nil for a download (its pictures are on the server) and for a title
-    /// the server made none for.
+    /// Nil for a title the server made none for, and for a download that came
+    /// without: it never asks the server.
     private var preview: ScrubPreviewSource? {
+        if isOffline {
+            return viewModel.offlinePictures.map {
+                ScrubPreviewSource(loader: loader, itemId: item.id, mediaSourceId: item.id, info: $0.info, folder: $0.folder)
+            }
+        }
         let source = viewModel.currentMediaSource?.id ?? item.id
-        guard !isOffline, let info = TrickplayChoice.info(for: item, mediaSourceId: source) else { return nil }
+        guard let info = TrickplayChoice.info(for: item, mediaSourceId: source) else { return nil }
         return ScrubPreviewSource(loader: loader, itemId: item.id, mediaSourceId: source, info: info)
     }
 
@@ -309,6 +314,8 @@ struct ScrubPreviewSource {
     let itemId: String
     let mediaSourceId: String
     let info: TrickplayInfo
+    /// Where they are, for a download.
+    var folder: URL?
 }
 
 /// The picture at the scrubbed position with its time on it, grey until its
@@ -350,7 +357,7 @@ private struct ScrubPreviewPicture: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 1.5))
         .shadow(color: .black.opacity(0.6), radius: 6)
         .onAppear {
-            loader.configure(itemId: source.itemId, mediaSourceId: source.mediaSourceId, info: source.info)
+            loader.configure(itemId: source.itemId, mediaSourceId: source.mediaSourceId, info: source.info, folder: source.folder)
             loader.show(headSeconds: seconds)
         }
         .onChange(of: seconds) { _, seconds in loader.show(headSeconds: seconds) }

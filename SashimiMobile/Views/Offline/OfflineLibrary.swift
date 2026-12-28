@@ -406,10 +406,12 @@ final class DownloadedEpisodeSource: OfflineEpisodeSource {
         guard let record = DownloadManager.shared.downloadStatus(for: item.id, serverID: serverID),
               record.isComplete,
               let fileURL = record.videoFileURL else { return nil }
+        let timeline = DownloadManager.shared.offlineTimeline(for: record.asBaseItemDto, serverID: serverID)
         return OfflinePlaybackMedia(
-            item: record.asBaseItemDto,
+            item: timeline.item,
             fileURL: fileURL,
-            subtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID)
+            subtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID),
+            pictures: timeline.pictures
         )
     }
 
