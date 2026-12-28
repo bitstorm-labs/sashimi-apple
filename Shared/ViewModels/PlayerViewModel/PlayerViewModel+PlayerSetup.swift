@@ -319,8 +319,7 @@ extension PlayerViewModel {
             carriesSubtitleInStream: tracks.carriesSubtitleInStream,
             allowVideoStreamCopy: allowVideoStreamCopy
         )
-        videoResolution = mediaSource.videoResolution
-        streamInfo = nil   // stale for the new session; refreshed when the overlay opens
+        clearPlayingStream()   // stale for the new session; refreshed when the overlay opens
 
         // Which URL AVPlayer is actually being pointed at. `describe(url:)`
         // keeps the path and drops the query — the query is where api_key lives.

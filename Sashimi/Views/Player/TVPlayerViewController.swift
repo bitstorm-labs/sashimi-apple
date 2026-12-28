@@ -449,7 +449,8 @@ struct PlayerContentOverlay: View {
             viewModel: viewModel,
             item: item,
             finishesAt: PlayerInfoText.finishesAt(player: viewModel.player, now: clockTime),
-            now: clockTime
+            now: clockTime,
+            playing: viewModel.playingBadges
         )
     }
 }
@@ -462,16 +463,17 @@ struct TVPlayerTopInfoBar: View {
     let item: BaseItemDto
     let finishesAt: String?
     let now: Date
+    let playing: PlayingBadges
 
     var body: some View {
         PlayerInfoBar(
             item: item,
-            resolution: viewModel.videoResolution,
             finishesAt: finishesAt,
             streamInfo: viewModel.streamInfo,
             clock: ClockTime.time(now),
             metrics: .tv,
-            playerBadge: PlayerInfoText.playerBadge(engineKind: viewModel.engine?.kind)
+            playerBadge: PlayerInfoText.playerBadge(engineKind: viewModel.engine?.kind),
+            playing: playing
         ) { artwork in
             switch artwork {
             case .channelAvatar(let seriesId):

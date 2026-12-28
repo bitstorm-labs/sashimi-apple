@@ -31,6 +31,21 @@ final class EngineDiagnosticsTests: XCTestCase {
             resolution: "3840×2160", dynamicRange: "Dolby Vision (HDR10 base)", decodePath: "Hardware (VideoToolbox)", droppedFrames: 2, fallbackReason: nil))
     }
 
+    /// The line under the clock on mpv: its output, not the Dolby Vision and
+    /// TrueHD of the file (#1242).
+    func testTheLineUnderTheClockSaysWhatMPVPutsOut() {
+        vm.playingStream.display = [.dolbyVision, .hdr10]
+        engine.emit {
+            $0.outputTransfer = "pq"
+            $0.audioInput = EngineAudioLayout(channels: 8, name: "7.1")
+            $0.audioOutput = EngineAudioLayout(channels: 6, name: "5.1")
+        }
+        vm.setPlaybackSpeed(1.25)
+        XCTAssertEqual(vm.playingBadges.text(), "4K · HDR10 · 5.1 · 1.25×")
+        engine.emit { $0.outputTransfer = "bt.1886" }
+        XCTAssertEqual(vm.playingBadges.text(), "4K · 5.1 · 1.25×")
+    }
+
     func testFallbackReasonShowsAfterFallback() {
         vm.engine = nil
         vm.lastEngineFallbackReason = "load-failed: demuxer"

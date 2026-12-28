@@ -58,11 +58,12 @@ struct PlexTranscodeSession: Decodable, Sendable {
     let audioDecision: String?
     let videoCodec: String?
     let audioCodec: String?
+    let audioChannels: Int?
     let width: Int?
     let height: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case key, videoDecision, audioDecision, videoCodec, audioCodec, width, height
+        case key, videoDecision, audioDecision, videoCodec, audioCodec, audioChannels, width, height
     }
 
     init(from decoder: Decoder) throws {
@@ -72,6 +73,7 @@ struct PlexTranscodeSession: Decodable, Sendable {
         audioDecision = c.lossyString(.audioDecision)
         videoCodec = c.lossyString(.videoCodec)
         audioCodec = c.lossyString(.audioCodec)
+        audioChannels = c.lossyInt(.audioChannels)
         width = c.lossyInt(.width)
         height = c.lossyInt(.height)
     }

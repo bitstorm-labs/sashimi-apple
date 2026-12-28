@@ -141,7 +141,7 @@ final class PlexStreamInfoTests: XCTestCase {
         await viewModel.refreshStreamInfo()
         // decision-transcode: Media 1280×536 h264 at 3762 kbps.
         XCTAssertEqual(viewModel.streamInfo?.method, .transcode)
-        XCTAssertEqual(viewModel.streamInfo?.detail, "720p H264 3.8 Mbps")
+        XCTAssertEqual(viewModel.streamInfo?.detail, "H264 3.8 Mbps")
     }
 
     // MARK: - Live: /status/sessions
@@ -170,7 +170,7 @@ final class PlexStreamInfoTests: XCTestCase {
         let viewModel = PlayerViewModel(serverID: "server-1", client: client)
         await viewModel.refreshStreamInfo()
         XCTAssertEqual(viewModel.streamInfo?.method, .transcode)
-        XCTAssertEqual(viewModel.streamInfo?.detail, "1080p HEVC 8 Mbps")
+        XCTAssertEqual(viewModel.streamInfo?.detail, "HEVC 8 Mbps")
         XCTAssertEqual(
             JellyfinRouteStub.requests("GET", sessionsPath).first?.headers["X-Plex-Token"], "server-token",
             "the token travels in the header"

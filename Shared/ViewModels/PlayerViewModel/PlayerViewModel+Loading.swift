@@ -43,6 +43,7 @@ extension PlayerViewModel {
         itemSustainedReadings = []
         activeBitrateCap = nil
         activeTrackRequest = nil
+        clearPlayingStream()
         stallWatchdogTask?.cancel()
         stallWatchdogTask = nil
         resetTransitionState(for: item)

@@ -139,14 +139,14 @@ struct MobilePlayerOverlay: View {
                 if !layout.closesOnTheRight() { closeButton }
                 PlayerInfoBar(
                     item: item,
-                    resolution: viewModel.videoResolution,
                     finishesAt: snapshot.duration > 0
                         ? PlayerInfoText.finishesAt(remaining: snapshot.remaining, rate: snapshot.rate, now: now)
                         : nil,
                     // Offline there is no server session to describe.
                     streamInfo: isOffline ? nil : viewModel.streamInfo,
                     clock: ClockTime.time(now),
-                    metrics: layout.infoBar
+                    metrics: layout.infoBar,
+                    playing: viewModel.playingBadges
                 ) { artwork in
                     MobileInfoBarArtwork(
                         artwork: artwork,

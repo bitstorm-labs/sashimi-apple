@@ -58,6 +58,9 @@ struct PlaybackEngineState: Equatable {
     /// mpv `hwdec-current`.
     var decodePath: String?
     var droppedFrames = 0
+    /// The transfer function of the picture mpv puts out, after any tone
+    /// mapping: "pq", "hlg", or an SDR one.
+    var outputTransfer: String?
     /// The audio as decoded, and as sent to the device after any downmix.
     var audioInput: EngineAudioLayout?
     var audioOutput: EngineAudioLayout?

@@ -26,15 +26,21 @@ extension PlayerViewModel {
     /// Refreshes the stream-info chip from the server's own session view.
     /// Called when the player overlay becomes visible; cheap single GET.
     func refreshStreamInfo() async {
+        await readPlayingStream()
         guard !isOfflinePlayback else {
             streamInfo = StreamInfo(method: .directPlay, detail: nil, reason: nil)
             return
         }
+        let attempt = playbackAttempt
+        // An answer about the title before this one, or one that lands after
+        // the next has started, says nothing about what is playing.
         guard let session = try? await client.getOwnSession(),
-              session.nowPlayingItemId?.id != nil else { return }
+              let playingID = session.nowPlayingItemId?.id, attempt == playbackAttempt,
+              currentItem == nil || playingID == currentItem?.id else { return }
 
         let method = session.playState?.playMethod
         let info = session.transcodingInfo
+        if let info { playingStream.serverOutput = info }
 
         if method == "Transcode", info == nil {
             // Transcode session whose ffmpeg already finished (or hasn't
@@ -51,9 +57,6 @@ extension PlayerViewModel {
                 streamInfo = StreamInfo(method: .directStream, detail: sourceBitrateDetail, reason: nil)
             } else {
                 var parts: [String] = []
-                if let width = info.width, let height = info.height {
-                    parts.append(Self.resolutionLabel(width: width, height: height))
-                }
                 if let codec = info.videoCodec { parts.append(codec.uppercased()) }
                 if let bitrate = info.bitrate, bitrate > 0 {
                     parts.append(PlaybackSelection.bitrateLabel(bitrate))
@@ -85,13 +88,6 @@ extension PlayerViewModel {
             ?? currentMediaSource?.mediaStreams?.first(where: { $0.type == "Video" })?.bitRate
         guard let bps, bps > 0 else { return nil }
         return PlaybackSelection.bitrateLabel(bps)
-    }
-
-    private static func resolutionLabel(width: Int, height: Int) -> String {
-        if width >= 3200 || height >= 2160 { return "4K" }
-        if width >= 1800 || height >= 1080 { return "1080p" }
-        if width >= 1200 || height >= 720 { return "720p" }
-        return "\(height)p"
     }
 
     private static func humanTranscodeReason(_ reason: String) -> String {
