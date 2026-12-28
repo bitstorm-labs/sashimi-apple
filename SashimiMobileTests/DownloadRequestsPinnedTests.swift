@@ -1,3 +1,4 @@
+import MediaPlayer
 import SwiftData
 import XCTest
 @testable import SashimiMobile
@@ -64,6 +65,8 @@ final class DownloadRequestsPinnedTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         PinnedServer.reset()
+        // Chapters and pictures wait for a player to close.
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
         DownloadTimelineCompletion.set(false, recordID: key)

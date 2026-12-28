@@ -60,6 +60,7 @@ final class PlexKeepNextTests: ProgressReportTestCase {
         keepNext(1)
         try await wait("the owner's answer") { self.message(of: "901") != nil }
         XCTAssertEqual(message(of: "901"), PlexDownloadRefusal.ownerForbids.localizedDescription)
+        XCTAssertNil(DownloadTimeline.read(in: DownloadFileManager.itemDirectory(for: "901", serverID: plexID)))
 
         let lists = listings
         let questions = JellyfinRouteStub.requests("GET", "/library/metadata/901").count

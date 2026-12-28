@@ -115,7 +115,7 @@ final class KeepNextEpisodesService {
     /// A player session is up (its Now Playing info is set from load until
     /// teardown, PiP included). The sync waits for `.playbackDidStop` rather
     /// than touching the show being watched.
-    private static var isPlaybackActive: Bool {
+    static var isPlaybackActive: Bool {
         MPNowPlayingInfoCenter.default().nowPlayingInfo != nil
     }
 

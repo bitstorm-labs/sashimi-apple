@@ -82,12 +82,20 @@ enum DownloadTimelineCompletion {
 /// looking.
 @MainActor
 struct DownloadTimelineSaver {
-    enum Outcome { case complete, noPictures, later }
-    private struct TooLarge: Error {}
+    enum Outcome {
+        /// All that is of use here is saved.
+        case complete
+        /// The server has no pictures, or none yet.
+        case noPictures
+        /// The server refused, or has a fault of its own.
+        case refused
+        /// Not now (`mayFetch`).
+        case later
+    }
 
     let fetcher: DownloadAssetFetcher
     let folder: URL
-    /// Whether the network rules allow another request.
+    /// Whether this is still the time for another request.
     let mayFetch: () -> Bool
     /// Puts the same rules on a request.
     let prepared: (URLRequest) -> URLRequest
@@ -98,15 +106,17 @@ struct DownloadTimelineSaver {
     /// Throws when the server can't be reached, or the disk is full.
     func save(_ offer: DownloadTimelineOffer) async throws -> Outcome {
         let saved = DownloadTimeline.read(in: folder)
+        // None now, a library being scanned say, takes away none saved before.
+        let chapters = offer.chapters.isEmpty ? saved?.chapters ?? [] : offer.chapters
         if var saved, saved.hasAllPictures {
-            saved.chapters = offer.chapters
+            saved.chapters = chapters
             try saved.write(in: folder)
             return .complete
         }
         // Those of another layout would be shown at the wrong moments.
         if saved?.pictures != offer.layout { try? FileManager.default.removeItem(at: picturesFolder) }
         // The chapters count from now on, whatever becomes of the pictures.
-        var timeline = DownloadTimeline(chapters: offer.chapters, pictures: offer.layout)
+        var timeline = DownloadTimeline(chapters: chapters, pictures: offer.layout)
         try timeline.write(in: folder)
         guard let layout = offer.layout, let pictures = offer.pictures else { return .noPictures }
         do {
@@ -120,36 +130,35 @@ struct DownloadTimelineSaver {
             try Task.checkCancellation()
         } catch {
             guard !Task.isCancelled else { throw CancellationError() }
-            guard Self.isFinal(error) else {
-                if error is DownloadAssetFetcher.FetchError { return .later }
-                throw error
+            let outcome: Outcome
+            switch error {
+            case DownloadAssetFetcher.FetchError.tooLarge: outcome = .complete
+            case DownloadAssetFetcher.FetchError.badStatus(let status):
+                guard DownloadArtworkCompletion.isMissing(httpStatus: status) else { return .refused }
+                outcome = .noPictures
+            // Perhaps still being written.
+            case is PlexPictureIndex.Unreadable: outcome = .noPictures
+            default: throw error
             }
             try? FileManager.default.removeItem(at: picturesFolder)
             timeline.pictures = nil
             try timeline.write(in: folder)
-            return .noPictures
+            return outcome
         }
         timeline.hasAllPictures = true
         try timeline.write(in: folder)
         return .complete
     }
 
-    /// The server has no pictures after all, or none of any use here.
-    private static func isFinal(_ error: Error) -> Bool {
-        if case DownloadAssetFetcher.FetchError.badStatus(let status) = error { return DownloadArtworkCompletion.isMissing(httpStatus: status) }
-        return error is TooLarge || error is PlexPictureIndex.Unreadable
-    }
-
-    /// False if the network rules stopped it.
+    /// False if `mayFetch` stopped it.
     private func saveSheets(_ requests: [URLRequest]) async throws -> Bool {
         var bytes = DownloadFileManager.directorySize(at: picturesFolder)
         for (index, request) in requests.enumerated() {
             let file = OfflinePictures.file(index, in: picturesFolder)
             guard !DownloadFileManager.fileExists(at: file) else { continue }
             guard mayFetch() else { return false }
-            try await fetcher.fetch(prepared(request), to: file)
+            try await fetcher.fetch(prepared(request), to: file, limit: maxBytes - bytes)
             bytes += Self.size(of: file)
-            guard bytes <= maxBytes else { throw TooLarge() }
         }
         return true
     }
@@ -164,7 +173,7 @@ struct DownloadTimelineSaver {
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("pictures-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: work) }
         let index = work.appendingPathComponent("index.bif")
-        try await fetcher.fetch(prepared(request), to: index)
+        try await fetcher.fetch(prepared(request), to: index, limit: maxBytes)
         let unpacked = work.appendingPathComponent("pictures", isDirectory: true)
         let count = try await Self.unpack(index, into: unpacked, every: layout.interval, maxBytes: maxBytes)
         try DownloadAssetFetcher.place(unpacked, at: picturesFolder)
@@ -176,7 +185,7 @@ struct DownloadTimelineSaver {
     nonisolated private static func unpack(_ index: URL, into folder: URL, every interval: Int, maxBytes: Int64) async throws -> Int {
         let data = try Data(contentsOf: index, options: .alwaysMapped)
         let pictures = try PlexPictureIndex.pictures(in: data, every: interval)
-        guard pictures.reduce(0, { $0 + Int64($1.count) }) <= maxBytes else { throw TooLarge() }
+        guard pictures.reduce(0, { $0 + Int64($1.count) }) <= maxBytes else { throw DownloadAssetFetcher.FetchError.tooLarge }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (number, range) in pictures.enumerated() {
             try data.subdata(in: range).write(to: OfflinePictures.file(number, in: folder))

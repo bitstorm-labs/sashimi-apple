@@ -1,3 +1,4 @@
+import MediaPlayer
 import SwiftData
 import XCTest
 @testable import SashimiMobile
@@ -6,12 +7,18 @@ import XCTest
 private final class TimelineStub: URLProtocol {
     @Locked static var routes: [String: Data] = [:]
     @Locked static var statuses: [String: Int] = [:]
+    /// Paths that find no server.
+    @Locked static var unreachable: Set<String> = []
+    /// Paths whose answer never ends, with the length they state.
+    @Locked static var endless: [String: Int?] = [:]
     @Locked private(set) static var asked: [URLRequest] = []
     static var paths: [String] { asked.compactMap { $0.url?.path } }
 
     static func reset() {
         routes = [:]
         statuses = [:]
+        unreachable = []
+        endless = [:]
         asked = []
     }
 
@@ -22,6 +29,19 @@ private final class TimelineStub: URLProtocol {
     override func startLoading() {
         guard let url = request.url else { return }
         Self.asked.append(request)
+        if Self.unreachable.contains(url.path) {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
+        }
+        if let length = Self.endless[url.path] {
+            var fields = ["Content-Type": "application/octet-stream"]
+            if let length { fields["Content-Length"] = String(length) }
+            if let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: fields) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            }
+            if length == nil { client?.urlProtocol(self, didLoad: Data(count: 200_000)) }
+            return
+        }
         let body = Self.routes[url.path]
         let status = Self.statuses[url.path] ?? (body == nil ? 404 : 200)
         if let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil) {
@@ -48,6 +68,8 @@ final class DownloadTimelineTests: XCTestCase {
         try await super.setUp()
         serverID = "timeline-\(UUID().uuidString)"
         TimelineStub.reset()
+        // A player of a test before this one may have left it.
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         JellyfinClient.testURLProtocolClasses = [TimelineStub.self]
         PlexHTTP.testURLProtocolClasses = [TimelineStub.self]
         let configuration = URLSessionConfiguration.ephemeral
@@ -174,16 +196,88 @@ final class DownloadTimelineTests: XCTestCase {
     /// Half the pictures are not shown, and not fetched again either.
     func testAnInterruptedFetchGoesOnWhereItWas() async throws {
         try jellyfin()
-        TimelineStub.statuses["/Videos/77/Trickplay/320/1.jpg"] = 503
+        TimelineStub.unreachable = ["/Videos/77/Trickplay/320/1.jpg"]
         try insertDownload()
         await manager.backfillAssets()
         XCTAssertNil(try media().pictures)
         XCTAssertEqual(try played().playerChapters.count, 2, "the chapters don't wait for them")
 
-        TimelineStub.statuses = [:]
+        TimelineStub.unreachable = []
         await manager.backfillAssets()
         XCTAssertNotNil(try media().pictures)
         XCTAssertEqual(sheetsAsked, ["0.jpg", "1.jpg", "1.jpg"])
+    }
+
+    /// A fault or a refusal is not asked about on every pass.
+    func testAServerThatRefusesIsAskedOnceALaunch() async throws {
+        for status in [403, 500] {
+            try jellyfin()
+            TimelineStub.statuses["/Videos/77/Trickplay/320/0.jpg"] = status
+            let item = try insertDownload()
+            await manager.backfillAssets()
+            await manager.backfillAssets()
+            XCTAssertEqual(sheetsAsked, ["0.jpg"], "HTTP \(status)")
+            XCTAssertEqual(titlesAsked, 1, "HTTP \(status)")
+            XCTAssertFalse(DownloadTimelineCompletion.completed().contains(item.recordID), "the next launch asks again")
+            await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
+            TimelineStub.reset()
+        }
+    }
+
+    /// It may yet be refused: nothing of it is fetched until it is finished.
+    func testAnUnfinishedDownloadWaitsForItsVideo() async throws {
+        try jellyfin()
+        let item = try insertDownload()
+        item.status = .queued
+        await manager.backfillAssets()
+        XCTAssertEqual(titlesAsked, 0)
+        XCTAssertNil(DownloadTimeline.read(in: DownloadFileManager.itemDirectory(for: "77", serverID: serverID)))
+        item.status = .completed
+        await manager.backfillAssets()
+        XCTAssertNotNil(try media().pictures)
+    }
+
+    func testAVideoBeingDownloadedGoesFirst() async throws {
+        try jellyfin()
+        try insertDownload()
+        let context = try XCTUnwrap(container).mainContext
+        let other = DownloadedItem(itemId: "78", name: "Other", itemType: .movie, quality: .high, serverID: serverID)
+        other.status = .downloading
+        context.insert(other)
+        try context.save()
+        await manager.backfillAssets()
+        XCTAssertEqual(titlesAsked, 0)
+        await manager.deleteDownload(itemId: "78", serverID: serverID, userInitiated: false)
+        await manager.backfillAssets()
+        XCTAssertNotNil(try media().pictures)
+    }
+
+    func testAVideoBeingPlayedGoesFirst() async throws {
+        try jellyfin()
+        try insertDownload()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = [MPMediaItemPropertyTitle: "Something"]
+        await manager.backfillAssets()
+        XCTAssertEqual(titlesAsked, 0)
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        NotificationCenter.default.post(name: .playbackDidStop, object: nil)
+        for _ in 0..<400 {
+            if try media().pictures != nil { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("they never came")
+    }
+
+    /// The server knows of no chapters for a moment, as while it scans.
+    func testNoChaptersDontReplaceTheSavedOnes() async throws {
+        try jellyfin()
+        let item = try insertDownload()
+        await manager.backfillAssets()
+        TimelineStub.routes["/Users/u1/Items/77"] = Data(#"{"Id":"77","Name":"Pilot","Type":"Movie"}"#.utf8)
+        DownloadTimelineCompletion.set(false, recordID: item.recordID)
+        await manager.backfillAssets()
+        XCTAssertEqual(titlesAsked, 2)
+        XCTAssertEqual(try played().playerChapters.map(\.title), ["Opening", "The Storm"])
+        XCTAssertNotNil(try media().pictures)
     }
 
     /// It may make them later, for a new download; an old one is settled.
@@ -193,9 +287,8 @@ final class DownloadTimelineTests: XCTestCase {
         let item = try insertDownload()
         await manager.backfillAssets()
         XCTAssertFalse(DownloadTimelineCompletion.completed().contains(item.recordID))
-        let asked = TimelineStub.paths.filter { $0 == "/Users/u1/Items/77" }.count
         await manager.backfillAssets()
-        XCTAssertEqual(TimelineStub.paths.filter { $0 == "/Users/u1/Items/77" }.count, asked, "once a launch")
+        XCTAssertEqual(titlesAsked, 1, "once a launch")
 
         await manager.deleteDownload(itemId: "77", serverID: serverID, userInitiated: false)
         let old = try insertDownload(added: Date(timeIntervalSinceNow: -30 * 24 * 60 * 60))
@@ -216,9 +309,26 @@ final class DownloadTimelineTests: XCTestCase {
         saver.maxBytes = 20
         let offer = DownloadTimelineOffer(chapters: [], layout: layout, pictures: .index(URLRequest(url: link)))
         let outcome = try await saver.save(offer)
-        XCTAssertEqual(outcome, .noPictures)
+        XCTAssertEqual(outcome, .complete, "not to be tried again")
         XCTAssertFalse(DownloadFileManager.fileExists(at: DownloadTimeline.picturesFolder(in: folder)))
         XCTAssertEqual(DownloadTimeline.read(in: folder)?.hasAllPictures, false)
+    }
+
+    /// These answers never end: waiting for all of one would time out.
+    func testAFileThatIsTooLargeIsNotDownloaded() async throws {
+        let link = try XCTUnwrap(URL(string: "https://timeline.stub\(Self.index)"))
+        let file = sandbox.appendingPathComponent("index.bif")
+        let fetcher = await DownloadAssetFetcher.live()
+        for length in [50_000_000, nil] {
+            TimelineStub.endless = [Self.index: length]
+            do {
+                try await fetcher.fetch(URLRequest(url: link), to: file, limit: 100_000)
+                XCTFail("it was fetched")
+            } catch {
+                XCTAssertEqual(error as? DownloadAssetFetcher.FetchError, .tooLarge, "length \(length ?? -1)")
+            }
+            XCTAssertFalse(DownloadFileManager.fileExists(at: file))
+        }
     }
 
     // MARK: - Plex's file
@@ -285,6 +395,9 @@ final class DownloadTimelineTests: XCTestCase {
         pictures.forEach { data.append($0) }
         return data
     }
+
+    /// How many times the title was asked for its chapters and pictures.
+    private var titlesAsked: Int { TimelineStub.paths.filter { $0 == "/Users/u1/Items/77" }.count }
 
     private var sheetsAsked: [String] {
         TimelineStub.asked.compactMap(\.url).filter { $0.path.contains("/Trickplay/") }.map(\.lastPathComponent)
