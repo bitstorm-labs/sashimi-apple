@@ -68,7 +68,7 @@ final class SashimiSpotlightHardeningTests: XCTestCase {
         )
     }
 
-    private func entity(_ itemID: String, server: String = "s1") -> SashimiMediaEntity {
+    nonisolated private func entity(_ itemID: String, server: String = "s1") -> SashimiMediaEntity {
         SashimiMediaEntity(item: item(itemID, name: itemID, type: .movie), serverID: server, serverName: server)
     }
 
