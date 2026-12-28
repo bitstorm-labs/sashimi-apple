@@ -152,7 +152,11 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// When the server was last asked whether a download is allowed. Not
     /// saved: after a relaunch it is asked again.
     private var allowedAt: [String: Date] = [:]
-    private var isBackfillingAssets = false
+    /// Downloads whose chapters and pictures are being fetched, and those not
+    /// to be asked about again this launch.
+    private var timelineTasks: [String: Task<Void, Never>] = [:]
+    private var timelinesAskedThisLaunch: Set<String> = []
+    private(set) var isBackfillingAssets = false
     private var backfillAssetsAgain = false
     /// Servers `backfillAssets` couldn't reach in this pass: not asked for the
     /// pictures of every other download too.
@@ -275,6 +279,12 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
             .store(in: &cancellables)
         NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.appBecameActive() }
+            .store(in: &cancellables)
+        // What waited for the player. It lets go of the screen's Now Playing
+        // card a moment after this.
+        NotificationCenter.default.publisher(for: .playbackDidStop)
+            .debounce(for: .seconds(2), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in Task { await self?.backfillAssets() } }
             .store(in: &cancellables)
     }
 
@@ -514,12 +524,15 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         item: BaseItemDto,
         quality: DownloadQuality,
         serverID: String? = nil,
-        originalCheck: OriginalDownloadCheck? = nil
+        originalCheck: OriginalDownloadCheck? = nil,
+        byKeepNext: Bool = false
     ) {
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         guard canDownload(from: resolvedServerID),
               enqueue(item: item, quality: quality, serverID: resolvedServerID, originalCheck: originalCheck) else { return }
         retryStore.clear(itemId: item.id, serverID: resolvedServerID)
+        KeepNextEpisodesStore.shared.noteQueued(
+            recordID: downloadKey(itemId: item.id, serverID: resolvedServerID), byKeepNext: byKeepNext)
         // Downloaded again by hand: Keep Next may manage it again.
         if let resolvedServerID { KeepNextEpisodesStore.shared.clearRemoved(itemId: item.id, serverID: resolvedServerID) }
         announceIfWaitingForNetwork(count: 1)
@@ -1520,6 +1533,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         pendingAssetTasks[key]?.forEach { $0.cancel() }
         pendingAssetTasks.removeValue(forKey: key)
         assetClaims.removeValue(forKey: key)
+        timelineTasks.removeValue(forKey: key)?.cancel()
         clearProgress(for: key)
         forgetEstimate(for: key)
     }
@@ -1529,6 +1543,8 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadEncodingAudit.forget(recordID: key)
         DownloadSubtitleCompletion.forget(recordID: key)
         DownloadArtworkCompletion.forget(recordID: key)
+        DownloadTimelineCompletion.set(false, recordID: key)
+        timelinesAskedThisLaunch.remove(key)
         goneThisLaunch.remove(key)
         posterlessThisLaunch.remove(key)
         requeuedForToken.removeValue(forKey: key)
@@ -1565,6 +1581,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         retryStore.clear(itemId: itemId, serverID: serverID)
         DownloadSubtitlesOnServer.set(false, recordID: key)
         DownloadOwner.set(nil, recordID: key)
+        KeepNextEpisodesStore.shared.noteQueued(recordID: key, byKeepNext: false)
         PlexDownloadEntries.finish(key)
         PlexDownloadEntries.forgetSubtitle(key)
         Task { await clearPreparedVideos() }
@@ -1957,6 +1974,18 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
     }
 
+    /// `item` with the chapters its download brought along, and where that
+    /// one's scrubbing pictures are, if all of them are there.
+    func offlineTimeline(for item: BaseItemDto, serverID: String?) -> (item: BaseItemDto, pictures: OfflinePictures?) {
+        guard let record = downloadStatus(for: item.id, serverID: serverID) else { return (item, nil) }
+        let folder = DownloadFileManager.itemDirectory(for: record.itemId, serverID: record.serverID)
+        guard let timeline = DownloadTimeline.read(in: folder) else { return (item, nil) }
+        var item = item
+        if !timeline.chapters.isEmpty { item.chapters = timeline.chapters }
+        let pictures = timeline.hasAllPictures ? timeline.pictures : nil
+        return (item, pictures.map { OfflinePictures(info: $0, folder: DownloadTimeline.picturesFolder(in: folder)) })
+    }
+
     func offlinePlaybackPosition(for itemId: String, serverID: String? = nil) -> Int64? {
         guard let record = downloadStatus(for: itemId, serverID: serverID) else { return nil }
         return record.lastPlaybackPositionTicks > 0 ? record.lastPlaybackPositionTicks : nil
@@ -2135,7 +2164,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
         let insertedCount = inserted.count
         guard insertedCount > 0 else { return }
-        inserted.forEach { retryStore.clear(itemId: $0.id, serverID: serverID) }
+        for episode in inserted {
+            retryStore.clear(itemId: episode.id, serverID: serverID)
+            KeepNextEpisodesStore.shared.noteQueued(recordID: downloadKey(itemId: episode.id, serverID: serverID), byKeepNext: false)
+        }
         if let serverID {
             inserted.forEach { KeepNextEpisodesStore.shared.clearRemoved(itemId: $0.id, serverID: serverID) }
         }
@@ -2166,6 +2198,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         DownloadSubtitleCompletion.clearAll()
         DownloadSubtitlesOnServer.clearAll()
         DownloadArtworkCompletion.clearAll()
+        DownloadTimelineCompletion.clearAll()
+        timelineTasks.values.forEach { $0.cancel() }
+        timelineTasks.removeAll()
+        timelinesAskedThisLaunch.removeAll()
         assetClaims.removeAll()
         goneThisLaunch.removeAll()
         posterlessThisLaunch.removeAll()
@@ -2539,6 +2575,68 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
     }
 
+    /// Whether chapters and scrubbing pictures may be fetched now: they leave
+    /// the connection to a video that is downloading or playing.
+    private var mayFetchTimelines: Bool {
+        guard mayFetchAssets, !KeepNextEpisodesService.isPlaybackActive, let context = mainContext else { return false }
+        let downloading = DownloadStatus.downloading.rawValue
+        let descriptor = FetchDescriptor<DownloadedItem>(predicate: #Predicate { $0.statusRaw == downloading })
+        return (try? context.fetchCount(descriptor)) == 0
+    }
+
+    /// Chapters and scrubbing pictures of a finished download, one download at
+    /// a time (`backfillAssets`): an unfinished one may yet be refused. A task
+    /// of its own, which the player doesn't wait for. Cancelled with the
+    /// download.
+    private func fetchTimeline(itemId: String, serverID: String?) async {
+        guard mayFetchTimelines, let record = downloadStatus(for: itemId, serverID: serverID), let owner = record.serverID,
+              lacksTimeline(record, settled: DownloadTimelineCompletion.completed()), !outOfReachThisPass.contains(owner),
+              let context = serverContext(for: owner) else { return }
+        let key = record.recordID
+        let mayGetPictures = Date().timeIntervalSince(record.dateAdded) < DownloadTimelineCompletion.patience
+        let task = Task { await saveTimeline(itemId: itemId, key: key, context: context, mayGetPictures: mayGetPictures) }
+        timelineTasks[key] = task
+        await task.value
+        if timelineTasks[key] == task { timelineTasks.removeValue(forKey: key) }
+    }
+
+    private func lacksTimeline(_ record: DownloadedItem, settled: Set<String>) -> Bool {
+        let key = record.recordID
+        return record.isComplete && !settled.contains(key) && !timelinesAskedThisLaunch.contains(key) && !goneThisLaunch.contains(key)
+    }
+
+    /// `mayGetPictures`: the server may still make some, so none now isn't
+    /// its last word.
+    private func saveTimeline(itemId: String, key: String, context: ServerDownloadContext, mayGetPictures: Bool) async {
+        do {
+            let source = context.source
+            let offer = try await JellyfinClient.$allowsMeteredNetwork.withValue(DownloadNetworkPolicy.allowsCellular) {
+                try await source.timeline(itemID: itemId)
+            }
+            let saver = DownloadTimelineSaver(
+                fetcher: await DownloadAssetFetcher.live(),
+                folder: DownloadFileManager.itemDirectory(for: itemId, serverID: context.server.id),
+                mayFetch: { self.mayFetchTimelines }, prepared: { self.assetRequest($0) })
+            guard !Task.isCancelled else { return }
+            let outcome = try await saver.save(offer)
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .later: break
+            case .refused: timelinesAskedThisLaunch.insert(key)
+            case .noPictures where mayGetPictures: timelinesAskedThisLaunch.insert(key)
+            case .complete, .noPictures: DownloadTimelineCompletion.set(true, recordID: key)
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            logger.error("Chapters and pictures failed for item \(itemId, privacy: .public): \(DownloadAssetFetcher.logDescription(of: error), privacy: .public)")
+            switch error {
+            case JellyfinError.networkError, PlexError.network, is URLError:
+                outOfReachThisPass.insert(context.server.id)
+            default: timelinesAskedThisLaunch.insert(key)
+            }
+        }
+    }
+
     /// Runs `work` for one download as a task that is cancelled with the
     /// download, and marks its assets as being fetched until it ends.
     @discardableResult
@@ -2862,11 +2960,12 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
     }
 
-    /// Fetches the artwork and subtitles downloads still miss, one download at
-    /// a time, for all but the failed ones: one still downloading may finish
-    /// where there is no network. Nothing at all while the network rules hold
-    /// downloads back. Runs at launch, on return to the foreground, when the
-    /// network or the cellular setting changes and when a download finishes.
+    /// Fetches the artwork, subtitles, chapters and scrubbing pictures
+    /// downloads still miss, one download at a time, for all but the failed
+    /// ones: one still downloading may finish where there is no network.
+    /// Nothing at all while the network rules hold downloads back. Runs at
+    /// launch, on return to the foreground, when the network or the cellular
+    /// setting changes, when a download finishes and after playing something.
     func backfillAssets() async {
         guard !isBackfillingAssets else {
             backfillAssetsAgain = true
@@ -2891,6 +2990,16 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
                 for target in targets {
                     guard mayFetchAssets else { return }
                     await backfillAssets(itemId: target.itemId, serverID: target.serverID)
+                }
+                // Only then these, the largest: another download's subtitles
+                // don't wait for them.
+                let timelines = DownloadTimelineCompletion.completed()
+                // Read again: some may have been deleted meanwhile.
+                let finished = ((try? context.fetch(FetchDescriptor<DownloadedItem>())) ?? [])
+                    .filter { lacksTimeline($0, settled: timelines) }
+                    .map { (itemId: $0.itemId, serverID: $0.serverID) }
+                for target in finished where !backfillAssetsAgain {
+                    await fetchTimeline(itemId: target.itemId, serverID: target.serverID)
                 }
             } while backfillAssetsAgain
         }

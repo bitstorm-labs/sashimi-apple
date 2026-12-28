@@ -84,6 +84,26 @@ final class PlayerScrubPreviewTests: XCTestCase {
         XCTAssertEqual(requests, [])
     }
 
+    /// #1223: unless it brought its own along.
+    func testADownloadShowsThePicturesItCameWith() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).image { UIColor.red.setFill(); $0.fill($0.format.bounds) }
+        try XCTUnwrap(picture.jpegData(compressionQuality: 0.8)).write(to: OfflinePictures.file(180, in: folder))
+
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Lighthouse","Type":"Movie"}"#.utf8))
+        let client = FakeMediaServerClient(kind: .jellyfin)
+        let viewModel = PlayerViewModel(client: client)
+        viewModel.offlinePictures = OfflinePictures(
+            info: TrickplayInfo(width: 320, height: 180, tileWidth: 1, tileHeight: 1, thumbnailCount: 360, interval: 10_000),
+            folder: folder)
+        try show(item: item, viewModel: viewModel, isOffline: true, dragTime: 1_800)
+        await waitFor("the buttons to go") { self.value(of: "Playback position") != nil && self.value(of: "Pause") == nil }
+        let requests = await Self.pictureRequests(client)
+        XCTAssertEqual(requests, [])
+    }
+
     func testTheFingersPlaceIsATime() {
         XCTAssertEqual(PlayerScrubber.time(atX: 0, width: 400, duration: 3_600), 0)
         XCTAssertEqual(PlayerScrubber.time(atX: 100, width: 400, duration: 3_600), 900)

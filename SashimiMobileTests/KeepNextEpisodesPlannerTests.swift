@@ -55,6 +55,15 @@ final class KeepNextEpisodesPlannerTests: XCTestCase {
         XCTAssertTrue(Planner.plan(episodes: episodes, downloads: downloads, count: 2).isEmpty)
     }
 
+    /// Still one of the next episodes, but not to be deleted once watched.
+    func testADownloadThatMustStayIsNeverDeleted() {
+        let episodes = [Self.episode("e1", played: true, lastPlayed: Self.after), Self.episode("e2")]
+        var own = Self.download("e1")
+        XCTAssertEqual(Planner.plan(episodes: episodes, downloads: [own], count: 1).delete, ["e1"])
+        own.mayDelete = false
+        XCTAssertEqual(Planner.plan(episodes: episodes, downloads: [own], count: 1), Planner.Plan(delete: [], enqueue: ["e2"]))
+    }
+
     func testOffPlansNothing() {
         let episodes = [Self.episode("e1", played: true, lastPlayed: Self.after), Self.episode("e2")]
 
@@ -186,5 +195,17 @@ final class KeepNextEpisodesStoreTests: XCTestCase {
         store.set(count: 0, serverID: "s", seriesId: "show")
         XCTAssertNil(store.setting(serverID: "s", seriesId: "show"))
         XCTAssertTrue(KeepNextEpisodesStore(defaults: defaults).activeSettings.isEmpty)
+    }
+
+    /// Over a relaunch, until the download goes or the user downloads it.
+    func testWhatWasQueuedHereIsRemembered() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "s1:e1", byKeepNext: true)
+        store.noteQueued(recordID: "s2:e1", byKeepNext: true)
+        XCTAssertTrue(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s1:e1"))
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s1:e1"))
+        store.removeAll(serverID: "s2")
+        XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s2:e1"))
     }
 }

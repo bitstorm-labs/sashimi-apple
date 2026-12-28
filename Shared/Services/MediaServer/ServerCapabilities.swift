@@ -2,8 +2,8 @@ import Foundation
 
 /// What a server kind supports. Screens ask the active client's capabilities
 /// before offering a feature, so a Plex server never shows a Jellyfin-only
-/// control. Jellyfin supports everything; Plex only adaptive quality and
-/// downloads.
+/// control. Jellyfin supports everything; Plex only adaptive quality,
+/// downloads and keeping a show's next episodes downloaded.
 struct ServerCapabilities: Equatable, Sendable {
     var channels: Bool
     var wrapped: Bool
@@ -58,6 +58,7 @@ struct ServerCapabilities: Equatable, Sendable {
         var plex = ServerCapabilities(all: false)
         plex.adaptiveQuality = true
         plex.downloads = true
+        plex.keepNextEpisodes = true
         return plex
     }()
 }

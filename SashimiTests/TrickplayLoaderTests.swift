@@ -1,5 +1,6 @@
 import Combine
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import Sashimi
 
@@ -55,6 +56,24 @@ final class TrickplayLoaderTests: XCTestCase {
         let server = server!
         loader = TrickplayLoader(client: fake) { _ in await server.fetch() }
         loader.configure(itemId: "item1", mediaSourceId: "abc", info: Self.info)
+    }
+
+    /// A download's pictures come from its folder, never from the server.
+    func testAFolderIsReadInsteadOfTheServer() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let sheet = UIImage(cgImage: try XCTUnwrap(Self.image()))
+        try XCTUnwrap(sheet.pngData()).write(to: OfflinePictures.file(1, in: folder))
+        loader.configure(itemId: "item1", mediaSourceId: "abc", info: Self.info, folder: folder)
+        loader.show(headSeconds: Self.onSheet1)
+        await loader.loadTask?.value
+        XCTAssertNotNil(loader.tile)
+        // Not in the folder: nothing to show, and still nobody is asked.
+        loader.show(headSeconds: Self.onSheet0)
+        await loader.loadTask?.value
+        XCTAssertNil(loader.tile)
+        XCTAssertEqual(server.fetches, 0)
     }
 
     /// The head moved on to sheet 1 while sheet 0 was loading: sheet 0's

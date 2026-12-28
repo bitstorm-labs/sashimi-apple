@@ -136,6 +136,23 @@ extension PlexClient {
         }
     }
 
+    struct DownloadTimelineParts {
+        let chapters: [ChapterInfo]
+        var layout: TrickplayInfo?
+        var index: URLRequest?
+    }
+
+    /// The chapters of a title and, if its first file has pictures, the
+    /// request for all of them in one file: a film's are hundreds.
+    func downloadTimeline(_ itemID: String) async throws -> DownloadTimelineParts {
+        let metadata = try await metadata(itemID).0
+        let chapters = PlexTranslator.chapters(metadata) ?? []
+        guard let part = PlexTranslator.mediaSources(metadata).first.flatMap({ Int($0.id) }),
+              let layout = PlexTranslator.scrubbingPictures(metadata)?[String(part)]?.values.first,
+              let url = url("/library/parts/\(part)/indexes/sd") else { return DownloadTimelineParts(chapters: chapters) }
+        return DownloadTimelineParts(chapters: chapters, layout: layout, index: authorizedRequest(url))
+    }
+
     /// What the server knows about these titles, each with its watched state.
     func items(_ ids: [String]) async throws -> [BaseItemDto] {
         guard !ids.isEmpty else { return [] }

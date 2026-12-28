@@ -103,7 +103,8 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     let people: [PersonInfo]?
     let criticRating: Int?
     let premiereDate: String?
-    let chapters: [ChapterInfo]?
+    /// A `var`: a download brings its own along.
+    var chapters: [ChapterInfo]?
     let path: String?
     let remoteTrailers: [MediaUrl]?
     /// Count of local trailer files (from Trailarr etc.) — present when the
@@ -142,7 +143,7 @@ struct BaseItemDto: Codable, Identifiable, Hashable {
     var sortName: String?
     /// Trickplay thumbnails: media source id → tile width → sheet layout.
     /// Jellyfin returns it when the query asks for the Trickplay field;
-    /// Plex items never carry it.
+    /// Plex items carry the one size Plex makes.
     var trickplay: [String: [String: TrickplayInfo]]?
     /// Whether this user may delete the item: the server's own answer, when
     /// the query asks for the CanDelete field. Gates More › Delete
