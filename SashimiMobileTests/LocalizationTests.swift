@@ -169,6 +169,34 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    /// "Quedan 1 min", "1 pendientes": a count of one has its own words.
+    func testACountOfOneReadsRight() throws {
+        let expected: [String: [String]] = [
+            "es": ["Queda 1 min", "1 pendiente", "1 solicitud"],
+            "de": ["noch 1 Min.", "1 ausstehend", "1 Anfrage"],
+            "fr": ["1 min restante", "1 en attente", "1 demande"],
+            "pt-BR": ["1 min restante", "1 pendente", "1 solicitação"]
+        ]
+        for (language, text) in expected {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            let locale = Locale(identifier: language)
+            let texts = [
+                String(localized: "\(1) min left", bundle: bundle, locale: locale),
+                String(localized: "\(1) pending", bundle: bundle, locale: locale),
+                String(localized: "\(1) requests", bundle: bundle, locale: locale)
+            ]
+            XCTAssertEqual(texts, text, language)
+        }
+    }
+
+    /// "Show" is the word for a series in the app, never the verb.
+    func testShowIsTheNoun() throws {
+        for (language, text) in ["es": "Serie", "de": "Serie", "fr": "Série", "pt-BR": "Série", "ja": "番組"] {
+            XCTAssertEqual(try translation(of: "Show", in: language), text, language)
+        }
+    }
+
     func testStationBannerCountdownIsBuiltFromLocalizedParts() {
         XCTAssertEqual(MobileStationBannerView.scheduleLine(start: "18:00", end: "19:00", minutesLeft: 0), "18:00 – 19:00")
         let line = MobileStationBannerView.scheduleLine(start: "18:00", end: "19:00", minutesLeft: 12)

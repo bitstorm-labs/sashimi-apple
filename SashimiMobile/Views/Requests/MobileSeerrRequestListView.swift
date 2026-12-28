@@ -72,7 +72,7 @@ struct MobileSeerrRequestListView: View {
                 }
                 .pickerStyle(.segmented)
             }
-            Picker("Show", selection: $model.filter) {
+            Picker("Filter", selection: $model.filter) {
                 ForEach(SeerrRequestFilter.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
