@@ -27,6 +27,9 @@ final class LocalizationTests: XCTestCase {
                 "es": "Subtítulos esperando Wi-Fi", "de": "Untertitel warten auf WLAN", "fr": "Sous-titres en attente du Wi-Fi",
                 "pt-BR": "Legendas aguardando Wi-Fi", "ja": "字幕はWi-Fiを待機中"
             ],
+            // #1242: the line under the player's clock, for VoiceOver.
+            "%@ surround sound": ["es": "sonido envolvente %@", "de": "%@-Surround-Sound", "fr": "son surround %@",
+                                  "pt-BR": "som surround %@", "ja": "%@サラウンド"],
             // #999: transport failures say what failed.
             "Can't find the server. Check the server address.": [
                 "es": "No se encuentra el servidor. Revisa la dirección del servidor.",

@@ -427,13 +427,10 @@ struct MediaSourceInfo: Codable {
         let width = stream.width ?? 0
         let height = stream.height ?? 0
         guard width > 0 || height > 0 else { return nil }
-        // Classify by width first: wide-aspect releases (3840x1920, 3840x1600
-        // scope) have sub-2160 heights and would otherwise mislabel as 1080p.
-        if width >= 3200 || height >= 2160 { return "4K" }
-        if width >= 1800 || height >= 1080 { return "1080p" }
-        if width >= 1200 || height >= 720 { return "720p" }
-        if height > 0 { return "\(height)p" }
-        return "SD"
+        // With one side missing, the other stands in at 16:9.
+        return PlayingBadges.resolutionName(
+            width: width > 0 ? width : height * 16 / 9, height: height > 0 ? height : width * 9 / 16
+        )
     }
 
     var audioCodec: String? {
@@ -529,6 +526,8 @@ struct SessionTranscodingInfo: Codable {
     let isVideoDirect: Bool?
     let isAudioDirect: Bool?
     let transcodeReasons: [String]?
+    /// The channels of the converted sound.
+    var audioChannels: Int?
 
     enum CodingKeys: String, CodingKey {
         case videoCodec = "VideoCodec"
@@ -539,6 +538,7 @@ struct SessionTranscodingInfo: Codable {
         case isVideoDirect = "IsVideoDirect"
         case isAudioDirect = "IsAudioDirect"
         case transcodeReasons = "TranscodeReasons"
+        case audioChannels = "AudioChannels"
     }
 }
 

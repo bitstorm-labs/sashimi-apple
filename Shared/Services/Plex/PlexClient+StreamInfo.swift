@@ -84,7 +84,8 @@ extension PlexClient {
             height: transcode.height ?? media?.height,
             isVideoDirect: videoDirect,
             isAudioDirect: audio == "directplay" || audio == "copy",
-            transcodeReasons: nil
+            transcodeReasons: nil,
+            audioChannels: transcode.audioChannels
         ))
     }
 
@@ -106,7 +107,8 @@ extension PlexClient {
             height: media?.height,
             isVideoDirect: videoDirect,
             isAudioDirect: audio == "directplay" || audio == "copy",
-            transcodeReasons: nil
+            transcodeReasons: nil,
+            audioChannels: streams.first { $0.streamType == 2 }?.channels
         ))
     }
 

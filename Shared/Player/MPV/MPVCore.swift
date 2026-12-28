@@ -41,6 +41,7 @@ final class MPVCore: @unchecked Sendable {
         ("sid", MPV_FORMAT_STRING), ("video-params", MPV_FORMAT_STRING), ("container-fps", MPV_FORMAT_DOUBLE),
         ("hwdec-current", MPV_FORMAT_STRING), ("frame-drop-count", MPV_FORMAT_INT64),
         ("audio-params", MPV_FORMAT_STRING), ("audio-out-params", MPV_FORMAT_STRING),
+        ("video-target-params", MPV_FORMAT_STRING),
     ]
 
     init(layer: CAMetalLayer) {
@@ -309,6 +310,7 @@ extension MPVCore {
         "aid": { .aid($0.string.flatMap { Int($0) }) },
         "sid": { .sid($0.string.flatMap { Int($0) }) },
         "video-params": { videoParams(fromJSON: $0.string) },
+        "video-target-params": { .videoOutput(transfer: outputTransfer(fromJSON: $0.string)) },
         "container-fps": { .fps($0.double) },
         "hwdec-current": { .hwdecCurrent($0.string) },
         "frame-drop-count": { .frameDropCount($0.int64.map { Int($0) } ?? 0) },
@@ -333,6 +335,12 @@ extension MPVCore {
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let count = object["channel-count"] as? Int, let name = object["channels"] as? String else { return nil }
         return EngineAudioLayout(channels: count, name: name)
+    }
+
+    static func outputTransfer(fromJSON json: String?) -> String? {
+        guard let json, let data = json.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return object["gamma"] as? String
     }
 
     static func videoParams(fromJSON json: String?) -> MPVEvent? {

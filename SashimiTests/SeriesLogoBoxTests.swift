@@ -109,7 +109,7 @@ final class SeriesLogoBoxTests: XCTestCase {
         let episode = try item(
             #"{"Id":"e","Name":"Two","Type":"Episode","SeriesId":"\#(path)","SeriesName":"🟥🟥🟥🟥","ParentIndexNumber":1,"IndexNumber":2}"#
         )
-        let bar = TVPlayerTopInfoBar(viewModel: PlayerViewModel(), item: episode, finishesAt: nil, now: Date())
+        let bar = TVPlayerTopInfoBar(viewModel: PlayerViewModel(), item: episode, finishesAt: nil, now: Date(), playing: PlayingBadges())
         try stage.show(VStack { bar; Spacer() }.background(Color.black), size: CGSize(width: 1920, height: 1080))
     }
 

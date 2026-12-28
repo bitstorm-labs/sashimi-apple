@@ -3905,6 +3905,41 @@
         }
       }
     },
+    "%@ surround sound" : {
+      "comment" : "VoiceOver, player: the sound being played, e.g. 5.1 surround sound",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@-Surround-Sound"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sonido envolvente %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "son surround %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@サラウンド"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "som surround %@"
+          }
+        }
+      }
+    },
     "%@ until Jellyfin restarts" : {
       "localizations" : {
         "de" : {
@@ -44171,6 +44206,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Velocidade"
+          }
+        }
+      }
+    },
+    "Speed %@" : {
+      "comment" : "VoiceOver, player: the playback speed, e.g. Speed 1.5",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschwindigkeit %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidad %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vitesse %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "速度%@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Velocidade %@"
           }
         }
       }
