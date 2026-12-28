@@ -1,6 +1,7 @@
 import XCTest
 @testable import Sashimi
 
+@MainActor
 final class ThemeSongPlayerTests: XCTestCase {
     func testAudioStreamURLShape() async throws {
         let client = JellyfinClient.shared

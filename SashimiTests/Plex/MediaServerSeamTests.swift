@@ -6,6 +6,7 @@ import XCTest
 /// The overload tests compare each call made through `any MediaServerClient`
 /// with the same call made on `JellyfinClient` directly: the requests must be
 /// identical, so moving a call site onto the seam never changes Jellyfin.
+@MainActor
 final class MediaServerSeamTests: XCTestCase {
     override func setUp() {
         super.setUp()

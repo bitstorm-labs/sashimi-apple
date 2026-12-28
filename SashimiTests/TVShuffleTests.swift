@@ -3,6 +3,7 @@ import XCTest
 
 /// Library Shuffle for TV (roku#141 parity): Random Episode (the original
 /// behaviour, and the default) or Random Show, Next Episode.
+@MainActor
 final class TVShuffleTests: XCTestCase {
     /// A fake server: one random answer per item type, and per-series Next Up
     /// and first-regular answers. Records every random request.

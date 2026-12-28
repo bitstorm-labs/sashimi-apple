@@ -1,6 +1,7 @@
 import XCTest
 @testable import SashimiMobile
 
+@MainActor
 final class SashimiTitleDiscoveryIntentTests: XCTestCase {
     func testFindIntentRejectsBlankQueryBeforeNetworkWork() async {
         let intent = FindSashimiTitlesIntent()

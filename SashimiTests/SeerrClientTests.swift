@@ -3,6 +3,7 @@ import XCTest
 
 /// The Seerr API client, against a stubbed server: what each call sends and
 /// how it reads the answers. No request ever leaves the process.
+@MainActor
 final class SeerrClientTests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -76,16 +77,18 @@ final class SeerrClientTests: XCTestCase {
     }
 
     func testA401OrA403IsUnauthorized() async {
+        var wrong: [String] = []
         for status in [401, 403] {
             SeerrStubServer.reset()
             SeerrStubServer.on("GET", "/api/v1/auth/me", status: status, body: "{}")
             do {
                 _ = try await client().currentUser()
-                XCTFail("expected a failure for \(status)")
+                wrong.append("\(status): no failure")
             } catch {
-                XCTAssertEqual(error as? SeerrError, .unauthorized, "status \(status)")
+                if error as? SeerrError != .unauthorized { wrong.append("\(status): \(error)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     // MARK: Search

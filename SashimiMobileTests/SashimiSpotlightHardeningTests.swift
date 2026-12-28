@@ -37,6 +37,7 @@ private final class HardeningStub: URLProtocol {
 }
 
 /// #409 / #411 hardening: what Spotlight holds, search order, and exact-item playback.
+@MainActor
 final class SashimiSpotlightHardeningTests: XCTestCase {
     override func setUp() {
         super.setUp()

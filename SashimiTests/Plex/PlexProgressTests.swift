@@ -8,6 +8,7 @@ import XCTest
 /// Fixtures: the movie (47673) is watched once (viewCount 1, lastViewedAt
 /// 1700000000, no resume point, duration 8580000 ms); the episode (47783) is
 /// unwatched (duration 2460000 ms).
+@MainActor
 final class PlexProgressTests: XCTestCase {
     private let suite = "PlexProgressTests-\(UUID().uuidString)"
     lazy var defaults = UserDefaults(suiteName: suite) ?? .standard

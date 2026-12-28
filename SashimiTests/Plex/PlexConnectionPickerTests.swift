@@ -1,6 +1,7 @@
 import XCTest
 @testable import Sashimi
 
+@MainActor
 final class PlexConnectionPickerTests: XCTestCase {
     private func conn(_ uri: String, local: Bool = false, relay: Bool = false) -> PlexConnectionInfo {
         PlexConnectionInfo(uri: URL(string: uri) ?? URL(fileURLWithPath: "/"), isLocal: local, isRelay: relay)

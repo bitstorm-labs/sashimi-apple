@@ -9,6 +9,7 @@ import XCTest
 /// CI and simulators do not have the user's saved Jellyfin credentials. Enable
 /// them only on an authenticated device with:
 /// `SASHIMI_RUN_LIVE_INT_TESTS=1 xcodebuild test ...`
+@MainActor
 @available(iOS 27.0, *)
 final class SashimiSiriIntentIntegrationTests: XCTestCase {
     func testTypedSearchPhrasesReturnLiveCards() async throws {
@@ -20,18 +21,19 @@ final class SashimiSiriIntentIntegrationTests: XCTestCase {
             "Is Ghosts in Sashimi"
         ]
 
+        var wrong: [String] = []
         for phrase in phrases {
             var intent = SashimiTitleSearchIntent()
             intent.searchTerm = phrase
 
             let result = try await intent.perform()
             let entities = try XCTUnwrap(result.value, "No card value for: \(phrase)")
-            XCTAssertFalse(entities.isEmpty, "No live cards for: \(phrase)")
-            XCTAssertTrue(
-                entities.contains { $0.title.localizedCaseInsensitiveContains("Ghosts") },
-                "Ghosts was not returned for: \(phrase)"
-            )
+            if entities.isEmpty { wrong.append("No live cards for: \(phrase)") }
+            if !entities.contains(where: { $0.title.localizedCaseInsensitiveContains("Ghosts") }) {
+                wrong.append("Ghosts was not returned for: \(phrase)")
+            }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testTypedLatestAdditionsPhraseReturnsDefaultServerCards() async throws {
@@ -43,6 +45,7 @@ final class SashimiSiriIntentIntegrationTests: XCTestCase {
         ]
         let defaultServerID = await MainActor.run { SessionManager.shared.defaultServer?.id }
 
+        var wrong: [String] = []
         for phrase in phrases {
             var intent = SashimiInAppSearchIntent()
             intent.criteria = StringSearchCriteria(term: phrase)
@@ -50,12 +53,12 @@ final class SashimiSiriIntentIntegrationTests: XCTestCase {
             let result = try await intent.perform()
             let entities = try XCTUnwrap(result.value, "Latest additions returned no value: \(phrase)")
 
-            XCTAssertFalse(entities.isEmpty, "The default server returned no latest additions: \(phrase)")
-            XCTAssertTrue(
-                entities.allSatisfy { $0.serverID == defaultServerID },
-                "Latest additions crossed the default-server boundary: \(phrase)"
-            )
+            if entities.isEmpty { wrong.append("The default server returned no latest additions: \(phrase)") }
+            if !entities.allSatisfy({ $0.serverID == defaultServerID }) {
+                wrong.append("Latest additions crossed the default-server boundary: \(phrase)")
+            }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     @MainActor

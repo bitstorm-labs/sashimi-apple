@@ -62,6 +62,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Here, not in "Release tooling": this job is a required check.
+      - name: Async tests run on the main actor
+        if: ${{ !inputs.tests_only }}
+        run: ruby scripts/check-async-test-isolation.rb
+
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
@@ -467,6 +472,9 @@ jobs:
 
       - name: Release merge wait tests
         run: ruby scripts/test/wait_for_merge_test.rb
+
+      - name: Async test isolation check tests
+        run: ruby scripts/test/check_async_test_isolation_test.rb
 
       - name: Translation check tests
         run: ruby scripts/test/check_translations_test.rb

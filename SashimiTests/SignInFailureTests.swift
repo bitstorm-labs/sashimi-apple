@@ -2,6 +2,7 @@ import XCTest
 @testable import Sashimi
 
 /// Sign-in failure classification and the short sign-in network path (#476).
+@MainActor
 final class SignInFailureTests: XCTestCase {
 
     // MARK: - Copy (shared verbatim with the Roku and Android clients)

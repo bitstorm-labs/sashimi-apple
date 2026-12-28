@@ -4,6 +4,7 @@ import XCTest
 /// More › Refresh Metadata and Delete on a title page (parity with Roku's
 /// DetailActions): Refresh for administrators, Delete when the server says
 /// the item's `CanDelete`. Both used to show for everyone and end in a 403.
+@MainActor
 final class ItemServerActionsTests: XCTestCase {
     private func item(canDelete: Bool?) throws -> BaseItemDto {
         let flag = canDelete.map { ",\"CanDelete\":\($0)" } ?? ""

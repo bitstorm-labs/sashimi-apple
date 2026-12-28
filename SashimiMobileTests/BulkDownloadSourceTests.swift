@@ -31,6 +31,7 @@ private final class EpisodesStubServer: URLProtocol {
 /// Bulk downloads choose from the server's watched state, never the page's
 /// copy of it (#750): a page loaded before the user marked episodes watched
 /// still says "unwatched".
+@MainActor
 final class BulkDownloadSourceTests: XCTestCase {
     override func setUp() {
         super.setUp()
