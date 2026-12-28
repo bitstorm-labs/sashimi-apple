@@ -23,9 +23,10 @@ PAIRS = {
 # The only jobs allowed to select an Xcode beta. They must not block merges.
 BETA_ALLOWED = [["ci.yml", "forward-compat"]].freeze
 
-# A runs-on that picks the owner's Mac VM runner (label mac-vm) or falls back to a
-# hosted image counts as that fallback: the VM runs the same macOS and Xcode
-# (plans/mac-runner: macos-sequoia-xcode:26.3 = GitHub's macos-15 tvOS Xcode).
+# A runs-on that picks one of the owner's Mac VM runners (mac-vm, mac-vm-27) or falls
+# back to a hosted image counts as that fallback: the VM runs the same macOS and Xcode
+# (plans/mac-runner: macos-sequoia-xcode:26.3 = GitHub's macos-15 tvOS Xcode,
+# macos-golden-gate-xcode:27.3 = xcode-27).
 def runner_of(runs_on)
   text = runs_on.to_s
   return runs_on unless text.include?("mac-vm")

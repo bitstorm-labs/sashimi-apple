@@ -8,8 +8,8 @@ name: CI
 #   platform     runner     Xcode      deploy workflow
 #   tvOS         macos-15   26.3       deploy.yml       (or the Mac VM, same OS + Xcode)
 #                (mac-vm)
-#   iOS          xcode-27   27.3       deploy-ios.yml
-#   Mac          xcode-27   27.3       deploy-mac.yml
+#   iOS          xcode-27   27.3       deploy-ios.yml   (a second attempt: the Mac VM mac-vm-27)
+#   Mac          xcode-27   27.3       deploy-mac.yml   (the same)
 #
 # Versions are pinned, not 'latest-stable': a runner-image update must not
 # change the compiler under a green build (the SashimiMobile sources require
@@ -190,8 +190,12 @@ jobs:
     name: Build iOS App
     # TOOLCHAIN (iOS) = deploy-ios.yml: xcode-27 + Xcode 27.3. xcode-27 is a
     # public-preview image (actions/runner-images#14404).
-    runs-on: xcode-27
-    timeout-minutes: 60
+    # GitHub often has no machine for it and cancels the job after 15 minutes.
+    # rerun-never-started.yml then runs it again, and any second attempt goes to
+    # the owner's Mac: a throwaway macOS 27 + Xcode 27.3 VM per job (plans/mac-runner),
+    # under the same variable and the same rule for forks as the tvOS job.
+    runs-on: ${{ (github.run_attempt > 1 && vars.USE_MAC_VM == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && fromJSON('["self-hosted","mac-vm-27"]') || 'xcode-27' }}
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -296,9 +300,10 @@ jobs:
   build-mac:
     name: Build Mac Catalyst App
     # TOOLCHAIN (Mac) = deploy-mac.yml: xcode-27 + Xcode 27.3.
+    # A second attempt goes to the owner's Mac, as with iOS above.
     if: ${{ !inputs.tests_only }}
-    runs-on: xcode-27
-    timeout-minutes: 60
+    runs-on: ${{ (github.run_attempt > 1 && vars.USE_MAC_VM == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork)) && fromJSON('["self-hosted","mac-vm-27"]') || 'xcode-27' }}
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
