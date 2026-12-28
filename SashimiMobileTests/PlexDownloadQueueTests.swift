@@ -350,7 +350,8 @@ final class PlexDownloadQueueTests: XCTestCase {
         // likes, which asks about the title too. Here it always does.
         await manager.backfillAssets()
         try await wait("its turn is over") { self.asking.isEmpty }
-        XCTAssertTrue(PlexQueueServer.requests("/metadata/77").isEmpty)
+        // Only the permission's question asks about the libraries.
+        XCTAssertTrue(PlexQueueServer.requests("/library/sections").isEmpty)
         XCTAssertEqual(manager.downloadStatus(for: "77", serverID: serverID)?.status, .queued)
 
         DownloadDiskBudget.admitsForTesting = true
@@ -700,8 +701,12 @@ final class PlexDownloadQueueTests: XCTestCase {
         PlexQueueServer.isReachable = false
         // One that isn't put down to a sleeping device.
         PlexQueueServer.failure = .secureConnectionFailed
+        let before = PlexQueueServer.requests("/library/metadata/77").count
         try answerMedia(0, of: "other1")
-        try await wait("the next one is asked about") { !PlexQueueServer.requests("/library/metadata/77").isEmpty }
+        try await wait("the next one is asked about") {
+            self.manager.downloadStatus(for: "other1", serverID: self.serverID)?.status == .failed
+                && PlexQueueServer.requests("/library/metadata/77").count > before
+        }
         XCTAssertEqual(manager.downloadStatus(for: "other1", serverID: serverID)?.status, .failed)
     }
 
@@ -883,7 +888,7 @@ final class PlexDownloadQueueTests: XCTestCase {
         // likes, which asks about the title too. Here it always does.
         await manager.backfillAssets()
         try await wait("its turn is over") { self.asking.isEmpty }
-        XCTAssertTrue(PlexQueueServer.requests("/library/metadata/77").isEmpty)
+        XCTAssertTrue(PlexQueueServer.requests("/library/sections").isEmpty, "its permission isn't asked for")
     }
 
     /// Under way, with the server preparing entry 9.
