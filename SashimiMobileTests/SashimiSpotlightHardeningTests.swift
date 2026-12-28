@@ -53,7 +53,7 @@ final class SashimiSpotlightHardeningTests: XCTestCase {
 
     // MARK: helpers
 
-    private func item(_ id: String, name: String, type: ItemType, seriesId: String? = nil) -> BaseItemDto {
+    nonisolated private func item(_ id: String, name: String, type: ItemType, seriesId: String? = nil) -> BaseItemDto {
         BaseItemDto(
             id: id, name: name, type: type,
             seriesName: nil, seriesId: seriesId, seasonId: nil, parentId: nil,

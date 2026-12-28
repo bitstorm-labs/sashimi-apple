@@ -96,7 +96,7 @@ final class MediaServerSeamTests: XCTestCase {
 
     /// JSON bodies re-serialized with sorted keys: dictionary key order is not
     /// stable between two serializations of the same body.
-    private static func canonicalJSON(_ data: Data) -> String {
+    nonisolated private static func canonicalJSON(_ data: Data) -> String {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let sorted = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else {
             return String(bytes: data, encoding: .utf8) ?? data.base64EncodedString()
