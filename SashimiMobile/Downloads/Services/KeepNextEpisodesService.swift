@@ -127,16 +127,23 @@ final class KeepNextEpisodesService {
     /// in as someone else: asked again after everything awaited.
     private func sync(_ setting: KeepNextEpisodesSetting, as userID: String?, mayEnqueue: Bool) async {
         func isStillTheirs() -> Bool { SessionManager.shared.isSignedIn(as: userID, toServer: setting.serverID) }
-        guard isStillTheirs(), let client = SessionManager.shared.makeClient(for: setting.serverID),
+        guard isStillTheirs(), let client = SessionManager.shared.makeMediaClient(for: setting.serverID),
               let serverEpisodes = try? await client.getEpisodes(seriesId: setting.seriesId),
               isStillTheirs(),
               // The setting may have changed while the episodes loaded.
               let current = store.setting(serverID: setting.serverID, seriesId: setting.seriesId) else { return }
 
         let records = DownloadManager.shared.seriesRecords(seriesId: setting.seriesId, serverID: setting.serverID)
+        // On a Plex server only what this queued itself is deleted. Jellyfin
+        // shows had the setting before that was noted: there any will do.
+        let onlyQueuedHere = client.kind == .plex
         let plan = KeepNextEpisodesPlanner.plan(
             episodes: serverEpisodes.map(Self.plannerEpisode),
-            downloads: records.map(Self.plannerDownload),
+            downloads: records.map { record in
+                var download = Self.plannerDownload(record)
+                download.mayDelete = !onlyQueuedHere || store.wasQueuedHere(recordID: record.recordID)
+                return download
+            },
             count: current.count,
             removedByUser: store.removedEpisodes(serverID: setting.serverID, seriesId: setting.seriesId)
         )
@@ -156,7 +163,7 @@ final class KeepNextEpisodesService {
         let byID = Dictionary(serverEpisodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for itemId in plan.enqueue {
             guard let episode = byID[itemId] else { continue }
-            manager.enqueueDownload(item: episode, quality: current.quality, serverID: setting.serverID)
+            manager.enqueueDownload(item: episode, quality: current.quality, serverID: setting.serverID, byKeepNext: true)
         }
     }
 

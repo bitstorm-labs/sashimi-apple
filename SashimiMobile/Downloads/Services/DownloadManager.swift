@@ -514,12 +514,15 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         item: BaseItemDto,
         quality: DownloadQuality,
         serverID: String? = nil,
-        originalCheck: OriginalDownloadCheck? = nil
+        originalCheck: OriginalDownloadCheck? = nil,
+        byKeepNext: Bool = false
     ) {
         let resolvedServerID = serverID ?? SessionManager.shared.activeServerId
         guard canDownload(from: resolvedServerID),
               enqueue(item: item, quality: quality, serverID: resolvedServerID, originalCheck: originalCheck) else { return }
         retryStore.clear(itemId: item.id, serverID: resolvedServerID)
+        KeepNextEpisodesStore.shared.noteQueued(
+            recordID: downloadKey(itemId: item.id, serverID: resolvedServerID), byKeepNext: byKeepNext)
         // Downloaded again by hand: Keep Next may manage it again.
         if let resolvedServerID { KeepNextEpisodesStore.shared.clearRemoved(itemId: item.id, serverID: resolvedServerID) }
         announceIfWaitingForNetwork(count: 1)
@@ -1565,6 +1568,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         retryStore.clear(itemId: itemId, serverID: serverID)
         DownloadSubtitlesOnServer.set(false, recordID: key)
         DownloadOwner.set(nil, recordID: key)
+        KeepNextEpisodesStore.shared.noteQueued(recordID: key, byKeepNext: false)
         PlexDownloadEntries.finish(key)
         PlexDownloadEntries.forgetSubtitle(key)
         Task { await clearPreparedVideos() }
@@ -2135,7 +2139,10 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
         }
         let insertedCount = inserted.count
         guard insertedCount > 0 else { return }
-        inserted.forEach { retryStore.clear(itemId: $0.id, serverID: serverID) }
+        for episode in inserted {
+            retryStore.clear(itemId: episode.id, serverID: serverID)
+            KeepNextEpisodesStore.shared.noteQueued(recordID: downloadKey(itemId: episode.id, serverID: serverID), byKeepNext: false)
+        }
         if let serverID {
             inserted.forEach { KeepNextEpisodesStore.shared.clearRemoved(itemId: $0.id, serverID: serverID) }
         }

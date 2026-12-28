@@ -22,12 +22,16 @@ final class KeepNextEpisodesStore: ObservableObject {
 
     static let defaultsKey = "keepNextEpisodesSettings"
     static let removedDefaultsKey = "keepNextEpisodesRemoved"
+    static let queuedDefaultsKey = "keepNextEpisodesQueued"
 
     @Published private(set) var settings: [String: KeepNextEpisodesSetting] = [:]
     /// Episodes the user deleted by hand, per show (same keys as `settings`):
     /// Keep Next leaves them alone rather than downloading them straight
     /// back. Cleared for an episode when the user downloads it again.
     private(set) var removed: [String: Set<String>] = [:]
+    /// Downloads Keep Next queued itself, by record ID; the others are the
+    /// user's own.
+    private var queued: Set<String> = []
 
     private let defaults: UserDefaults
 
@@ -41,6 +45,7 @@ final class KeepNextEpisodesStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([String: Set<String>].self, from: data) {
             removed = decoded
         }
+        queued = Set(defaults.stringArray(forKey: Self.queuedDefaultsKey) ?? [])
     }
 
     static func key(serverID: String, seriesId: String) -> String {
@@ -108,18 +113,36 @@ final class KeepNextEpisodesStore: ObservableObject {
         removed[Self.key(serverID: serverID, seriesId: seriesId)] ?? []
     }
 
+    // MARK: - Whose download it is
+
+    func wasQueuedHere(recordID: String) -> Bool { queued.contains(recordID) }
+
+    /// `byKeepNext` false: the user downloaded it, or it is gone.
+    func noteQueued(recordID: String, byKeepNext: Bool) {
+        guard queued.contains(recordID) != byKeepNext else { return }
+        if byKeepNext { queued.insert(recordID) } else { queued.remove(recordID) }
+        persistQueued()
+    }
+
     // MARK: - Clearing
 
     /// Delete All Downloads: every show's setting and memory.
     func removeAll() {
         settings = [:]
         removed = [:]
+        queued = []
         persist()
         persistRemoved()
+        persistQueued()
     }
 
     /// A server was removed (or signed out of): its shows' settings go too.
     func removeAll(serverID: String) {
+        let kept = queued.filter { DownloadRecordKey.split($0)?.serverID != serverID }
+        if kept != queued {
+            queued = kept
+            persistQueued()
+        }
         let prefix = "\(serverID)|"
         let settingKeys = settings.keys.filter { $0.hasPrefix(prefix) }
         let removedKeys = removed.keys.filter { $0.hasPrefix(prefix) }
@@ -136,6 +159,10 @@ final class KeepNextEpisodesStore: ObservableObject {
         } else if let data = try? JSONEncoder().encode(removed) {
             defaults.set(data, forKey: Self.removedDefaultsKey)
         }
+    }
+
+    private func persistQueued() {
+        defaults.set(queued.isEmpty ? nil : queued.sorted(), forKey: Self.queuedDefaultsKey)
     }
 
     private func persist() {
