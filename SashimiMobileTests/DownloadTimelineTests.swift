@@ -341,7 +341,10 @@ final class DownloadTimelineTests: XCTestCase {
         let network = DownloadNetworkStatus(isConnected: true, isExpensive: expensive, isConstrained: false)
         let isNoChange = manager.settledNetwork == nil && DownloadNetworkStatus.current == network
         NetworkMonitor.shared.pathDidChange(satisfied: true, expensive: expensive, constrained: false)
-        for _ in 0..<400 where !(isNoChange || manager.settledNetwork == network) { try await Task.sleep(for: .milliseconds(50)) }
-        XCTAssertTrue(isNoChange || manager.settledNetwork == network)
+        for _ in 0..<400 {
+            if isNoChange || manager.settledNetwork == network, !manager.isBackfillingAssets { return }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("the downloads never settled")
     }
 }

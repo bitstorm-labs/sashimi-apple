@@ -96,7 +96,9 @@ final class DownloadRequestsPinnedTests: XCTestCase {
         let wifi = DownloadNetworkStatus(isConnected: true, isExpensive: false, isConstrained: false)
         let isNoChange = manager.settledNetwork == nil && DownloadNetworkStatus.current == wifi
         monitor.pathDidChange(satisfied: true, expensive: false, constrained: false)
-        try await wait("the downloads see Wi-Fi") { isNoChange || self.manager.settledNetwork == wifi }
+        try await wait("the downloads see Wi-Fi, and no pass is under way") {
+            (isNoChange || self.manager.settledNetwork == wifi) && !self.manager.isBackfillingAssets
+        }
     }
 
     override func tearDown() async throws {

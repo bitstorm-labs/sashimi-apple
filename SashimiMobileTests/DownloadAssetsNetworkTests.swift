@@ -524,12 +524,16 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     /// `onWiFi`, once the downloads have acted on it: else going to cellular
-    /// next may be no change to them.
+    /// next may be no change to them. A pass the test before this one started
+    /// may still be ending, with the network settled long ago: a test's own
+    /// `backfillAssets` would return without having asked for anything.
     private func settledOnWiFi() async throws {
         let wifi = DownloadNetworkStatus(isConnected: true, isExpensive: false, isConstrained: false)
         let isNoChange = manager.settledNetwork == nil && DownloadNetworkStatus.current == wifi
         onWiFi()
-        try await wait("the downloads see Wi-Fi") { isNoChange || self.manager.settledNetwork == wifi }
+        try await wait("the downloads see Wi-Fi, and no pass is under way") {
+            (isNoChange || self.manager.settledNetwork == wifi) && !self.manager.isBackfillingAssets
+        }
     }
 
     /// Returns once the downloads have acted on it. Switching back before that

@@ -156,7 +156,7 @@ final class DownloadManager: NSObject, ObservableObject, OfflinePositionKeeping 
     /// to be asked about again this launch.
     private var timelineTasks: [String: Task<Void, Never>] = [:]
     private var timelinesAskedThisLaunch: Set<String> = []
-    private var isBackfillingAssets = false
+    private(set) var isBackfillingAssets = false
     private var backfillAssetsAgain = false
     /// Servers `backfillAssets` couldn't reach in this pass: not asked for the
     /// pictures of every other download too.
