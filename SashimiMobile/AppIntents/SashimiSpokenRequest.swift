@@ -77,10 +77,15 @@ extension SashimiMediaPlaybackResolver {
     /// What `request` plays or opens, or nil when it is better searched for:
     /// words of the app's language were cut from the phrase, and no title is
     /// called what is left. Throws why there is nothing otherwise.
-    static func target(for request: SashimiPlaybackRequest) async throws -> SashimiMediaEntity? {
+    /// The request answered with it is the whole phrase's when that is a title.
+    static func target(
+        for request: SashimiPlaybackRequest
+    ) async throws -> (entity: SashimiMediaEntity, request: SashimiPlaybackRequest)? {
         let resolution = await resolve(request: request)
         try Task.checkCancellation()
-        if let entity = resolution.matches.first { return entity }
+        if let entity = resolution.matches.first {
+            return (entity, resolution.wholeTitleRequest ?? request)
+        }
         if request.localPhrase != nil, !resolution.noServerAnswered { return nil }
         throw resolution.emptyReason(for: request.selection)
     }

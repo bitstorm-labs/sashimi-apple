@@ -119,10 +119,10 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
         // such as “resume Ghosts in Sashimi” cannot fall through to another
         // PlayVideo provider such as Apple Music.
         let spoken = await SashimiSpokenRequest.read(criteria.term, in: session)
-        let query = spoken.query
-        let playbackRequest = spoken.playback
-        if playbackRequest.hasExplicitPlaybackDirective,
-           let entity = try await SashimiMediaPlaybackResolver.target(for: playbackRequest) {
+        var query = spoken.query
+        if spoken.playback.hasExplicitPlaybackDirective,
+           let found = try await SashimiMediaPlaybackResolver.target(for: spoken.playback) {
+            let (entity, playbackRequest) = found
             let dialog = SashimiPlaybackDialog.make(for: playbackRequest, entity: entity)
 
             if case .season = playbackRequest.selection {
@@ -149,8 +149,10 @@ struct SashimiInAppSearchIntent: ShowInAppSearchResultsIntent {
 
         let search = await session.search(query: query)
         try Task.checkCancellation()
+        let named = spoken.playback.namedByWholePhrase(search.results)
+        if named != nil { query = spoken.playback.asWholeTitle.title }
         let entities = SashimiSearchCards.entities(
-            from: search.results,
+            from: named ?? search.results,
             preferredServerID: session.activeServerID,
             limit: 6
         )
@@ -369,9 +371,10 @@ struct SashimiPlayVideoIntent: PlayVideoIntent {
         guard let entity = resolution.matches.first else {
             throw resolution.emptyReason(for: request.selection)
         }
+        let played = resolution.wholeTitleRequest ?? request
 
         await MainActor.run {
-            switch request.selection {
+            switch played.selection {
             case .season:
                 SashimiIntentCoordinator.shared.requestOpen(entity: entity)
             default:
@@ -379,7 +382,7 @@ struct SashimiPlayVideoIntent: PlayVideoIntent {
             }
         }
 
-        return .result(dialog: SashimiPlaybackDialog.make(for: request, entity: entity))
+        return .result(dialog: SashimiPlaybackDialog.make(for: played, entity: entity))
     }
 }
 
@@ -496,19 +499,11 @@ struct SashimiEntityPlaybackIntent: AppIntent {
             await MainActor.run {
                 SashimiIntentCoordinator.shared.requestPlay(entity: target)
             }
-            let request = SashimiPlaybackRequest(
-                rawTerm: target.title,
-                defaultSelection: mode.selection,
-                language: nil
-            )
+            let request = SashimiPlaybackRequest(pickedTitle: target.title, selection: mode.selection)
             return .result(dialog: SashimiPlaybackDialog.make(for: request, entity: target))
         }
 
-        let request = SashimiPlaybackRequest(
-            rawTerm: target.title,
-            defaultSelection: mode.selection,
-            language: nil
-        )
+        let request = SashimiPlaybackRequest(pickedTitle: target.title, selection: mode.selection)
         // Resume searches Continue Watching by name; every other mode starts
         // from the exact item that was picked (#409).
         let resolution = mode == .resume
