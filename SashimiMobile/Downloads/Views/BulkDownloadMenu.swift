@@ -36,6 +36,9 @@ final class BulkDownloadFlow: ObservableObject {
     /// confirmed to direct-play here (series are uniformly encoded).
     @Published var originalAllowed = false
 
+    /// Picked too, but here already: the user's own once the rest is confirmed.
+    private var alreadyHere: [String] = []
+
     private let downloadManager = DownloadManager.shared
     private let keepNextStore = KeepNextEpisodesStore.shared
 
@@ -77,7 +80,10 @@ final class BulkDownloadFlow: ObservableObject {
                 return
             }
             let (selected, pending) = choose(source)
+            let pendingIDs = Set(pending.map(\.id))
+            let here = selected.map(\.id).filter { !pendingIDs.contains($0) }
             guard !pending.isEmpty else {
+                downloadManager.noteDownloadedByHand(here, serverID: serverID)
                 notice = selected.isEmpty
                     ? (unwatchedOnly ? String(localized: "There are no unwatched episodes to download.")
                         : String(localized: "There are no episodes to download."))
@@ -85,6 +91,7 @@ final class BulkDownloadFlow: ObservableObject {
                 return
             }
             candidates = pending
+            alreadyHere = here
             batchTitle = title
             pendingKeepNext = nil
             if let originalSample { await refreshOriginalAllowed(sample: originalSample) }
@@ -144,11 +151,14 @@ final class BulkDownloadFlow: ObservableObject {
 
     func enqueue(_ quality: DownloadQuality) {
         downloadManager.downloadSeason(episodes: candidates, quality: quality, serverID: serverID)
+        downloadManager.noteDownloadedByHand(alreadyHere, serverID: serverID)
         candidates = []
+        alreadyHere = []
     }
 
     func cancel() {
         candidates = []
+        alreadyHere = []
         pendingKeepNext = nil
     }
 
@@ -181,6 +191,7 @@ final class BulkDownloadFlow: ObservableObject {
             applyKeepNext(count, quality: quality, serverID: serverID, seriesId: seriesId)
         } else {
             candidates = []
+            alreadyHere = []
             pendingKeepNext = PendingKeepNext(count: count, serverID: serverID, seriesId: seriesId)
             Task {
                 // Let the dismissing menu finish before presenting the dialog.

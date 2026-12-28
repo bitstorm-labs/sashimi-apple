@@ -208,4 +208,45 @@ final class KeepNextEpisodesStoreTests: XCTestCase {
         store.removeAll(serverID: "s2")
         XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s2:e1"))
     }
+
+    /// Each server's copy of an episode is a download of its own.
+    func testOnlyWhatWasQueuedHereMayBeDeleted() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        store.noteQueued(recordID: "s2:e1", byKeepNext: true)
+        for kind in [ServerKind.jellyfin, .plex] {
+            let relaunched = KeepNextEpisodesStore(defaults: defaults)
+            XCTAssertFalse(relaunched.mayDelete(recordID: "s1:e1", on: kind))
+            XCTAssertTrue(relaunched.mayDelete(recordID: "s2:e1", on: kind))
+        }
+    }
+
+    /// Jellyfin shows had Keep Next before this was noted, Plex ones didn't.
+    func testWithNothingNotedOnlyAJellyfinDownloadMayBeDeleted() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        XCTAssertTrue(store.mayDelete(recordID: "s1:e1", on: .jellyfin))
+        XCTAssertFalse(store.mayDelete(recordID: "s1:e1", on: .plex))
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        store.forgetQueued(recordID: "s1:e1")
+        XCTAssertTrue(KeepNextEpisodesStore(defaults: defaults).mayDelete(recordID: "s1:e1", on: .jellyfin))
+    }
+
+    /// The finished downloads of a removed server stay on the device.
+    func testTheUsersOwnStayTheirsWhenTheServerIsRemoved() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        store.removeAll(serverID: "s1")
+        XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).mayDelete(recordID: "s1:e1", on: .jellyfin))
+    }
+
+    func testWhoseItIsMovesWithTheRecordID() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "legacy:e1", byKeepNext: false)
+        store.noteQueued(recordID: "legacy:e2", byKeepNext: true)
+        for item in ["e1", "e2", "e3"] { store.rebindQueued(from: "legacy:\(item)", to: "s1:\(item)") }
+        XCTAssertFalse(store.mayDelete(recordID: "s1:e1", on: .jellyfin))
+        XCTAssertTrue(store.wasQueuedHere(recordID: "s1:e2"))
+        XCTAssertFalse(store.wasQueuedHere(recordID: "legacy:e2"))
+        XCTAssertFalse(store.wasQueuedHere(recordID: "s1:e3"))
+    }
 }
