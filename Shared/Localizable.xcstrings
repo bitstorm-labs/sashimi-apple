@@ -222,7 +222,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de vérifier Quick Connect : %@"
+            "value" : "Impossible de vérifier Quick Connect : %@"
           }
         },
         "ja" : {
@@ -531,7 +531,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer cette chaîne ?"
+            "value" : "Supprimer cette chaîne ?"
           }
         },
         "ja" : {
@@ -1013,7 +1013,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se connecter à %@ ?"
+            "value" : "Se connecter à %@ ?"
           }
         },
         "ja" : {
@@ -1053,7 +1053,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テレビをこのサーバの%@としてサインインします。"
+            "value" : "テレビで、%@としてこのサーバにサインインします。"
           }
         },
         "pt-BR" : {
@@ -1087,7 +1087,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テレビを%@にサインインします。"
+            "value" : "テレビで%@にサインインします。"
           }
         },
         "pt-BR" : {
@@ -1121,7 +1121,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テレビをこのサーバにサインインします。"
+            "value" : "テレビでこのサーバにサインインします。"
           }
         },
         "pt-BR" : {
@@ -1218,13 +1218,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer cette chaîne de l’antenne ?"
+            "value" : "Retirer cette chaîne de l’antenne ?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このチャンネルを放送終了にしますか？"
+            "value" : "このチャンネルの放送を休止しますか？"
           }
         },
         "pt-BR" : {
@@ -1246,7 +1246,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El dispositivo AirPlay no pudo reproducir este video. Se reproduce aquí."
+            "value" : "El dispositivo AirPlay no pudo reproducir este vídeo. Se reproduce aquí."
           }
         },
         "fr" : {
@@ -1326,7 +1326,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバから動画が送られてきませんでした。"
+            "value" : "サーバからビデオが送られてきませんでした。"
           }
         },
         "pt-BR" : {
@@ -1394,7 +1394,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバーでのこのビデオの準備に時間がかかりすぎました。"
+            "value" : "サーバでのこのビデオの準備に時間がかかりすぎました。"
           }
         },
         "pt-BR" : {
@@ -1428,7 +1428,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバーの所有者が、このライブラリからのダウンロードを許可していません。"
+            "value" : "サーバの所有者が、このライブラリからのダウンロードを許可していません。"
           }
         },
         "pt-BR" : {
@@ -1490,7 +1490,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ces exceptions ne s’appliquent qu’au serveur actuel, et uniquement au certificat qu’il présente en premier. Si le serveur obtient un nouveau certificat, désactivez puis réactivez l’exception. Les activer réduit la sécurité : ne le faites que si vous faites confiance à votre réseau."
+            "value" : "Ces exceptions ne s’appliquent qu’au serveur actuel, et uniquement au certificat qu’il présente en premier. Si le serveur obtient un nouveau certificat, désactivez puis réactivez l’exception. Les activer réduit la sécurité : ne le faites que si vous faites confiance à votre réseau."
           }
         },
         "ja" : {
@@ -1524,7 +1524,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette app n’accepte pas les commandes à distance : impossible de l’arrêter ou de lui envoyer un message d’ici."
+            "value" : "Cette app n’accepte pas les commandes à distance : impossible de l’arrêter ou de lui envoyer un message d’ici."
           }
         },
         "ja" : {
@@ -1564,7 +1564,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このPlexサーバーは、ダウンロードが許可されているかどうかを返しませんでした。"
+            "value" : "このPlexサーバは、ダウンロードが許可されているかどうかを返しませんでした。"
           }
         },
         "pt-BR" : {
@@ -1598,7 +1598,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このタイトルは複数のファイルに分かれているため、ダウンロードできません。"
+            "value" : "この作品は複数のファイルに分かれているため、ダウンロードできません。"
           }
         },
         "pt-BR" : {
@@ -1632,7 +1632,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このPlexサーバーには安全な接続がありません。ダウンロードには安全な接続が必要です。"
+            "value" : "このPlexサーバには安全な接続がありません。ダウンロードには安全な接続が必要です。"
           }
         },
         "pt-BR" : {
@@ -1660,13 +1660,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce serveur Plex envoie ses fichiers depuis une autre adresse ; ils ne peuvent donc pas être téléchargés."
+            "value" : "Ce serveur Plex envoie ses fichiers depuis une autre adresse ; ils ne peuvent donc pas être téléchargés."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このPlexサーバーは別のアドレスからファイルを送信するため、ダウンロードできません。"
+            "value" : "このPlexサーバは別のアドレスからファイルを送信するため、ダウンロードできません。"
           }
         },
         "pt-BR" : {
@@ -1700,7 +1700,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このサーバはあなたと共有されなくなりました。"
+            "value" : "このサーバの共有は終了しました。"
           }
         },
         "pt-BR" : {
@@ -1808,7 +1808,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta transmissão termina em %@."
+            "value" : "Esta transmissão será interrompida em %@."
           }
         }
       }
@@ -1842,7 +1842,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Esta transmissão termina."
+            "value" : "Esta transmissão será interrompida."
           }
         }
       }
@@ -1905,7 +1905,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous vous êtes connecté à Plex en tant que %1$@, mais « %2$@ » utilise un autre compte."
+            "value" : "Vous vous êtes connecté à Plex en tant que %1$@, mais « %2$@ » utilise un autre compte."
           }
         },
         "ja" : {
@@ -1939,7 +1939,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous vous êtes connecté à Plex, mais « %@ » utilise un autre compte."
+            "value" : "Vous vous êtes connecté à Plex, mais « %@ » utilise un autre compte."
           }
         },
         "ja" : {
@@ -2041,7 +2041,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre liste de téléchargements n’a pas pu être ouverte cette fois. Redémarrez l’app pour réessayer ; rien n’a été supprimé."
+            "value" : "Votre liste de téléchargements n’a pas pu être ouverte cette fois. Redémarrez l’app pour réessayer ; rien n’a été supprimé."
           }
         },
         "ja" : {
@@ -2053,7 +2053,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível abrir sua lista de downloads desta vez. Reinicie o app para tentar de novo; nada foi apagado."
+            "value" : "Não foi possível abrir sua lista de downloads desta vez. Reinicie o app para tentar novamente; nada foi apagado."
           }
         }
       }
@@ -2382,13 +2382,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ est le dernier titre de cette chaîne et rien d’autre ne l’alimente : la chaîne cessera d’émettre."
+            "value" : "%@ est le dernier titre de cette chaîne et rien d’autre ne l’alimente : la chaîne cessera d’émettre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@はこのチャンネルの最後の作品で、他に配信元がないため、チャンネルは放送終了になります。"
+            "value" : "%@はこのチャンネルの最後の作品で、他に配信元がないため、チャンネルは放送休止になります。"
           }
         },
         "pt-BR" : {
@@ -2428,7 +2428,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A reprodução de %@ termina."
+            "value" : "A reprodução de %@ será interrompida."
           }
         }
       }
@@ -2690,7 +2690,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ · %2$lld%% téléchargé"
+            "value" : "%1$@ · %2$lld %% téléchargé"
           }
         },
         "ja" : {
@@ -2942,25 +2942,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ disponible"
+            "value" : "%@ disponibles"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ disponible"
+            "value" : "%@ disponibles"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@を利用できます"
+            "value" : "空き容量%@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ disponível"
+            "value" : "%@ disponíveis"
           }
         }
       }
@@ -3016,7 +3016,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ n’accepte pas les commandes à distance : impossible de l’arrêter ou de lui envoyer un message d’ici."
+            "value" : "%@ n’accepte pas les commandes à distance : impossible de l’arrêter ou de lui envoyer un message d’ici."
           }
         },
         "ja" : {
@@ -3147,7 +3147,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ fallaron"
+            "value" : "Falló: %@"
           }
         },
         "fr" : {
@@ -3159,7 +3159,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@件が失敗"
+            "value" : "%@に失敗"
           }
         },
         "pt-BR" : {
@@ -3376,7 +3376,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@はあなたと共有されなくなりました。"
+            "value" : "%@の共有は終了しました。"
           }
         },
         "pt-BR" : {
@@ -3410,13 +3410,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ est le dernier titre de %2$@ et rien d’autre ne l’alimente : la chaîne cessera d’émettre."
+            "value" : "%1$@ est le dernier titre de %2$@ et rien d’autre ne l’alimente : la chaîne cessera d’émettre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@は%2$@の最後の作品で、他に配信元がないため、チャンネルは放送終了になります。"
+            "value" : "%1$@は%2$@の最後の作品で、他に配信元がないため、チャンネルは放送休止になります。"
           }
         },
         "pt-BR" : {
@@ -3468,7 +3468,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ Elemente · %2$@"
+            "value" : "%1$@ Titel · %2$@"
           }
         },
         "en" : {
@@ -3870,7 +3870,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ endet am %2$@."
+            "value" : "%1$@ wird auf %2$@ beendet."
           }
         },
         "en" : {
@@ -3900,7 +3900,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ termina em %2$@."
+            "value" : "A reprodução de %1$@ será interrompida em %2$@."
           }
         }
       }
@@ -4099,13 +4099,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, quedan %2$@"
+            "value" : "%1$@, tiempo restante: %2$@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, %2$@ restantes"
+            "value" : "%1$@, temps restant : %2$@"
           }
         },
         "ja" : {
@@ -4117,7 +4117,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, %2$@ restantes"
+            "value" : "%1$@, tempo restante: %2$@"
           }
         }
       }
@@ -4305,7 +4305,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@、放送終了"
+            "value" : "%@、放送休止中"
           }
         },
         "pt-BR" : {
@@ -4487,7 +4487,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ : %2$lld pour cent"
+            "value" : "%1$@ : %2$lld pour cent"
           }
         },
         "ja" : {
@@ -4521,7 +4521,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ : non compatible avec cette version de Jellyfin"
+            "value" : "%@ : non compatible avec cette version de Jellyfin"
           }
         },
         "ja" : {
@@ -4555,7 +4555,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ : Jellyfin n’a pas pu le charger"
+            "value" : "%@ : Jellyfin n’a pas pu le charger"
           }
         },
         "ja" : {
@@ -4786,7 +4786,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@%%"
+            "value" : "%@ %%"
           }
         },
         "ja" : {
@@ -4886,15 +4886,39 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld disponibles"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld disponible"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld disponibles"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld disponibles"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld disponible"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld disponibles"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -4904,9 +4928,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld disponíveis"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld disponível"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld disponíveis"
+                }
+              }
+            }
           }
         }
       }
@@ -4914,9 +4950,21 @@
     "%lld converting" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld werden konvertiert"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld wird konvertiert"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld werden konvertiert"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -4957,13 +5005,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "hace %lld d"
+            "value" : "%lld d"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld d"
+            "value" : "%lld j"
           }
         },
         "ja" : {
@@ -5307,9 +5355,21 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fallaron"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld falló"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fallaron"
+                }
+              }
+            }
           }
         },
         "fr" : {
@@ -5344,7 +5404,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "hace %lld h"
+            "value" : "%lld h"
           }
         },
         "fr" : {
@@ -5560,7 +5620,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld Mbps (non mesuré : réseau limité)"
+            "value" : "%lld Mbps (non mesuré : réseau limité)"
           }
         },
         "ja" : {
@@ -5723,15 +5783,39 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quedan %lld min"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda %lld min"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quedan %lld min"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld min restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min restantes"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -5741,9 +5825,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld min restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld min restantes"
+                }
+              }
+            }
           }
         }
       }
@@ -5825,15 +5921,39 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld nuevos"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nuevo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nuevos"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld nouveaux"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nouveau"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nouveaux"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -5843,9 +5963,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld novos"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld novo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld novos"
+                }
+              }
+            }
           }
         }
       }
@@ -6027,13 +6159,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quedan %1$lld de %2$lld solicitudes de películas"
+            "value" : "Solicitudes de películas restantes: %1$lld de %2$lld"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld demandes de films restantes sur %2$lld"
+            "value" : "Demandes de films restantes : %1$lld sur %2$lld"
           }
         },
         "ja" : {
@@ -6045,7 +6177,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld de %2$lld solicitações de filmes restantes"
+            "value" : "Solicitações de filmes restantes: %1$lld de %2$lld"
           }
         }
       }
@@ -6067,13 +6199,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quedan %1$lld de %2$lld solicitudes de temporadas"
+            "value" : "Solicitudes de temporadas restantes: %1$lld de %2$lld"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld demandes de saisons restantes sur %2$lld"
+            "value" : "Demandes de saisons restantes : %1$lld sur %2$lld"
           }
         },
         "ja" : {
@@ -6085,7 +6217,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld de %2$lld solicitações de temporadas restantes"
+            "value" : "Solicitações de temporadas restantes: %1$lld de %2$lld"
           }
         }
       }
@@ -6139,9 +6271,21 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld pendientes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pendiente"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pendientes"
+                }
+              }
+            }
           }
         },
         "fr" : {
@@ -6157,9 +6301,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld pendentes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pendente"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pendentes"
+                }
+              }
+            }
           }
         }
       }
@@ -6201,9 +6357,21 @@
     "%lld processing" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld werden verarbeitet"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld wird verarbeitet"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld werden verarbeitet"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -6269,21 +6437,57 @@
     "%lld requests" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Anfragen"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Anfrage"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Anfragen"
+                }
+              }
+            }
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld solicitudes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld solicitud"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld solicitudes"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld demandes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld demande"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld demandes"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -6293,9 +6497,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld solicitações"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld solicitação"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld solicitações"
+                }
+              }
+            }
           }
         }
       }
@@ -6357,7 +6573,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$lld résultats pour « %2$@ »"
+            "value" : "%1$lld résultats pour « %2$@ »"
           }
         },
         "ja" : {
@@ -6513,9 +6729,21 @@
     "%lld streaming" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld streamen"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld streamt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld streamen"
+                }
+              }
+            }
           }
         },
         "es" : {
@@ -6743,7 +6971,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld%%"
+            "value" : "%lld %%"
           }
         },
         "ja" : {
@@ -6777,7 +7005,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld%% plein"
+            "value" : "%lld %% plein"
           }
         },
         "ja" : {
@@ -6811,7 +7039,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld%% vus"
+            "value" : "%lld %% vus"
           }
         },
         "ja" : {
@@ -6955,15 +7183,39 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quedan %lldm"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda %lldm"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quedan %lldm"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldm restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldm restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldm restantes"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -6973,9 +7225,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lldm restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldm restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lldm restantes"
+                }
+              }
+            }
           }
         }
       }
@@ -6990,15 +7254,39 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quedan %llds"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Queda %llds"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Quedan %llds"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%llds restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llds restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llds restantes"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -7008,9 +7296,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%llds restantes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llds restante"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%llds restantes"
+                }
+              }
+            }
           }
         }
       }
@@ -7175,7 +7475,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "▲▼ チャンネル     ◀▶ ガイド     クリック  情報     長押し  字幕と音声"
+            "value" : "▲▼ チャンネル     ◀▶ 番組表     クリック  情報     長押し  字幕と音声"
           }
         },
         "pt-BR" : {
@@ -7565,7 +7865,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 Element · %@"
+            "value" : "1 Titel · %@"
           }
         },
         "es" : {
@@ -7781,7 +8081,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 résultat pour « %@ »"
+            "value" : "1 résultat pour « %@ »"
           }
         },
         "ja" : {
@@ -8631,13 +8931,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "quedan unas %1$lld h %2$lld min"
+            "value" : "quedan alrededor de %1$lld h %2$lld min"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "environ %1$lld h %2$lld min restantes"
+            "value" : "il reste environ %1$lld h %2$lld min"
           }
         },
         "ja" : {
@@ -8663,15 +8963,27 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "quedan unas %lld h"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "queda alrededor de %lld h"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "quedan alrededor de %lld h"
+                }
+              }
+            }
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "environ %lld h restantes"
+            "value" : "il reste environ %lld h"
           }
         },
         "ja" : {
@@ -8681,9 +8993,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "falta cerca de %lld h"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "falta cerca de %lld h"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "faltam cerca de %lld h"
+                }
+              }
+            }
           }
         }
       }
@@ -8697,15 +9021,27 @@
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "quedan unos %lld min"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "queda alrededor de %lld min"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "quedan alrededor de %lld min"
+                }
+              }
+            }
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "environ %lld min restantes"
+            "value" : "il reste environ %lld min"
           }
         },
         "ja" : {
@@ -8715,9 +9051,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "faltam cerca de %lld min"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "falta cerca de %lld min"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "faltam cerca de %lld min"
+                }
+              }
+            }
           }
         }
       }
@@ -8909,7 +9257,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajouter « %@ » à…"
+            "value" : "Ajouter « %@ » à…"
           }
         },
         "ja" : {
@@ -9453,7 +9801,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diffusé plus tard : revenez à l’heure de diffusion."
+            "value" : "Diffusé plus tard : revenez à l’heure de diffusion."
           }
         },
         "ja" : {
@@ -9781,7 +10129,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bereits auf %@"
+            "value" : "Bereits in %@"
           }
         },
         "es" : {
@@ -9793,7 +10141,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déjà sur %@"
+            "value" : "Déjà dans %@"
           }
         },
         "ja" : {
@@ -9895,7 +10243,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Également diffusé : %@ — modifiez les règles dans le tableau de bord Jellyfin."
+            "value" : "Également diffusé : %@ — modifiez les règles dans le tableau de bord Jellyfin."
           }
         },
         "ja" : {
@@ -10037,7 +10385,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アナモフィックビデオには対応していません"
+            "value" : "非対応のアナモフィックビデオ"
           }
         },
         "pt-BR" : {
@@ -10071,7 +10419,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "を開いて入力"
+            "value" : "次のコードを入力"
           }
         },
         "pt-BR" : {
@@ -10271,7 +10619,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voulez-vous vraiment supprimer cet élément ? Cette action est irréversible."
+            "value" : "Voulez-vous vraiment supprimer cet élément ? Cette action est irréversible."
           }
         },
         "ja" : {
@@ -10305,7 +10653,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voulez-vous vraiment vous déconnecter ?"
+            "value" : "Voulez-vous vraiment vous déconnecter ?"
           }
         },
         "ja" : {
@@ -10544,13 +10892,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Profondeur audio non prise en charge"
+            "value" : "Profondeur de bits audio non prise en charge"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オーディオのビット深度には対応していません"
+            "value" : "非対応のオーディオビット深度"
           }
         },
         "pt-BR" : {
@@ -10688,7 +11036,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オーディオ形式には対応していません"
+            "value" : "非対応のオーディオ形式"
           }
         },
         "pt-BR" : {
@@ -10790,7 +11138,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オーディオプロファイルには対応していません"
+            "value" : "非対応のオーディオプロファイル"
           }
         },
         "pt-BR" : {
@@ -10818,7 +11166,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Audio : %@"
+            "value" : "Audio : %@"
           }
         },
         "ja" : {
@@ -11226,19 +11574,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revenir plus tard"
+            "value" : "De retour plus tard"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "後ほどもう一度"
+            "value" : "後ほど再開"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Volte depois"
+            "value" : "Volta mais tarde"
           }
         }
       }
@@ -11294,7 +11642,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meilleur jour : %@"
+            "value" : "Meilleur jour : %@"
           }
         },
         "ja" : {
@@ -11334,7 +11682,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ビット深度には対応していません"
+            "value" : "非対応のビット深度"
           }
         },
         "pt-BR" : {
@@ -11512,7 +11860,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versão"
+            "value" : "Compilação"
           }
         }
       }
@@ -11862,7 +12210,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erinnerung abbrechen"
+            "value" : "Erinnerung entfernen"
           }
         },
         "es" : {
@@ -11896,7 +12244,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anfrage abbrechen"
+            "value" : "Anfrage zurückziehen"
           }
         },
         "es" : {
@@ -11936,13 +12284,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancelada · %@"
+            "value" : "Cancelado · %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annulé · %@"
+            "value" : "Annulée · %@"
           }
         },
         "ja" : {
@@ -11954,7 +12302,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cancelado · %@"
+            "value" : "Cancelada · %@"
           }
         }
       }
@@ -12379,25 +12727,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los canales se crean en Jellyfin, en Panel › Plugins › Canales."
+            "value" : "Los canales se crean en Jellyfin, en Panel → Plugins → Channels."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les chaînes se créent dans Jellyfin sous Tableau de bord → Plug-ins → Chaînes."
+            "value" : "Les chaînes se créent dans Jellyfin sous Tableau de bord → Plug-ins → Channels."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャンネルは、Jellyfinの「ダッシュボード → プラグイン → チャンネル」で作成します。"
+            "value" : "チャンネルは、Jellyfinの「ダッシュボード → プラグイン → Channels」で作成します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os canais são criados no Jellyfin em Painel → Plugins → Canais."
+            "value" : "Os canais são criados no Jellyfin em Painel → Plugins → Channels."
           }
         }
       }
@@ -12850,7 +13198,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Leeren"
+            "value" : "Löschen"
           }
         },
         "es" : {
@@ -12884,7 +13232,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle leeren"
+            "value" : "Alle löschen"
           }
         },
         "es" : {
@@ -13720,7 +14068,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "コンテナには対応していません"
+            "value" : "非対応のコンテナ"
           }
         },
         "pt-BR" : {
@@ -13844,13 +14192,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuar viendo vuelve al orden propio de la app"
+            "value" : "“Continuar viendo” vuelve al orden propio de la app"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reprendre la lecture revient à l’ordre propre à l’app"
+            "value" : "« Reprendre la lecture » revient à l’ordre propre à l’app"
           }
         },
         "ja" : {
@@ -13862,7 +14210,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuar assistindo volta à ordem própria do app"
+            "value" : "“Continuar assistindo” volta à ordem própria do app"
           }
         }
       }
@@ -14191,7 +14539,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de créer le dossier : %@"
+            "value" : "Impossible de créer le dossier : %@"
           }
         },
         "ja" : {
@@ -14770,7 +15118,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de trouver un épisode de « %@ » à lire"
+            "value" : "Impossible de trouver un épisode de « %@ » à lire"
           }
         },
         "ja" : {
@@ -14832,25 +15180,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo cargar Descubrir"
+            "value" : "No se pudo cargar “Descubrir”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger Découvrir"
+            "value" : "Impossible de charger « Découvrir »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discoverを読み込めませんでした"
+            "value" : "「見つける」を読み込めませんでした"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível carregar Descobrir"
+            "value" : "Não foi possível carregar “Descobrir”"
           }
         }
       }
@@ -14866,25 +15214,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo cargar Descubrir"
+            "value" : "No se pudo cargar “Descubrir”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger Découvrir"
+            "value" : "Impossible de charger « Découvrir »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discoverを読み込めませんでした"
+            "value" : "「見つける」を読み込めませんでした"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível carregar Descobrir"
+            "value" : "Não foi possível carregar “Descobrir”"
           }
         }
       }
@@ -15076,7 +15424,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de charger les sous-titres : %@"
+            "value" : "Impossible de charger les sous-titres : %@"
           }
         },
         "ja" : {
@@ -15302,7 +15650,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ nicht erreichbar. Prüfe, ob es eingeschaltet ist, und versuche es erneut."
+            "value" : "%@ nicht erreichbar. Prüfe, ob er eingeschaltet ist, und versuche es erneut."
           }
         },
         "es" : {
@@ -15614,13 +15962,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo quitar de Continuar viendo"
+            "value" : "No se pudo quitar de “Continuar viendo”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de retirer de Reprendre la lecture"
+            "value" : "Impossible de retirer de « Reprendre la lecture »"
           }
         },
         "ja" : {
@@ -15632,7 +15980,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível remover de Continuar assistindo"
+            "value" : "Não foi possível remover de “Continuar assistindo”"
           }
         }
       }
@@ -16028,7 +16376,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Créé %@"
+            "value" : "%@ créée"
           }
         },
         "ja" : {
@@ -16040,7 +16388,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Criado %@"
+            "value" : "Criação concluída: %@"
           }
         }
       }
@@ -16289,31 +16637,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tageszeiten, Staffeln und Genre-Regeln werden im Jellyfin-Dashboard bearbeitet."
+            "value" : "Tageszeiten, Saisonzeiten und Genre-Regeln werden im Jellyfin-Dashboard bearbeitet."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las franjas del día, las temporadas y las reglas de género se editan en el panel de Jellyfin."
+            "value" : "Las franjas del día, las épocas del año y las reglas de género se editan en el panel de Jellyfin."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les périodes de la journée, les saisons et les règles de genre se modifient dans le tableau de bord Jellyfin."
+            "value" : "Les périodes de la journée, les périodes de l’année et les règles de genre se modifient dans le tableau de bord Jellyfin."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "時間帯、シーズン、ジャンルのルールはJellyfinダッシュボードで編集します。"
+            "value" : "時間帯、季節限定の枠、ジャンルのルールはJellyfinダッシュボードで編集します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Faixas do dia, temporadas e regras de gênero são editadas no painel do Jellyfin."
+            "value" : "Faixas do dia, épocas do ano e regras de gênero são editadas no painel do Jellyfin."
           }
         }
       }
@@ -16323,31 +16671,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tageszeiten, Staffeln und Genre-Regeln kannst du später im Jellyfin-Dashboard hinzufügen."
+            "value" : "Tageszeiten, Saisonzeiten und Genre-Regeln kannst du später im Jellyfin-Dashboard hinzufügen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las franjas del día, las temporadas y las reglas de género se pueden añadir más tarde en el panel de Jellyfin."
+            "value" : "Las franjas del día, las épocas del año y las reglas de género se pueden añadir más tarde en el panel de Jellyfin."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les périodes de la journée, les saisons et les règles de genre pourront être ajoutées plus tard dans le tableau de bord Jellyfin."
+            "value" : "Les périodes de la journée, les périodes de l’année et les règles de genre pourront être ajoutées plus tard dans le tableau de bord Jellyfin."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "時間帯、シーズン、ジャンルのルールは、後でJellyfinダッシュボードで追加できます。"
+            "value" : "時間帯、季節限定の枠、ジャンルのルールは、後でJellyfinダッシュボードで追加できます。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Faixas do dia, temporadas e regras de gênero podem ser adicionadas depois no painel do Jellyfin."
+            "value" : "Faixas do dia, épocas do ano e regras de gênero podem ser adicionadas depois no painel do Jellyfin."
           }
         }
       }
@@ -16609,7 +16957,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Par défaut : %@"
+            "value" : "Par défaut : %@"
           }
         },
         "ja" : {
@@ -16677,7 +17025,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer « %@ » ?"
+            "value" : "Supprimer « %@ » ?"
           }
         },
         "ja" : {
@@ -16745,7 +17093,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer %@ ?"
+            "value" : "Supprimer %@ ?"
           }
         },
         "ja" : {
@@ -17091,7 +17439,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer tous les téléchargements ?"
+            "value" : "Supprimer tous les téléchargements ?"
           }
         },
         "ja" : {
@@ -17295,7 +17643,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer les téléchargements sélectionnés ?"
+            "value" : "Supprimer les téléchargements sélectionnés ?"
           }
         },
         "ja" : {
@@ -17874,7 +18222,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déconnecter Plex ?"
+            "value" : "Déconnecter Plex ?"
           }
         },
         "ja" : {
@@ -17948,7 +18296,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discover"
+            "value" : "見つける"
           }
         },
         "pt-BR" : {
@@ -18220,7 +18568,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Télécharger %1$lld épisodes (~%2$@) ?"
+            "value" : "Télécharger %1$lld épisodes (~%2$@) ?"
           }
         },
         "ja" : {
@@ -18254,7 +18602,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Télécharger %lld épisodes ?"
+            "value" : "Télécharger %lld épisodes ?"
           }
         },
         "ja" : {
@@ -18288,7 +18636,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Télécharger 1 épisode (~%@) ?"
+            "value" : "Télécharger 1 épisode (~%@) ?"
           }
         },
         "ja" : {
@@ -18322,7 +18670,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Télécharger 1 épisode ?"
+            "value" : "Télécharger 1 épisode ?"
           }
         },
         "ja" : {
@@ -20148,13 +20496,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle auf dem Server können ihn finden und abonnieren."
+            "value" : "Alle auf dem Server können sie finden und abonnieren."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Todos los usuarios del servidor pueden encontrarlo y suscribirse."
+            "value" : "Todos los usuarios del servidor pueden encontrarla y suscribirse."
           }
         },
         "fr" : {
@@ -20182,13 +20530,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alle, die ihn abonniert haben, verlieren ihn ebenfalls. Die Titel bleiben in der Mediathek."
+            "value" : "Alle, die sie abonniert haben, verlieren sie ebenfalls. Die Titel bleiben in der Mediathek."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Todos los suscriptores también lo perderán. Los títulos permanecen en la biblioteca."
+            "value" : "Todos los suscriptores también la perderán. Los títulos permanecen en la biblioteca."
           }
         },
         "fr" : {
@@ -20228,7 +20576,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exemple : https://jellyfin.example.com"
+            "value" : "Exemple : https://jellyfin.example.com"
           }
         },
         "ja" : {
@@ -20404,7 +20752,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "追加のオーディオトラックには対応していません"
+            "value" : "非対応の追加オーディオトラック"
           }
         },
         "pt-BR" : {
@@ -20461,7 +20809,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fallida · %@"
+            "value" : "Falló · %@"
           }
         },
         "fr" : {
@@ -20501,7 +20849,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec de la suppression : %@"
+            "value" : "Échec de la suppression : %@"
           }
         },
         "ja" : {
@@ -20841,7 +21189,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec de l’actualisation des métadonnées : %@"
+            "value" : "Échec de l’actualisation des métadonnées : %@"
           }
         },
         "ja" : {
@@ -20909,7 +21257,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec de la mise à jour de l’état « vu » de la saison"
+            "value" : "Échec de la mise à jour de l’état « vu » de la saison"
           }
         },
         "ja" : {
@@ -20977,7 +21325,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec de la mise à jour de l’état « vu »"
+            "value" : "Échec de la mise à jour de l’état « vu »"
           }
         },
         "ja" : {
@@ -21147,7 +21495,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec du déplacement du fichier : %@"
+            "value" : "Échec du déplacement du fichier : %@"
           }
         },
         "ja" : {
@@ -21181,7 +21529,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remplit l’écran ; rogne les bords"
+            "value" : "Remplit l’écran ; rogne les bords"
           }
         },
         "ja" : {
@@ -21215,7 +21563,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remplit l’écran ; déforme l’image"
+            "value" : "Remplit l’écran ; déforme l’image"
           }
         },
         "ja" : {
@@ -21583,25 +21931,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encuentra algo en Descubrir para solicitarlo."
+            "value" : "Encuentra algo en “Descubrir” para solicitarlo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Trouvez un titre dans Découvrir pour le demander."
+            "value" : "Trouvez un titre dans « Découvrir » pour le demander."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discoverでリクエストしたい作品を探してください。"
+            "value" : "「見つける」でリクエストしたい作品を探してください。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encontre algo em Descobrir para solicitar."
+            "value" : "Encontre algo em “Descobrir” para solicitar."
           }
         }
       }
@@ -21799,7 +22147,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "フレームレートには対応していません"
+            "value" : "非対応のフレームレート"
           }
         },
         "pt-BR" : {
@@ -21902,7 +22250,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "De %1$@ : %2$@"
+            "value" : "De %1$@ : %2$@"
           }
         },
         "ja" : {
@@ -22520,7 +22868,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ガイド"
+            "value" : "番組表"
           }
         },
         "pt-BR" : {
@@ -22787,7 +23135,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Masqué : le tableau de bord n’a pas d’autre point d’accès"
+            "value" : "Masqué : le tableau de bord n’a pas d’autre point d’accès"
           }
         },
         "ja" : {
@@ -23161,7 +23509,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Combien d’épisodes non vus souhaitez-vous télécharger ?"
+            "value" : "Combien d’épisodes non vus souhaitez-vous télécharger ?"
           }
         },
         "ja" : {
@@ -23223,25 +23571,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cómo llena la imagen la pantalla cuando empieza un vídeo. Cámbialo para una sola sesión desde Modo de vista en el reproductor."
+            "value" : "Cómo llena la imagen la pantalla cuando empieza un vídeo. Cámbialo para una sola sesión desde “Modo de vista” en el reproductor."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Façon dont l’image remplit l’écran au démarrage d’une vidéo. Pour une seule session, modifiez-la depuis Mode d’affichage dans le lecteur."
+            "value" : "Façon dont l’image remplit l’écran au démarrage d’une vidéo. Pour une seule session, modifiez-la depuis « Mode d’affichage » dans le lecteur."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "動画の開始時に映像を画面にどう表示するかを設定します。1回のセッションのみ変更するには、プレーヤーの表示モードを使います。"
+            "value" : "ビデオの開始時に映像を画面にどう表示するかを設定します。1回のセッションのみ変更するには、プレーヤーの「表示モード」を使います。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Como a imagem preenche a tela quando um vídeo começa. Altere para uma sessão em Modo de exibição no player."
+            "value" : "Como a imagem preenche a tela quando um vídeo começa. Altere para uma sessão em “Modo de exibição” no player."
           }
         }
       }
@@ -23694,7 +24042,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es wird jetzt mit %@ synchronisiert."
+            "value" : "Sie wird jetzt mit %@ synchronisiert."
           }
         },
         "es" : {
@@ -23706,7 +24054,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il se synchronise maintenant avec %@."
+            "value" : "Elle se synchronise maintenant avec %@."
           }
         },
         "ja" : {
@@ -23718,7 +24066,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agora ele sincroniza com %@."
+            "value" : "Agora ela sincroniza com %@."
           }
         }
       }
@@ -24155,7 +24503,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Garder les prochains épisodes téléchargés : %lld"
+            "value" : "Garder les prochains épisodes téléchargés : %lld"
           }
         },
         "ja" : {
@@ -24189,7 +24537,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Garder les prochains épisodes téléchargés : %lld"
+            "value" : "Garder les prochains épisodes téléchargés : %lld"
           }
         },
         "ja" : {
@@ -24771,7 +25119,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Laissez vide pour utiliser le nom de Jellyfin : %@."
+            "value" : "Laissez vide pour utiliser le nom de Jellyfin : %@."
           }
         },
         "ja" : {
@@ -24805,7 +25153,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À gauche : sur Accueil. À droite : dans le menu latéral. Faites glisser pour réorganiser les deux."
+            "value" : "À gauche : sur Accueil. À droite : dans le menu latéral. Faites glisser pour réorganiser les deux."
           }
         },
         "ja" : {
@@ -25089,7 +25437,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "LIVE"
+            "value" : "AO VIVO"
           }
         }
       }
@@ -25145,7 +25493,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chargement des sous-titres : %@…"
+            "value" : "Chargement des sous-titres : %@…"
           }
         },
         "ja" : {
@@ -25321,7 +25669,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ガイドで番組を長押しして設定します。"
+            "value" : "番組表で番組を長押しして設定します。"
           }
         },
         "pt-BR" : {
@@ -25337,7 +25685,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Längste Serie: %@"
+            "value" : "Meiste Tage in Folge: %@"
           }
         },
         "es" : {
@@ -25349,7 +25697,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plus longue série : %@"
+            "value" : "Record de jours d’affilée : %@"
           }
         },
         "ja" : {
@@ -25791,7 +26139,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marquer tous les épisodes de %@ comme non vus ?"
+            "value" : "Marquer tous les épisodes de %@ comme non vus ?"
           }
         },
         "ja" : {
@@ -25825,7 +26173,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Marquer tous les épisodes de %@ comme vus ?"
+            "value" : "Marquer tous les épisodes de %@ comme vus ?"
           }
         },
         "ja" : {
@@ -26233,7 +26581,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Stockage des médias plein à %lld%%"
+            "value" : "Stockage des médias plein à %lld %%"
           }
         },
         "ja" : {
@@ -26403,7 +26751,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les miens"
+            "value" : "Les miennes"
           }
         },
         "ja" : {
@@ -26561,7 +26909,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Früher verschieben"
+            "value" : "Nach vorn verschieben"
           }
         },
         "es" : {
@@ -26573,7 +26921,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déplacer plus tôt"
+            "value" : "Avancer d’une place"
           }
         },
         "ja" : {
@@ -26595,7 +26943,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Später verschieben"
+            "value" : "Nach hinten verschieben"
           }
         },
         "es" : {
@@ -26607,7 +26955,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Déplacer plus tard"
+            "value" : "Reculer d’une place"
           }
         },
         "ja" : {
@@ -26987,7 +27335,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimiでの私の%@"
+            "value" : "Sashimiでの私の%@年"
           }
         },
         "pt-BR" : {
@@ -27071,31 +27419,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Name, Logo und die Titel, die du hinzugefügt hast. Tageszeiten, Staffeln und Regeln findest du im Jellyfin-Dashboard."
+            "value" : "Name, Logo und die Titel, die du hinzugefügt hast. Tageszeiten, Saisonzeiten und Regeln findest du im Jellyfin-Dashboard."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nombre, logotipo y los títulos que añadiste. Las franjas del día, las temporadas y las reglas se gestionan en el panel de Jellyfin."
+            "value" : "Nombre, logotipo y los títulos que añadiste. Las franjas del día, las épocas del año y las reglas se gestionan en el panel de Jellyfin."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nom, logo et titres ajoutés. Les périodes de la journée, les saisons et les règles se trouvent dans le tableau de bord Jellyfin."
+            "value" : "Nom, logo et titres ajoutés. Les périodes de la journée, les périodes de l’année et les règles se trouvent dans le tableau de bord Jellyfin."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "名前、ロゴ、追加した作品。時間帯、シーズン、ルールはJellyfinダッシュボードで設定します。"
+            "value" : "名前、ロゴ、追加した作品。時間帯、季節限定の枠、ルールはJellyfinダッシュボードで設定します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nome, logotipo e os títulos que você adicionou. Faixas do dia, temporadas e regras ficam no painel do Jellyfin."
+            "value" : "Nome, logotipo e os títulos que você adicionou. Faixas do dia, épocas do ano e regras ficam no painel do Jellyfin."
           }
         }
       }
@@ -27163,7 +27511,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nunca executado"
+            "value" : "Nunca executada"
           }
         }
       }
@@ -27921,19 +28269,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine %@-Anfragen"
+            "value" : "Keine Anfragen: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin solicitudes de %@"
+            "value" : "Sin solicitudes: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucune demande %@"
+            "value" : "Aucune demande : %@"
           }
         },
         "ja" : {
@@ -27945,7 +28293,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhuma solicitação %@"
+            "value" : "Nenhuma solicitação: %@"
           }
         }
       }
@@ -27955,19 +28303,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine %@-Anfragen."
+            "value" : "Keine Anfragen: %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin solicitudes de %@."
+            "value" : "Sin solicitudes: %@."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucune demande %@."
+            "value" : "Aucune demande : %@."
           }
         },
         "ja" : {
@@ -27979,7 +28327,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nenhuma solicitação %@."
+            "value" : "Nenhuma solicitação: %@."
           }
         }
       }
@@ -28653,7 +29001,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リマインダーはありません。ガイドで番組を長押しして設定します。"
+            "value" : "リマインダーはありません。番組表で番組を長押しして設定します。"
           }
         },
         "pt-BR" : {
@@ -28851,7 +29199,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun résultat pour « %@ »"
+            "value" : "Aucun résultat pour « %@ »"
           }
         },
         "ja" : {
@@ -28919,7 +29267,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun titre Sashimi ne correspond à « %@ »."
+            "value" : "Aucun titre Sashimi ne correspond à « %@ »."
           }
         },
         "ja" : {
@@ -29055,7 +29403,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Normale"
+            "value" : "Normal"
           }
         },
         "ja" : {
@@ -29151,7 +29499,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin conexión"
+            "value" : "No conectado"
           }
         },
         "fr" : {
@@ -29259,7 +29607,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Espace disque insuffisant. Disponible : %@"
+            "value" : "Espace disque insuffisant. Disponible : %@"
           }
         },
         "ja" : {
@@ -29667,7 +30015,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rien dans votre bibliothèque pour « %@ »"
+            "value" : "Rien dans votre bibliothèque pour « %@ »"
           }
         },
         "ja" : {
@@ -29741,7 +30089,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rien sur %1$@ pour « %2$@ »"
+            "value" : "Rien sur %1$@ pour « %2$@ »"
           }
         },
         "ja" : {
@@ -29803,13 +30151,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aún no hay nada en tu lista de seguimiento. Usa Añadir a la lista en cualquier película o serie."
+            "value" : "Aún no hay nada en tu lista de seguimiento. Usa “Añadir a la lista” en cualquier película o serie."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rien dans votre liste de suivi pour le moment. Utilisez Ajouter à une liste sur n’importe quel film ou série."
+            "value" : "Rien dans votre liste de suivi pour le moment. Utilisez « Ajouter à une liste » sur n’importe quel film ou série."
           }
         },
         "ja" : {
@@ -29821,7 +30169,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nada na sua lista para assistir ainda. Use Adicionar à lista em qualquer filme ou série."
+            "value" : "Nada na sua lista para assistir ainda. Use “Adicionar à lista” em qualquer filme ou série."
           }
         }
       }
@@ -30111,13 +30459,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "en emisión ahora, quedan %@"
+            "value" : "en emisión ahora, tiempo restante: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "en cours de diffusion, %@ restantes"
+            "value" : "en cours de diffusion, temps restant : %@"
           }
         },
         "ja" : {
@@ -30129,7 +30477,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "no ar agora, %@ restantes"
+            "value" : "no ar agora, tempo restante: %@"
           }
         }
       }
@@ -30287,7 +30635,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Maintenant : %@"
+            "value" : "Maintenant : %@"
           }
         },
         "ja" : {
@@ -30396,7 +30744,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "放送終了"
+            "value" : "放送休止中"
           }
         },
         "pt-BR" : {
@@ -30492,7 +30840,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur un appareil déjà connecté, ouvrez Jellyfin › Profil › Quick Connect (dans Sashimi : Réglages › Connecter un téléviseur) et saisissez ce code."
+            "value" : "Sur un appareil déjà connecté, ouvrez Jellyfin › Profil › Quick Connect (dans Sashimi : Réglages › Connecter un téléviseur) et saisissez ce code."
           }
         },
         "ja" : {
@@ -30635,7 +30983,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スマートフォンまたはコンピュータで、次にアクセスしてください"
+            "value" : "スマートフォンまたはコンピュータで次のページを開き"
           }
         },
         "pt-BR" : {
@@ -30991,7 +31339,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur du kannst es sehen."
+            "value" : "Nur du kannst sie sehen."
           }
         },
         "es" : {
@@ -31661,7 +32009,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L’original n’est pas disponible : le format de ce fichier ne peut pas être lu hors ligne sur cet appareil."
+            "value" : "L’original n’est pas disponible : le format de ce fichier ne peut pas être lu hors ligne sur cet appareil."
           }
         },
         "ja" : {
@@ -31717,13 +32065,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "aus"
+            "value" : "ausgehend"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "fuera"
+            "value" : "salida"
           }
         },
         "fr" : {
@@ -31735,7 +32083,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "終了"
+            "value" : "送信"
           }
         },
         "pt-BR" : {
@@ -32064,13 +32412,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retomando desde Continuar viendo."
+            "value" : "Retomando desde “Continuar viendo”."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reprise depuis Reprendre la lecture."
+            "value" : "Reprise depuis « Reprendre la lecture »."
           }
         },
         "ja" : {
@@ -32082,7 +32430,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retomando de Continuar assistindo."
+            "value" : "Retomando de “Continuar assistindo”."
           }
         }
       }
@@ -32439,13 +32787,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reproduce películas, series y vídeos en Sashimi. Reanuda Continuar viendo, reproduce A continuación o el episodio más reciente, o abre una temporada."
+            "value" : "Reproduce películas, series y vídeos en Sashimi. Reanuda “Continuar viendo”, reproduce “A continuación” o el episodio más reciente, o abre una temporada."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lisez des films, séries et vidéos dans Sashimi. Reprenez Reprendre la lecture, lisez À suivre ou l’épisode le plus récent, ou ouvrez une saison."
+            "value" : "Lisez des films, séries et vidéos dans Sashimi. Reprenez « Reprendre la lecture », lisez « À suivre » ou l’épisode le plus récent, ou ouvrez une saison."
           }
         },
         "ja" : {
@@ -32457,7 +32805,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reproduza filmes, séries e vídeos no Sashimi. Retome Continuar assistindo, reproduza A seguir ou o episódio mais recente, ou abra uma temporada."
+            "value" : "Reproduza filmes, séries e vídeos no Sashimi. Retome “Continuar assistindo”, reproduza “A seguir” ou o episódio mais recente, ou abra uma temporada."
           }
         }
       }
@@ -32763,13 +33111,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lire À suivre"
+            "value" : "Lire « À suivre »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "次はこちらを再生"
+            "value" : "「次はこちら」を再生"
           }
         },
         "pt-BR" : {
@@ -33075,7 +33423,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "再生、表示、ホームの行の設定は、このサーバに同じアカウントでサインインしているすべてのSashimi Appに反映されます。オフにすると、このデバイスの設定は独立します。"
+            "value" : "再生、表示、ホームの行の設定は、このサーバに同じアカウントでサインインしているすべてのSashimiアプリに反映されます。オフにすると、このデバイスの設定は独立します。"
           }
         },
         "pt-BR" : {
@@ -33416,7 +33764,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimiでのあなたの1年を再生します"
+            "value" : "Sashimiでの1年を再生します"
           }
         },
         "pt-BR" : {
@@ -33438,25 +33786,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reproduce tu año en Sashimi. Mantén pulsado para ocultar Wrapped."
+            "value" : "Reproduce tu año en Sashimi. Mantén pulsado para “Ocultar Wrapped”."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lit votre année sur Sashimi. Maintenez appuyé pour Masquer Wrapped."
+            "value" : "Lit votre année sur Sashimi. Maintenez appuyé pour « Masquer Wrapped »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimiでのあなたの1年を再生します。長押しで「Wrappedを非表示」。"
+            "value" : "Sashimiでの1年を再生します。長押しで「Wrappedを非表示」。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reproduz seu ano no Sashimi. Mantenha pressionado para Ocultar Wrapped."
+            "value" : "Reproduz seu ano no Sashimi. Mantenha pressionado para “Ocultar Wrapped”."
           }
         }
       }
@@ -34670,7 +35018,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Qualité : %@"
+            "value" : "Qualité : %@"
           }
         },
         "ja" : {
@@ -34874,7 +35222,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Classification"
+            "value" : "Note"
           }
         },
         "ja" : {
@@ -34886,7 +35234,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Classificação"
+            "value" : "Avaliação"
           }
         }
       }
@@ -35244,13 +35592,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ añadidos recientemente"
+            "value" : "Añadido recientemente: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ ajoutés récemment"
+            "value" : "Ajouts récents : %@"
           }
         },
         "ja" : {
@@ -35262,7 +35610,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ adicionados recentemente"
+            "value" : "Adicionados recentemente: %@"
           }
         }
       }
@@ -35612,7 +35960,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fernbedienung"
+            "value" : "Extern"
           }
         },
         "es" : {
@@ -35726,7 +36074,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer %@ ?"
+            "value" : "Retirer %@ ?"
           }
         },
         "ja" : {
@@ -35828,7 +36176,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer tous les téléchargements vus ?"
+            "value" : "Retirer tous les téléchargements vus ?"
           }
         },
         "ja" : {
@@ -35896,7 +36244,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer le téléchargement ?"
+            "value" : "Supprimer le téléchargement ?"
           }
         },
         "ja" : {
@@ -35924,13 +36272,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quitar de Continuar viendo"
+            "value" : "Quitar de “Continuar viendo”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer de Reprendre la lecture"
+            "value" : "Retirer de « Reprendre la lecture »"
           }
         },
         "ja" : {
@@ -35942,7 +36290,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remover de Continuar assistindo"
+            "value" : "Remover de “Continuar assistindo”"
           }
         }
       }
@@ -36100,7 +36448,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer le serveur ?"
+            "value" : "Retirer le serveur ?"
           }
         },
         "ja" : {
@@ -36168,7 +36516,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer les épisodes vus de %@ ?"
+            "value" : "Retirer les épisodes vus de %@ ?"
           }
         },
         "ja" : {
@@ -36196,13 +36544,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quitado de Continuar viendo"
+            "value" : "Quitado de “Continuar viendo”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retiré de Reprendre la lecture"
+            "value" : "Retiré de « Reprendre la lecture »"
           }
         },
         "ja" : {
@@ -36214,7 +36562,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Removido de Continuar assistindo"
+            "value" : "Removido de “Continuar assistindo”"
           }
         }
       }
@@ -36378,7 +36726,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リミックス"
+            "value" : "リマックス"
           }
         },
         "pt-BR" : {
@@ -36872,31 +37220,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ angefragt"
+            "value" : "Angefragt: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ solicitado"
+            "value" : "Solicitada: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ demandé"
+            "value" : "Demandée : %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@をリクエストしました"
+            "value" : "リクエスト: %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ solicitado"
+            "value" : "Solicitado: %@"
           }
         }
       }
@@ -37008,31 +37356,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anfragen können diesen Titel nicht nachschlagen."
+            "value" : "„Anfragen“ kann diesen Titel nicht nachschlagen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las solicitudes no pueden buscar este título."
+            "value" : "“Solicitudes” no puede buscar este título."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les demandes ne peuvent pas rechercher ce titre."
+            "value" : "« Demandes » ne peut pas rechercher ce titre."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リクエストではこの作品を検索できません。"
+            "value" : "「リクエスト」ではこの作品を検索できません。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As solicitações não conseguem pesquisar este título."
+            "value" : "“Solicitações” não consegue pesquisar este título."
           }
         }
       }
@@ -37110,31 +37458,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "wird in %lld Tagen zurückgesetzt"
+            "value" : "Limit wird alle %lld Tage zurückgesetzt"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "se restablece en %lld días"
+            "value" : "se renueva cada %lld días"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "se réinitialise sous %lld jours"
+            "value" : "réinitialisation tous les %lld jours"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld日かけてリセット"
+            "value" : "%lld日ごとにリセット"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "reinicia em %lld dias"
+            "value" : "renova a cada %lld dias"
           }
         }
       }
@@ -37144,31 +37492,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "wird in 1 Tag zurückgesetzt"
+            "value" : "Limit wird jeden Tag zurückgesetzt"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "se restablece en 1 día"
+            "value" : "se renueva cada día"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "se réinitialise sous 1 jour"
+            "value" : "réinitialisation chaque jour"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1日かけてリセット"
+            "value" : "1日ごとにリセット"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "reinicia em 1 dia"
+            "value" : "renova a cada dia"
           }
         }
       }
@@ -37327,7 +37675,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Résultats pour « %@ »"
+            "value" : "Résultats pour « %@ »"
           }
         },
         "ja" : {
@@ -37787,7 +38135,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "現在のユーザーとしてダウンロードするには、再試行してください。"
+            "value" : "現在のユーザとしてダウンロードするには、再試行してください。"
           }
         },
         "pt-BR" : {
@@ -38093,7 +38441,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "S%1$@:E%2$@"
+            "value" : "S%1$@:É%2$@"
           }
         },
         "ja" : {
@@ -38214,7 +38562,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サンプルレートには対応していません"
+            "value" : "非対応のサンプルレート"
           }
         },
         "pt-BR" : {
@@ -38440,13 +38788,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimi no encontró ese título en Continuar viendo."
+            "value" : "Sashimi no encontró ese título en “Continuar viendo”."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimi n’a pas trouvé ce titre dans Reprendre la lecture."
+            "value" : "Sashimi n’a pas trouvé ce titre dans « Reprendre la lecture »."
           }
         },
         "ja" : {
@@ -38458,7 +38806,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Sashimi não encontrou esse título em Continuar assistindo."
+            "value" : "O Sashimi não encontrou esse título em “Continuar assistindo”."
           }
         }
       }
@@ -39036,7 +39384,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SashimiTVのチャンネルとガイド"
+            "value" : "SashimiTVのチャンネルと番組表"
           }
         },
         "pt-BR" : {
@@ -40238,7 +40586,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimiでのあなたの1年を見る"
+            "value" : "Sashimiでの1年を見る"
           }
         },
         "pt-BR" : {
@@ -40812,7 +41160,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Séries"
+            "value" : "Série"
           }
         },
         "ja" : {
@@ -41180,31 +41528,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vom Server sortiertes „Weiterschauen“, aus Reihe entfernen"
+            "value" : "Vom Server sortiertes „Weiterschauen“, „Aus Reihe entfernen“"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuar viendo ordenado por el servidor, Quitar de la fila"
+            "value" : "“Continuar viendo” ordenado por el servidor, “Quitar de la fila”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reprendre la lecture classé par le serveur, Retirer de la rangée"
+            "value" : "« Reprendre la lecture » classé par le serveur, « Retirer de la rangée »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバ順の「視聴中の番組」、行から削除"
+            "value" : "サーバ順の「視聴中の番組」、「行から削除」"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Continuar assistindo ordenado pelo servidor, Remover da linha"
+            "value" : "“Continuar assistindo” ordenado pelo servidor, “Remover da linha”"
           }
         }
       }
@@ -41526,13 +41874,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compartida"
+            "value" : "Compartido"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Partagée"
+            "value" : "Partagé"
           }
         },
         "ja" : {
@@ -41696,7 +42044,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar"
+            "value" : "Serie"
           }
         },
         "fr" : {
@@ -41708,7 +42056,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "表示"
+            "value" : "番組"
           }
         },
         "pt-BR" : {
@@ -41742,7 +42090,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "番組と映画のページには何も表示されません"
+            "value" : "番組と映画のページで曲は流れません"
           }
         },
         "pt-BR" : {
@@ -42552,7 +42900,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec de la connexion : %@"
+            "value" : "Échec de la connexion : %@"
           }
         },
         "ja" : {
@@ -42676,31 +43024,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bei Anfragen anmelden"
+            "value" : "Bei „Anfragen“ anmelden"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Iniciar sesión en Solicitudes"
+            "value" : "Iniciar sesión en “Solicitudes”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se connecter à Demandes"
+            "value" : "Se connecter à « Demandes »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リクエストにサインイン"
+            "value" : "「リクエスト」にサインイン"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entrar em Solicitações"
+            "value" : "Entrar em “Solicitações”"
           }
         }
       }
@@ -42982,31 +43330,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Melde dich bei Anfragen an, um das anzufragen"
+            "value" : "Melde dich bei „Anfragen“ an, um das anzufragen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inicia sesión en Solicitudes para pedir esto"
+            "value" : "Inicia sesión en “Solicitudes” para pedir esto"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connectez-vous à Demandes pour demander ce titre"
+            "value" : "Connectez-vous à « Demandes » pour demander ce titre"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リクエストするには、リクエストにサインインしてください"
+            "value" : "リクエストするには、「リクエスト」にサインインしてください"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Entre em Solicitações para pedir isto"
+            "value" : "Entre em “Solicitações” para pedir isto"
           }
         }
       }
@@ -43062,7 +43410,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se déconnecter ?"
+            "value" : "Se déconnecter ?"
           }
         },
         "ja" : {
@@ -43130,7 +43478,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se déconnecter de Plex ?"
+            "value" : "Se déconnecter de Plex ?"
           }
         },
         "ja" : {
@@ -43312,7 +43660,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "テレビを%2$@の%1$@としてサインインします。"
+            "value" : "テレビで、%1$@として%2$@にサインインします。"
           }
         },
         "pt-BR" : {
@@ -43328,31 +43676,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meldet dich bei deinen Plex-Servern und Anfragen an und hält deine Merkliste mit deiner Plex-Merkliste synchron."
+            "value" : "Meldet dich bei deinen Plex-Servern und „Anfragen“ an und hält deine Merkliste mit deiner Plex-Merkliste synchron."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inicia tu sesión en tus servidores de Plex y en Solicitudes, y mantiene tu lista de seguimiento sincronizada con la de Plex."
+            "value" : "Inicia tu sesión en tus servidores de Plex y en “Solicitudes”, y mantiene tu lista de seguimiento sincronizada con la de Plex."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous connecte à vos serveurs Plex et à Demandes, et garde votre liste de suivi synchronisée avec votre liste de suivi Plex."
+            "value" : "Vous connecte à vos serveurs Plex et à « Demandes », et garde votre liste de suivi synchronisée avec votre liste de suivi Plex."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plexサーバとリクエストにサインインし、ウォッチリストをPlexのウォッチリストと同期します。"
+            "value" : "Plexサーバと「リクエスト」にサインインし、ウォッチリストをPlexのウォッチリストと同期します。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conecta você aos seus servidores Plex e a Solicitações, e mantém sua lista para assistir em sincronia com a do Plex."
+            "value" : "Conecta você aos seus servidores Plex e a “Solicitações”, e mantém sua lista para assistir em sincronia com a do Plex."
           }
         }
       }
@@ -43362,31 +43710,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meldet dich bei deinen Plex-Servern und Anfragen an."
+            "value" : "Meldet dich bei deinen Plex-Servern und „Anfragen“ an."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inicia tu sesión en tus servidores de Plex y en Solicitudes."
+            "value" : "Inicia tu sesión en tus servidores de Plex y en “Solicitudes”."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous connecte à vos serveurs Plex et à Demandes."
+            "value" : "Vous connecte à vos serveurs Plex et à « Demandes »."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plexサーバとリクエストにサインインします。"
+            "value" : "Plexサーバと「リクエスト」にサインインします。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conecta você aos seus servidores Plex e a Solicitações."
+            "value" : "Conecta você aos seus servidores Plex e a “Solicitações”."
           }
         }
       }
@@ -43430,31 +43778,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meldet dich von Anfragen ab"
+            "value" : "Meldet dich von „Anfragen“ ab"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cierra tu sesión en Solicitudes"
+            "value" : "Cierra tu sesión en “Solicitudes”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous déconnecte de Demandes"
+            "value" : "Vous déconnecte de « Demandes »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "リクエストからサインアウトします"
+            "value" : "「リクエスト」からサインアウトします"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desconecta você de Solicitações"
+            "value" : "Desconecta você de “Solicitações”"
           }
         }
       }
@@ -43777,25 +44125,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Botones Omitir intro / Omitir créditos"
+            "value" : "Botones “Omitir intro” / “Omitir créditos”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Boutons Passer l’intro / Passer le générique"
+            "value" : "Boutons « Passer l’intro » / « Passer le générique »"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "イントロをスキップ/クレジットをスキップのボタン"
+            "value" : "「イントロをスキップ」/「クレジットをスキップ」ボタン"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Botões Pular abertura / Pular créditos"
+            "value" : "Botões “Pular abertura” / “Pular créditos”"
           }
         }
       }
@@ -43811,13 +44159,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los botones Omitir intro y Omitir créditos no aparecerán"
+            "value" : "Los botones “Omitir intro” y “Omitir créditos” no aparecerán"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les boutons Passer l’intro et Passer le générique n’apparaîtront pas"
+            "value" : "Les boutons « Passer l’intro » et « Passer le générique » n’apparaîtront pas"
           }
         },
         "ja" : {
@@ -43829,7 +44177,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pular abertura e Pular créditos não vão aparecer"
+            "value" : "“Pular abertura” e “Pular créditos” não vão aparecer"
           }
         }
       }
@@ -44021,7 +44369,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordre de tri : %@"
+            "value" : "Ordre de tri : %@"
           }
         },
         "ja" : {
@@ -44342,7 +44690,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%2$@の%1$@に開始します。"
+            "value" : "%2$@で%1$@に開始します。"
           }
         },
         "pt-BR" : {
@@ -44512,7 +44860,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Commence par :"
+            "value" : "Commence par :"
           }
         },
         "ja" : {
@@ -44546,7 +44894,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "État : %@"
+            "value" : "État : %@"
           }
         },
         "ja" : {
@@ -44648,7 +44996,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arrêter le flux de %@ ?"
+            "value" : "Arrêter le flux de %@ ?"
           }
         },
         "ja" : {
@@ -44750,7 +45098,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arrêter ce flux ?"
+            "value" : "Arrêter ce flux ?"
           }
         },
         "ja" : {
@@ -45045,19 +45393,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abonniert: Er ist auf deinem Home-Bildschirm"
+            "value" : "Abonniert: Sie ist auf deinem Home-Bildschirm"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscrito: está en tu pantalla de inicio"
+            "value" : "Suscrito: la tienes en tu pantalla de inicio"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abonné : elle est sur votre écran d’accueil"
+            "value" : "Abonné : elle est sur votre écran d’accueil"
           }
         },
         "ja" : {
@@ -45206,7 +45554,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Legendas incorporadas"
+            "value" : "Legendas gravadas no vídeo"
           }
         }
       }
@@ -45262,7 +45610,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sous-titres : %@"
+            "value" : "Sous-titres : %@"
           }
         },
         "ja" : {
@@ -45290,13 +45638,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reemplazada"
+            "value" : "Reemplazado"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remplacée"
+            "value" : "Remplacé"
           }
         },
         "ja" : {
@@ -45602,7 +45950,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Synchroniser plutôt votre liste de suivi avec le compte Plex %@ ?"
+            "value" : "Synchroniser plutôt votre liste de suivi avec le compte Plex %@ ?"
           }
         },
         "ja" : {
@@ -45636,7 +45984,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Synchroniser plutôt votre liste de suivi avec ce compte Plex ?"
+            "value" : "Synchroniser plutôt votre liste de suivi avec ce compte Plex ?"
           }
         },
         "ja" : {
@@ -45664,13 +46012,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sincronizado con Plex"
+            "value" : "Sincronizada con Plex"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Synchronisé avec Plex"
+            "value" : "Synchronisée avec Plex"
           }
         },
         "ja" : {
@@ -45682,7 +46030,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sincronizado com o Plex"
+            "value" : "Sincronizada com o Plex"
           }
         }
       }
@@ -45738,13 +46086,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer %@ de l’antenne ?"
+            "value" : "Retirer %@ de l’antenne ?"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@を放送終了にしますか？"
+            "value" : "%@の放送を休止しますか？"
           }
         },
         "pt-BR" : {
@@ -46016,7 +46364,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "そのメールアドレスとパスワードでは使用できませんでした。"
+            "value" : "そのメールアドレスとパスワードではサインインできませんでした。"
           }
         },
         "pt-BR" : {
@@ -46322,7 +46670,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "チャンネルとそのガイドはすべてのデバイスから削除されます。作品はライブラリに残ります。"
+            "value" : "チャンネルとその番組表はすべてのデバイスから削除されます。作品はライブラリに残ります。"
           }
         },
         "pt-BR" : {
@@ -46344,13 +46692,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El plugin Canales no se está ejecutando en el servidor."
+            "value" : "El plugin Channels no se está ejecutando en el servidor."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le plug-in Chaînes ne s’exécute pas sur le serveur."
+            "value" : "Le plug-in Channels ne s’exécute pas sur le serveur."
           }
         },
         "ja" : {
@@ -46362,7 +46710,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O plugin Canais não está em execução no servidor."
+            "value" : "O plugin Channels não está em execução no servidor."
           }
         }
       }
@@ -46390,7 +46738,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ガイドを使用するには、サーバに接続できる必要があります。"
+            "value" : "番組表を使用するには、サーバに接続できる必要があります。"
           }
         },
         "pt-BR" : {
@@ -48084,7 +48432,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce compte Plex n’a pas accès à « %@ »."
+            "value" : "Ce compte Plex n’a pas accès à « %@ »."
           }
         },
         "ja" : {
@@ -48350,13 +48698,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El plugin Canales de este servidor aún no puede gestionar canales. Actualiza el plugin e inténtalo de nuevo."
+            "value" : "El plugin Channels de este servidor aún no puede gestionar canales. Actualiza el plugin e inténtalo de nuevo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le plug-in Chaînes de ce serveur ne peut pas encore gérer les chaînes. Mettez à jour le plug-in et réessayez."
+            "value" : "Le plug-in Channels de ce serveur ne peut pas encore gérer les chaînes. Mettez à jour le plug-in et réessayez."
           }
         },
         "ja" : {
@@ -48368,7 +48716,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O plugin Canais deste servidor ainda não consegue gerenciar canais. Atualize o plugin e tente novamente."
+            "value" : "O plugin Channels deste servidor ainda não consegue gerenciar canais. Atualize o plugin e tente novamente."
           }
         }
       }
@@ -48776,7 +49124,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nota do TMDB %@"
+            "value" : "Avaliação do TMDB: %@"
           }
         }
       }
@@ -48963,7 +49311,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Demasiadas transmisiones"
+            "value" : "Demasiadas pistas"
           }
         },
         "fr" : {
@@ -48981,7 +49329,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transmissões demais"
+            "value" : "Faixas demais"
           }
         }
       }
@@ -49037,7 +49385,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Genre principal : %@"
+            "value" : "Genre principal : %@"
           }
         },
         "ja" : {
@@ -50534,7 +50882,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Utiliser aussi Plex ?"
+            "value" : "Utiliser aussi Plex ?"
           }
         },
         "ja" : {
@@ -50949,7 +51297,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ビデオコーデックタグには対応していません"
+            "value" : "非対応のビデオコーデックタグ"
           }
         },
         "pt-BR" : {
@@ -50983,7 +51331,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ビデオ形式には対応していません"
+            "value" : "非対応のビデオ形式"
           }
         },
         "pt-BR" : {
@@ -51017,7 +51365,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ビデオレベルには対応していません"
+            "value" : "非対応のビデオレベル"
           }
         },
         "pt-BR" : {
@@ -51119,7 +51467,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ビデオプロファイルには対応していません"
+            "value" : "非対応のビデオプロファイル"
           }
         },
         "pt-BR" : {
@@ -51227,7 +51575,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exibir"
+            "value" : "Exibição"
           }
         }
       }
@@ -51283,7 +51631,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mode d’affichage : %@"
+            "value" : "Mode d’affichage : %@"
           }
         },
         "ja" : {
@@ -51358,7 +51706,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "視聴者タイプ"
+            "value" : "視聴タイプ"
           }
         },
         "pt-BR" : {
@@ -51930,7 +52278,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À quel moment de la journée %@ doit-il être diffusé ?"
+            "value" : "À quel moment de la journée %@ doit-il être diffusé ?"
           }
         },
         "ja" : {
@@ -52197,13 +52545,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con Descargar con datos móviles desactivado, las descargas esperan a una red Wi-Fi que no sea un punto de acceso ni esté en modo de datos bajos. Eliminar después de ver quita una descarga cuando ya la has visto: reproducida hasta el final o detenida pasado el punto en que el servidor la marca como vista (alrededor del 90 %). Su estado de visto llega igualmente al servidor, aunque no tuvieras conexión."
+            "value" : "Con “Descargar con datos móviles” desactivado, las descargas esperan a una red Wi-Fi que no sea un punto de acceso ni esté en modo de datos bajos. “Eliminar después de ver” quita una descarga cuando ya la has visto: reproducida hasta el final o detenida pasado el punto en que el servidor la marca como vista (alrededor del 90 %). Su estado de visto llega igualmente al servidor, aunque no tuvieras conexión."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quand Télécharger en cellulaire est désactivé, les téléchargements attendent un Wi-Fi qui n’est ni un point d’accès ni en mode économie de données. Supprimer après visionnage retire un téléchargement une fois regardé : lu jusqu’à la fin, ou arrêté après le point où le serveur le marque comme vu (environ 90 %). Son état « vu » parvient quand même au serveur, même hors ligne."
+            "value" : "Quand « Télécharger en cellulaire » est désactivé, les téléchargements attendent un Wi-Fi qui n’est ni un point d’accès ni en mode économie de données. « Supprimer après visionnage » retire un téléchargement une fois regardé : lu jusqu’à la fin, ou arrêté après le point où le serveur le marque comme vu (environ 90 %). Son état « vu » parvient quand même au serveur, même hors ligne."
           }
         },
         "ja" : {
@@ -52215,7 +52563,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com Download por rede celular desativado, os downloads aguardam um Wi-Fi que não seja um hotspot nem esteja em Modo de Dados Reduzidos. Excluir após assistir remove um download depois que você o assiste: reproduzido até o fim ou interrompido após o ponto em que o servidor o marca como assistido (cerca de 90%). O status de assistido ainda chega ao servidor, mesmo que você estivesse offline."
+            "value" : "Com “Baixar por rede celular” desativado, os downloads aguardam um Wi-Fi que não seja um hotspot nem esteja em Modo de Dados Reduzidos. “Excluir após assistir” remove um download depois que você o assiste: reproduzido até o fim ou interrompido após o ponto em que o servidor o marca como assistido (cerca de 90%). O status de assistido ainda chega ao servidor, mesmo que você estivesse offline."
           }
         }
       }
@@ -52427,21 +52775,57 @@
     "You've used all %lld of your movie requests" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du hast alle %lld deiner Filmanfragen verbraucht"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Du hast deine einzige Filmanfrage verbraucht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Du hast alle deine %lld Filmanfragen verbraucht"
+                }
+              }
+            }
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Has usado las %lld solicitudes de películas"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Has usado tu única solicitud de película"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Has usado tus %lld solicitudes de películas"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous avez utilisé les %lld demandes de films"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez utilisé votre unique demande de film"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez utilisé vos %lld demandes de films"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -52451,9 +52835,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você usou todas as %lld solicitações de filmes"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Você usou sua única solicitação de filme"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Você usou todas as suas %lld solicitações de filmes"
+                }
+              }
+            }
           }
         }
       }
@@ -52461,21 +52857,57 @@
     "You've used all %lld of your season requests" : {
       "localizations" : {
         "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du hast alle %lld deiner Staffelanfragen verbraucht"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Du hast deine einzige Staffelanfrage verbraucht"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Du hast alle deine %lld Staffelanfragen verbraucht"
+                }
+              }
+            }
           }
         },
         "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Has usado las %lld solicitudes de temporadas"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Has usado tu única solicitud de temporada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Has usado tus %lld solicitudes de temporadas"
+                }
+              }
+            }
           }
         },
         "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous avez utilisé les %lld demandes de saisons"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez utilisé votre unique demande de saison"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez utilisé vos %lld demandes de saisons"
+                }
+              }
+            }
           }
         },
         "ja" : {
@@ -52485,9 +52917,21 @@
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você usou todas as %lld solicitações de temporadas"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Você usou sua única solicitação de temporada"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Você usou todas as suas %lld solicitações de temporadas"
+                }
+              }
+            }
           }
         }
       }
@@ -52549,7 +52993,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimiでのあなたの%@"
+            "value" : "Sashimiでの%@年"
           }
         },
         "pt-BR" : {
@@ -52599,7 +53043,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein %@ Wrapped"
+            "value" : "Dein Wrapped %@"
           }
         },
         "es" : {
@@ -52611,13 +53055,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre %@ Wrapped"
+            "value" : "Votre Wrapped %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたの%@ Wrapped"
+            "value" : "%@年のWrapped"
           }
         },
         "pt-BR" : {
@@ -52633,13 +53077,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein %@, wrapped"
+            "value" : "Dein %@ im Rückblick"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu %@, wrapped"
+            "value" : "Tu %@, en resumen"
           }
         },
         "fr" : {
@@ -52651,13 +53095,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたの%@のまとめ"
+            "value" : "%@年のまとめ"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Seu %@, wrapped"
+            "value" : "Seu %@, em resumo"
           }
         }
       }
@@ -52679,13 +53123,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre liste : %@"
+            "value" : "Votre liste : %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたのリスト: %@"
+            "value" : "自分のリスト: %@"
           }
         },
         "pt-BR" : {
@@ -52719,7 +53163,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたのリスト"
+            "value" : "自分のリスト"
           }
         },
         "pt-BR" : {
@@ -52753,7 +53197,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたのリクエスト"
+            "value" : "自分のリクエスト"
           }
         },
         "pt-BR" : {
@@ -52787,7 +53231,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたのサーバ"
+            "value" : "自分のサーバ"
           }
         },
         "pt-BR" : {
@@ -52889,7 +53333,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたの視聴傾向"
+            "value" : "視聴傾向"
           }
         },
         "pt-BR" : {
@@ -52923,7 +53367,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "あなたのウォッチリスト"
+            "value" : "ウォッチリスト"
           }
         },
         "pt-BR" : {
@@ -53025,7 +53469,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sashimiでのあなたの1年"
+            "value" : "Sashimiでの1年"
           }
         },
         "pt-BR" : {
@@ -53245,31 +53689,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatisch spielt die meisten Videos mit mpv ab und nutzt für Dolby Vision auf unterstützten Fernsehern den Apple-Player."
+            "value" : "„Automatisch“ spielt die meisten Videos mit mpv ab und nutzt für Dolby Vision auf unterstützten Fernsehern den Apple-Player."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automático reproduce la mayoría de los vídeos con mpv y usa el reproductor de Apple para Dolby Vision en los televisores compatibles."
+            "value" : "“Automático” reproduce la mayoría de los vídeos con mpv y usa el reproductor de Apple para Dolby Vision en los televisores compatibles."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automatique lit la plupart des vidéos avec mpv et utilise le lecteur d’Apple pour le Dolby Vision sur les téléviseurs compatibles."
+            "value" : "« Automatique » lit la plupart des vidéos avec mpv et utilise le lecteur d’Apple pour le Dolby Vision sur les téléviseurs compatibles."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動では、ほとんどの動画を mpv で再生し、対応するテレビの Dolby Vision には Apple のプレーヤーを使います。"
+            "value" : "「自動」では、ほとんどのビデオを mpv で再生し、対応するテレビの Dolby Vision には Apple のプレーヤーを使います。"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automático reproduz a maioria dos vídeos com o mpv e usa o player da Apple para Dolby Vision em TVs compatíveis."
+            "value" : "“Automático” reproduz a maioria dos vídeos com o mpv e usa o player da Apple para Dolby Vision em TVs compatíveis."
           }
         }
       }
@@ -53297,7 +53741,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべての動画を mpv で再生します。Apple のプレーヤーではサーバーで変換しないと開けない形式も含まれます。"
+            "value" : "すべてのビデオを mpv で再生します。Apple のプレーヤーではサーバで変換しないと開けない形式も含まれます。"
           }
         },
         "pt-BR" : {
@@ -53331,7 +53775,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "すべての動画を Apple のプレーヤーで再生します。開けない形式はサーバーが変換します。"
+            "value" : "すべてのビデオを Apple のプレーヤーで再生します。開けない形式はサーバが変換します。"
           }
         },
         "pt-BR" : {
@@ -53393,7 +53837,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le code source de Sashimi est disponible sur https://github.com/bitstorm-labs/sashimi-apple. Les bibliothèques ci-dessous sous licence LGPL (dont mpv, FFmpeg, libplacebo, GnuTLS, Nettle et GMP) sont liées statiquement à l’app. Vous pouvez remplacer n’importe laquelle en recompilant l’app depuis ce code source avec un MPVKit ou un libmpv modifié ; voir docs/LICENSES-mpv.md dans le dépôt. Nettle et GMP sont proposées sous la LGPL v3 ou la GPL v2 ; Sashimi les utilise sous la LGPL v3."
+            "value" : "Le code source de Sashimi est disponible sur https://github.com/bitstorm-labs/sashimi-apple. Les bibliothèques ci-dessous sous licence LGPL (dont mpv, FFmpeg, libplacebo, GnuTLS, Nettle et GMP) sont liées statiquement à l’app. Vous pouvez remplacer n’importe laquelle en recompilant l’app depuis ce code source avec un MPVKit ou un libmpv modifié ; voir docs/LICENSES-mpv.md dans le dépôt. Nettle et GMP sont proposées sous la LGPL v3 ou la GPL v2 ; Sashimi les utilise sous la LGPL v3."
           }
         },
         "ja" : {
@@ -53541,7 +53985,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plexサーバー"
+            "value" : "Plexサーバ"
           }
         }
       }
@@ -53677,7 +54121,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SiriとショートカットはJellyfinサーバーで使えます。Plexサーバーにはまだ対応していません。"
+            "value" : "SiriとショートカットはJellyfinサーバで使えます。Plexサーバにはまだ対応していません。"
           }
         }
       }
@@ -53733,7 +54177,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quel type de serveur ?"
+            "value" : "Quel type de serveur ?"
           }
         },
         "pt-BR" : {
@@ -53745,7 +54189,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバーの種類"
+            "value" : "サーバの種類"
           }
         }
       }
@@ -53915,7 +54359,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível carregar as bibliotecas. Tentar de novo"
+            "value" : "Não foi possível carregar as bibliotecas. Tentar novamente"
           }
         }
       }
@@ -53983,7 +54427,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tenta de novo"
+            "value" : "Tenta novamente"
           }
         }
       }
@@ -54163,7 +54607,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ konnte nicht eingeschaltet werden. Versuch es noch einmal."
+            "value" : "%@ konnte nicht eingeschaltet werden. Versuche es erneut."
           }
         },
         "es" : {
@@ -54203,13 +54647,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No se pudo restaurar en Continuar viendo"
+            "value" : "No se pudo restaurar en “Continuar viendo”"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Impossible de restaurer dans Reprendre la lecture"
+            "value" : "Impossible de restaurer dans « Reprendre la lecture »"
           }
         },
         "ja" : {
@@ -54221,7 +54665,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Não foi possível restaurar em Continuar assistindo"
+            "value" : "Não foi possível restaurar em “Continuar assistindo”"
           }
         }
       }
@@ -54311,13 +54755,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le saut automatique utilise les segments fournis par votre serveur : intégrés depuis Jellyfin 10.10, ou via le plugin intro-skipper sur les versions plus anciennes."
+            "value" : "Le saut automatique utilise les segments fournis par votre serveur : intégrés depuis Jellyfin 10.10, ou via le plugin intro-skipper sur les versions plus anciennes."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動スキップは、サーバーが提供するスキップ区間を使用します。Jellyfin 10.10 以降は標準機能、それ以前のバージョンでは intro-skipper プラグインが必要です。"
+            "value" : "自動スキップは、サーバが提供するスキップ区間を使用します。Jellyfin 10.10 以降は標準機能、それ以前のバージョンでは intro-skipper プラグインが必要です。"
           }
         },
         "pt-BR" : {
@@ -54345,13 +54789,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« %@ » a été ajouté comme serveur distinct, car il s’agit d’un autre compte Plex."
+            "value" : "« %@ » a été ajouté comme serveur distinct, car il s’agit d’un autre compte Plex."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "別のPlexアカウントのため、「%@」は別のサーバーとして追加されました。"
+            "value" : "別のPlexアカウントのため、「%@」は別のサーバとして追加されました。"
           }
         },
         "pt-BR" : {
@@ -54379,7 +54823,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cet élément n'est plus sur le serveur."
+            "value" : "Cet élément n’est plus sur le serveur."
           }
         },
         "ja" : {
@@ -54419,7 +54863,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバーはこのビデオを準備できませんでした。"
+            "value" : "サーバはこのビデオを準備できませんでした。"
           }
         },
         "pt-BR" : {
@@ -54447,7 +54891,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inclure des sous-titres ?"
+            "value" : "Inclure des sous-titres ?"
           }
         },
         "ja" : {
@@ -54680,13 +55124,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "quedan %@"
+            "value" : "tiempo restante: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ restantes"
+            "value" : "temps restant : %@"
           }
         },
         "ja" : {
@@ -54698,7 +55142,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "faltam %@"
+            "value" : "tempo restante: %@"
           }
         }
       }
@@ -55097,7 +55541,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vus : %lld"
+            "value" : "Vus : %lld"
           }
         },
         "ja" : {
@@ -55426,7 +55870,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird gesichert …"
+            "value" : "Wird gesichert…"
           }
         },
         "es" : {
@@ -55472,7 +55916,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abandonner vos modifications ?"
+            "value" : "Abandonner vos modifications ?"
           }
         },
         "ja" : {
@@ -55750,7 +56194,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このタイトルをロック"
+            "value" : "この作品をロック"
           }
         },
         "pt-BR" : {
@@ -55784,7 +56228,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "メタデータを更新しても、ロックしたタイトルは変更されません。項目の横の鍵は、その項目だけを保護します。"
+            "value" : "メタデータを更新しても、ロックした作品は変更されません。項目の横の鍵は、その項目だけを保護します。"
           }
         },
         "pt-BR" : {
@@ -56356,7 +56800,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verrouiller : %@"
+            "value" : "Verrouiller : %@"
           }
         },
         "ja" : {
@@ -56770,7 +57214,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "プロバイダーID"
+            "value" : "プロバイダID"
           }
         },
         "pt-BR" : {
@@ -57070,7 +57514,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer cette image ?"
+            "value" : "Supprimer cette image ?"
           }
         },
         "ja" : {
@@ -57110,7 +57554,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "サーバから削除され、すべてのユーザーに反映されます。"
+            "value" : "サーバから削除され、すべてのユーザに反映されます。"
           }
         },
         "pt-BR" : {
@@ -57450,7 +57894,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このタイトルをロックまたはロック解除すると、含まれるすべてのものにも適用されます。"
+            "value" : "この作品をロックまたはロック解除すると、含まれるすべてのものにも適用されます。"
           }
         },
         "pt-BR" : {
@@ -57518,7 +57962,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タイトルを読み込めませんでした"
+            "value" : "作品を読み込めませんでした"
           }
         },
         "pt-BR" : {
@@ -57642,7 +58086,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Valoración de TMDb"
+            "value" : "Calificación de TMDb"
           }
         },
         "fr" : {
@@ -57750,7 +58194,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Échec de la connexion : %@"
+            "value" : "Échec de la connexion : %@"
           }
         },
         "ja" : {
@@ -57988,7 +58432,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ n’est pas sur votre réseau domestique et n’utilise pas https : votre mot de passe serait transmis sans chiffrement. Se connecter quand même ?"
+            "value" : "%@ n’est pas sur votre réseau domestique et n’utilise pas https : votre mot de passe serait transmis sans chiffrement. Se connecter quand même ?"
           }
         },
         "ja" : {
@@ -58022,7 +58466,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ n’est pas sur votre réseau domestique et n’utilise pas https : votre connexion serait transmise sans chiffrement. Se connecter quand même ?"
+            "value" : "%@ n’est pas sur votre réseau domestique et n’utilise pas https : votre connexion serait transmise sans chiffrement. Se connecter quand même ?"
           }
         },
         "ja" : {
