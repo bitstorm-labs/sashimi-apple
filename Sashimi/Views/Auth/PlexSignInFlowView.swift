@@ -77,6 +77,7 @@ struct PlexSignInFlowView: View {
                     .scaleEffect(1.5)
                     .focusable()
                     .focusEffectDisabled()
+                    .accessibilityLabel("Loading...")
             }
         case .choosing(let choices):
             picker(choices)
@@ -86,6 +87,7 @@ struct PlexSignInFlowView: View {
                     .font(Typography.body)
                     .foregroundStyle(SashimiTheme.warning)
                     .fixedSize(horizontal: false, vertical: true)
+                    .announces(message)
                 HStack(spacing: 30) {
                     ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", isPrimary: true) {
                         Task { await model.start() }

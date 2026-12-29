@@ -110,7 +110,7 @@ struct TVWrappedCard: View {
                 .frame(width: Self.size.width, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

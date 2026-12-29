@@ -10,6 +10,8 @@ protocol OfflinePositionKeeping: AnyObject {
     /// `server` is about to be signed in as someone else: its positions leave
     /// the downloads.
     func handOverPositions(of server: ServerConfig)
+    /// A server is about to be removed or signed out of; its token still works.
+    func willRemoveServer(_ serverID: String)
     /// The server got the position of a download, or never will.
     func unsentPositionsChanged()
     /// The server keeps refusing this position of a download.

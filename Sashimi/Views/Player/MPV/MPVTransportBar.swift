@@ -68,7 +68,8 @@ struct MPVTransportBar: View {
                         viewModel: viewModel,
                         item: item,
                         finishesAt: finishesAt,
-                        now: model.now
+                        now: model.now,
+                        playing: viewModel.playingBadges
                     )
                 }
                 Spacer(minLength: 0)

@@ -69,7 +69,7 @@ final class PlexGatingTests: XCTestCase {
                 [.search, .watchlist, .finTV, .library("a"), .lists, .requests, .dashboard, .downloads],
                 capabilities: .plex
             ),
-            [.search, .library("a"), .requests]
+            [.search, .library("a"), .requests, .downloads]
         )
     }
 

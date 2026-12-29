@@ -237,6 +237,8 @@ targets:
       - path: SashimiTests/Plex/FakeMediaServerClient.swift
       # The AVPlayer path, which is all iPhone, iPad and Mac ever use.
       - path: SashimiTests/AutoQualityNetworkChangeAVPlayerTests.swift
+      # The line under the player's clock, one set of rules for both apps.
+      - path: SashimiTests/PlayingBadgesTests.swift
       # The stubbed server settings sync is tested against.
       - path: SashimiTests/JellyfinRouteStub.swift
       # What Play does on every series and season page.
@@ -248,6 +250,12 @@ targets:
       - path: SashimiTests/InstallDeviceID.swift
       # What a stub shares with the threads its requests run on.
       - path: SashimiTests/Locked.swift
+      # Reads the screen as VoiceOver does.
+      - path: SashimiTests/ScreenReader.swift
+      # What VoiceOver says for a card, and the messages it says out loud.
+      - path: SashimiTests/SpokenTextTests.swift
+      # Reduce Motion, loading wheels and the watched bar, in both apps.
+      - path: SashimiTests/ReduceMotionTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

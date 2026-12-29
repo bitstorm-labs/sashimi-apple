@@ -17,7 +17,7 @@ struct MobileListDetailView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmDelete = false
-    @State private var message: String?
+    @ListMessage private var message: String?
     @State private var playing: BaseItemDto?
     /// The title the Spotlight shows: the one last tapped, else the first.
     @State private var spotlightId: String?
@@ -147,7 +147,7 @@ struct MobileListDetailView: View {
     @ViewBuilder
     private var content: some View {
         if model.isLoading {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+            LoadingWheel().frame(maxWidth: .infinity, minHeight: 200)
         } else if model.contents.items.isEmpty {
             Text(model.failed ? LocalizedStringKey("Couldn't load this list.") : LocalizedStringKey("Nothing on this list yet."))
                 .font(MobileTypography.body)
@@ -171,6 +171,7 @@ struct MobileListDetailView: View {
         } else {
             Button { tap(item) } label: { card }
                 .buttonStyle(.plain)
+                .listSpotlightSpoken(isShown: item.id == spotlightItem?.id)
                 .contextMenu {
                     Button(ListSpotlightText.details, systemImage: "info.circle") { opened = item }
                     if model.isOwner { editActions(for: item, removeOnly: false) }
@@ -233,7 +234,8 @@ struct ListPosterCard: View {
             libraryName: item.libraryName,
             isCircular: false,
             isLandscape: false,
-            badgeCount: nil
+            badgeCount: nil,
+            isNew: isNew
         )
         .overlay(alignment: .topLeading) {
             if isNew {
@@ -242,31 +244,11 @@ struct ListPosterCard: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color(red: 0.24, green: 0.48, blue: 0.99), in: RoundedRectangle(cornerRadius: 4))
+                    .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 4))
                     .padding(6)
+                    // The card says it, with its name.
+                    .accessibilityHidden(true)
             }
         }
-    }
-}
-
-extension View {
-    /// A short message capsule at the bottom that hides itself.
-    func listMessage(_ message: Binding<String?>) -> some View {
-        overlay(alignment: .bottom) {
-            if let text = message.wrappedValue {
-                Text(text)
-                    .font(MobileTypography.scaled(14, weight: .semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task(id: text) {
-                        try? await Task.sleep(for: .seconds(2.5))
-                        withAnimation { message.wrappedValue = nil }
-                    }
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: message.wrappedValue)
     }
 }

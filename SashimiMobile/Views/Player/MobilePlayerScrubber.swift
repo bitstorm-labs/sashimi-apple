@@ -70,11 +70,16 @@ struct MobilePlayerTimeline: View {
         _loader = StateObject(wrappedValue: TrickplayLoader(client: viewModel.client))
     }
 
-    /// Nil for a download (its pictures are on the server) and for a title
-    /// the server made none for.
+    /// Nil for a title the server made none for, and for a download that came
+    /// without: it never asks the server.
     private var preview: ScrubPreviewSource? {
+        if isOffline {
+            return viewModel.offlinePictures.map {
+                ScrubPreviewSource(loader: loader, itemId: item.id, mediaSourceId: item.id, info: $0.info, folder: $0.folder)
+            }
+        }
         let source = viewModel.currentMediaSource?.id ?? item.id
-        guard !isOffline, let info = TrickplayChoice.info(for: item, mediaSourceId: source) else { return nil }
+        guard let info = TrickplayChoice.info(for: item, mediaSourceId: source) else { return nil }
         return ScrubPreviewSource(loader: loader, itemId: item.id, mediaSourceId: source, info: info)
     }
 
@@ -84,6 +89,7 @@ struct MobilePlayerTimeline: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             PlayerScrubber(
                 snapshot: fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player),
+                itemID: item.id,
                 chapters: chapters,
                 preview: preview,
                 previewWidth: previewWidth,
@@ -103,6 +109,8 @@ struct MobilePlayerTimeline: View {
 /// hundreds.
 struct PlayerScrubber: View {
     let snapshot: PlaybackSnapshot
+    /// The title playing: a swipe in one says nothing about the next.
+    var itemID: String?
     var chapters: [EngineChapter] = []
     /// The title's scrubbing pictures; nil when the server has none.
     var preview: ScrubPreviewSource?
@@ -114,18 +122,22 @@ struct PlayerScrubber: View {
     let onSeek: (Double) -> Void
 
     @State private var dragTime: Double?
+    /// The last VoiceOver swipe on the bar.
+    @State private var adjustment: ScrubberAdjustment?
     /// Falls back to false when the system takes the touch away, which ends
     /// the drag without `onEnded`.
     @GestureState private var isTouching = false
 
     init(
-        snapshot: PlaybackSnapshot, chapters: [EngineChapter] = [], preview: ScrubPreviewSource? = nil,
+        snapshot: PlaybackSnapshot, itemID: String? = nil, chapters: [EngineChapter] = [], preview: ScrubPreviewSource? = nil,
         previewWidth: CGFloat = 200, fixedDragTime: Double? = nil,
         onScrubbing: @escaping (Bool) -> Void = { _ in }, onPreview: @escaping (Bool) -> Void = { _ in },
         onSeek: @escaping (Double) -> Void
     ) {
         self.snapshot = snapshot
-        self.chapters = chapters
+        self.itemID = itemID
+        // The file can be shorter than the server says the title is.
+        self.chapters = chapters.filter { $0.isWithin(seconds: snapshot.duration) }
         self.preview = preview
         self.previewWidth = previewWidth
         self.onScrubbing = onScrubbing
@@ -171,11 +183,11 @@ struct PlayerScrubber: View {
             .animation(.easeOut(duration: 0.12), value: dragTime == nil)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Playback position")
-            .accessibilityValue("\(PlaybackSnapshot.format(shownTime)) of \(PlaybackSnapshot.format(snapshot.duration))")
+            .accessibilityValue(ScrubberAdjustment.spokenPosition(snapshot, after: adjustment))
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment: onSeek(min(snapshot.duration, snapshot.current + 10))
-                case .decrement: onSeek(max(0, snapshot.current - 10))
+                case .increment: adjust(by: ScrubberAdjustment.step)
+                case .decrement: adjust(by: -ScrubberAdjustment.step)
                 @unknown default: break
                 }
             }
@@ -183,12 +195,20 @@ struct PlayerScrubber: View {
             labels
         }
         .disabled(snapshot.duration <= 0)
+        .onChange(of: snapshot.current) { _, current in adjustment = adjustment?.following(current) }
+        .onChange(of: itemID) { adjustment = nil }
         .onChange(of: isTouching) { _, touching in
             guard !touching, dragTime != nil else { return }
             endDrag()
         }
         .onChange(of: dragTime != nil && preview != nil, initial: true) { _, shows in onPreview(shows) }
         .onDisappear { onPreview(false) }
+    }
+
+    private func adjust(by seconds: Double) {
+        guard let next = ScrubberAdjustment.after(adjustment, by: seconds, from: snapshot) else { return }
+        adjustment = next
+        onSeek(next.target)
     }
 
     private var labels: some View {
@@ -254,7 +274,60 @@ struct PlayerScrubber: View {
 
     private func endDrag() {
         dragTime = nil
+        adjustment = nil
         onScrubbing(false)
+    }
+}
+
+/// A VoiceOver swipe up or down on the bar, ten seconds each (#943). Quick
+/// swipes add up: until the player has got to the last one's place, the next
+/// goes on from there rather than from where the picture still is.
+struct ScrubberAdjustment: Equatable {
+    static let step = 10.0
+    /// A seek that never lands (another one took over) stops counting.
+    private static let landsWithin: TimeInterval = 10
+    /// How near counts as there: exact seeks, read twice a second.
+    private static let near = 2.0
+
+    let target: Double
+    private let made: Date
+    private var hasLanded = false
+
+    /// Nil when the length isn't known: there is nothing to move along.
+    static func after(_ last: Self?, by seconds: Double, from snapshot: PlaybackSnapshot, now: Date = Date()) -> Self? {
+        guard snapshot.duration > 0 else { return nil }
+        let last = last?.following(snapshot.current, now: now)
+        let base = last.flatMap { $0.hasLanded ? nil : $0.target } ?? snapshot.current
+        return Self(target: min(max(base + seconds, 0), snapshot.duration), made: now)
+    }
+
+    private init(target: Double, made: Date) {
+        self.target = target
+        self.made = made
+    }
+
+    /// The swipe once the player is at `current`. Nil when it is over: it
+    /// never landed, or the player has since gone back or left its minute.
+    func following(_ current: Double, now: Date = Date()) -> Self? {
+        var next = self
+        if abs(current - target) <= Self.near { next.hasLanded = true }
+        guard next.hasLanded else { return now.timeIntervalSince(made) < Self.landsWithin ? next : nil }
+        let wentBack = current < target - Self.near
+        let leftItsMinute = current > target && Int(current) / 60 != Int(target) / 60
+        return wentBack || leftItsMinute ? nil : next
+    }
+
+    /// "12 minutes, 40 seconds of 45 minutes". While it plays, whole minutes:
+    /// the seconds would have VoiceOver talk through the title. A swipe says
+    /// exactly where it went.
+    @MainActor static func spokenPosition(_ snapshot: PlaybackSnapshot, after last: Self?, now: Date = Date()) -> String {
+        var seconds = Int(snapshot.current)
+        if let last = last?.following(snapshot.current, now: now), !last.hasLanded || snapshot.isPlaying {
+            seconds = Int(last.target)
+        } else if snapshot.isPlaying {
+            seconds -= seconds % 60
+        }
+        return SpokenText.position(Double(seconds), of: snapshot.duration)
     }
 }
 
@@ -308,6 +381,8 @@ struct ScrubPreviewSource {
     let itemId: String
     let mediaSourceId: String
     let info: TrickplayInfo
+    /// Where they are, for a download.
+    var folder: URL?
 }
 
 /// The picture at the scrubbed position with its time on it, grey until its
@@ -349,7 +424,7 @@ private struct ScrubPreviewPicture: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.white, lineWidth: 1.5))
         .shadow(color: .black.opacity(0.6), radius: 6)
         .onAppear {
-            loader.configure(itemId: source.itemId, mediaSourceId: source.mediaSourceId, info: source.info)
+            loader.configure(itemId: source.itemId, mediaSourceId: source.mediaSourceId, info: source.info, folder: source.folder)
             loader.show(headSeconds: seconds)
         }
         .onChange(of: seconds) { _, seconds in loader.show(headSeconds: seconds) }

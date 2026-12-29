@@ -6,6 +6,7 @@ import XCTest
 /// The overload tests compare each call made through `any MediaServerClient`
 /// with the same call made on `JellyfinClient` directly: the requests must be
 /// identical, so moving a call site onto the seam never changes Jellyfin.
+@MainActor
 final class MediaServerSeamTests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -32,15 +33,16 @@ final class MediaServerSeamTests: XCTestCase {
 
     func testJellyfinCapabilitiesAreAllTrue() {
         let all = flags(.jellyfin)
-        XCTAssertEqual(all.count, 17)
+        XCTAssertEqual(all.count, 19)
         XCTAssertEqual(all.filter { !$0.value }.keys.sorted(), [])
     }
 
-    /// Plex has only adaptive quality (its link is measured too).
-    func testPlexCapabilitiesAreAllFalseButAdaptiveQuality() {
+    /// Plex has only adaptive quality (its link is measured too), downloads
+    /// and keeping the next episodes.
+    func testPlexCapabilitiesAreAllFalseButThree() {
         let all = flags(.plex)
-        XCTAssertEqual(all.count, 17)
-        XCTAssertEqual(all.filter(\.value).keys.sorted(), ["adaptiveQuality"])
+        XCTAssertEqual(all.count, 19)
+        XCTAssertEqual(all.filter(\.value).keys.sorted(), ["adaptiveQuality", "downloads", "keepNextEpisodes"])
     }
 
     // MARK: - JellyfinClient conformance
@@ -94,7 +96,7 @@ final class MediaServerSeamTests: XCTestCase {
 
     /// JSON bodies re-serialized with sorted keys: dictionary key order is not
     /// stable between two serializations of the same body.
-    private static func canonicalJSON(_ data: Data) -> String {
+    nonisolated private static func canonicalJSON(_ data: Data) -> String {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let sorted = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else {
             return String(bytes: data, encoding: .utf8) ?? data.base64EncodedString()

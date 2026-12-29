@@ -105,6 +105,11 @@ enum ServerAvailabilityBadge {
         guard serverCount > 1 else { return nil }
         return String(localized: "\(serverCount) servers")
     }
+
+    /// Said with the title it belongs to; the badge itself is passed over.
+    static func spoken(for serverCount: Int) -> String {
+        serverCount > 1 ? String(localized: "Available on \(serverCount) servers") : ""
+    }
 }
 
 struct ServerAvailabilityBadgeView: View {
@@ -126,7 +131,7 @@ struct ServerAvailabilityBadgeView: View {
                         .stroke(ServerMediaStyle.border, lineWidth: 1)
                 }
                 .clipShape(Capsule())
-                .accessibilityLabel("Available on \(sources.count) servers")
+                .accessibilityHidden(true)
         }
     }
 }
@@ -275,7 +280,7 @@ private struct ServerSourceOptionRow: View {
                     .padding(3)
             }
             .scaleEffect(isFocused ? 1.02 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.8), value: isFocused)
         }
         .buttonStyle(.plain)
         .focused($isFocused)

@@ -10,7 +10,7 @@ extension Notification.Name {
 }
 
 /// Keeps each opted-in show's next episodes downloaded: deletes the episodes
-/// watched since they were downloaded and queues the next unwatched ones
+/// it queued itself once they are watched and queues the next unwatched ones
 /// through DownloadManager. Runs, debounced, when the app becomes active,
 /// when the network comes back (or Wi-Fi does, with "Download over
 /// Cellular" off), after playback stops and after a download completes;
@@ -67,6 +67,7 @@ final class KeepNextEpisodesService {
             .sink { [weak self] change in
                 for serverID in change.previous.subtracting(change.current) {
                     self?.store.removeAll(serverID: serverID)
+                    DownloadFoldStore.shared.removeAll(serverID: serverID)
                 }
             }
             .store(in: &cancellables)
@@ -114,7 +115,7 @@ final class KeepNextEpisodesService {
     /// A player session is up (its Now Playing info is set from load until
     /// teardown, PiP included). The sync waits for `.playbackDidStop` rather
     /// than touching the show being watched.
-    private static var isPlaybackActive: Bool {
+    static var isPlaybackActive: Bool {
         MPNowPlayingInfoCenter.default().nowPlayingInfo != nil
     }
 
@@ -126,7 +127,7 @@ final class KeepNextEpisodesService {
     /// in as someone else: asked again after everything awaited.
     private func sync(_ setting: KeepNextEpisodesSetting, as userID: String?, mayEnqueue: Bool) async {
         func isStillTheirs() -> Bool { SessionManager.shared.isSignedIn(as: userID, toServer: setting.serverID) }
-        guard isStillTheirs(), let client = SessionManager.shared.makeClient(for: setting.serverID),
+        guard isStillTheirs(), let client = SessionManager.shared.makeMediaClient(for: setting.serverID),
               let serverEpisodes = try? await client.getEpisodes(seriesId: setting.seriesId),
               isStillTheirs(),
               // The setting may have changed while the episodes loaded.
@@ -135,7 +136,11 @@ final class KeepNextEpisodesService {
         let records = DownloadManager.shared.seriesRecords(seriesId: setting.seriesId, serverID: setting.serverID)
         let plan = KeepNextEpisodesPlanner.plan(
             episodes: serverEpisodes.map(Self.plannerEpisode),
-            downloads: records.map(Self.plannerDownload),
+            downloads: records.map { record in
+                var download = Self.plannerDownload(record)
+                download.mayDelete = store.mayDelete(recordID: record.recordID, on: client.kind)
+                return download
+            },
             count: current.count,
             removedByUser: store.removedEpisodes(serverID: setting.serverID, seriesId: setting.seriesId)
         )
@@ -155,7 +160,7 @@ final class KeepNextEpisodesService {
         let byID = Dictionary(serverEpisodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for itemId in plan.enqueue {
             guard let episode = byID[itemId] else { continue }
-            manager.enqueueDownload(item: episode, quality: current.quality, serverID: setting.serverID)
+            manager.enqueueDownload(item: episode, quality: current.quality, serverID: setting.serverID, byKeepNext: true)
         }
     }
 
@@ -175,7 +180,7 @@ final class KeepNextEpisodesService {
         return KeepNextEpisodesPlanner.Download(
             itemId: record.itemId,
             dateAdded: record.dateAdded,
-            isWatchedLocally: watchedLocally,
+            isWatchedLocally: watchedLocally || DownloadManager.shared.isWatchedUnsent(record),
             hasUnsentProgress: DownloadManager.shared.hasUnsentPosition(record)
         )
     }

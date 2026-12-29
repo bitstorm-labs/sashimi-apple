@@ -15,6 +15,7 @@ struct PhoneDetailView: View {
 
     // MARK: - What it presents
 
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
     /// The highest button's height.
@@ -27,6 +28,8 @@ struct PhoneDetailView: View {
     @State private var overviewExpanded = false
     // Admin menu (tvOS parity): File Info / Refresh Metadata / Delete
     @State private var showingFileInfo = false
+    /// Edit Metadata or Edit Artwork.
+    @State private var editRequest: TitleEditRequest?
     @State private var showingDeleteConfirm = false
     @State private var seasonWatchRequest: SeasonWatchRequest?
     /// The season page (#760): Go to Season, or a season tab tapped again.
@@ -75,7 +78,8 @@ struct PhoneDetailView: View {
     private var isCovered: Bool {
         playingItem != nil || startOverItem != nil || showingEpisodeDetail != nil || showingPersonDetail != nil
             || selectedServerMedia != nil || channelTarget != nil || seasonWatchRequest != nil
-            || showingAddToList || showingFileInfo || showingDeleteConfirm || missingSeasons.presented != nil
+            || showingAddToList || showingFileInfo || showingDeleteConfirm || editRequest != nil
+            || missingSeasons.presented != nil
     }
 
     // MARK: - Body
@@ -110,6 +114,7 @@ struct PhoneDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .clipped()
+        .readingTextSize()
         .background(MobileColors.background)
         .navigationBarTitleDisplayMode(.inline)
         .themeSong(for: item)
@@ -169,6 +174,11 @@ struct PhoneDetailView: View {
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
             Task { await model.refreshPlaybackState() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { note in
+            guard let id = note.object as? String else { return }
+            Task { await model.titleDidChange(id: id) }
+        }
+        .titleEditor($editRequest)
         .alert("File Info", isPresented: $showingFileInfo) {
             Button("OK", role: .cancel) { }
         } message: {
@@ -228,6 +238,7 @@ struct PhoneDetailView: View {
         } label: {
             Label("File Info", systemImage: "info.circle")
         }
+        TitleEditMenuItems(item: item, serverID: serverID) { editRequest = $0 }
         if model.serverActions.refreshMetadata {
             Button {
                 Task { await model.refreshMetadata() }
@@ -418,28 +429,34 @@ struct PhoneDetailView: View {
 
     /// tvOS parity: "S1:E2 • Episode Name" inline at title size.
     private var episodeTitleText: some View {
-        HStack(spacing: 8) {
+        ReadingRow(spacing: 8) {
             if !isYouTubeChannelEpisode, let season = item.parentIndexNumber, let episode = item.indexNumber {
                 Text("S\(season):E\(episode)")
                     .foregroundStyle(MobileColors.textPrimary)
-                Text("•")
-                    .foregroundStyle(MobileColors.textTertiary)
+                if !textSize.isAccessibilitySize {
+                    Text("•")
+                        .foregroundStyle(MobileColors.textTertiary)
+                }
             }
             Text(item.name)
                 .foregroundStyle(MobileColors.textPrimary)
-                .lineLimit(3)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 3)
         }
         .font(MobileTypography.scaled(22, weight: .bold))
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isYouTubeChannelEpisode ? item.name : SpokenText.episode(item))
+        .accessibilityAddTraits(.isHeader)
     }
 
     private var seriesTitleText: some View {
         Text(isYouTubeSeriesStyle ? item.name.cleanedYouTubeTitle : item.name)
             .font(MobileTypography.scaled(22, weight: .bold))
             .foregroundStyle(MobileColors.textPrimary)
-            .lineLimit(3)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 3)
             .frame(maxWidth: .infinity, alignment: isYouTubeSeriesStyle ? .center : .leading)
             .clipped()
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func imageRequest(for url: URL?) -> ImageRequest? {
@@ -457,21 +474,10 @@ struct PhoneDetailView: View {
     @ViewBuilder
     private var metadataRow: some View {
         // Metadata line: date • runtime, then a blue "Ends at" (tvOS accent)
-        HStack(spacing: 6) {
-            let parts = metadataParts
-            if !parts.isEmpty {
-                Text(parts.joined(separator: " \u{2022} "))
-                    .foregroundStyle(MobileColors.textSecondary)
-            }
-            if let ends = DetailText.endsAt(item) {
-                if !parts.isEmpty {
-                    Text("\u{2022}").foregroundStyle(MobileColors.textSecondary)
-                }
-                Text(ends).foregroundStyle(MobileColors.accentText)
-            }
+        if !metadataParts.isEmpty || DetailText.endsAt(item) != nil {
+            metadataLine
+                .font(MobileTypography.caption)
         }
-        .font(MobileTypography.caption)
-        .lineLimit(1)
 
         // Ratings + media (quality) chips + status: one line when they fit,
         // wrapping on narrow phones (375pt) instead of clipping the badge.
@@ -487,7 +493,7 @@ struct PhoneDetailView: View {
 
         // Cert chip + genres — movies only (tvOS-style stroked cert chip)
         if model.isMovie {
-            HStack(spacing: MobileSpacing.sm) {
+            ReadingRow(spacing: MobileSpacing.sm) {
                 if let rating = item.officialRating {
                     Text(rating)
                         .font(MobileTypography.scaled(11, weight: .bold))
@@ -500,10 +506,19 @@ struct PhoneDetailView: View {
                     Text(genres.prefix(3).joined(separator: " \u{2022} "))
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.textSecondary)
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 }
             }
         }
+    }
+
+    /// One text, so a line that is too long goes on below instead of losing
+    /// its "Ends at".
+    private var metadataLine: Text {
+        let line = Text(metadataParts.joined(separator: " \u{2022} ")).foregroundStyle(MobileColors.textSecondary)
+        guard let ends = DetailText.endsAt(item) else { return line }
+        let dot = Text(metadataParts.isEmpty ? "" : " \u{2022} ").foregroundStyle(MobileColors.textSecondary)
+        return line + dot + Text(ends).foregroundStyle(MobileColors.accentText)
     }
 
     private var metadataParts: [String] {
@@ -602,7 +617,7 @@ struct PhoneDetailView: View {
             }
             .buttonStyle(.bordered)
             .tint(.white)
-            .accessibilityLabel(model.isWatched ? LocalizedStringKey("Watched") : LocalizedStringKey("Mark Watched"))
+            .accessibilityLabel(model.isWatched ? LocalizedStringKey("Mark as Unwatched") : LocalizedStringKey("Mark Watched"))
         case .download:
             downloadButton
         case .addToList:
@@ -662,7 +677,7 @@ struct PhoneDetailView: View {
                 Text(cleanOverview)
                     .font(MobileTypography.body)
                     .foregroundStyle(MobileColors.textSecondary)
-                    .lineLimit(overviewExpanded ? 50 : 2)
+                    .lineLimit(DetailText.overviewLines(isExpanded: overviewExpanded, usual: 2, textSize: textSize))
 
                 Button {
                     withAnimation(.easeInOut(duration: MobileAnimation.normal)) {
@@ -694,13 +709,14 @@ struct PhoneDetailView: View {
                                 model.select(season)
                             } label: {
                                 Text(season.name)
-                                    .font(.system(size: 14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
+                                    .font(MobileTypography.scaled(14, weight: model.selectedSeason?.id == season.id ? .bold : .medium))
                                     .padding(.horizontal, 16)
                                     .padding(.vertical, 8)
                                     .background(model.selectedSeason?.id == season.id ? MobileColors.accent : MobileColors.cardBackground)
                                     .foregroundStyle(model.selectedSeason?.id == season.id ? .black : .white)
                                     .clipShape(Capsule())
                             }
+                            .accessibilityAddTraits(model.selectedSeason?.id == season.id ? .isSelected : [])
                             .seasonTabMenu(
                                 for: season,
                                 action: model.seasonWatchAction(for: season),
@@ -714,7 +730,7 @@ struct PhoneDetailView: View {
             }
 
             if model.isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
             } else if !model.episodes.isEmpty {
@@ -722,6 +738,7 @@ struct PhoneDetailView: View {
                     Text(model.episodesHeading)
                         .font(MobileTypography.headline)
                         .foregroundStyle(MobileColors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
 
                     episodeList
                 }
@@ -755,11 +772,12 @@ struct PhoneDetailView: View {
             Text("Cast & Crew")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: MobileSpacing.md) {
                     ForEach(cast) { person in
-                        MobileCastCard(person: person, serverID: serverID) {
+                        MobileCastCard(person: person, serverID: serverID, opensPerson: capabilities.personFilmography) {
                             // The person page is a filmography, which Plex has no route for.
                             if capabilities.personFilmography { showingPersonDetail = person }
                         }

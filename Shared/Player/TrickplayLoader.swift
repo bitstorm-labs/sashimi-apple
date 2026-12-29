@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import Nuke
 
 /// Loads the trickplay sheet the scrub head needs and crops the head's
@@ -26,6 +27,8 @@ final class TrickplayLoader: ObservableObject {
     private let fetchSheet: FetchSheet
     private var itemId: String?
     private var mediaSourceId: String?
+    /// Where a download's sheets are; nil asks the server.
+    private var folder: URL?
     private var sheet: (index: Int, image: CGImage)?
     private var loadingSheet: Int?
     private var failedSheets: Set<Int> = []
@@ -45,15 +48,23 @@ final class TrickplayLoader: ObservableObject {
         try? await SashimiImagePipeline.shared.image(for: ImageRequest(urlRequest: request)).cgImage
     }
 
+    /// A sheet that came with a download, read off the main thread.
+    nonisolated private static func savedSheet(_ file: URL) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+    }
+
     /// The title, source and resolution being scrubbed; a change drops the
     /// held sheet. Calling it again with the same values does nothing.
-    func configure(itemId: String?, mediaSourceId: String?, info: TrickplayInfo?) {
-        guard itemId != self.itemId || mediaSourceId != self.mediaSourceId || info != self.info else { return }
+    /// `folder`: where the sheets are, for a download.
+    func configure(itemId: String?, mediaSourceId: String?, info: TrickplayInfo?, folder: URL? = nil) {
+        guard itemId != self.itemId || mediaSourceId != self.mediaSourceId || info != self.info || folder != self.folder else { return }
         loadTask?.cancel()
         generation += 1
         self.itemId = itemId
         self.mediaSourceId = mediaSourceId
         self.info = info
+        self.folder = folder
         sheet = nil
         loadingSheet = nil
         failedSheets = []
@@ -99,12 +110,15 @@ final class TrickplayLoader: ObservableObject {
         loadingSheet = index
         let source = mediaSourceId ?? itemId
         let generation = generation
-        loadTask = Task { [weak self, client, fetchSheet] in
-            let request = await client.trickplayTileRequest(
-                itemId: itemId, mediaSourceId: source, width: info.width, sheetIndex: index
-            )
+        loadTask = Task { [weak self, client, fetchSheet, folder] in
             var image: CGImage?
-            if let request, !Task.isCancelled { image = await fetchSheet(request) }
+            if let folder {
+                image = await Self.savedSheet(OfflinePictures.file(index, in: folder))
+            } else if let request = await client.trickplayTileRequest(
+                itemId: itemId, mediaSourceId: source, width: info.width, sheetIndex: index
+            ), !Task.isCancelled {
+                image = await fetchSheet(request)
+            }
             guard !Task.isCancelled else { return }
             self?.finish(image, sheetIndex: index, generation: generation)
         }

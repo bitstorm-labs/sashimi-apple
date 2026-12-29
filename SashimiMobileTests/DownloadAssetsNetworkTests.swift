@@ -16,7 +16,12 @@ private final class AssetStub: URLProtocol {
     private static let lock = NSLock()
     private var isStopped = false
 
-    static func reset() { lock.withLock { asked = []; overCellular = []; statuses = [:]; playbackInfoDelay = 0; streams = english } }
+    static func reset() {
+        lock.withLock { asked = []; overCellular = []; statuses = [:]; unreachable = []; playbackInfoDelay = 0; streams = english }
+    }
+    /// Paths that end like one of these find no server. The client tries
+    /// playback info again for several seconds.
+    @Locked static var unreachable: [String] = []
     /// Paths ending in `suffix` answer `status` from now on.
     static func answer(_ suffix: String, with status: Int?) { lock.withLock { statuses[suffix] = status } }
     static var requests: [String] { lock.withLock { asked } }
@@ -32,6 +37,10 @@ private final class AssetStub: URLProtocol {
             Self.asked.append(url.path)
             if request.allowsCellularAccess || request.allowsExpensiveNetworkAccess { Self.overCellular.append(url.path) }
             return Self.statuses.first { url.path.hasSuffix($0.key) }?.value ?? 200
+        }
+        if Self.unreachable.contains(where: { url.path.hasSuffix($0) }) {
+            client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+            return
         }
         let body = url.path.hasSuffix("/PlaybackInfo") ? "{\"MediaSources\":[{\"Id\":\"m1\",\"MediaStreams\":[\(Self.lock.withLock { Self.streams })]}]}" : "DATA"
         let answer = { [self] in
@@ -296,6 +305,88 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertTrue(isSettled)
     }
 
+    /// #1235: the server had no poster in an earlier launch and has one now.
+    func testAMissingPosterIsSavedOnceTheServerHasOne() async throws {
+        try await settledOnWiFi()
+        try insert(.completed)
+        markSettled()
+
+        AssetStub.answer("/Primary", with: 503)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, [])
+        AssetStub.answer("/Primary", with: nil)
+        await manager.backfillAssets()
+        XCTAssertEqual(onDisk, ["poster.jpg", "series_poster.jpg"], "the posters, and nothing else that was settled")
+
+        let asked = AssetStub.requests
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, asked)
+    }
+
+    /// A title without a poster is asked about once a launch, not on every pass.
+    func testAServerWithoutAPosterIsAskedOnceALaunch() async throws {
+        try await settledOnWiFi()
+        try insert(.completed)
+        markSettled()
+        AssetStub.answer("/Primary", with: 404)
+        await manager.backfillAssets()
+        let asked = AssetStub.requests
+        XCTAssertEqual(asked.filter { $0.hasSuffix("/Primary") }.count, 2, "the still and the show's poster")
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, asked)
+    }
+
+    /// A server that can't be reached isn't asked for every other download's
+    /// pictures in the same pass; the next pass starts afresh.
+    func testAServerOutOfReachIsAskedForPicturesOnceAPass() async throws {
+        try await threePosterless()
+        AssetStub.unreachable = ["/Primary"]
+        await manager.backfillAssets()
+        let titles = Set(AssetStub.requests.compactMap { path in ["ep", "ep2", "ep3"].first { path.contains("/\($0)/") } })
+        XCTAssertEqual(titles.count, 1, "\(AssetStub.requests)")
+
+        AssetStub.unreachable = []
+        await manager.backfillAssets()
+        for id in ["ep", "ep2", "ep3"] {
+            XCTAssertTrue(DownloadFileManager.fileExists(at: DownloadFileManager.posterPath(for: id, serverID: serverID)), id)
+        }
+    }
+
+    /// The same when it doesn't even answer for the first title.
+    func testAServerThatDoesntAnswerForATitleIsNotAskedForPictures() async throws {
+        try await threePosterless()
+        AssetStub.unreachable = ["/PlaybackInfo"]
+        await manager.backfillAssets()
+        let asked = Set(AssetStub.requests)
+        XCTAssertEqual(asked.count, 1, "\(asked)")
+        XCTAssertTrue(asked.first?.hasSuffix("/PlaybackInfo") == true, "\(asked)")
+    }
+
+    private func threePosterless() async throws {
+        try await settledOnWiFi()
+        for id in ["ep", "ep2", "ep3"] {
+            try insert(.completed, id: id)
+            markSettled(id)
+        }
+        addTeardownBlock { @MainActor in
+            for id in ["ep2", "ep3"] {
+                await DownloadManager.shared.deleteDownload(itemId: id, serverID: "assets-server", userInitiated: false)
+            }
+        }
+    }
+
+    /// A missing poster keeps to the network rules too.
+    func testAMissingPosterWaitsForWiFi() async throws {
+        try await onCellular()
+        try insert(.completed)
+        markSettled()
+        await manager.backfillAssets()
+        XCTAssertEqual(AssetStub.requests, [])
+        onWiFi()
+        try await wait("the posters arrive") { self.onDisk == ["poster.jpg", "series_poster.jpg"] }
+        XCTAssertEqual(AssetStub.cellularRequests, [])
+    }
+
     func testWithCellularAllowedNothingWaits() async throws {
         UserDefaults.standard.set(true, forKey: DownloadNetworkPolicy.allowCellularKey)
         try await onCellular()
@@ -392,6 +483,13 @@ final class DownloadAssetsNetworkTests: XCTestCase {
         XCTAssertFalse(DownloadSubtitleCompletion.isComplete(recordID: key))
     }
 
+    /// As an earlier launch left it.
+    private func markSettled(_ id: String = "ep") {
+        let key = DownloadRecordKey.make(itemId: id, serverID: serverID)
+        DownloadArtworkCompletion.markComplete(recordID: key)
+        DownloadSubtitleCompletion.markComplete(recordID: key)
+    }
+
     private func title(streams: String) throws -> BaseItemDto {
         try JSONDecoder().decode(BaseItemDto.self, from: Data(
             "{\"Id\":\"ep\",\"Name\":\"Pilot\",\"Type\":\"Episode\",\"MediaStreams\":[\(streams)]}".utf8
@@ -426,12 +524,16 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     /// `onWiFi`, once the downloads have acted on it: else going to cellular
-    /// next may be no change to them.
+    /// next may be no change to them. A pass the test before this one started
+    /// may still be ending, with the network settled long ago: a test's own
+    /// `backfillAssets` would return without having asked for anything.
     private func settledOnWiFi() async throws {
         let wifi = DownloadNetworkStatus(isConnected: true, isExpensive: false, isConstrained: false)
         let isNoChange = manager.settledNetwork == nil && DownloadNetworkStatus.current == wifi
         onWiFi()
-        try await wait("the downloads see Wi-Fi") { isNoChange || self.manager.settledNetwork == wifi }
+        try await wait("the downloads see Wi-Fi, and no pass is under way") {
+            (isNoChange || self.manager.settledNetwork == wifi) && !self.manager.isBackfillingAssets
+        }
     }
 
     /// Returns once the downloads have acted on it. Switching back before that
@@ -443,9 +545,9 @@ final class DownloadAssetsNetworkTests: XCTestCase {
     }
 
     @discardableResult
-    private func insert(_ status: DownloadStatus) throws -> DownloadedItem {
+    private func insert(_ status: DownloadStatus, id: String = "ep") throws -> DownloadedItem {
         let context = try XCTUnwrap(container).mainContext
-        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID, seriesId: "show")
+        let item = DownloadedItem(itemId: id, name: "Pilot", itemType: .episode, quality: .high, serverID: serverID, seriesId: "show")
         item.status = status
         context.insert(item)
         try context.save()

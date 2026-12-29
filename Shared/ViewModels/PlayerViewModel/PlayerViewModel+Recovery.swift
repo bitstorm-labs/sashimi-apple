@@ -335,6 +335,11 @@ extension PlayerViewModel {
     func applyPendingResumeSeekIfNeeded(generation: PlaybackGeneration) {
         guard isCurrentPlaybackGeneration(generation), pendingResumeTicks > 0, !resumeSeekIssued,
               let player else { return }
+        if isOfflinePlayback, PlaybackPosition.startsOver(resumeTicks: pendingResumeTicks, durationSeconds: playbackDurationSeconds()) {
+            resumePositionTicks = 0
+            pendingResumeTicks = 0
+            return
+        }
         let ticks = pendingResumeTicks
         let target = CMTime(value: ticks / 10000, timescale: 1000)
         let drift = abs(player.currentTime().seconds - target.seconds)

@@ -1,7 +1,14 @@
-import Foundation
+import SwiftUI
 
 /// The wording a title page's details use, the same on iPhone, iPad and Mac.
 enum DetailText {
+    /// How much of an overview shows. Opened at the accessibility text sizes,
+    /// all of it: 50 lines cut a long one short.
+    static func overviewLines(isExpanded: Bool, usual: Int, textSize: DynamicTypeSize) -> Int? {
+        guard isExpanded else { return usual }
+        return textSize.isAccessibilitySize ? nil : 50
+    }
+
     /// An overview without its links (YouTube descriptions are full of them).
     static func strippingURLs(_ text: String) -> String {
         text.replacingOccurrences(of: "https?://\\S+", with: "", options: .regularExpression)
@@ -32,6 +39,7 @@ enum DetailText {
         case "AC3": return "Dolby Digital"
         case "EAC3": return "Dolby Digital+"
         case "TRUEHD": return "Dolby TrueHD"
+        case "DCA": return "DTS"
         default: return upper
         }
     }

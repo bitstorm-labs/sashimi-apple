@@ -105,6 +105,14 @@ enum PlaybackPosition {
         guard let currentSeconds, currentSeconds.isFinite, currentSeconds >= 0 else { return nil }
         return Int64(currentSeconds * 10_000_000)
     }
+
+    /// Whether a download goes on from its start: it was left at its very end,
+    /// and nothing said that it was watched (no runtime is known for it, say).
+    /// From there it would end at once, again.
+    static func startsOver(resumeTicks: Int64, durationSeconds: Double?) -> Bool {
+        guard let durationSeconds, durationSeconds.isFinite, durationSeconds > 0 else { return false }
+        return Double(resumeTicks) / 10_000_000 >= durationSeconds - 1
+    }
 }
 
 extension PlayerViewModel {

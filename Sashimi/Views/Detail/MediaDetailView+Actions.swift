@@ -200,6 +200,7 @@ extension MediaDetailView {
         case .watched:
             ActionButton(
                 title: String(localized: "Watched"),
+                spokenTitle: isWatched ? String(localized: "Mark as Unwatched") : String(localized: "Mark Watched"),
                 icon: isWatched ? "checkmark.circle.fill" : "checkmark.circle",
                 isActive: isWatched
             ) {

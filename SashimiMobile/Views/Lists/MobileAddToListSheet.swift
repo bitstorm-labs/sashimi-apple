@@ -9,7 +9,7 @@ struct MobileAddToListSheet: View {
     @State private var creating = false
     @State private var newName = ""
     @State private var isPublic = false
-    @State private var message: String?
+    @ListMessage private var message: String?
 
     init(item: BaseItemDto) {
         _model = StateObject(wrappedValue: AddToListViewModel(item: item))
@@ -23,7 +23,7 @@ struct MobileAddToListSheet: View {
         NavigationStack {
             List {
                 if model.isLoading {
-                    ProgressView().frame(maxWidth: .infinity)
+                    LoadingWheel().frame(maxWidth: .infinity)
                 } else {
                     if let choice = model.watchlist {
                         Section {
@@ -168,14 +168,16 @@ struct MobileSharedListRow<Destination: View>: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color(red: 0.24, green: 0.48, blue: 0.99), in: RoundedRectangle(cornerRadius: 4))
+                            .background(BadgeColors.new, in: RoundedRectangle(cornerRadius: 4))
                     }
                     Spacer()
                     Image(systemName: "chevron.right")
                         .foregroundStyle(MobileColors.textTertiary)
+                        .accessibilityHidden(true)
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(.isHeader)
             .padding(.horizontal, MobileSpacing.md)
 
             ScrollView(.horizontal, showsIndicators: false) {

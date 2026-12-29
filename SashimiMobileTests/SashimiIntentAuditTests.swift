@@ -41,6 +41,7 @@ final class IntentAuditStub: URLProtocol {
 }
 
 /// #997: the Siri / Shortcuts audit findings.
+@MainActor
 final class SashimiIntentAuditTests: XCTestCase {
     override func setUp() {
         super.setUp()

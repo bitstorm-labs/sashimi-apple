@@ -50,6 +50,15 @@ enum DownloadRetryPolicy {
             }
         }
 
+        if error is PlexDownloadRefusal { return .permanent }
+        if let plex = error as? PlexError {
+            switch plex {
+            case .httpStatus(let code): return classify(httpStatusCode: code)
+            case .network, .decoding: return .transient
+            case .notSignedIn, .unauthorized, .remotePlaybackRefused, .unsupported: return .permanent
+            }
+        }
+
         let nsError = error as NSError
         if nsError.domain == NSCocoaErrorDomain, nsError.code == NSFileWriteOutOfSpaceError {
             return .permanent

@@ -11,6 +11,7 @@ struct MobileSeasonView: View {
     let layout: AdaptiveDetailLayout
 
     @StateObject private var model: SeasonDetailViewModel
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
     @State private var playPress = PlayPress()
@@ -18,6 +19,7 @@ struct MobileSeasonView: View {
     /// An episode card on the Mac and iPad pushes the episode's page (#781).
     @State private var episodePage: BaseItemDto?
     @State private var seasonWatchRequest: SeasonWatchRequest?
+    @State private var editRequest: TitleEditRequest?
     @State private var errorMessage: String?
 
     init(season: BaseItemDto, libraryName: String? = nil, serverID: String? = nil, layout: AdaptiveDetailLayout) {
@@ -53,6 +55,7 @@ struct MobileSeasonView: View {
         }
         .clipped()
         .padSpotlightContentInsetOnPad(layout == .pad)
+        .readingTextSize()
         // iPad and Mac: the series' backdrop and trailer top-right, fading
         // into the page, as on the series page (#764).
         .background {
@@ -73,7 +76,8 @@ struct MobileSeasonView: View {
         .finishesPlayPress(
             $playPress,
             when: model.playChoice,
-            hasMovedOn: playingItem != nil || startOverItem != nil || showingEpisode != nil || seasonWatchRequest != nil,
+            hasMovedOn: playingItem != nil || startOverItem != nil || showingEpisode != nil || seasonWatchRequest != nil
+                || editRequest != nil,
             perform: finishPlayPress
         )
         .playerSheet(item: $showingEpisode) { episode in
@@ -91,6 +95,7 @@ struct MobileSeasonView: View {
                 }
             }
         }
+        .titleEditor($editRequest)
         .alert("Error", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK") { errorMessage = nil }
         } message: {
@@ -105,6 +110,10 @@ struct MobileSeasonView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { note in
             guard let change = PlayedStateChange.from(note) else { return }
             Task { await model.apply(change) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { note in
+            guard let id = note.object as? String else { return }
+            Task { await model.titleDidChange(id: id) }
         }
     }
 
@@ -135,9 +144,10 @@ struct MobileSeasonView: View {
             HStack(alignment: .top, spacing: 0) {
                 VStack(alignment: .leading, spacing: MobileSpacing.xs) {
                     Text(isYouTube ? model.title.cleanedYouTubeTitle : model.title)
-                        .font(.system(size: layout == .pad ? 28 : 22, weight: .bold))
+                        .font(MobileTypography.scaled(layout == .pad ? 28 : 22, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
-                        .lineLimit(3)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 3)
+                        .accessibilityAddTraits(.isHeader)
                     Text(model.subtitle)
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.textSecondary)
@@ -202,7 +212,7 @@ struct MobileSeasonView: View {
             } label: {
                 Label(action.title, systemImage: action == .markWatched ? "checkmark.circle" : "checkmark.circle.fill")
                     .font(MobileTypography.scaled(14, weight: .semibold))
-                    .fixedSize()
+                    .wholeUntilLargeText()
                     .padding(.horizontal, layout == .phone ? -MobilePlayButton.tightening : 0)
             }
             .buttonStyle(.bordered)
@@ -224,7 +234,26 @@ struct MobileSeasonView: View {
             }
 
             seriesLink
+
+            // Last: it may only turn up once the server has said who is one.
+            if SessionManager.shared.itemServerActions(for: model.season, serverID: serverID).edit {
+                moreMenu
+            }
         }
+    }
+
+    /// For administrators.
+    private var moreMenu: some View {
+        Menu {
+            TitleEditMenuItems(item: model.season, serverID: serverID) { editRequest = $0 }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(MobileTypography.scaled(20))
+                .foregroundStyle(MobileColors.textSecondary)
+        }
+        .buttonStyle(.bordered)
+        .tint(.white)
+        .accessibilityLabel("More")
     }
 
     /// A link rather than a navigationDestination: this page is itself
@@ -237,7 +266,7 @@ struct MobileSeasonView: View {
         } label: {
             Label("Series", systemImage: "tv")
                 .font(MobileTypography.scaled(14, weight: .semibold))
-                .fixedSize()
+                .wholeUntilLargeText()
         }
         .buttonStyle(.bordered)
         .tint(.white)
@@ -271,9 +300,10 @@ struct MobileSeasonView: View {
             Text("Episodes")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             if model.isLoading && !model.hasLoaded {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
             } else if model.episodes.isEmpty {

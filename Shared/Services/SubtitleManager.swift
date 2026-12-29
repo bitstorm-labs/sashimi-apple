@@ -82,7 +82,8 @@ class SubtitleManager: ObservableObject {
         do {
             let contents = try String(contentsOf: fileURL, encoding: .utf8)
             guard isCurrentLoad(generation) else { return abandonLoad(generation) }
-            cues = Self.parseWebVTT(contents)
+            // SRT from a Plex server, as it is there.
+            cues = Self.parseSubtitleText(contents)
             return true
         } catch {
             logger.error("Failed to read downloaded subtitles at \(fileURL.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")

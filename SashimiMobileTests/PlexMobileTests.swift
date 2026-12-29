@@ -29,14 +29,16 @@ final class PlexCapabilityGatingTests: XCTestCase {
     }
 
     func testPlexSideMenuHidesWhatPlexHasNot() {
-        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .settings])
+        XCTAssertEqual(rail(.plex, downloads: false), [.home, .search, movies, .downloads, .settings])
     }
 
-    /// Switching to Plex must not strand what was saved from Jellyfin.
-    func testDownloadsStayReachableOnPlexWhileTheDeviceHoldsAny() {
-        XCTAssertTrue(rail(.plex, downloads: true).contains(.downloads))
-        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: true))
-        XCTAssertFalse(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
+    /// Switching to a server without downloads must not strand saved ones.
+    func testDownloadsStayReachableWhileTheDeviceHoldsAny() {
+        var without = ServerCapabilities.plex
+        without.downloads = false
+        XCTAssertTrue(rail(without, downloads: true).contains(.downloads))
+        XCTAssertFalse(rail(without, downloads: false).contains(.downloads))
+        XCTAssertTrue(RailOrder.showsDownloads(capabilities: .plex, hasSavedDownloads: false))
         XCTAssertTrue(RailOrder.showsDownloads(capabilities: .jellyfin, hasSavedDownloads: false))
     }
 
@@ -55,17 +57,17 @@ final class PlexCapabilityGatingTests: XCTestCase {
         XCTAssertEqual(entries.filter { $0.isListed(in: rows, capabilities: .jellyfin) }, entries)
     }
 
-    func testLongPressMenuOnPlexHasNoDownloads() throws {
-        for type in ["Movie", "Series"] {
+    func testLongPressMenuOnPlexOffersDownloads() throws {
+        for (type, actions) in [("Movie", [ItemContextAction.play, .download]), ("Series", [.play])] {
             XCTAssertEqual(
                 ItemContextAction.available(for: try item(type), isOnline: true, canManageChannels: false, hasDownload: false, capabilities: .plex),
-                [.play]
+                actions
             )
         }
         XCTAssertEqual(
             ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false,
                                         hasDownload: false, capabilities: .plex),
-            [.play]
+            [.play, .episodeDownloads]
         )
         XCTAssertEqual(
             ItemContextAction.available(for: try item("Episode", seriesId: "s"), isOnline: true, canManageChannels: false, hasDownload: false),
@@ -170,6 +172,10 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         try await super.tearDown()
     }
 
+    private func item(_ type: String) throws -> BaseItemDto {
+        try JSONDecoder().decode(BaseItemDto.self, from: Data("{\"Id\":\"7\",\"Name\":\"Item\",\"Type\":\"\(type)\"}".utf8))
+    }
+
     /// Requests that only a Jellyfin client makes.
     private var jellyfinRequests: [String] {
         PlexHostStub.seen().filter { request in
@@ -208,21 +214,62 @@ final class PlexOnlyMobileSessionTests: XCTestCase {
         XCTAssertEqual(MultiServerTitleDiscoveryError.noAvailableServerSessions.errorDescription, SavedServers.plexNotSupportedHere)
     }
 
-    /// A menu that slipped through must still not start a download, or send a
-    /// Plex token in a Jellyfin request.
-    func testADownloadFromPlexIsRefused() throws {
+    /// A download asks the Plex server, never a Jellyfin one, and a server
+    /// that doesn't say whether it is allowed gets no video request (#1221).
+    func testADownloadAsksPlexAndNeedsAClearYes() async throws {
+        PlexHostStub.routes["/library/metadata/42"] =
+            #"{"MediaContainer":{"librarySectionID":1,"Metadata":[{"ratingKey":"42","type":"movie","title":"Movie"}]}}"#
+        PlexHostStub.routes["/library/sections"] =
+            #"{"MediaContainer":{"Directory":[{"key":"1","type":"movie","title":"Films"}]}}"#
         let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"42","Name":"Movie","Type":"Movie"}"#.utf8))
         let manager = DownloadManager.shared
-        let hadDownloads = manager.hasSavedDownloads
         manager.enqueueDownload(item: item, quality: .high)
-        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
-        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
+        for _ in 0..<400 where manager.downloadStatus(for: "42", serverID: plexID)?.status != .failed {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(
+            manager.downloadStatus(for: "42", serverID: plexID)?.errorMessage, PlexDownloadRefusal.unclear.localizedDescription)
         XCTAssertNil(manager.localVideoURL(for: "42", serverID: plexID))
-        // The multi-episode path queues its own records.
-        manager.downloadSeason(episodes: [item], quality: .high)
-        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
-        XCTAssertEqual(manager.hasSavedDownloads, hadDownloads)
         XCTAssertEqual(jellyfinRequests, [])
+        await manager.deleteDownload(itemId: "42", serverID: plexID, userInitiated: false)
+        XCTAssertNil(manager.downloadStatus(for: "42", serverID: plexID))
+    }
+
+    /// #1235: the Downloads list asks for a missing picture on the download's
+    /// own server, the way that kind of server gives it, whichever is active.
+    func testADownloadsPictureComesFromItsOwnServer() async throws {
+        PlexHostStub.routes["/base/Users/AuthenticateByName"] = #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"tok","ServerId":"s"}"#
+        PlexHostStub.routes["/base/Users/u1"] = #"{"Id":"u1","Name":"me"}"#
+        try await session.login(
+            serverURL: try XCTUnwrap(URL(string: "https://jellyfin.stub.test/base")), username: "me", password: "pw")
+        let jellyfin = try XCTUnwrap(session.activeServer)
+        addTeardownBlock { @MainActor in await SessionManager.shared.removeServer(id: jellyfin.id) }
+
+        for active in [jellyfin.id, plexID] {
+            await session.switchServer(to: active)
+            XCTAssertEqual(session.activeServerId, active)
+            let onPlex = DownloadArtwork.serverImageURL(itemId: "42", serverID: plexID, maxWidth: 180)
+            XCTAssertEqual(
+                onPlex?.absoluteString,
+                "https://plex.stub.test:32400/photo/:/transcode?width=180&height=270&minSize=1&upscale=1&url=%2Flibrary%2Fmetadata%2F42%2Fthumb"
+            )
+            let onJellyfin = DownloadArtwork.serverImageURL(itemId: "0f3a", serverID: jellyfin.id, maxWidth: 180)
+            XCTAssertEqual(onJellyfin?.absoluteString, "https://jellyfin.stub.test/base/Items/0f3a/Images/Primary?maxWidth=180")
+            // The same id on both servers: each still gives its own title's picture.
+            XCTAssertEqual(
+                DownloadArtwork.serverImageURL(itemId: "42", serverID: jellyfin.id, maxWidth: 180)?.absoluteString,
+                "https://jellyfin.stub.test/base/Items/42/Images/Primary?maxWidth=180"
+            )
+            // The offline show page looks up the logo the online page cached.
+            for serverID in [plexID, jellyfin.id] {
+                XCTAssertEqual(
+                    DownloadArtwork.serverImageURL(
+                        itemId: "7", serverID: serverID, imageType: "Logo", maxWidth: ImageSizing.mobileLogoWidth),
+                    DetailContentModel(item: try item("Series"), serverID: serverID).logoURL(for: "7")
+                )
+            }
+            XCTAssertNil(DownloadArtwork.serverImageURL(itemId: "42", serverID: "removed", maxWidth: 180), "no other server's")
+        }
     }
 
     func testSearchOnPlexAsksThatServerAndSaysWhenItFails() async {
@@ -537,11 +584,7 @@ final class MobileSeamAuditTests: XCTestCase {
         "Views/Lists/MobileWatchlistTitleView.swift:getItem": "capabilities.watchlist",
         "Views/Detail/DetailContentModel.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Views/Detail/DetailContentModel.swift:deleteItem": "capabilities.deleteItem",
-        "Views/Offline/OfflineShowView.swift:syncImageURL": "downloads are Jellyfin's",
-        "Downloads/Views/BulkDownloadMenu.swift:getEpisodes": "capabilities.downloads",
-        "Downloads/Views/BulkDownloadMenu.swift:getPlaybackInfo": "capabilities.downloads",
-        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "capabilities.downloads",
-        "Downloads/Services/BulkDownloadPlanner.swift:default": "capabilities.downloads"
+        "Downloads/Services/DownloadAssetFetcher.swift:urlSession": "only its session: the requests are DownloadSource's"
     ]
 
     func testOnlyJellyfinFeaturesNameTheSharedJellyfinClient() throws {

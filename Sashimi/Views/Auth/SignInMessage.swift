@@ -17,6 +17,7 @@ struct SignInMessage: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, -Self.overhang)
+            .announces(text)
     }
 }
 

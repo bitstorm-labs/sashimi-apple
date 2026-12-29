@@ -23,6 +23,7 @@ struct ContinueWatchingRow: View {
                 .font(.system(size: 40, weight: .bold))
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .padding(.horizontal, 80)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 40) {
@@ -203,7 +204,7 @@ struct ContinueWatchingCard: View {
                 .frame(width: 440, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused(focus, equals: item.id)
@@ -218,7 +219,7 @@ struct ContinueWatchingCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
-        .accessibilityHint("Double-tap to resume playback, or press Play to start immediately")
+        .accessibilityHint("Shows details. Press Play to resume right away.")
         .onPlayPauseCommand {
             if let playPause = onPlayPause {
                 playPause()
@@ -234,14 +235,6 @@ struct ContinueWatchingCard: View {
     }
 
     private var accessibilityDescription: String {
-        var parts: [String] = [displayTitle]
-
-        if item.type == .episode {
-            parts.append(episodeInfoString)
-        }
-
-        parts.append(remainingTimeString)
-
-        return parts.joined(separator: ", ")
+        SpokenText.continueWatching(item, title: displayTitle, isYouTube: isYouTube)
     }
 }

@@ -95,12 +95,15 @@ final class QuickConnectTests: XCTestCase {
     func testApprovedRequestSignsInWithItsSecret() async throws {
         let stub = StubQuickConnect(answers: [.success(false), .success(false), .success(true)])
         let viewModel = model(stub)
-        var completions = 0
-        viewModel.onSignedIn = { completions += 1 }
+        var completions = 0, said: [String] = [], saidBeforeLeaving: [String] = []
+        Announcement.testObserver = { said.append($0) }
+        defer { Announcement.testObserver = nil }
+        viewModel.onSignedIn = { completions += 1; saidBeforeLeaving = said }
 
         viewModel.start(serverURL: try XCTUnwrap(server))
         await waitUntil(viewModel.phase == .signedIn)
 
+        XCTAssertEqual(saidBeforeLeaving, ["Signed in"], "said before the page goes away (#943)")
         let secrets = await stub.signedInSecrets
         let polls = await stub.stateCalls
         XCTAssertEqual(secrets, ["secret-1"], "signs in once, with the secret Initiate returned")
@@ -120,6 +123,22 @@ final class QuickConnectTests: XCTestCase {
 
     func testSpacedCodeSeparatesEachDigit() {
         XCTAssertEqual(QuickConnectViewModel.spaced("482917"), "4 8 2 9 1 7")
+    }
+
+    // MARK: - A server that was only picked from a list
+
+    func testAPickedServerIsNotAskedBeforeSomebodySignsIn() async throws {
+        let stub = StubQuickConnect(enabled: false)
+        let viewModel = model(stub)
+        await viewModel.refreshAvailability(for: server, isOnlyPicked: true)
+        XCTAssertTrue(viewModel.isAvailable, "the button is there")
+        var calls = await stub.totalCalls
+        XCTAssertEqual(calls, 0)
+
+        await viewModel.refreshAvailability(for: server)
+        XCTAssertFalse(viewModel.isAvailable)
+        calls = await stub.totalCalls
+        XCTAssertEqual(calls, 1)
     }
 
     // MARK: - Expired

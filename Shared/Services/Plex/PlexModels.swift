@@ -411,9 +411,11 @@ struct PlexDirectory: Decodable, Sendable {
     let key: String?
     let title: String?
     let type: String?
+    /// Whether the owner lets this viewer download from the library.
+    let allowSync: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case key, title, type
+        case key, title, type, allowSync
     }
 
     init(from decoder: Decoder) throws {
@@ -421,6 +423,7 @@ struct PlexDirectory: Decodable, Sendable {
         key = c.lossyString(.key)
         title = c.lossyString(.title)
         type = c.lossyString(.type)
+        allowSync = c.lossyBool(.allowSync)
     }
 }
 
@@ -503,10 +506,14 @@ struct PlexUser: Decodable, Sendable {
     let username: String?
     let title: String?
     let thumb: String?
+    /// The account's Plex Pass.
+    let subscriptionIsActive: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case uuid, username, title, thumb
+        case uuid, username, title, thumb, subscription
     }
+
+    private enum SubscriptionKeys: String, CodingKey { case active }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -514,6 +521,7 @@ struct PlexUser: Decodable, Sendable {
         username = c.lossyString(.username)
         title = c.lossyString(.title)
         thumb = c.lossyString(.thumb)
+        subscriptionIsActive = (try? c.nestedContainer(keyedBy: SubscriptionKeys.self, forKey: .subscription))?.lossyBool(.active)
     }
 }
 

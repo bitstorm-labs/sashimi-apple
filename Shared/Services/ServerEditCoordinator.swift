@@ -59,6 +59,8 @@ struct ServerEditAuthentication: Equatable {
     let username: String
     let userId: String
     let serverName: String?
+    /// What the server says its own id is.
+    var serverID: String?
 }
 
 struct PreparedServerEdit: Equatable {
@@ -95,7 +97,8 @@ enum ServerEditCoordinator {
                     url: current.url,
                     username: current.username,
                     userId: current.userId,
-                    nameOverride: request.nameOverride
+                    nameOverride: request.nameOverride,
+                    jellyfinID: current.jellyfinID
                 ),
                 accessToken: nil,
                 deviceId: nil
@@ -118,7 +121,8 @@ enum ServerEditCoordinator {
             url: request.serverURL,
             username: authentication.username,
             userId: authentication.userId,
-            nameOverride: request.nameOverride
+            nameOverride: request.nameOverride,
+            jellyfinID: authentication.serverID
         )
         return PreparedServerEdit(
             server: updatedServer, accessToken: authentication.accessToken, deviceId: authentication.deviceId)

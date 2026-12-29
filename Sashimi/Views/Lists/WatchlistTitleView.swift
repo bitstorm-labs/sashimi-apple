@@ -59,7 +59,7 @@ struct WatchlistTitleView: View {
                             .lineLimit(5)
                             .frame(maxWidth: 900, alignment: .leading)
                     } else if model.isLoading {
-                        ProgressView().tint(SashimiTheme.accent)
+                        LoadingWheel().tint(SashimiTheme.accent)
                     }
                     actions
                         .padding(.top, 10)
@@ -88,7 +88,7 @@ struct WatchlistTitleView: View {
     private var backdrop: some View {
         SpotlightBackdrop { frame in
             if let url = model.backdropURL {
-                LazyImage(url: url) { state in
+                LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                     if let image = state.image {
                         image.resizable().aspectRatio(contentMode: .fill)
                     }
@@ -126,7 +126,7 @@ struct WatchlistTitleView: View {
             case .signIn:
                 ActionButton(title: ListSpotlightText.signInToRequests, icon: "person.crop.circle") { signingIn = true }
             case .loading:
-                ProgressView().tint(SashimiTheme.accent)
+                LoadingWheel().tint(SashimiTheme.accent)
             case .request:
                 ActionButton(title: ListSpotlightText.request, icon: "arrow.down.circle") {
                     Task { await model.requestMovie() }
@@ -186,7 +186,7 @@ struct WatchlistSearchView: View {
         case .idle:
             EmptyView()
         case .searching:
-            ProgressView().tint(SashimiTheme.accent)
+            LoadingWheel().tint(SashimiTheme.accent)
         case .unavailable:
             message(WatchlistV2Text.searchUnavailable)
         case .failed:
@@ -277,6 +277,7 @@ private struct WatchlistSearchRow: View {
             ActionButton(title: isAdded ? WatchlistV2Text.added : WatchlistV2Text.add,
                          icon: isAdded ? "checkmark" : "plus", isActive: isAdded, action: onAdd)
                 .disabled(isAdded || isAdding)
+                .accessibilityLabel(WatchlistV2Text.spokenAdd(hit.title, isAdded: isAdded))
         }
     }
 

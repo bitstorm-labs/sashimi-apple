@@ -55,6 +55,15 @@ final class KeepNextEpisodesPlannerTests: XCTestCase {
         XCTAssertTrue(Planner.plan(episodes: episodes, downloads: downloads, count: 2).isEmpty)
     }
 
+    /// Still one of the next episodes, but not to be deleted once watched.
+    func testADownloadThatMustStayIsNeverDeleted() {
+        let episodes = [Self.episode("e1", played: true, lastPlayed: Self.after), Self.episode("e2")]
+        var own = Self.download("e1")
+        XCTAssertEqual(Planner.plan(episodes: episodes, downloads: [own], count: 1).delete, ["e1"])
+        own.mayDelete = false
+        XCTAssertEqual(Planner.plan(episodes: episodes, downloads: [own], count: 1), Planner.Plan(delete: [], enqueue: ["e2"]))
+    }
+
     func testOffPlansNothing() {
         let episodes = [Self.episode("e1", played: true, lastPlayed: Self.after), Self.episode("e2")]
 
@@ -186,5 +195,58 @@ final class KeepNextEpisodesStoreTests: XCTestCase {
         store.set(count: 0, serverID: "s", seriesId: "show")
         XCTAssertNil(store.setting(serverID: "s", seriesId: "show"))
         XCTAssertTrue(KeepNextEpisodesStore(defaults: defaults).activeSettings.isEmpty)
+    }
+
+    /// Over a relaunch, until the download goes or the user downloads it.
+    func testWhatWasQueuedHereIsRemembered() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "s1:e1", byKeepNext: true)
+        store.noteQueued(recordID: "s2:e1", byKeepNext: true)
+        XCTAssertTrue(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s1:e1"))
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s1:e1"))
+        store.removeAll(serverID: "s2")
+        XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).wasQueuedHere(recordID: "s2:e1"))
+    }
+
+    /// Each server's copy of an episode is a download of its own.
+    func testOnlyWhatWasQueuedHereMayBeDeleted() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        store.noteQueued(recordID: "s2:e1", byKeepNext: true)
+        for kind in [ServerKind.jellyfin, .plex] {
+            let relaunched = KeepNextEpisodesStore(defaults: defaults)
+            XCTAssertFalse(relaunched.mayDelete(recordID: "s1:e1", on: kind))
+            XCTAssertTrue(relaunched.mayDelete(recordID: "s2:e1", on: kind))
+        }
+    }
+
+    /// Jellyfin shows had Keep Next before this was noted, Plex ones didn't.
+    func testWithNothingNotedOnlyAJellyfinDownloadMayBeDeleted() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        XCTAssertTrue(store.mayDelete(recordID: "s1:e1", on: .jellyfin))
+        XCTAssertFalse(store.mayDelete(recordID: "s1:e1", on: .plex))
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        store.forgetQueued(recordID: "s1:e1")
+        XCTAssertTrue(KeepNextEpisodesStore(defaults: defaults).mayDelete(recordID: "s1:e1", on: .jellyfin))
+    }
+
+    /// The finished downloads of a removed server stay on the device.
+    func testTheUsersOwnStayTheirsWhenTheServerIsRemoved() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "s1:e1", byKeepNext: false)
+        store.removeAll(serverID: "s1")
+        XCTAssertFalse(KeepNextEpisodesStore(defaults: defaults).mayDelete(recordID: "s1:e1", on: .jellyfin))
+    }
+
+    func testWhoseItIsMovesWithTheRecordID() {
+        let store = KeepNextEpisodesStore(defaults: defaults)
+        store.noteQueued(recordID: "legacy:e1", byKeepNext: false)
+        store.noteQueued(recordID: "legacy:e2", byKeepNext: true)
+        for item in ["e1", "e2", "e3"] { store.rebindQueued(from: "legacy:\(item)", to: "s1:\(item)") }
+        XCTAssertFalse(store.mayDelete(recordID: "s1:e1", on: .jellyfin))
+        XCTAssertTrue(store.wasQueuedHere(recordID: "s1:e2"))
+        XCTAssertFalse(store.wasQueuedHere(recordID: "legacy:e2"))
+        XCTAssertFalse(store.wasQueuedHere(recordID: "s1:e3"))
     }
 }

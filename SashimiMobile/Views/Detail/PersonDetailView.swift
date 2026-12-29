@@ -21,6 +21,7 @@ struct PersonDetailView: View {
             .padding(.horizontal, MobileSpacing.md)
             .padding(.vertical, MobileSpacing.md)
         }
+        .readingTextSize()
         .background(MobileColors.background)
         .silencesHeroTrailer()
         .navigationTitle(person.name)
@@ -49,13 +50,14 @@ struct PersonDetailView: View {
     }
 
     private var headerSection: some View {
-        HStack(alignment: .center, spacing: MobileSpacing.md) {
+        ReadingRow(spacing: MobileSpacing.md) {
             personImage
 
             VStack(alignment: .leading, spacing: MobileSpacing.xs) {
                 Text(person.name)
-                    .font(.system(size: 30, weight: .bold))
+                    .font(MobileTypography.scaled(28, weight: .bold))
                     .foregroundStyle(MobileColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(person.displayRole ?? String(localized: "Cast & Crew"))
                     .font(MobileTypography.body)
@@ -66,14 +68,10 @@ struct PersonDetailView: View {
 
     @ViewBuilder
     private var personImage: some View {
-        if person.primaryImageTag != nil,
-           let imageURL = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageURL(
-               personId: person.id,
-               maxWidth: ImageSizing.pixelWidth(points: 96),
-               tag: person.primaryImageTag,
-               serverURL: personServerURL
-           ) {
-            LazyImage(request: SashimiImagePipeline.request(url: imageURL, serverID: originatingServerID)) { state in
+        if let request = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageRequest(
+            person, maxWidth: ImageSizing.pixelWidth(points: 96), serverURL: personServerURL, serverID: originatingServerID
+        ) {
+            LazyImage(request: request) { state in
                 if let image = state.image {
                     image
                         .resizable().scaledToFill()
@@ -112,6 +110,7 @@ struct PersonDetailView: View {
             Text("Filmography Across Servers")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             switch viewModel.state {
             case .idle, .loading:
@@ -156,8 +155,6 @@ struct PersonDetailView: View {
                                 PersonFilmographyRow(group: group)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel(group.primary.item.displayTitle)
                             .accessibilityHint(group.sources.count > 1 ? LocalizedStringKey("Choose a server to open title details") : LocalizedStringKey("Open title details"))
                         }
                     }
@@ -193,6 +190,7 @@ private struct PersonFilmographyRow: View {
     @AppStorage("showReviewRatings") private var showReviewRatings = true
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
 
+    @Environment(\.dynamicTypeSize) private var textSize
     private var item: BaseItemDto { group.primary.item }
 
     var body: some View {
@@ -201,9 +199,9 @@ private struct PersonFilmographyRow: View {
                 Text(item.displayTitle)
                     .font(MobileTypography.title)
                     .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
 
-                HStack(spacing: MobileSpacing.xs) {
+                ReadingRow(spacing: MobileSpacing.xs, large: .wraps) {
                     if let year = item.displayYear {
                         metadataText(String(year))
                     }
@@ -253,7 +251,6 @@ private struct PersonFilmographyRow: View {
         .clipShape(RoundedRectangle(cornerRadius: MobileCornerRadius.medium))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
-        .accessibilityHint("Open title details")
     }
 
     /// The type's name on screen; `rawValue` is the server's identifier, so it is
@@ -276,16 +273,11 @@ private struct PersonFilmographyRow: View {
     }
 
     private var accessibilityDescription: String {
-        var parts = [item.displayTitle]
-        if let year = item.displayYear {
-            parts.append(String(year))
-        }
-        if let rating = item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) {
-            parts.append(String(localized: "rating \(String(format: "%.1f", rating))"))
-        }
-        if let quality = item.qualityBadge {
-            parts.append(quality)
-        }
-        return parts.joined(separator: ", ")
+        SpokenText.filmography(
+            item,
+            rating: showReviewRatings ? item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) : nil,
+            quality: showQualityBadges ? item.qualityBadge : nil,
+            servers: SessionManager.shared.servers.count > 1 ? group.sources.map(\.serverName) : []
+        )
     }
 }

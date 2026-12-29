@@ -31,8 +31,8 @@ struct DownloadToastModifier: ViewModifier {
                     // Per message, like ContinueWatchingRemovalToast: an
                     // .onAppear timer was armed once per view, so a second
                     // toast was cleared early by the first one's timer.
-                    .task(id: message) {
-                        try? await Task.sleep(for: DownloadToastTiming.visibleFor)
+                    .task(id: downloadManager.toastID) {
+                        try? await Task.sleep(for: Announcement.visibleFor(DownloadToastTiming.visibleFor))
                         guard !Task.isCancelled else { return }
                         withAnimation {
                             DownloadToastTiming.dismiss(message, from: &downloadManager.toastMessage)
@@ -41,6 +41,9 @@ struct DownloadToastModifier: ViewModifier {
                 }
             }
             .animation(.easeInOut, value: downloadManager.toastMessage)
+            .onChange(of: downloadManager.toastID, initial: true) {
+                if let message = downloadManager.toastMessage { Announcement.post(message) }
+            }
     }
 }
 

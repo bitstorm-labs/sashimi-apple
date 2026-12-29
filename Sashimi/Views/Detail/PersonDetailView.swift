@@ -59,6 +59,7 @@ struct PersonDetailView: View {
                 Text(person.name)
                     .font(.system(size: 42, weight: .bold))
                     .foregroundStyle(SashimiTheme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(person.displayRole ?? String(localized: "Cast & Crew"))
                     .font(.title3)
@@ -69,14 +70,10 @@ struct PersonDetailView: View {
 
     @ViewBuilder
     private var personImage: some View {
-        if person.primaryImageTag != nil,
-           let imageURL = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageURL(
-               personId: person.id,
-               maxWidth: 320,
-               tag: person.primaryImageTag,
-               serverURL: personServerURL
-           ) {
-            LazyImage(request: SashimiImagePipeline.request(url: imageURL, serverID: originatingServerID)) { state in
+        if let request = SessionManager.shared.screenClient(forServerID: originatingServerID).personImageRequest(
+            person, maxWidth: 320, serverURL: personServerURL, serverID: originatingServerID
+        ) {
+            LazyImage(request: request) { state in
                 if let image = state.image {
                     image
                         .resizable().scaledToFill()
@@ -116,6 +113,7 @@ struct PersonDetailView: View {
             Text("Filmography Across Servers")
                 .font(.title2.weight(.semibold))
                 .foregroundStyle(SashimiTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
 
             switch viewModel.state {
             case .idle, .loading:
@@ -246,13 +244,13 @@ private struct PersonFilmographyRow: View {
             }
             .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 12)
             .scaleEffect(isFocused ? 1.02 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
-        .accessibilityHint("Double-tap to view details")
+        .accessibilityHint("Shows details")
     }
 
     private func metadataText(_ value: String) -> some View {
@@ -262,16 +260,11 @@ private struct PersonFilmographyRow: View {
     }
 
     private var accessibilityDescription: String {
-        var parts = [item.displayTitle]
-        if let year = item.displayYear {
-            parts.append(String(year))
-        }
-        if let rating = item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) {
-            parts.append("rating \(String(format: "%.1f", rating))")
-        }
-        if let quality = item.qualityBadge {
-            parts.append(quality)
-        }
-        return parts.joined(separator: ", ")
+        SpokenText.filmography(
+            item,
+            rating: showReviewRatings ? item.coverReviewRating(useEpisodeRatings: useEpisodeRatings) : nil,
+            quality: showQualityBadges ? item.qualityBadge : nil,
+            servers: SessionManager.shared.servers.count > 1 ? group.sources.map(\.serverName) : []
+        )
     }
 }

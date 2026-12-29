@@ -4,6 +4,7 @@ import XCTest
 /// More › Refresh Metadata and Delete on a title page (parity with Roku's
 /// DetailActions): Refresh for administrators, Delete when the server says
 /// the item's `CanDelete`. Both used to show for everyone and end in a 403.
+@MainActor
 final class ItemServerActionsTests: XCTestCase {
     private func item(canDelete: Bool?) throws -> BaseItemDto {
         let flag = canDelete.map { ",\"CanDelete\":\($0)" } ?? ""
@@ -31,12 +32,24 @@ final class ItemServerActionsTests: XCTestCase {
                                                  isAdministrator: true, onActiveServer: true).delete)
     }
 
-    /// Both actions go through the active server's client, and admin rights
+    func testEditingIsForAdministratorsOnJellyfin() throws {
+        func offers(_ type: String, _ capabilities: ServerCapabilities = .jellyfin, isAdministrator: Bool = true) throws -> Bool {
+            let title = try JSONDecoder().decode(BaseItemDto.self, from: Data("{\"Id\":\"m1\",\"Name\":\"Heat\",\"Type\":\"\(type)\"}".utf8))
+            return ItemServerActions.resolve(
+                for: title, capabilities: capabilities, isAdministrator: isAdministrator, onActiveServer: true).edit
+        }
+        for type in ["Movie", "Series", "Season", "Episode", "Video", "BoxSet"] { XCTAssertTrue(try offers(type), type) }
+        for type in ["Person", "CollectionFolder", "Folder", "TvChannel", "Playlist", "New"] { XCTAssertFalse(try offers(type), type) }
+        XCTAssertFalse(try offers("Movie", isAdministrator: false))
+        XCTAssertFalse(try offers("Movie", .plex))
+    }
+
+    /// The actions go through the active server's client, and admin rights
     /// are known only there: a page pinned to another server offers neither.
     func testAPagePinnedToAnotherServerOffersNeither() throws {
         let actions = ItemServerActions.resolve(for: try item(canDelete: true), capabilities: .jellyfin,
                                                 isAdministrator: true, onActiveServer: false)
-        XCTAssertEqual(actions, ItemServerActions(refreshMetadata: false, delete: false))
+        XCTAssertEqual(actions, ItemServerActions(refreshMetadata: false, delete: false, edit: false))
     }
 
     /// The title page's own fetch asks for CanDelete, or Delete never shows.

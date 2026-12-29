@@ -12,6 +12,7 @@ extension MediaDetailView {
                         .font(.headline)
                         .foregroundStyle(SashimiTheme.textPrimary)
                         .padding(.horizontal, 60)
+                        .accessibilityAddTraits(.isHeader)
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 12) {
@@ -50,7 +51,7 @@ extension MediaDetailView {
             }
 
             if isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 280)
             } else if !episodes.isEmpty {
@@ -59,6 +60,7 @@ extension MediaDetailView {
                         .font(.headline)
                         .foregroundStyle(SashimiTheme.textPrimary)
                         .padding(.horizontal, 60)
+                        .accessibilityAddTraits(.isHeader)
 
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -110,9 +112,10 @@ extension MediaDetailView {
                 .font(.headline)
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .padding(.horizontal, 60)
+                .accessibilityAddTraits(.isHeader)
 
             if isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 280)
             } else if !episodes.isEmpty {

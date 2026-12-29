@@ -86,7 +86,10 @@ struct NewChannelForm: View {
     private func create() {
         Task {
             if let created = await model.createChannel(name: name, logo: logo, seedItemId: seed?.itemId) {
-                ToastManager.shared.show(String(localized: "Created \(created.name)"), type: .success)
+                ToastManager.shared.show(String(
+                    localized: "channel created", defaultValue: "Created \(created.name)",
+                    comment: "toast: a channel was created. %@ is its name"
+                ), type: .success)
                 onFinish(created)
             }
         }

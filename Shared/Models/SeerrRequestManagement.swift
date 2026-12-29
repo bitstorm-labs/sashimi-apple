@@ -49,7 +49,7 @@ enum SeerrRequestFilter: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .all: return String(localized: "All")
+        case .all: return String(localized: "all requests filter", defaultValue: "All", comment: "filter: all requests")
         case .pending: return String(localized: "Pending")
         case .approved: return String(localized: "Approved")
         case .processing: return String(localized: "Processing")

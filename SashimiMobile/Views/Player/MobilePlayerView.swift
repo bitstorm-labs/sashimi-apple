@@ -168,24 +168,24 @@ struct MobilePlayerView: View {
                 // A download rolls into the next downloaded episode of its
                 // show, with the same Up Next / end card as online.
                 viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID, userID: viewModel.userID)
+                let timeline = DownloadManager.shared.offlineTimeline(for: item, serverID: serverID)
                 await viewModel.loadMedia(
-                    item: item,
+                    item: timeline.item,
+                    startFromBeginning: startFromBeginning,
                     localFileURL: localFileURL,
-                    offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID)
+                    offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID),
+                    offlinePictures: timeline.pictures
                 )
                 // For offline content, apply locally-saved position if newer than server data.
                 // Goes through the view model rather than seeking directly: the
                 // resume position is applied when the item reports .readyToPlay,
                 // so a seek issued here would be overwritten a moment later.
-                // A position past the played line starts over instead of
-                // resuming in the credits.
-                if let offlineTicks = DownloadManager.shared.offlinePlaybackPosition(for: item.id, serverID: serverID),
-                   offlineTicks > 0,
-                   !OfflinePlaybackRules.isPlayed(positionTicks: offlineTicks, runTimeTicks: item.runTimeTicks) {
-                    let serverTicks = item.userData?.playbackPositionTicks ?? 0
-                    if offlineTicks > serverTicks {
-                        viewModel.overrideResumePosition(ticks: offlineTicks)
-                    }
+                if viewModel.currentItem?.id == item.id,
+                   let ticks = OfflinePlaybackRules.resumeTicks(
+                       local: DownloadManager.shared.offlinePlaybackPosition(for: item.id, serverID: serverID),
+                       server: item.userData?.playbackPositionTicks,
+                       runTimeTicks: item.runTimeTicks, startsFromBeginning: startFromBeginning) {
+                    viewModel.overrideResumePosition(ticks: ticks)
                 }
             }
             acknowledgePlaybackHandoff()
@@ -218,6 +218,7 @@ struct MobilePlayerView: View {
             menuOpen: $menuOpen,
             reveal: revealControls
         ))
+        .modifier(PlayerVoiceOver(viewModel: viewModel, onClose: { handleCommand(.escape) }, revealControls: revealControls))
         .onChange(of: menuOpen) { _, open in
             switch PlayerControlsAutoHide.transition(menuOpen: open) {
             case .stopTimer: hideTask?.cancel()
@@ -400,8 +401,9 @@ struct MobilePlayerView: View {
         // livePositionTicks, not the player's clock: until the resume seek
         // lands the clock reads zero, and closing in that window used to save
         // zero over the stored position (#593).
+        // Nor is zero one to save: nothing of it was played.
         guard localFileURL != nil, !viewModel.playbackEnded, viewModel.player != nil,
-              let ticks = viewModel.livePositionTicks() else { return nil }
+              let ticks = viewModel.livePositionTicks(), ticks > 0 else { return nil }
         DownloadManager.shared.savePlaybackPosition(
             itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, playID: viewModel.playID,
             positionTicks: ticks, finished: false)
@@ -534,7 +536,8 @@ extension MobilePlayerView {
         PlayerControlsAutoHide(
             controlsVisible: showCustomOverlay,
             isScrubbing: isScrubbing,
-            menuOpen: menuOpen || presentationProbe.isShowingPresentation
+            menuOpen: menuOpen || presentationProbe.isShowingPresentation,
+            voiceOver: UIAccessibility.isVoiceOverRunning
         )
     }
 

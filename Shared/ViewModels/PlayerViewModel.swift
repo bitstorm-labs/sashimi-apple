@@ -264,7 +264,7 @@ final class PlayerViewModel: ObservableObject {
     /// `setPlaybackSpeed`), for the rest of this player: a rebuilt stream, a
     /// retry, a fallback or the next episode starts at it (as a view-mode
     /// pick does).
-    var sessionPlaybackSpeed: Float = 1
+    @Published var sessionPlaybackSpeed: Float = 1
     /// Items that played to their end in this presentation, in order, each
     /// once. Downloads act on it (Delete after watching) once the player goes.
     @Published var finishedItemIDs: [String] = []
@@ -354,13 +354,14 @@ final class PlayerViewModel: ObservableObject {
     /// bandwidth step-down. Shown by both player surfaces.
     @Published var playbackNotice: String?
     var playbackNoticeTask: Task<Void, Never>?
-    @Published var videoResolution: String?
     /// tvOS: this view model's play/pause and skip handlers are on
     /// `MPRemoteCommandCenter` for the engine (AVPlayerViewController
     /// installs its own for AVPlayer, but nothing does for mpv), so the
     /// iPhone Remote, Control Center and a TV remote over HDMI reach it.
     var engineRemoteCommandsInstalled = false
     @Published var streamInfo: StreamInfo?
+    /// What the line under the clock is made from (`+PlayingQuality`).
+    @Published var playingStream = PlayingStream()
 
     /// How playback is actually being delivered, per the server's session —
     /// shown as a chip in the player's top info bar when controls are visible.
@@ -372,7 +373,8 @@ final class PlayerViewModel: ObservableObject {
         }
 
         let method: Method
-        /// Transcode target, e.g. "1080p H264 8 Mbps" (nil unless transcoding)
+        /// Transcode target, e.g. "H264 8 Mbps" (nil unless transcoding). Not
+        /// the resolution: the line under the clock has it (`PlayingBadges`).
         let detail: String?
         /// Human-readable primary transcode reason, e.g. "bitrate limit"
         let reason: String?
@@ -460,6 +462,8 @@ final class PlayerViewModel: ObservableObject {
     /// because the download store lives in the app target and this view model
     /// is shared. Empty for online playback.
     var offlineSubtitles: [OfflineSubtitle] = []
+    /// Scrubbing pictures that came down with it; nil for online playback.
+    var offlinePictures: OfflinePictures?
     /// Episode navigation for local-file playback: previous / next among the
     /// downloads, so a downloaded episode rolls into the next downloaded one.
     /// Injected by the iOS player (the download store lives in the app

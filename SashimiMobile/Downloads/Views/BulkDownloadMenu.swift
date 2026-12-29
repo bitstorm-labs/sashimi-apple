@@ -36,11 +36,20 @@ final class BulkDownloadFlow: ObservableObject {
     /// confirmed to direct-play here (series are uniformly encoded).
     @Published var originalAllowed = false
 
+    /// Picked too, but here already: the user's own once the rest is confirmed.
+    private var alreadyHere: [String] = []
+
     private let downloadManager = DownloadManager.shared
     private let keepNextStore = KeepNextEpisodesStore.shared
 
     init(serverID: String? = nil) {
         self.serverID = serverID
+    }
+
+    /// The client of this flow's server.
+    private var client: (any MediaServerClient)? {
+        guard let serverID, serverID != SessionManager.shared.activeServerId else { return SessionManager.shared.currentClient }
+        return SessionManager.shared.makeMediaClient(for: serverID)
     }
 
     var availableQualities: [DownloadQuality] {
@@ -71,7 +80,10 @@ final class BulkDownloadFlow: ObservableObject {
                 return
             }
             let (selected, pending) = choose(source)
+            let pendingIDs = Set(pending.map(\.id))
+            let here = selected.map(\.id).filter { !pendingIDs.contains($0) }
             guard !pending.isEmpty else {
+                downloadManager.noteDownloadedByHand(here, serverID: serverID)
                 notice = selected.isEmpty
                     ? (unwatchedOnly ? String(localized: "There are no unwatched episodes to download.")
                         : String(localized: "There are no episodes to download."))
@@ -79,6 +91,7 @@ final class BulkDownloadFlow: ObservableObject {
                 return
             }
             candidates = pending
+            alreadyHere = here
             batchTitle = title
             pendingKeepNext = nil
             if let originalSample { await refreshOriginalAllowed(sample: originalSample) }
@@ -90,8 +103,9 @@ final class BulkDownloadFlow: ObservableObject {
 
     /// One of the series page's season/series scopes.
     func begin(_ scope: BulkDownloadScope, seasonEpisodes: [BaseItemDto], seriesId: String?) {
-        begin(title: scope.dialogTitle, unwatchedOnly: scope.isUnwatchedOnly) {
-            await BulkDownloadSource.episodes(for: scope, seasonEpisodes: seasonEpisodes, seriesId: seriesId)
+        begin(title: scope.dialogTitle, unwatchedOnly: scope.isUnwatchedOnly) { [client] in
+            guard let client else { return nil }
+            return await BulkDownloadSource.episodes(for: scope, seasonEpisodes: seasonEpisodes, seriesId: seriesId, client: client)
         } choose: { [weak self] source in
             let selected = BulkDownloadPlanner.select(scope, from: source)
             let pending = BulkDownloadPlanner.pending(selected) { self?.status(of: $0) }
@@ -103,9 +117,9 @@ final class BulkDownloadFlow: ObservableObject {
     func begin(_ scope: EpisodeDownloadScope, for episode: BaseItemDto) {
         let unwatchedOnly: Bool
         if case .thisAndNext = scope { unwatchedOnly = false } else { unwatchedOnly = true }
-        begin(title: scope.title, unwatchedOnly: unwatchedOnly, originalSample: episode) {
+        begin(title: scope.title, unwatchedOnly: unwatchedOnly, originalSample: episode) { [client] in
             guard let seriesId = episode.seriesId else { return nil }
-            return try? await JellyfinClient.shared.getEpisodes(seriesId: seriesId)
+            return try? await client?.getEpisodes(seriesId: seriesId)
         } choose: { [weak self] source in
             let status: (String) -> DownloadStatus? = { self?.status(of: $0) }
             let pending = EpisodeDownloadPlanner.select(scope, for: episode, seriesEpisodes: source, status: status)
@@ -137,11 +151,14 @@ final class BulkDownloadFlow: ObservableObject {
 
     func enqueue(_ quality: DownloadQuality) {
         downloadManager.downloadSeason(episodes: candidates, quality: quality, serverID: serverID)
+        downloadManager.noteDownloadedByHand(alreadyHere, serverID: serverID)
         candidates = []
+        alreadyHere = []
     }
 
     func cancel() {
         candidates = []
+        alreadyHere = []
         pendingKeepNext = nil
     }
 
@@ -150,7 +167,9 @@ final class BulkDownloadFlow: ObservableObject {
     /// Settings are per server; a nil serverID means the active one, as it
     /// does for the downloads this flow queues.
     var keepNextServerID: String? {
-        serverID ?? SessionManager.shared.activeServerId
+        guard let id = serverID ?? SessionManager.shared.activeServerId,
+              SessionManager.shared.capabilities(forServerID: id).keepNextEpisodes else { return nil }
+        return id
     }
 
     func keepNextCount(seriesId: String) -> Int {
@@ -172,6 +191,7 @@ final class BulkDownloadFlow: ObservableObject {
             applyKeepNext(count, quality: quality, serverID: serverID, seriesId: seriesId)
         } else {
             candidates = []
+            alreadyHere = []
             pendingKeepNext = PendingKeepNext(count: count, serverID: serverID, seriesId: seriesId)
             Task {
                 // Let the dismissing menu finish before presenting the dialog.
@@ -203,14 +223,8 @@ final class BulkDownloadFlow: ObservableObject {
     func refreshOriginalAllowed(sample: BaseItemDto?) async {
         originalAllowed = false
         guard NetworkMonitor.shared.isOnline, let sample else { return }
-        do {
-            let info = try await JellyfinClient.shared.getPlaybackInfo(
-                itemId: sample.id, itemType: sample.type, engine: .avFoundation
-            )
-            originalAllowed = DeviceMediaCompatibility.canRemuxForDownload(info)
-        } catch {
-            originalAllowed = false
-        }
+        let check = try? await downloadManager.checkOriginal(itemID: sample.id, itemType: sample.type, serverID: serverID)
+        originalAllowed = check?.isAllowed ?? false
     }
 }
 
@@ -352,7 +366,7 @@ struct BulkDownloadMenu: View {
     @ViewBuilder
     private var label: some View {
         if flow.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .scaleEffect(0.7)
         } else if compact {
             Image(systemName: "arrow.down.circle")

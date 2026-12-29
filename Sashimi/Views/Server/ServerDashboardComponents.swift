@@ -148,7 +148,7 @@ struct ServerSessionCard: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
-        .accessibilityLabel(ServerDashboardLogic.cardLabel(session))
+        .accessibilityLabel(ServerDashboardLogic.spokenCard(session))
     }
 
     private var poster: some View {
@@ -227,6 +227,7 @@ struct ServerDashboardPanel<Content: View>: View {
                 .padding(.bottom, 6)
             content()
         }
+        .accessibilityElement(children: .combine)
         .padding(28)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .focusable()

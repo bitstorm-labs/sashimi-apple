@@ -10,6 +10,7 @@ extension MediaDetailView {
                 .font(.headline)
                 .foregroundStyle(SashimiTheme.textPrimary)
                 .padding(.horizontal, 60)
+                .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 24) {

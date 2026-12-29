@@ -144,6 +144,8 @@ actor PlexClient: MediaServerClient {
         for (field, value) in PlexHTTP.headers(token: token, defaults: defaults) {
             request.setValue(value, forHTTPHeaderField: field)
         }
+        // Asked for a download that is kept to Wi-Fi, as on a Jellyfin server.
+        if !JellyfinClient.allowsMeteredNetwork { request.keepOffMeteredNetworks() }
         return request
     }
 
@@ -565,5 +567,13 @@ extension PlexClient {
         let container = try await fetch(try metadataPath(containerId, "/children"), start: startIndex, size: limit)
         let items = items(container)
         return ItemsResponse(items: items, totalRecordCount: container.totalSize ?? container.size ?? items.count)
+    }
+}
+
+private extension URLRequest {
+    mutating func keepOffMeteredNetworks() {
+        allowsCellularAccess = false
+        allowsExpensiveNetworkAccess = false
+        allowsConstrainedNetworkAccess = false
     }
 }

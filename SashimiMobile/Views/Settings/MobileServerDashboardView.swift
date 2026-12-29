@@ -18,6 +18,7 @@ struct MobileServerDashboardView: View {
 
     var body: some View {
         content
+            .readingTextSize()
             .navigationTitle("Dashboard")
             .onAppear { model.attach() }
             .onDisappear { model.detach() }
@@ -146,12 +147,13 @@ private struct MobileSessionRow: View {
     let onStop: () -> Void
     let onMessage: () -> Void
     let onDetails: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var item: DashboardNowPlaying? { session.nowPlayingItem }
     private var title: DashboardCardTitle { ServerDashboardLogic.cardTitle(item) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        ReadingRow(alignment: .top, spacing: 12) {
             SmartPosterImage(itemIds: item?.posterItemIds ?? [], maxWidth: 120, imageTypes: ["Primary"])
                 .frame(width: 44, height: 66)
                 .clipShape(RoundedRectangle(cornerRadius: MobileCornerRadius.small))
@@ -162,14 +164,15 @@ private struct MobileSessionRow: View {
                         .overlay(Circle().stroke(Color.black.opacity(0.6), lineWidth: 1))
                         .padding(3)
                 }
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(NamedSentence.stream(title: title.title))
                     .font(.subheadline.weight(.bold))
-                    .lineLimit(1)
-                HStack(spacing: 6) {
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                ReadingRow(spacing: 6) {
                     if !title.sub.isEmpty {
-                        Text(title.sub).lineLimit(1)
+                        Text(title.sub).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                     }
                     if !title.ep.isEmpty {
                         Text(title.ep)
@@ -186,7 +189,7 @@ private struct MobileSessionRow: View {
                     Text(viewer)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 }
                 MobileStreamPills(session: session)
                     .padding(.vertical, 2)
@@ -195,8 +198,8 @@ private struct MobileSessionRow: View {
                     runTimeTicks: item?.runTimeTicks
                 ))
                 .tint(MobileColors.accent)
-                HStack {
-                    Text(ServerDashboardLogic.footerReason(session)).lineLimit(1)
+                ReadingRow {
+                    Text(ServerDashboardLogic.footerReason(session)).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                     Spacer(minLength: 8)
                     Text([ServerDashboardLogic.percentText(session), ServerDashboardLogic.whereLabel(session)]
                         .filter { !$0.isEmpty }
@@ -205,6 +208,8 @@ private struct MobileSessionRow: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(ServerDashboardLogic.spokenCard(session))
 
             Menu {
                 if session.supportsRemoteControl {

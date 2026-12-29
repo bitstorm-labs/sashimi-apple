@@ -16,6 +16,15 @@ enum OfflinePlaybackRules {
     static func isInProgress(positionTicks: Int64, runTimeTicks: Int64?) -> Bool {
         positionTicks > 0 && !isPlayed(positionTicks: positionTicks, runTimeTicks: runTimeTicks)
     }
+
+    /// The place kept on this device to go on from, where that is further than
+    /// the server's; nil otherwise. A position past the played line starts
+    /// over instead of resuming in the credits.
+    static func resumeTicks(local: Int64?, server: Int64?, runTimeTicks: Int64?, startsFromBeginning: Bool) -> Int64? {
+        guard !startsFromBeginning, let local, local > server ?? 0,
+              isInProgress(positionTicks: local, runTimeTicks: runTimeTicks) else { return nil }
+        return local
+    }
 }
 
 /// The plain values the offline ordering needs from a downloaded episode.

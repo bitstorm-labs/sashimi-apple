@@ -258,7 +258,8 @@ extension PlayerViewModel {
                 item: media.item,
                 startFromBeginning: startFromBeginning,
                 localFileURL: media.fileURL,
-                offlineSubtitles: media.subtitles
+                offlineSubtitles: media.subtitles,
+                offlinePictures: media.pictures
             )
         } else {
             await loadMedia(item: item, startFromBeginning: startFromBeginning)

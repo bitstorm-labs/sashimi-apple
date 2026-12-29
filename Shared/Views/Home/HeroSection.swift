@@ -113,7 +113,7 @@ struct HeroSection: View {
 
         if currentItem.type == .episode {
             parts.append((currentItem.seriesName ?? currentItem.name).cleanedYouTubeTitle)
-            parts.append(formatEpisodeInfo(currentItem))
+            parts.append(isYouTubeContent ? currentItem.name : SpokenText.episode(currentItem))
         } else {
             parts.append(currentItem.name)
         }
@@ -123,12 +123,14 @@ struct HeroSection: View {
         }
 
         if let year = currentItem.productionYear {
-            parts.append(String(localized: "from \(year)", comment: "accessibility: release year of the featured title"))
+            parts.append(String(
+                localized: "spoken release year", defaultValue: "from \(String(year))",
+                comment: "VoiceOver: the year a title came out. from 2019"
+            ))
         }
 
         if slides.count > 1 {
             parts.append(String(localized: "Item \(safeIndex + 1) of \(slides.count)"))
-            parts.append(String(localized: "Swipe left or right to browse"))
         }
 
         return parts.joined(separator: ", ")
@@ -165,7 +167,7 @@ struct HeroSection: View {
                             height: geometry.size.height
                         )
                         .transition(.opacity)
-                        .animation(.easeInOut(duration: 0.6), value: currentItem.id)
+                        .motion(.easeInOut(duration: 0.6), value: currentItem.id)
                     }
 
                     // Left text scrim: black (not charcoal) so the text area

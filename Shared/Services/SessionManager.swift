@@ -63,6 +63,9 @@ struct ServerConfig: Codable, Identifiable, Equatable {
     var kind: ServerKind
     /// Plex-only details; nil for Jellyfin.
     var plex: PlexServerInfo?
+    /// What a Jellyfin server says its own id is, as of the last sign-in. Nil
+    /// for one saved before this was kept.
+    var jellyfinID: String?
 
     init(
         id: String,
@@ -72,7 +75,8 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         userId: String,
         nameOverride: String? = nil,
         kind: ServerKind = .jellyfin,
-        plex: PlexServerInfo? = nil
+        plex: PlexServerInfo? = nil,
+        jellyfinID: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -82,10 +86,11 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         self.userId = userId
         self.kind = kind
         self.plex = plex
+        self.jellyfinID = jellyfinID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, nameOverride, url, username, userId, kind, plex
+        case id, name, nameOverride, url, username, userId, kind, plex, jellyfinID
     }
 
     init(from decoder: Decoder) throws {
@@ -98,6 +103,7 @@ struct ServerConfig: Codable, Identifiable, Equatable {
         userId = try container.decode(String.self, forKey: .userId)
         kind = try container.decodeIfPresent(ServerKind.self, forKey: .kind) ?? .jellyfin
         plex = try container.decodeIfPresent(PlexServerInfo.self, forKey: .plex)
+        jellyfinID = try container.decodeIfPresent(String.self, forKey: .jellyfinID)
     }
 
     /// The id every request for this entry carries (`ServerDeviceID`).
@@ -105,7 +111,9 @@ struct ServerConfig: Codable, Identifiable, Equatable {
 
     /// The address for showing on screen: never any user name or password
     /// saved inside it (`https://user:pass@host`).
-    var displayAddress: String {
+    var displayAddress: String { Self.displayAddress(url) }
+
+    static func displayAddress(_ url: URL) -> String {
         guard url.user != nil || url.password != nil,
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
         components.user = nil
@@ -982,6 +990,17 @@ final class SessionManager: ObservableObject {
         serverDashboardDenied = false
     }
 
+    /// The server refused an administrator's request in `session`
+    /// (`editingIdentity`): whoever is signed in is no administrator any more.
+    func noteAdministratorRefused(session: String) {
+        guard session == editingIdentity else { return }
+        policyGeneration += 1
+        isAdministrator = false
+    }
+
+    /// Who edits titles on which server: a new value means somebody else.
+    var editingIdentity: String { "\(activeSessionIdentity):\(currentUser?.id ?? "")" }
+
     /// A Server dashboard request came back 401/403: stop offering it.
     func noteServerDashboardDenied() {
         serverDashboardDenied = true
@@ -1015,6 +1034,8 @@ final class SessionManager: ObservableObject {
         let deviceId: String
         let url: URL
         let userId: String
+        /// What the server says its own id is, when it was asked.
+        var serverID: String?
     }
 
     /// What a new token took the place of, to end it or put it back.
@@ -1054,7 +1075,7 @@ final class SessionManager: ObservableObject {
         let candidate = JellyfinClient()
         defer { Task { await candidate.close() } }
         let (result, deviceId) = try await authenticate(candidate)
-        let issued = IssuedToken(token: result.accessToken, deviceId: deviceId, url: serverURL, userId: result.user.id)
+        let issued = IssuedToken(token: result.accessToken, deviceId: deviceId, url: serverURL, userId: result.user.id, serverID: result.serverId)
         do {
             try await saveSignIn(issued, username: result.user.name, tapped: tapped, candidate: candidate)
         } catch {
@@ -1213,7 +1234,7 @@ final class SessionManager: ObservableObject {
         }
 
         // Looked for again: another sign-in may have added it meanwhile.
-        if let existing = entry(for: issued, tapped: tapped) {
+        if var existing = entry(for: issued, tapped: tapped) {
             // With a live session this is a genuine duplicate add: the entry
             // keeps the token it has. Otherwise it survived a session-expiry
             // (token dropped, entry kept), so the user is re-authenticating:
@@ -1221,6 +1242,11 @@ final class SessionManager: ObservableObject {
             let hasLiveSession = isAuthenticated && activeServerId == existing.id && token(for: existing) != nil
             if hasLiveSession { throw SessionError.duplicateServer }
             let replaced = try save(issued, for: existing, replacing: existing)
+            if existing.jellyfinID != issued.serverID, let index = servers.firstIndex(where: { $0.id == existing.id }) {
+                existing.jellyfinID = issued.serverID
+                servers[index] = existing
+                saveServers()
+            }
             if activeServerId == existing.id { activeTokenRevision += 1 }
             await activate(existing, token: issued.token)
             publishSignIn(to: existing)
@@ -1233,7 +1259,8 @@ final class SessionManager: ObservableObject {
             name: serverName,
             url: issued.url,
             username: username,
-            userId: issued.userId
+            userId: issued.userId,
+            jellyfinID: issued.serverID
         )
 
         // Persist the token first: if the Keychain rejects it, fail the login
@@ -1505,6 +1532,7 @@ final class SessionManager: ObservableObject {
     ///
     /// Not a token another saved server has too: that one stays signed in.
     private func revokeServerSession(_ serverID: String) {
+        offlinePositions?.willRemoveServer(serverID)
         let token = servers.first { $0.id == serverID }.flatMap { self.token(for: $0) }
         guard let token, !isHeld(token, besides: serverID), let client = makeClient(for: serverID) else {
             ScopedJellyfinClients.remove(serverID: serverID)
@@ -1622,7 +1650,8 @@ extension SessionManager {
                 deviceId: deviceId,
                 username: result.user.name,
                 userId: result.user.id,
-                serverName: serverName
+                serverName: serverName,
+                serverID: result.serverId
             )
         }
     }

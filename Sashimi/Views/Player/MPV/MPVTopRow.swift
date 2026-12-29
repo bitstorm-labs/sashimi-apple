@@ -48,6 +48,8 @@ struct MPVTopRow: View {
             Spacer(minLength: 0)
             if model.openTab == .info, let info = model.info {
                 MPVInfoPanel(content: info)
+                    // Nothing in it takes focus, so it is read as it opens.
+                    .onAppear { Announcement.post(info.spoken) }
             } else if let tab = model.openTab, !model.rows.isEmpty {
                 MPVMenuPanel(tab: tab, rows: model.rows, status: model.status, focus: $focus, onChoose: model.onChoose)
             }
@@ -58,6 +60,7 @@ struct MPVTopRow: View {
                             .accessibilityLabel(Text(tab.title))
                     }
                     .buttonStyle(MPVTabButtonStyle(isOpen: model.openTab == tab))
+                    .accessibilityAddTraits(model.openTab == tab ? .isSelected : [])
                     .focused($focus, equals: .tab(tab))
                 }
             }

@@ -99,15 +99,7 @@ private struct SashimiIntentPosterView: View {
     @ObservedObject private var sessionManager = SessionManager.shared
 
     private var imageURL: URL? {
-        guard let serverURL = sessionManager.servers.first(where: { $0.id == entity.serverID })?.url else {
-            return nil
-        }
-        return serverURL
-            .appendingPathComponent("Items/\(entity.itemID)/Images/Primary")
-            .appending(queryItems: [
-                URLQueryItem(name: "maxWidth", value: "400"),
-                URLQueryItem(name: "quality", value: "90")
-            ])
+        DownloadArtwork.serverImageURL(itemId: entity.itemID, serverID: entity.serverID, maxWidth: DownloadArtwork.Width.snippet.pixels)
     }
 
     var body: some View {

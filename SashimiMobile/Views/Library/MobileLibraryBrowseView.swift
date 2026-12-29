@@ -125,7 +125,7 @@ struct MobileLibraryBrowseView: View {
         ScrollViewReader { proxy in
         ScrollView {
             if grid.isLoading && items.isEmpty {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity, minHeight: 300)
             } else if grid.loadFailed {
                 ContentUnavailableView {
@@ -192,7 +192,7 @@ struct MobileLibraryBrowseView: View {
                     if grid.loadMoreFailed {
                         partialLoadNotice
                     } else if grid.isLoadingMore {
-                        ProgressView()
+                        LoadingWheel()
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -247,6 +247,10 @@ struct MobileLibraryBrowseView: View {
         .onReceive(NotificationCenter.default.publisher(for: .sashimiPlayedStateDidChange)) { note in
             guard let change = PlayedStateChange.from(note) else { return }
             Task { await grid.refreshItem(id: change.itemId) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { note in
+            guard let id = note.object as? String else { return }
+            Task { await grid.refreshItem(id: id) }
         }
         }
         }
@@ -325,6 +329,7 @@ struct MobileLibraryBrowseView: View {
             Image(systemName: "arrow.up.arrow.down")
         }
         .accessibilityLabel("Sort")
+        .accessibilityValue("\(sort.option.displayName), \(sort.order.displayName)" as String)
     }
 
     private var viewMenu: some View {

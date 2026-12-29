@@ -25,7 +25,8 @@ struct DownloadGroup: Identifiable {
         return order.map { key in
             let items = byKey[key] ?? []
             let sorted = items.first?.seriesId == nil ? items : items.sorted {
-                ($0.seasonNumber ?? 0, $0.episodeNumber ?? 0) < ($1.seasonNumber ?? 0, $1.episodeNumber ?? 0)
+                let (first, second) = (DownloadSeason.rank($0.seasonNumber), DownloadSeason.rank($1.seasonNumber))
+                return first == second ? ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) : first < second
             }
             return DownloadGroup(id: key, items: sorted)
         }
@@ -129,17 +130,28 @@ struct DownloadMetadataLine: View {
 
 @MainActor
 enum DownloadArtwork {
-    static func serverImageURL(itemId: String, serverID: String?, maxWidth: Int) -> URL? {
-        let serverURL: URL?
-        if let serverID {
-            serverURL = SessionManager.shared.servers.first(where: { $0.id == serverID })?.url
-        } else {
-            serverURL = SessionManager.shared.serverURL
+    /// The widths the server's pictures are asked for at.
+    enum Width: CaseIterable {
+        case row, still, snippet
+
+        @MainActor var pixels: Int {
+            switch self {
+            case .row: return ImageSizing.pixelWidth(points: 60)
+            case .still: return ImageSizing.pixelWidth(points: 112)
+            case .snippet: return 400
+            }
         }
-        guard let serverURL else { return nil }
-        return serverURL
-            .appendingPathComponent("Items/\(itemId)/Images/Primary")
-            .appending(queryItems: [URLQueryItem(name: "maxWidth", value: "\(maxWidth)")])
+    }
+
+    /// The picture on the title's own server, the way that kind of server
+    /// gives it. Nil when the server is no longer saved, or is signed out and
+    /// gives none without a sign-in: never another server's.
+    static func serverImageURL(itemId: String, serverID: String?, imageType: String = "Primary", maxWidth: Int) -> URL? {
+        let session = SessionManager.shared
+        let client = session.screenClient(forServerID: serverID)
+        guard let owner = serverID ?? session.activeServerId,
+              let server = session.servers.first(where: { $0.id == owner }), client.kind == server.kind else { return nil }
+        return client.syncImageURL(itemId: itemId, imageType: imageType, maxWidth: maxWidth, tag: nil, serverURL: server.url)
     }
 
     /// The poster saved with the download, in the record's own folder; nil when
@@ -177,7 +189,7 @@ struct DownloadPoster: View {
                 .frame(width: 60, height: 90)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         } else if let url = DownloadArtwork.serverImageURL(
-            itemId: item.seriesId ?? item.itemId, serverID: item.serverID, maxWidth: ImageSizing.pixelWidth(points: 60)
+            itemId: item.seriesId ?? item.itemId, serverID: item.serverID, maxWidth: DownloadArtwork.Width.row.pixels
         ) {
             LazyImage(request: SashimiImagePipeline.request(url: url, serverID: item.serverID)) { state in
                 if let image = state.image {
@@ -213,7 +225,7 @@ struct DownloadEpisodeThumbnail: View {
 
     var body: some View {
         let url = OfflineImageHelper.thumbnailURL(for: item.itemId, serverID: item.serverID)
-            ?? DownloadArtwork.serverImageURL(itemId: item.itemId, serverID: item.serverID, maxWidth: ImageSizing.pixelWidth(points: 112))
+            ?? DownloadArtwork.serverImageURL(itemId: item.itemId, serverID: item.serverID, maxWidth: DownloadArtwork.Width.still.pixels)
         Group {
             if let url {
                 LazyImage(request: SashimiImagePipeline.request(url: url, serverID: item.serverID)) { state in
@@ -244,7 +256,7 @@ struct DownloadWatchMarks: ViewModifier {
                 if state.progress > 0 {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Rectangle().fill(MobileColors.progressBackground)
+                            Rectangle().fill(ServerAccent.activeProgressTrack)
                             Rectangle()
                                 .fill(MobileColors.accent)
                                 .frame(width: geo.size.width * CGFloat(state.progress))
@@ -271,12 +283,14 @@ struct DownloadWatchMarks: ViewModifier {
 /// Edit mode's selection circle.
 struct DownloadSelectionMark: View {
     let isSelected: Bool
+    /// A show or season with only some of its episodes selected.
+    var isPartial = false
 
     var body: some View {
-        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+        Image(systemName: isSelected ? "checkmark.circle.fill" : isPartial ? "minus.circle.fill" : "circle")
             .font(MobileTypography.scaled(22))
-            .foregroundStyle(isSelected ? MobileColors.accent : MobileColors.textTertiary)
-            .accessibilityLabel(isSelected ? LocalizedStringKey("Selected") : LocalizedStringKey("Not selected"))
+            .foregroundStyle(isSelected || isPartial ? MobileColors.accent : MobileColors.textTertiary)
+            .accessibilityLabel(isSelected ? "Selected" : isPartial ? "Partly selected" : "Not selected")
     }
 }
 
@@ -296,6 +310,7 @@ struct CompletedDownloadRow: View {
     /// Made by the pre-fix transcode URL (1 kbps video): offer to replace it.
     var needsRedownload = false
     var onRedownload: () -> Void = {}
+    let onSelect: () -> Void
     let onPlay: () -> Void
 
     var body: some View {
@@ -308,9 +323,11 @@ struct CompletedDownloadRow: View {
                 if isEpisode {
                     DownloadEpisodeThumbnail(item: item)
                         .modifier(DownloadWatchMarks(state: watchState))
+                        .accessibilityHidden(true)
                 } else {
                     DownloadPoster(item: item)
                         .modifier(DownloadWatchMarks(state: watchState, checkSize: 14))
+                        .accessibilityHidden(true)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
@@ -318,15 +335,19 @@ struct CompletedDownloadRow: View {
                         .font(MobileTypography.scaled(15, weight: .medium))
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(isEpisode ? 1 : 2)
+                        // Says the whole row; the pieces around it are hidden.
+                        .accessibilityLabel(spokenText)
 
                     if !isEpisode, item.seriesName != nil {
                         Text(item.name)
                             .font(MobileTypography.caption)
                             .foregroundStyle(MobileColors.textSecondary)
                             .lineLimit(1)
+                            .accessibilityHidden(true)
                     }
 
                     DownloadMetadataLine(item: item, communityRating: communityRating)
+                        .accessibilityHidden(true)
 
                     if needsRedownload, !isEditing {
                         LowQualityDownloadBadge(onRedownload: onRedownload)
@@ -361,6 +382,22 @@ struct CompletedDownloadRow: View {
         .padding(.horizontal, MobileSpacing.md)
         .padding(.vertical, isEpisode ? 10 : MobileSpacing.md)
         .contentShape(Rectangle())
+        .downloadSelectable(isEditing, isSelected: isSelected, label: spokenText, onSelect: onSelect)
+    }
+
+    private var spokenText: String {
+        var parts = [isEpisode ? SpokenText.episode(item.asBaseItemDto) : item.displayTitle]
+        if !isEpisode, item.seriesName != nil { parts.append(item.name) }
+        if watchState.isPlayed {
+            parts.append(String(localized: "watched"))
+        } else if watchState.progress > 0 {
+            parts.append(String(localized: "\(Int(watchState.progress * 100))% watched"))
+        }
+        parts.append(item.downloadQuality.shortLabel)
+        if let length = item.runTimeTicks.flatMap(SpokenText.duration) { parts.append(length) }
+        if let communityRating, communityRating > 0 { parts.append(SpokenText.tmdbRating(communityRating)) }
+        parts.append(item.formattedSize)
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var episodeLabel: String {
@@ -391,7 +428,7 @@ struct LowQualityDownloadBadge: View {
     }
 }
 
-/// The show's poster and name, with a way to its page (the seasons and
+/// The show's poster and name, a way to fold its episodes away, a way to its page (the seasons and
 /// episodes that aren't downloaded live there) and a way to clear the
 /// episodes already watched.
 struct DownloadShowHeader: View {
@@ -401,26 +438,36 @@ struct DownloadShowHeader: View {
     let watchedBytes: Int64
     let showsGoToShow: Bool
     let isEditing: Bool
-    let allSelected: Bool
+    let selectedCount: Int
+    let isFolded: Bool
+    let onFold: () -> Void
+    let onSelect: () -> Void
     let onGoToShow: () -> Void
     let onRemoveWatched: () -> Void
 
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             if isEditing {
-                DownloadSelectionMark(isSelected: allSelected)
+                DownloadSelectionMark(isSelected: isAllSelected, isPartial: selectedCount > 0)
+                    .accessibilityHidden(true)
             }
 
             DownloadPoster(item: episode)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(episode.seriesName ?? episode.name)
                     .font(MobileTypography.scaled(17, weight: .semibold))
                     .foregroundStyle(MobileColors.textPrimary)
                     .lineLimit(1)
-                Text(episodeCount == 1 ? LocalizedStringKey("1 episode") : LocalizedStringKey("\(episodeCount) episodes"))
+                    .accessibilityLabel(spokenText)
+                    // While editing, this is what selects the show; the arrow beside it still folds.
+                    .accessibilityAddTraits(isEditing ? (isAllSelected ? [.isHeader, .isButton, .isSelected] : [.isHeader, .isButton]) : .isHeader)
+                    .accessibilityAction(.default) { if isEditing { onSelect() } else { onFold() } }
+                Text(countText)
                     .font(MobileTypography.caption)
                     .foregroundStyle(MobileColors.textSecondary)
+                    .accessibilityHidden(true)
 
                 if !isEditing, let seriesId = episode.seriesId {
                     KeepNextEpisodesHeaderControl(serverID: episode.serverID, seriesId: seriesId)
@@ -442,21 +489,50 @@ struct DownloadShowHeader: View {
 
             Spacer(minLength: 0)
 
-            // The show page comes from the server; offline there is nothing to open.
-            if showsGoToShow && !isEditing {
-                Button(action: onGoToShow) {
-                    HStack(spacing: 4) {
-                        Text("Go to show")
-                        Image(systemName: "chevron.right")
+            VStack(alignment: .trailing, spacing: 2) {
+                DownloadFoldButton(name: episode.seriesName ?? episode.name, isFolded: isFolded, action: onFold)
+
+                // The show page comes from the server; offline there is nothing to open.
+                if showsGoToShow && !isEditing {
+                    Button(action: onGoToShow) {
+                        HStack(spacing: 4) {
+                            Text("Go to show")
+                            Image(systemName: "chevron.right")
+                        }
+                        .font(MobileTypography.scaled(14, weight: .medium))
+                        .foregroundStyle(MobileColors.accent)
                     }
-                    .font(MobileTypography.scaled(14, weight: .medium))
-                    .foregroundStyle(MobileColors.accent)
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(MobileSpacing.md)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .contain)
+    }
+
+    private var isAllSelected: Bool { selectedCount == episodeCount }
+
+    private var countText: String {
+        if isEditing, selectedCount > 0 { return DownloadSelectionText.count(selectedCount, of: episodeCount) }
+        return episodeCount == 1 ? String(localized: "1 episode") : String(localized: "\(episodeCount) episodes")
+    }
+
+    private var spokenText: String { "\(episode.seriesName ?? episode.name), \(countText)" }
+}
+
+private extension View {
+    /// While editing, the whole row is one thing to choose (#943).
+    @ViewBuilder
+    func downloadSelectable(_ isEditing: Bool, isSelected: Bool, label: String, onSelect: @escaping () -> Void) -> some View {
+        if isEditing {
+            accessibilityElement(children: .ignore)
+                .accessibilityLabel(label)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction(.default, onSelect)
+        } else {
+            accessibilityElement(children: .contain)
+        }
     }
 }
 
@@ -472,6 +548,7 @@ struct FailedDownloadRow: View {
     var body: some View {
         HStack(spacing: MobileSpacing.md) {
             DownloadPoster(item: item)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.displayTitle)
@@ -482,11 +559,13 @@ struct FailedDownloadRow: View {
                 Text(item.errorMessage ?? String(localized: "Download failed"))
                     .font(MobileTypography.scaled(12))
                     .foregroundStyle(MobileColors.error)
-                    .lineLimit(2)
+                    // The whole reason: it says what to do about it.
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if let retryNote {
                     HStack(spacing: 4) {
                         Image(systemName: "clock.arrow.circlepath")
+                            .accessibilityHidden(true)
                         Text(retryNote)
                     }
                     .font(MobileTypography.scaled(12))
@@ -494,6 +573,7 @@ struct FailedDownloadRow: View {
                     .lineLimit(1)
                 }
             }
+            .accessibilityElement(children: .combine)
 
             Spacer()
 

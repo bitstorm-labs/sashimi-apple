@@ -7,6 +7,15 @@ struct OfflinePlaybackMedia {
     let item: BaseItemDto
     let fileURL: URL
     let subtitles: [OfflineSubtitle]
+    var pictures: OfflinePictures?
+}
+
+/// Scrubbing pictures that came with a download: `<sheet>.jpg` in a folder.
+struct OfflinePictures: Equatable {
+    let info: TrickplayInfo
+    let folder: URL
+
+    static func file(_ sheet: Int, in folder: URL) -> URL { folder.appendingPathComponent("\(sheet).jpg") }
 }
 
 /// Episode navigation over downloads, for local-file playback. The iOS app

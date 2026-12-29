@@ -78,8 +78,14 @@ final class SeriesLogoBoxTests: XCTestCase {
     func testThePlayersBarSoonNamesASeriesWhoseLogoIsSlow() async throws {
         try showBar()
         let shown = ContinuousClock.now
-        try await waitUntil("the name shows") { self.stage.showsTitle }
-        XCTAssertLessThan(ContinuousClock.now - shown, .milliseconds(2500))
+        // Timed to the start of the look that found it: reading a TV's screen
+        // back takes long on a busy machine, and nothing changes meanwhile.
+        var looked = shown
+        try await waitUntil("the name shows") {
+            looked = .now
+            return self.stage.showsTitle
+        }
+        XCTAssertLessThan(looked - shown, .milliseconds(2500))
     }
 
     func testThePlayersBarNamesASeriesWithoutALogo() async throws {
@@ -109,7 +115,7 @@ final class SeriesLogoBoxTests: XCTestCase {
         let episode = try item(
             #"{"Id":"e","Name":"Two","Type":"Episode","SeriesId":"\#(path)","SeriesName":"🟥🟥🟥🟥","ParentIndexNumber":1,"IndexNumber":2}"#
         )
-        let bar = TVPlayerTopInfoBar(viewModel: PlayerViewModel(), item: episode, finishesAt: nil, now: Date())
+        let bar = TVPlayerTopInfoBar(viewModel: PlayerViewModel(), item: episode, finishesAt: nil, now: Date(), playing: PlayingBadges())
         try stage.show(VStack { bar; Spacer() }.background(Color.black), size: CGSize(width: 1920, height: 1080))
     }
 

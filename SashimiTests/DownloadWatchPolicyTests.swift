@@ -40,6 +40,16 @@ final class DownloadWatchPolicyTests: XCTestCase {
         XCTAssertEqual(state, DownloadWatchState(isPlayed: true, progress: 0))
     }
 
+    /// Watched offline and opened again before the server was told.
+    func testWatchedAndOpenedAgainStaysWatched() {
+        for server in [nil, ServerWatchState(played: false, positionTicks: hour / 4)] {
+            let state = DownloadWatchPolicy.resolve(
+                server: server, runTimeTicks: hour, localPositionTicks: hour / 5, localNeedsSync: true, isWatchedUnsent: true)
+            XCTAssertTrue(state.isPlayed)
+            XCTAssertEqual(state.progress, 0.2, accuracy: 0.0001)
+        }
+    }
+
     func testUnsyncedPartialRewatchKeepsServerPlayed() {
         let state = DownloadWatchPolicy.resolve(
             server: ServerWatchState(played: true, positionTicks: 0),
