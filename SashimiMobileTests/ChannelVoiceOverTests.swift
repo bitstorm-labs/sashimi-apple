@@ -169,6 +169,35 @@ final class ChannelVoiceOverTests: XCTestCase {
         XCTAssertEqual(labels(), ["Channel up", "Channel down"])
     }
 
+    /// Up asked for the channel above, on the Apple TV for the one below.
+    func testChannelUpIsTheNextOneDownTheGuide() async throws {
+        JellyfinRouteStub.reset()
+        JellyfinClient.testURLProtocolClasses = [JellyfinRouteStub.self]
+        let vm = PlayerViewModel(client: JellyfinClient(
+            serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "t", userId: "u1"
+        ))
+        vm.stations = try JSONDecoder().decode([VirtualChannel].self, from: Data(#"""
+            [{"Id":"c1","Name":"One","TimeZoneId":"UTC","DaypartCount":1},
+             {"Id":"c2","Name":"Two","TimeZoneId":"UTC","DaypartCount":1},
+             {"Id":"c3","Name":"Three","TimeZoneId":"UTC","DaypartCount":1}]
+            """#.utf8))
+        vm.channelContext = ChannelPlaybackContext(
+            channelID: "c1", startPositionSeconds: 0, endsAt: Date().addingTimeInterval(600), nextItemID: nil)
+        let item = try JSONDecoder().decode(BaseItemDto.self, from: Data(#"{"Id":"m1","Name":"Lighthouse","Type":"Movie"}"#.utf8))
+        _ = try await show(MobilePlayerOverlay(
+            viewModel: vm, viewModes: VideoViewModeStore(), pictureInPicture: PictureInPictureModel(),
+            item: item, isOffline: false, showsEpisodeNavigation: false, layout: .pad,
+            isVisible: .constant(true), playbackSpeed: .constant(1), onInteract: {}, onClose: {},
+            fixedSnapshot: PlaybackSnapshot(current: 600, duration: 3600, isPlaying: true, rate: 1)
+        ))
+        try await wait("the buttons") { self.element("Channel up") != nil }
+        // Off air, both others: the first one asked for is the one below.
+        XCTAssertTrue(try XCTUnwrap(element("Channel up")).accessibilityActivate())
+        func asked() -> [String] { JellyfinRouteStub.recorded.map(\.path).filter { $0.hasSuffix("/NowPlaying") } }
+        try await wait("both are asked for") { asked().count == 2 }
+        XCTAssertEqual(asked(), ["/VirtualChannels/c2/NowPlaying", "/VirtualChannels/c3/NowPlaying"])
+    }
+
     // MARK: Channel management
 
     func testALabelIsOneSentence() async throws {
