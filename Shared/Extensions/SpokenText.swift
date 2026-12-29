@@ -115,6 +115,17 @@ enum SpokenText {
         return formatter.string(from: TimeInterval(minutes * 60))
     }
 
+    /// "1 hour, 2 minutes, 9 seconds of 2 hours, 14 minutes"; without a known
+    /// length, the first part alone.
+    static func position(_ seconds: Double, of length: Double) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.zeroFormattingBehavior = .dropAll
+        func words(_ seconds: Double) -> String { formatter.string(from: max(0, seconds).rounded(.down)) ?? "" }
+        return length > 0 ? String(localized: "\(words(seconds)) of \(words(length))") : words(seconds)
+    }
+
     /// The tomato is read as "tomato".
     static func criticRating(_ percent: Int) -> String { "Rotten Tomatoes \(percent)%" }
 

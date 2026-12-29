@@ -218,6 +218,7 @@ struct MobilePlayerView: View {
             menuOpen: $menuOpen,
             reveal: revealControls
         ))
+        .modifier(PlayerVoiceOver(viewModel: viewModel, onClose: { closePlayer() }, revealControls: revealControls))
         .onChange(of: menuOpen) { _, open in
             switch PlayerControlsAutoHide.transition(menuOpen: open) {
             case .stopTimer: hideTask?.cancel()
@@ -535,7 +536,8 @@ extension MobilePlayerView {
         PlayerControlsAutoHide(
             controlsVisible: showCustomOverlay,
             isScrubbing: isScrubbing,
-            menuOpen: menuOpen || presentationProbe.isShowingPresentation
+            menuOpen: menuOpen || presentationProbe.isShowingPresentation,
+            voiceOver: UIAccessibility.isVoiceOverRunning
         )
     }
 

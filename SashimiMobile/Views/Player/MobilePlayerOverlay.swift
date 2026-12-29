@@ -65,13 +65,14 @@ struct MobilePlayerOverlay: View {
 
             if isVisible {
                 VStack(spacing: 0) {
-                    topBand
+                    topBand.modifier(SpokenGroup(order: .title))
                     Spacer(minLength: 0)
-                    bottomBand
+                    bottomBand.modifier(SpokenGroup(order: .bottom))
                 }
                 .transition(.opacity)
 
                 transport
+                    .modifier(SpokenGroup(order: .transport))
                     .modifier(StepsAside(isAway: showsScrubPreview))
                     .transition(.opacity)
 
@@ -94,6 +95,7 @@ struct MobilePlayerOverlay: View {
             VStack {
                 Spacer()
                 skipButton
+                    .modifier(SpokenGroup(order: .skip))
                     .padding(.bottom, isVisible ? (layout == .pad ? 150 : 124) : 32)
                     .modifier(StepsAside(isAway: showsScrubPreview))
             }
@@ -286,11 +288,14 @@ struct MobilePlayerOverlay: View {
                     )
                 }
                 .buttonStyle(SkipSegmentPillButtonStyle())
+                // Without the time left: VoiceOver on it would read each second.
+                .accessibilityLabel(SkipSegmentCountdown.label(for: segment.type))
                 .padding(.trailing, layout.edgePadding)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .animation(.easeInOut, value: viewModel.showingSkipButton)
+        .announces(viewModel.showingSkipButton ? viewModel.currentSegment.map { SkipSegmentCountdown.label(for: $0.type) } : nil)
     }
 
     // MARK: - Playback actions
@@ -317,7 +322,25 @@ private struct StepsAside: ViewModifier {
         content
             .opacity(isAway ? 0 : 1)
             .allowsHitTesting(!isAway)
+            .accessibilityHidden(isAway)
             .animation(.easeOut(duration: 0.15), value: isAway)
+    }
+}
+
+/// VoiceOver's order through the controls (#943): the title and Close, then
+/// play and skip, Skip Intro, the pills and the bar, and last the picture
+/// behind them, whose button covers the whole screen.
+private struct SpokenGroup: ViewModifier {
+    enum Order: Double {
+        case bottom = 1, skip, transport, title
+    }
+
+    let order: Order
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(order.rawValue)
     }
 }
 
@@ -348,7 +371,7 @@ private struct MobileInfoBarArtwork: View {
             } fallback: {
                 if let seriesName {
                     Text(seriesName)
-                        .font(.system(size: metrics.seriesNameFont, weight: .semibold))
+                        .modifier(PlayerSeriesNameFont(size: metrics.seriesNameFont))
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
                 }

@@ -283,6 +283,7 @@ struct HomeRowOrderView: View {
     @ObservedObject private var sessionManager = SessionManager.shared
     /// Every library the side menu can list, for the ones Home has no row for.
     @State private var railLibraries: [JellyfinLibrary] = []
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// Only iPad and Mac have a side menu; iPhone uses tabs.
     private var showsSideMenu: Bool { MobileLayoutIdiom.usesPadLayout }
@@ -379,38 +380,62 @@ struct HomeRowOrderView: View {
 
     @ViewBuilder
     private func rowItem(_ row: HomeRowConfig, _ entry: SideMenuOrder.Entry) -> some View {
-        HStack {
+        rowLayout {
             RowSymbolButton(symbol: row.isEnabled ? "checkmark.circle.fill" : "circle", color: row.isEnabled ? .green : .gray) {
                 if let index = settings.rows.firstIndex(where: { $0.id == row.id }) {
                     settings.toggleRow(at: index)
                 }
             }
             .spokenSwitch(String(localized: "Show \(row.displayName) on Home"), isOn: row.isEnabled)
-
+        } name: {
             movable(entry, row.displayName, VStack(alignment: .leading, spacing: 2) {
                 Text(row.displayName)
                 note(isOnHome: row.isEnabled, destination: row.railDestination)
             })
-
-            Spacer()
-
+        } sideMenu: {
             if showsSideMenu {
                 sideMenuSwitch(row.railDestination, name: row.displayName)
             }
+        }
+    }
 
-            Image(systemName: "line.3.horizontal")
-                .foregroundColor(.secondary)
-                .accessibilityHidden(true)
+    /// Switch, name, side menu switch, handle. At the accessibility text sizes
+    /// the name gets the full width, over the rest.
+    @ViewBuilder
+    private func rowLayout(
+        @ViewBuilder homeSwitch: () -> some View, @ViewBuilder name: () -> some View, @ViewBuilder sideMenu: () -> some View
+    ) -> some View {
+        let handle = Image(systemName: "line.3.horizontal")
+            .foregroundColor(.secondary)
+            .accessibilityHidden(true)
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading) {
+                name()
+                HStack {
+                    homeSwitch()
+                    Spacer()
+                    sideMenu()
+                    handle
+                }
+            }
+        } else {
+            HStack {
+                homeSwitch()
+                name()
+                Spacer()
+                sideMenu()
+                handle
+            }
         }
     }
 
     /// Lists, Collections, Playlists: no Home switch, but they drag like rows.
     private func menuOnlyItem(_ destination: RailOrder.Destination, _ entry: SideMenuOrder.Entry) -> some View {
-        HStack {
+        rowLayout {
             Image(systemName: "minus.circle")
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-
+        } name: {
             movable(entry, name(of: destination), VStack(alignment: .leading, spacing: 2) {
                 Text(name(of: destination))
                 Text("Side menu only")
@@ -418,14 +443,8 @@ struct HomeRowOrderView: View {
                     .foregroundStyle(.secondary)
                 note(isOnHome: false, destination: destination)
             })
-
-            Spacer()
-
+        } sideMenu: {
             sideMenuSwitch(destination, name: name(of: destination))
-
-            Image(systemName: "line.3.horizontal")
-                .foregroundColor(.secondary)
-                .accessibilityHidden(true)
         }
     }
 

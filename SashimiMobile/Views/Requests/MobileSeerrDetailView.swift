@@ -80,6 +80,7 @@ struct MobileSeerrDetailView: View {
             }
             .padding(.bottom, 40)
         }
+        .readingTextSize()
         .background(MobileColors.background)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -110,7 +111,7 @@ struct MobileSeerrDetailView: View {
                 Text(model.details?.title ?? model.target.title)
                     .font(MobileTypography.displayMedium)
                     .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(3)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 3)
                     .accessibilityAddTraits(.isHeader)
                 metadataRow
             }
@@ -150,7 +151,7 @@ struct MobileSeerrDetailView: View {
         VStack(spacing: MobileSpacing.sm) {
             switch model.action {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity)
+                LoadingWheel().frame(maxWidth: .infinity)
             case .request, .chooseSeasons:
                 Button {
                     if model.action == .chooseSeasons {
@@ -233,6 +234,7 @@ struct MobileSeerrDetailView: View {
                         .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
                         .multilineTextAlignment(.center)
                         .frame(width: textSize.isAccessibilitySize ? 128 : 84)
+                        .cardTextSize()
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel([member.name, member.character ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
                     }

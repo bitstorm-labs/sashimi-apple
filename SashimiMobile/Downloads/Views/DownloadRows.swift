@@ -256,7 +256,7 @@ struct DownloadWatchMarks: ViewModifier {
                 if state.progress > 0 {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
-                            Rectangle().fill(MobileColors.progressBackground)
+                            Rectangle().fill(ServerAccent.activeProgressTrack)
                             Rectangle()
                                 .fill(MobileColors.accent)
                                 .frame(width: geo.size.width * CGFloat(state.progress))

@@ -110,7 +110,7 @@ struct RequestsPageView: View {
 
             if discover.rows.isEmpty {
                 if discover.isLoading || !discover.hasLoaded {
-                    ProgressView()
+                    LoadingWheel()
                         .tint(SashimiTheme.accent)
                         .scaleEffect(1.5)
                         .frame(maxWidth: .infinity)

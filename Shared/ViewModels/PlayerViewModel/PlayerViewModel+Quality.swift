@@ -553,6 +553,8 @@ extension PlayerViewModel {
     /// replaced or cleared (used while a rebuild is in flight).
     func showPlaybackNotice(_ text: String, duration: Duration? = .seconds(4)) {
         playbackNoticeTask?.cancel()
+        // Once each time it comes up, not again while it is still there.
+        if playbackNotice != text { Announcement.post(text) }
         playbackNotice = text
         guard let duration else { return }
         playbackNoticeTask = Task { [weak self] in

@@ -204,7 +204,7 @@ struct ContinueWatchingCard: View {
                 .frame(width: 440, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused(focus, equals: item.id)

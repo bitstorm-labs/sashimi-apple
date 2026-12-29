@@ -254,6 +254,8 @@ targets:
       - path: SashimiTests/ScreenReader.swift
       # What VoiceOver says for a card, and the messages it says out loud.
       - path: SashimiTests/SpokenTextTests.swift
+      # Reduce Motion, loading wheels and the watched bar, in both apps.
+      - path: SashimiTests/ReduceMotionTests.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mondominator.sashimi.mobile-tests

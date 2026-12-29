@@ -45,7 +45,7 @@ struct MobilePlayerPillRow: View {
             if pictureInPicture.isSupported {
                 pictureInPicturePill
             }
-            AirPlayPill()
+            AirPlayPill(isOn: viewModel.videoIsOnReceiver)
             if let fullScreen {
                 fullScreenPill(fullScreen)
             }
@@ -81,6 +81,10 @@ struct MobilePlayerPillRow: View {
         return id != "off"
     }
 
+    private var subtitlesValue: String {
+        subtitleTracks.first { $0.id == viewModel.selectedSubtitleTrackId }?.displayName ?? String(localized: "Off")
+    }
+
     private func subtitlesPill(_ showsTitle: Bool) -> some View {
         Menu {
             // Route through the view model so the overlay is cleared too.
@@ -99,6 +103,7 @@ struct MobilePlayerPillRow: View {
         }
         .disabled(subtitleTracks.isEmpty)
         .accessibilityLabel("Subtitles")
+        .accessibilityValue(subtitlesValue)
     }
 
     // MARK: Audio
@@ -114,6 +119,7 @@ struct MobilePlayerPillRow: View {
             PlayerPillLabel(title: String(localized: "Audio"), systemImage: "speaker.wave.2", showsTitle: showsTitle)
         }
         .accessibilityLabel("Audio")
+        .accessibilityValue(viewModel.audioTracks.first { $0.id == viewModel.selectedAudioTrackId }?.menuLabel ?? "")
     }
 
     // MARK: Quality
@@ -162,6 +168,7 @@ struct MobilePlayerPillRow: View {
             )
         }
         .accessibilityLabel("Playback Speed")
+        .accessibilityValue(Self.speedName(playbackSpeed))
     }
 
     /// A Speed pick. Through the view model, not straight onto AVPlayer: it
@@ -197,6 +204,7 @@ struct MobilePlayerPillRow: View {
             PlayerPillLabel(title: String(localized: "View"), systemImage: "aspectratio", showsTitle: showsTitle)
         }
         .accessibilityLabel("View Mode")
+        .accessibilityValue(viewModes.activeMode.displayName)
     }
 
     // MARK: Picture in Picture
@@ -228,6 +236,7 @@ struct MobilePlayerPillRow: View {
                 Text(title)
             }
         }
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -258,11 +267,15 @@ struct PlayerPillLabel: View {
 
 /// AirPlay, as a pill. The system route picker draws the icon.
 private struct AirPlayPill: View {
+    /// The picture is on another screen.
+    let isOn: Bool
+
     var body: some View {
         AirPlayRoutePicker()
             .frame(width: 40, height: 36)
             .background(Capsule().fill(.white.opacity(0.16)))
             .accessibilityLabel("AirPlay")
+            .accessibilityValue(isOn ? String(localized: "On", comment: "a switch is on") : String(localized: "Off"))
     }
 }
 

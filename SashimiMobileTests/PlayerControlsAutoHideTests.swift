@@ -27,6 +27,13 @@ final class PlayerControlsAutoHideTests: XCTestCase {
         XCTAssertEqual(state(menuOpen: true).timeout, .waitForMenuToClose)
     }
 
+    /// #943: they faded while VoiceOver was still looking for a button.
+    func testTheControlsStayWhileVoiceOverIsOn() {
+        let state = PlayerControlsAutoHide(controlsVisible: true, isScrubbing: false, menuOpen: false, voiceOver: true)
+        XCTAssertFalse(state.runsIdleTimer)
+        XCTAssertEqual(state.timeout, .stop)
+    }
+
     func testScrubbingStillStopsTheCountdown() {
         XCTAssertFalse(state(isScrubbing: true).runsIdleTimer)
         XCTAssertEqual(state(isScrubbing: true).timeout, .stop)

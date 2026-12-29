@@ -17,7 +17,7 @@ struct MobileListDetailView: View {
     @State private var renaming = false
     @State private var newName = ""
     @State private var confirmDelete = false
-    @State private var message: String?
+    @ListMessage private var message: String?
     @State private var playing: BaseItemDto?
     /// The title the Spotlight shows: the one last tapped, else the first.
     @State private var spotlightId: String?
@@ -147,7 +147,7 @@ struct MobileListDetailView: View {
     @ViewBuilder
     private var content: some View {
         if model.isLoading {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+            LoadingWheel().frame(maxWidth: .infinity, minHeight: 200)
         } else if model.contents.items.isEmpty {
             Text(model.failed ? LocalizedStringKey("Couldn't load this list.") : LocalizedStringKey("Nothing on this list yet."))
                 .font(MobileTypography.body)
@@ -250,29 +250,5 @@ struct ListPosterCard: View {
                     .accessibilityHidden(true)
             }
         }
-    }
-}
-
-extension View {
-    /// A short message capsule at the bottom that hides itself.
-    func listMessage(_ message: Binding<String?>) -> some View {
-        overlay(alignment: .bottom) {
-            if let text = message.wrappedValue {
-                Text(text)
-                    .font(MobileTypography.scaled(14, weight: .semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .task(id: text) {
-                        try? await Task.sleep(for: Announcement.visibleFor(.seconds(2.5)))
-                        guard !Task.isCancelled else { return }
-                        withAnimation { message.wrappedValue = nil }
-                    }
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: message.wrappedValue)
-        .announces(message.wrappedValue)
     }
 }

@@ -69,7 +69,7 @@ struct MobileRecentlyAddedRow<Destination: View>: View {
             .padding(.horizontal, MobileSpacing.md)
 
             if isLoading && items.isEmpty {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 220)
             } else if items.isEmpty {

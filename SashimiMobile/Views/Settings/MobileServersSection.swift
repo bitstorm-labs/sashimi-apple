@@ -43,12 +43,12 @@ struct MobileServersSection: View {
     }
 
     private func row(for server: ServerConfig) -> some View {
-        HStack {
+        ReadingRow {
             Button {
                 Task { await sessionManager.switchServer(to: server.id) }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .center, spacing: 6) {
+                    ReadingRow(spacing: 6) {
                         Text(ServerSwitcherText.label(for: server))
                             .foregroundStyle(.primary)
                         if sessionManager.shouldShowDefaultServerBadge,

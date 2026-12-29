@@ -11,6 +11,7 @@ struct MobileSeasonView: View {
     let layout: AdaptiveDetailLayout
 
     @StateObject private var model: SeasonDetailViewModel
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
     @State private var playPress = PlayPress()
@@ -54,6 +55,7 @@ struct MobileSeasonView: View {
         }
         .clipped()
         .padSpotlightContentInsetOnPad(layout == .pad)
+        .readingTextSize()
         // iPad and Mac: the series' backdrop and trailer top-right, fading
         // into the page, as on the series page (#764).
         .background {
@@ -144,7 +146,7 @@ struct MobileSeasonView: View {
                     Text(isYouTube ? model.title.cleanedYouTubeTitle : model.title)
                         .font(MobileTypography.scaled(layout == .pad ? 28 : 22, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
-                        .lineLimit(3)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 3)
                         .accessibilityAddTraits(.isHeader)
                     Text(model.subtitle)
                         .font(MobileTypography.caption)
@@ -210,7 +212,7 @@ struct MobileSeasonView: View {
             } label: {
                 Label(action.title, systemImage: action == .markWatched ? "checkmark.circle" : "checkmark.circle.fill")
                     .font(MobileTypography.scaled(14, weight: .semibold))
-                    .fixedSize()
+                    .wholeUntilLargeText()
                     .padding(.horizontal, layout == .phone ? -MobilePlayButton.tightening : 0)
             }
             .buttonStyle(.bordered)
@@ -264,7 +266,7 @@ struct MobileSeasonView: View {
         } label: {
             Label("Series", systemImage: "tv")
                 .font(MobileTypography.scaled(14, weight: .semibold))
-                .fixedSize()
+                .wholeUntilLargeText()
         }
         .buttonStyle(.bordered)
         .tint(.white)
@@ -301,7 +303,7 @@ struct MobileSeasonView: View {
                 .accessibilityAddTraits(.isHeader)
 
             if model.isLoading && !model.hasLoaded {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
             } else if model.episodes.isEmpty {

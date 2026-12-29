@@ -9,8 +9,11 @@ struct MobilePlayButton: View {
     /// longer title is drawn a little smaller.
     var isTight = false
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
+        // Large text wraps instead of being drawn smaller.
+        let isTight = self.isTight && !textSize.isAccessibilitySize
         Button(action: action) {
             Label {
                 ZStack {
@@ -26,7 +29,7 @@ struct MobilePlayButton: View {
                 Image(systemName: "play.fill")
             }
             .font(MobileTypography.scaled(14, weight: .semibold))
-            .fixedSize()
+            .wholeUntilLargeText()
             .padding(.horizontal, isTight ? -Self.tightening : 0)
             .onServerTint()
         }

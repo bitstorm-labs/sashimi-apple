@@ -130,6 +130,33 @@ final class TitlePageVoiceOverTests: XCTestCase {
         }
     }
 
+    /// #943: at the largest text size there is, nothing runs off the page.
+    func testTheLargestTextStaysOnThePage() async throws {
+        for layout in [AdaptiveDetailLayout.phone, .pad] {
+            let item = try item(#"{"Id":"e3","Name":"Part 3","Type":"Episode","SeriesId":"s1","SeriesName":"Harbour","IndexNumber":3,"ParentIndexNumber":1,"RunTimeTicks":12000000000,"OfficialRating":"TV-MA","Genres":["Documentary","Adventure"]}"#)
+            let width: CGFloat = layout == .phone ? 402 : 1024
+            var heights: [CGFloat] = []
+            for size in [DynamicTypeSize.accessibility1, .accessibility5] {
+                let page = NavigationStack {
+                    if layout == .phone { PhoneDetailView(item: item) } else { MobileDetailView(item: item) }
+                }
+                let read = try await read(
+                    page.environment(\.dynamicTypeSize, size), width: width, until: ["TMDB", "Dolby"], heading: "Season 1, Episode 3, Part 3"
+                )
+                let title = try XCTUnwrap(read.first { $0.accessibilityLabel == "Season 1, Episode 3, Part 3" })
+                heights.append(title.accessibilityFrame.height)
+                // Not the rows of cards, which scroll sideways.
+                for element in read {
+                    guard let label = element.accessibilityLabel, ["Season 1, Episode 3", "Play", "Resume", "TMDB", "Rotten", "Dolby", "Ends at"]
+                        .contains(where: label.hasPrefix) else { continue }
+                    let frame = element.accessibilityFrame
+                    XCTAssertTrue(frame.minX >= -0.5 && frame.maxX <= width + 0.5, "\(layout), \(size): \(label) at \(frame)")
+                }
+            }
+            XCTAssertGreaterThan(heights[1], heights[0] + 10, "\(layout)")
+        }
+    }
+
     /// Plex has no person pages.
     func testACastMemberWithoutAPageOffersNothing() async throws {
         let person = try JSONDecoder().decode(PersonInfo.self, from: Data(#"{"Id":"p1","Name":"Ada Quill","Role":"Keeper"}"#.utf8))

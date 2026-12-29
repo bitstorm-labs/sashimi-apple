@@ -280,7 +280,7 @@ private struct ServerSourceOptionRow: View {
                     .padding(3)
             }
             .scaleEffect(isFocused ? 1.02 : 1)
-            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.8), value: isFocused)
         }
         .buttonStyle(.plain)
         .focused($isFocused)

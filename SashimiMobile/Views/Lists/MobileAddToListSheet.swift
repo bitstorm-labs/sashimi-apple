@@ -9,7 +9,7 @@ struct MobileAddToListSheet: View {
     @State private var creating = false
     @State private var newName = ""
     @State private var isPublic = false
-    @State private var message: String?
+    @ListMessage private var message: String?
 
     init(item: BaseItemDto) {
         _model = StateObject(wrappedValue: AddToListViewModel(item: item))
@@ -23,7 +23,7 @@ struct MobileAddToListSheet: View {
         NavigationStack {
             List {
                 if model.isLoading {
-                    ProgressView().frame(maxWidth: .infinity)
+                    LoadingWheel().frame(maxWidth: .infinity)
                 } else {
                     if let choice = model.watchlist {
                         Section {

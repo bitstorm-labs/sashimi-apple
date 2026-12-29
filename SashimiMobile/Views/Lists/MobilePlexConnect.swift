@@ -131,9 +131,10 @@ struct MobilePlexSettingsSection: View {
                         Text(message)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .announces(message)
                     }
                     if let progress = connect.progressText {
-                        HStack {
+                        ReadingRow {
                             ProgressView()
                             Text(progress)
                                 .foregroundStyle(.secondary)
@@ -201,12 +202,12 @@ struct MobilePlexSettingsSection: View {
 private struct ResumePlexConnect: ViewModifier {
     let session: String
     @StateObject private var model = PlexConnectModel()
-    @State private var message: String?
+    @ListMessage private var message: String?
 
     func body(content: Content) -> some View {
         content
             .task(id: session) { await model.resumePendingIfAny() }
-            .plexConnectFeedback(model, message: $message)
+            .plexConnectFeedback(model, message: $message.text)
             .listMessage($message)
     }
 }

@@ -53,6 +53,7 @@ struct EpisodeUpNextScreen: View {
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.45)) { appeared = true }
         }
+        .announces(announcement)
         #if os(tvOS)
         .defaultFocus($focus, actions.first)
         .onExitCommand {
@@ -95,7 +96,7 @@ struct EpisodeUpNextScreen: View {
             .overlay {
                 scrims
             }
-            .animation(.easeInOut(duration: 0.5), value: upNext.artworkItem.id)
+            .motion(.easeInOut(duration: 0.5), value: upNext.artworkItem.id)
             .clipped()
             .ignoresSafeArea()
     }
@@ -162,7 +163,7 @@ struct EpisodeUpNextScreen: View {
         .shadow(color: .black.opacity(0.55), radius: metrics.shadowRadius, y: metrics.shadowRadius / 3)
         .id(upNext.artworkItem.id)
         .transition(.opacity)
-        .animation(.easeInOut(duration: 0.35), value: upNext.skipCount)
+        .motion(.easeInOut(duration: 0.35), value: upNext.skipCount)
         .accessibilityHidden(true)
     }
 
@@ -195,9 +196,12 @@ struct EpisodeUpNextScreen: View {
                     .padding(.top, metrics.lineSpacing)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isHeader)
         .id("details-\(upNext.artworkItem.id)")
         .transition(.opacity)
-        .animation(.easeInOut(duration: 0.35), value: upNext.skipCount)
+        .motion(.easeInOut(duration: 0.35), value: upNext.skipCount)
     }
 
     @ViewBuilder
@@ -367,8 +371,29 @@ extension EpisodeUpNextScreen {
 
     private func accessibilityLabel(for action: EpisodeUpNextAction) -> String {
         guard action == .play else { return action.title }
-        let episode = [upNext.episodeLabel, upNext.episode?.name].compactMap { $0 }.joined(separator: " ")
+        let episode = upNext.episode.map(SpokenText.episode) ?? ""
         return Self.playAccessibilityLabel(episode: episode, isCountingDown: upNext.displayedSeconds(at: Date()) != nil)
+    }
+
+    /// The card in one go: "UP NEXT, The Show, Season 1, Episode 2, The Name".
+    private var spoken: String {
+        ([announced] + [upNext.runtimeText, upNext.message].compactMap { $0 }).joined(separator: ", ")
+    }
+
+    private var announced: String {
+        guard upNext.kind == .nextEpisode, let episode = upNext.episode else {
+            return [upNext.eyebrow, upNext.title].joined(separator: ", ")
+        }
+        return [upNext.eyebrow, upNext.seriesName, SpokenText.episode(episode)].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    /// Said when the card appears or moves on to another episode. On Apple TV
+    /// focus first lands on Play, which names the next episode itself.
+    private var announcement: String? {
+        #if os(tvOS)
+        if upNext.kind == .nextEpisode, upNext.skipCount == 0 { return nil }
+        #endif
+        return upNext.kind == .nextEpisode ? announced : spoken
     }
 
     /// No seconds: the label is read once per body, and the countdown does

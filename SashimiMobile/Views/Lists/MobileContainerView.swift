@@ -95,7 +95,7 @@ struct MobileContainerView: View {
                 Button("Retry") { Task { await grid.reload(.contents) } }
             }
         } else if grid.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .frame(maxWidth: .infinity, minHeight: 200)
         } else if grid.items.isEmpty {
             // Retry here too: a server still filling a new collection
@@ -119,7 +119,7 @@ struct MobileContainerView: View {
                 }
                 .font(MobileTypography.caption)
             } else if grid.isLoadingMore {
-                ProgressView().frame(maxWidth: .infinity)
+                LoadingWheel().frame(maxWidth: .infinity)
             }
         }
     }

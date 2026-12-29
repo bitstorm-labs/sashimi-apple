@@ -301,7 +301,7 @@ struct ServerConnectionView: View {
                         .foregroundStyle(SashimiTheme.textSecondary)
 
                     if serverDiscovery.isSearching {
-                        ProgressView()
+                        LoadingWheel()
                             .scaleEffect(0.8)
                     } else if isChoosingServer {
                         // Some may be further down than the screen shows.
@@ -423,7 +423,7 @@ struct ServerConnectionView: View {
             connect()
         } label: {
             if isLoading {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
             } else {
                 Text("Connect")

@@ -60,21 +60,30 @@ struct MobileDotRow: View {
     let tone: DashboardTone
     let text: String
     let value: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(tone.mobileColor)
-                .frame(width: 8, height: 8)
-            Text(text)
-                .font(.subheadline)
-                .foregroundStyle(tone == .failure ? MobileColors.error : .primary)
-            Spacer(minLength: 8)
-            Text(value)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        let isLarge = textSize.isAccessibilitySize
+        VStack(alignment: .leading) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(tone.mobileColor)
+                    .frame(width: 8, height: 8)
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(tone == .failure ? MobileColors.error : .primary)
+                Spacer(minLength: 8)
+                if !isLarge { valueText }
+            }
+            if isLarge { valueText }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -92,6 +101,7 @@ struct MobileServerActivityView: View {
                 MobileDotRow(tone: row.tone, text: row.text, value: row.when)
             }
         }
+        .readingTextSize()
         .navigationTitle("Activity")
         .refreshable { await model.refreshAll() }
         .onAppear { model.attach() }
@@ -111,6 +121,7 @@ struct MobileServerHealthView: View {
                 MobileDotRow(tone: row.tone, text: row.title, value: row.value)
             }
         }
+        .readingTextSize()
         .navigationTitle("Health")
         .refreshable { await model.refreshAll() }
         .onAppear { model.attach() }
@@ -148,6 +159,7 @@ struct MobileStreamDetailsView: View {
                 }
             }
         }
+        .readingTextSize()
         .navigationTitle("Stream")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

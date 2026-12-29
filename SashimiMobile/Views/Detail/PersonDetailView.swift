@@ -21,6 +21,7 @@ struct PersonDetailView: View {
             .padding(.horizontal, MobileSpacing.md)
             .padding(.vertical, MobileSpacing.md)
         }
+        .readingTextSize()
         .background(MobileColors.background)
         .silencesHeroTrailer()
         .navigationTitle(person.name)
@@ -49,7 +50,7 @@ struct PersonDetailView: View {
     }
 
     private var headerSection: some View {
-        HStack(alignment: .center, spacing: MobileSpacing.md) {
+        ReadingRow(spacing: MobileSpacing.md) {
             personImage
 
             VStack(alignment: .leading, spacing: MobileSpacing.xs) {
@@ -189,6 +190,7 @@ private struct PersonFilmographyRow: View {
     @AppStorage("showReviewRatings") private var showReviewRatings = true
     @AppStorage("useEpisodeRatings") private var useEpisodeRatings = false
 
+    @Environment(\.dynamicTypeSize) private var textSize
     private var item: BaseItemDto { group.primary.item }
 
     var body: some View {
@@ -197,9 +199,9 @@ private struct PersonFilmographyRow: View {
                 Text(item.displayTitle)
                     .font(MobileTypography.title)
                     .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
 
-                HStack(spacing: MobileSpacing.xs) {
+                ReadingRow(spacing: MobileSpacing.xs, large: .wraps) {
                     if let year = item.displayYear {
                         metadataText(String(year))
                     }

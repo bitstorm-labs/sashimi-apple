@@ -126,7 +126,7 @@ struct MobileSearchView: View {
                         recentSearchesSection
                     }
                 } else if isSearching && searchResults.isEmpty && !seerr.isVisible {
-                    ProgressView()
+                    LoadingWheel()
                         .frame(maxWidth: .infinity, minHeight: 300)
                 } else if searchResults.isEmpty && !seerr.isVisible {
                     Group {

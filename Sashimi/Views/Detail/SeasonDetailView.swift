@@ -205,7 +205,7 @@ struct SeasonDetailView: View {
                 .accessibilityAddTraits(.isHeader)
 
             if model.isLoading && !model.hasLoaded {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 220)
             } else if model.episodes.isEmpty {

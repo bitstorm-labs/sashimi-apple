@@ -14,6 +14,7 @@ struct MobileRequestsSettingsView: View {
     @State private var password = ""
     /// A sign-in held until the person agrees to the server-set address.
     @State private var pendingSignIn: PendingSeerrSignIn?
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var plexTask: Task<Void, Never>?
 
     var body: some View {
@@ -22,7 +23,7 @@ struct MobileRequestsSettingsView: View {
                 if session.isServerAddressManaged {
                     // A Label as LabeledContent's value drew a ~300pt-tall
                     // row on iPad (#904); a plain HStack stays one line.
-                    HStack {
+                    ReadingRow {
                         Text(WatchlistV2Text.requestsServer)
                         Spacer()
                         Image(systemName: "lock.fill")
@@ -51,7 +52,7 @@ struct MobileRequestsSettingsView: View {
                     LabeledContent("Signed in as", value: user.name)
                     if let notice = watchlist.notice {
                         Label(notice, systemImage: "checkmark")
-                            .lineLimit(1)
+                            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                             .foregroundStyle(MobileColors.success)
                     }
                     if let failure = watchlist.switchFailure {

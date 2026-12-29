@@ -125,7 +125,7 @@ struct MobileLibraryBrowseView: View {
         ScrollViewReader { proxy in
         ScrollView {
             if grid.isLoading && items.isEmpty {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity, minHeight: 300)
             } else if grid.loadFailed {
                 ContentUnavailableView {
@@ -192,7 +192,7 @@ struct MobileLibraryBrowseView: View {
                     if grid.loadMoreFailed {
                         partialLoadNotice
                     } else if grid.isLoadingMore {
-                        ProgressView()
+                        LoadingWheel()
                             .frame(maxWidth: .infinity)
                     }
                 }

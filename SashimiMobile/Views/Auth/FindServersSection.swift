@@ -17,7 +17,7 @@ struct FindServersSection: View {
                 HStack {
                     Label("Find Servers on Network", systemImage: "antenna.radiowaves.left.and.right")
                     Spacer()
-                    if finder.state == .searching { ProgressView() }
+                    if finder.state == .searching { LoadingWheel() }
                 }
             }
             .disabled(finder.state == .searching)
