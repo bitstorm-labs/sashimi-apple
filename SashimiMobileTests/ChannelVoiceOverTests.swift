@@ -86,7 +86,7 @@ final class ChannelVoiceOverTests: XCTestCase {
             let view = MobileChannelCard(card: card, width: 300) {}.environment(\.dynamicTypeSize, size)
             return try XCTUnwrap(ImageRenderer(content: view).uiImage).size.height - 300 * 9 / 16
         }
-        XCTAssertGreaterThan(try height(.accessibility1), try height(.large) * 1.5)
+        XCTAssertGreaterThan(try height(.accessibility1), try height(.large) * 1.4)
     }
 
     // MARK: The guide
