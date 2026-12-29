@@ -204,7 +204,7 @@ struct SettingsSignOutButton: View {
                     .fill(isFocused ? Color.red : Color.red.opacity(0.15))
             )
             .scaleEffect(isFocused ? 1.02 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

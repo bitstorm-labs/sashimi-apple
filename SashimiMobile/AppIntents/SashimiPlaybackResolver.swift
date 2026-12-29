@@ -9,7 +9,7 @@ import Foundation
 /// The playback or navigation target expressed by a natural-language request.
 /// Keeping this separate from App Intent types lets the same behavior serve
 /// PlayVideoIntent, the in-app search fallback, and Shortcuts actions.
-enum SashimiPlaybackSelection: Equatable, Sendable {
+enum SashimiPlaybackSelection: Hashable, Sendable {
     case automatic
     case resume
     case upNext
@@ -20,42 +20,106 @@ enum SashimiPlaybackSelection: Equatable, Sendable {
 struct SashimiPlaybackRequest: Equatable, Sendable {
     let title: String
     let selection: SashimiPlaybackSelection
-    let hasExplicitPlaybackDirective: Bool
+    private(set) var hasExplicitPlaybackDirective: Bool
     let isSeasonShorthand: Bool
+    /// The phrase, when words of the app's language were cut from it: they
+    /// may have been part of the title. Nil for English.
+    let localPhrase: SashimiSpokenPhrase?
+
+    /// The phrase before English words were cut from it, when any were: it can
+    /// be a title itself (“Play Misty for Me”, #1217).
+    private(set) var wholeTitle: String?
+
+    /// A title picked from a list: all of it is the title.
+    init(pickedTitle: String, selection: SashimiPlaybackSelection) {
+        title = pickedTitle
+        self.selection = selection
+        hasExplicitPlaybackDirective = false
+        isSeasonShorthand = false
+        localPhrase = nil
+    }
+
+    /// The request for the whole phrase as a title. Resume stays: the title is
+    /// then one found in Continue Watching.
+    var asWholeTitle: SashimiPlaybackRequest {
+        var request = SashimiPlaybackRequest(
+            pickedTitle: wholeTitle ?? title, selection: selection == .resume ? .resume : .automatic
+        )
+        request.hasExplicitPlaybackDirective = hasExplicitPlaybackDirective
+        return request
+    }
+
+    /// The results the whole phrase names; nil when none does. A search for the
+    /// cut title finds them too, as it is part of the whole phrase.
+    func namedByWholePhrase(_ results: [ServerMediaResult]) -> [ServerMediaResult]? {
+        guard let wholeTitle else { return nil }
+        let named = results.filter {
+            SashimiMediaPlaybackResolver.titleMatches(query: wholeTitle, names: [$0.item.name])
+        }
+        return named.isEmpty ? nil : named
+    }
+
+    /// One reading of a phrase in the app's language.
+    init(_ reading: SashimiSpokenPhrase.Reading, of phrase: SashimiSpokenPhrase) {
+        title = reading.title
+        selection = reading.selection ?? .automatic
+        hasExplicitPlaybackDirective = reading.plays
+        isSeasonShorthand = false
+        localPhrase = phrase
+    }
 
     init(
         rawTerm: String,
         defaultSelection: SashimiPlaybackSelection = .automatic,
-        allowSeasonShorthand: Bool = false
+        allowSeasonShorthand: Bool = false,
+        language: SashimiPhraseLanguage? = .current
     ) {
+        // The app's language first, then English: titles are often English,
+        // and so are the phrases Siri hands over (#1029).
+        let phrase = language?.read(rawTerm, allowSeasonShorthand: allowSeasonShorthand)
+        if let phrase, phrase.isRead {
+            title = phrase.reading.title
+            selection = phrase.reading.selection ?? defaultSelection
+            hasExplicitPlaybackDirective = phrase.reading.plays
+            isSeasonShorthand = phrase.isSeasonShorthand
+            localPhrase = phrase
+            return
+        }
+        localPhrase = phrase.flatMap { $0.isCut ? $0 : nil }
+
         // Strip the app name, then the command (“play”, “go to”, “is”…), so a
         // directive is read only at the start or end of what is left (#997):
         // a title such as “The Resume Game” keeps its own words.
-        var core = SashimiPhrasePattern.collapseWhitespace(rawTerm)
+        var core = SashimiPhrasePattern.collapseWhitespace(phrase?.reading.title ?? rawTerm)
         core = Patterns.appSuffix.removing(from: core)
         core = Patterns.bareAppSuffix.removing(from: core)
         let isPlayCommand = Patterns.playCommand.matches(core)
         let hasCommand = Patterns.command.matches(core)
+        let whole = SashimiMediaSearchQuery.englishTerm(core, commandCut: true)
         core = Patterns.command.removing(from: core)
 
         if let directive = Self.directive(in: core, afterCommand: hasCommand) {
             selection = directive.selection
-            title = SashimiMediaSearchQuery.normalizedTerm(directive.title)
+            title = SashimiMediaSearchQuery.englishTerm(
+                directive.title, commandCut: hasCommand || directive.selection == .resume
+            )
             hasExplicitPlaybackDirective = true
             isSeasonShorthand = false
         } else if allowSeasonShorthand,
                   let rest = Patterns.trailingNumber.capture(1, in: core),
                   let number = Patterns.trailingNumber.capture(2, in: core).flatMap(Self.number(from:)) {
             selection = .season(number: number)
-            title = SashimiMediaSearchQuery.normalizedTerm(rest)
+            title = SashimiMediaSearchQuery.englishTerm(rest)
             hasExplicitPlaybackDirective = true
             isSeasonShorthand = true
         } else {
             selection = defaultSelection
-            title = SashimiMediaSearchQuery.normalizedTerm(core)
+            title = SashimiMediaSearchQuery.englishTerm(core, commandCut: hasCommand)
             hasExplicitPlaybackDirective = isPlayCommand
             isSeasonShorthand = false
         }
+        // A season shorthand is read in a title already searched for.
+        wholeTitle = whole == title || isSeasonShorthand ? nil : whole
     }
 
     /// The directive at the start or end of `core`, and the title around it.
@@ -112,7 +176,7 @@ struct SashimiPlaybackRequest: Equatable, Sendable {
         "eighteen", "nineteen", "twenty"
     ]
 
-    /// English only for now; the other shipped languages are #1029.
+    /// English; the other shipped languages are `SashimiPhraseWords`.
     private enum Patterns {
         static let number = #"(\d{1,3}|"# + SashimiPlaybackRequest.numberWords.joined(separator: "|") + ")"
 
@@ -188,6 +252,8 @@ enum SashimiMediaPlaybackResolver {
         let matches: [SashimiMediaEntity]
         let queriedServerCount: Int
         let failedServerCount: Int
+        /// Set when the matches are called what the whole phrase says.
+        var wholeTitleRequest: SashimiPlaybackRequest?
 
         /// No server could be asked, or none answered: Siri must say the
         /// server is unavailable, not that the title wasn't found (#997).
@@ -229,6 +295,19 @@ enum SashimiMediaPlaybackResolver {
     }
 
     static func resolve(request: SashimiPlaybackRequest) async -> Resolution {
+        let resolution = await resolveOnAllServers(request: request)
+        // “Resume Speed” can name a title that isn't in Continue Watching.
+        guard resolution.matches.isEmpty, request.selection == .resume, let title = request.wholeTitle else {
+            return resolution
+        }
+        let whole = SashimiPlaybackRequest(pickedTitle: title, selection: .automatic)
+        var retried = await resolveOnAllServers(request: whole)
+        guard !retried.matches.isEmpty else { return resolution }
+        retried.wholeTitleRequest = whole
+        return retried
+    }
+
+    private static func resolveOnAllServers(request: SashimiPlaybackRequest) async -> Resolution {
         guard !request.title.isEmpty else {
             return Resolution(matches: [], queriedServerCount: 0, failedServerCount: 0)
         }
@@ -251,11 +330,14 @@ enum SashimiMediaPlaybackResolver {
             return responses
         }
 
-        let candidates = responses
-            .flatMap(\.candidates)
-            .filter { candidate in
-                titleMatches(query: request.title, names: candidate.searchableNames)
-            }
+        let all = responses.flatMap(\.candidates)
+        let whole = request.wholeTitle.map { title in
+            all.filter { titleMatches(query: title, names: $0.searchableNames) }
+        } ?? []
+        let named = whole.isEmpty
+            ? all.filter { titleMatches(query: request.title, names: $0.searchableNames) }
+            : whole
+        let candidates = named
             .sorted {
                 if $0.serverRank != $1.serverRank {
                     return $0.serverRank < $1.serverRank
@@ -266,7 +348,8 @@ enum SashimiMediaPlaybackResolver {
         return Resolution(
             matches: candidates.map(\.entity),
             queriedServerCount: responses.count,
-            failedServerCount: responses.count(where: { !$0.succeeded })
+            failedServerCount: responses.count(where: { !$0.succeeded }),
+            wholeTitleRequest: whole.isEmpty ? nil : request.asWholeTitle
         )
     }
 
@@ -432,19 +515,8 @@ enum SashimiMediaPlaybackResolver {
                         rank: index
                     )
                 }
-            case .upNext, .newestEpisode, .season:
-                candidates = try await resolveSeriesTargets(
-                    client: client,
-                    connection: connection,
-                    title: request.title,
-                    selection: request.selection
-                )
-            case .automatic:
-                candidates = try await resolveAutomaticTargets(
-                    client: client,
-                    connection: connection,
-                    title: request.title
-                )
+            case .upNext, .newestEpisode, .season, .automatic:
+                candidates = try await searchedCandidates(client: client, connection: connection, request: request)
             }
             return ServerResponse(candidates: candidates, succeeded: true)
         } catch {
@@ -452,13 +524,54 @@ enum SashimiMediaPlaybackResolver {
         }
     }
 
+    /// One search for the title answers for the whole phrase too.
+    private static func searchedCandidates(
+        client: JellyfinClient,
+        connection: ServerConnection,
+        request: SashimiPlaybackRequest
+    ) async throws -> [Candidate] {
+        let limit = 50
+        let results = try await client.search(query: request.title, limit: limit)
+
+        if let whole = request.wholeTitle {
+            func named(_ items: [BaseItemDto]) -> [BaseItemDto] {
+                items.filter { titleMatches(query: whole, names: [$0.name]) }
+            }
+            var found = named(results)
+            // A short cut title (“Me”) can fill the answer without it.
+            if found.isEmpty, results.count >= limit {
+                found = named(try await client.search(query: whole, limit: limit))
+            }
+            if !found.isEmpty {
+                return try await resolveAutomaticTargets(
+                    client: client, connection: connection, title: whole, results: found
+                )
+            }
+        }
+
+        guard request.selection == .automatic else {
+            return try await resolveSeriesTargets(
+                client: client,
+                connection: connection,
+                title: request.title,
+                selection: request.selection,
+                matchingSeries: results.filter { result in
+                    result.type == .series
+                        && titleMatches(query: request.title, names: [result.name, result.seriesName].compactMap { $0 })
+                }
+            )
+        }
+        return try await resolveAutomaticTargets(
+            client: client, connection: connection, title: request.title, results: results
+        )
+    }
+
     private static func resolveAutomaticTargets(
         client: JellyfinClient,
         connection: ServerConnection,
-        title: String
+        title: String,
+        results: [BaseItemDto]
     ) async throws -> [Candidate] {
-        let results = try await client.search(query: title, limit: 50)
-
         let matchingResults = results.filter { result in
             titleMatches(query: title, names: [result.name, result.seriesName].compactMap { $0 })
         }
@@ -487,18 +600,8 @@ enum SashimiMediaPlaybackResolver {
         connection: ServerConnection,
         title: String,
         selection: SashimiPlaybackSelection,
-        matchingSeries suppliedSeries: [BaseItemDto]? = nil
+        matchingSeries series: [BaseItemDto]
     ) async throws -> [Candidate] {
-        let series: [BaseItemDto]
-        if let suppliedSeries {
-            series = suppliedSeries
-        } else {
-            series = try await client.search(query: title, limit: 50).filter { result in
-                result.type == .series
-                    && titleMatches(query: title, names: [result.name, result.seriesName].compactMap { $0 })
-            }
-        }
-
         var candidates: [Candidate] = []
         for (seriesIndex, show) in series.enumerated() {
             let target: BaseItemDto?

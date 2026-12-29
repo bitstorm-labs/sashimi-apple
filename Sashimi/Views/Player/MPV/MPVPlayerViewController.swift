@@ -25,7 +25,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     private var subtitleHost: UIHostingController<SubtitleOverlay>?
     /// The screen's one focusable view, holding the bar. Presses reach this
     /// controller up the responder chain from it.
-    let barAnchor = FocusableView()
+    let barAnchor = MPVBarAnchor()
     private weak var attachedEngine: (any PlaybackEngine)?
     private var firstFrameCancellable: AnyCancellable?
 
@@ -48,7 +48,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// own Menu dismissal (`MPVMenuPressRouter`).
     private(set) lazy var menuRouter = MPVMenuPressRouter { [weak self] in self?.send(.menu) }
     /// The scrub preview's thumbnails, from the server behind the view model.
-    let trickplay: MPVTrickplayLoader
+    let trickplay: TrickplayLoader
     /// The trickplay resolution picked for an item and source, so the 0.5 s
     /// tick doesn't search the item's map again.
     private var trickplayChoice: (key: String, info: TrickplayInfo?)?
@@ -61,6 +61,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     /// quick second skip and the bar build on this. Cleared once the engine
     /// reports a time again: the seek has landed.
     private var pendingSeekTarget: Double?
+    /// Whether VoiceOver is on; tests say so themselves.
+    var voiceOverIsOn: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     /// Menu leaves once; a second press during the dismiss animation is ignored.
     private var hasExited = false
     /// Whether the engine's subtitles were last told to clear the controls.
@@ -100,7 +102,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         self.viewModes = viewModes
         self.onDismiss = onDismiss
         self.idleDelay = idleDelay
-        trickplay = MPVTrickplayLoader(client: viewModel.client)
+        trickplay = TrickplayLoader(client: viewModel.client)
         super.init(nibName: nil, bundle: nil)
         installDisplayCriteria()
     }
@@ -281,9 +283,10 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     }
 
     /// Only the bar times out; a scrub or an open menu waits for the user.
-    private func restartIdle() {
+    /// With VoiceOver on it stays: it goes with Menu.
+    func restartIdle() {
         idleTask?.cancel()
-        guard controls.level == .bar else { return }
+        guard controls.level == .bar, !voiceOverIsOn() else { return }
         idleTask = Task { [weak self, idleDelay] in
             try? await Task.sleep(for: idleDelay)
             guard !Task.isCancelled else { return }
@@ -483,11 +486,4 @@ extension MPVControlsState.Input {
         default: return nil
         }
     }
-}
-
-/// Focusable so the remote's presses are delivered to it (and up the
-/// responder chain to the controller) rather than nowhere.
-final class FocusableView: UIView {
-    var focusAllowed = true
-    override var canBecomeFocused: Bool { focusAllowed }
 }

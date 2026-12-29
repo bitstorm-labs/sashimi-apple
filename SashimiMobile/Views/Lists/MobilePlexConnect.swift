@@ -133,7 +133,7 @@ struct MobilePlexSettingsSection: View {
                             .foregroundStyle(.secondary)
                     }
                     if let progress = connect.progressText {
-                        HStack {
+                        ReadingRow {
                             ProgressView()
                             Text(progress)
                                 .foregroundStyle(.secondary)
@@ -154,6 +154,8 @@ struct MobilePlexSettingsSection: View {
         // No cancel on disappear: a List section "disappears" when scrolled
         // away, and the sign-in flow ends itself when Plex's page closes.
         .plexConnectFeedback(connect, message: $message)
+        // Not on the row, which a List rebuilds as it scrolls.
+        .announces(message)
         .disconnectPlexConfirmation(isPresented: $confirmDisconnect) {
             Task { if !(await model.disconnect()) { message = WatchlistText.couldntDisconnect } }
         }
@@ -201,12 +203,12 @@ struct MobilePlexSettingsSection: View {
 private struct ResumePlexConnect: ViewModifier {
     let session: String
     @StateObject private var model = PlexConnectModel()
-    @State private var message: String?
+    @ListMessage private var message: String?
 
     func body(content: Content) -> some View {
         content
             .task(id: session) { await model.resumePendingIfAny() }
-            .plexConnectFeedback(model, message: $message)
+            .plexConnectFeedback(model, message: $message.text)
             .listMessage($message)
     }
 }

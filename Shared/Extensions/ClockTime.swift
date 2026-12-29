@@ -17,10 +17,10 @@ enum ClockTime {
         init(use24Hour: Bool) { self = use24Hour ? .twentyFourHour : .twelveHour }
     }
 
-    /// The setting. tvOS has a toggle whose default (off) the player clock has
-    /// always followed, so tvOS always answers. iPhone and iPad have no toggle,
-    /// so there an unset value keeps the system's own format instead of
-    /// forcing 12-hour on a 24-hour locale.
+    /// The setting. tvOS's toggle has a default (off) the player clock has
+    /// always followed, so tvOS always answers. On iPhone, iPad and Mac, until
+    /// the toggle is used here or a synced value arrives, times keep the
+    /// device's own format instead of forcing 12-hour on a 24-hour one.
     static func preference(_ defaults: UserDefaults = .standard) -> Style {
         #if os(tvOS)
         return Style(use24Hour: defaults.bool(forKey: settingKey))
@@ -28,6 +28,18 @@ enum ClockTime {
         guard defaults.object(forKey: settingKey) != nil else { return .system }
         return Style(use24Hour: defaults.bool(forKey: settingKey))
         #endif
+    }
+
+    /// Whether times are drawn as "15:51" now: what the setting's toggle shows.
+    static func shows24Hour(_ defaults: UserDefaults = .standard, locale: Locale = .current) -> Bool {
+        switch preference(defaults) {
+        case .twentyFourHour: return true
+        case .twelveHour: return false
+        case .system:
+            // "j" is the locale's own hour, the device's 24-hour switch
+            // included; only a 12-hour one comes with AM/PM ("a").
+            return DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: locale)?.contains("a") == false
+        }
     }
 
     private static func pattern(_ style: Style) -> String {

@@ -3,6 +3,7 @@ import XCTest
 
 /// Deciding between "Mark Season Watched" and "Mark Season Unwatched", and
 /// sending the season id (not episode ids) to the right endpoint.
+@MainActor
 final class SeasonWatchActionTests: XCTestCase {
     private func item(_ id: String, type: ItemType, played: Bool?) -> BaseItemDto {
         let userData = played.map {

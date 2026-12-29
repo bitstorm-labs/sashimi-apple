@@ -298,12 +298,12 @@ enum DownloadProgressText {
         return lines
     }
 
-    /// The same information, spoken: "43 percent, 182 MB of about 420 MB,
+    /// The same information, spoken: "43%, 182 MB of about 420 MB,
     /// 3.1 MB per second, about 1 min left".
     static func accessibilityLabel(for detail: DownloadProgressDetail) -> String {
         var parts: [String] = []
         if let fraction = detail.display.fraction {
-            parts.append(percent(fraction).replacingOccurrences(of: "%", with: " percent"))
+            parts.append(percent(fraction))
         }
         let received = byteCount(detail.display.receivedBytes)
         if let total = detail.display.totalBytes {
@@ -330,6 +330,8 @@ enum DownloadProgressText {
 enum DownloadRowStatus: Equatable {
     /// Downloads can't use the current network.
     case waiting(DownloadWaitReason)
+    /// The server, by name, waits for the user to sign in.
+    case signIn(String)
     /// The task exists but no bytes have arrived (the server is starting
     /// ffmpeg): "Preparing...", not a bar stuck at 0%.
     case preparing
@@ -339,11 +341,12 @@ enum DownloadRowStatus: Equatable {
     static func resolve(
         waitReason: DownloadWaitReason?,
         isPreparing: Bool,
-        detail: DownloadProgressDetail?
+        detail: DownloadProgressDetail?,
+        signInTo server: String? = nil
     ) -> DownloadRowStatus {
         if let waitReason { return .waiting(waitReason) }
         if isPreparing { return .preparing }
-        guard let detail else { return .queued }
+        guard let detail else { return server.map { .signIn($0) } ?? .queued }
         // Running, but nothing received and nothing to show yet.
         if detail.display.receivedBytes <= 0 { return .preparing }
         return .downloading(detail)

@@ -101,7 +101,7 @@ final class LibraryLevelsTests: XCTestCase {
         XCTAssertEqual(grid.items.map(\.id), ["kids"])
         await grid.loadAllRemainingItems(query)
         XCTAssertEqual(grid.items.map(\.id), ["kids", "top"])
-        XCTAssertEqual(LibraryDetailView.jumpTarget(for: "T", in: grid.items)?.id, "top")
+        XCTAssertEqual(LibraryLetters.target(for: "T", in: grid.items, order: .ascending, isAllLoaded: false)?.id, "top")
     }
 
     /// Movie, show and music libraries, collections and playlists ask for

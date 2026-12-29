@@ -63,6 +63,8 @@ enum WrappedShareRenderer {
             .frame(width: size.width, height: size.height)
             .background(Color(theme.background))
             .environment(\.colorScheme, .dark)
+            // The picture is the same whatever the sender's text size.
+            .environment(\.dynamicTypeSize, .large)
         let renderer = ImageRenderer(content: card)
         renderer.proposedSize = ProposedViewSize(size)
         let format = UIGraphicsImageRendererFormat()

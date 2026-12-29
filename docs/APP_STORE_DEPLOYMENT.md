@@ -18,8 +18,8 @@ brew install xcodegen
 bundle install            # fastlane, from the Gemfile
 ```
 
-You need Xcode 26 or newer. See the toolchain table in [RELEASING.md](RELEASING.md)
-for which Xcode each platform ships with.
+You need Xcode 27 for iOS and Mac, and Xcode 26 for tvOS. See the toolchain table
+in [RELEASING.md](RELEASING.md) for the exact versions each platform ships with.
 
 ## 2. Apple Developer account
 

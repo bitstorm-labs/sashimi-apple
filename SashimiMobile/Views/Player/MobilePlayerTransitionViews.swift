@@ -23,7 +23,7 @@ struct MobilePlayerLoadingView: View {
 
             VStack(spacing: 16) {
                 if viewModel.isLoading {
-                    ProgressView().scaleEffect(1.5)
+                    ProgressView().scaleEffect(1.5).accessibilityHidden(true)
                     Text(viewModel.playbackNotice ?? String(localized: "Loading...")).foregroundStyle(.white)
                 } else if let errorMessage = viewModel.errorMessage {
                     Image(systemName: "exclamationmark.triangle")
@@ -46,5 +46,6 @@ struct MobilePlayerLoadingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .ignoresSafeArea()
+        .announces(viewModel.isLoading ? nil : viewModel.errorMessage)
     }
 }

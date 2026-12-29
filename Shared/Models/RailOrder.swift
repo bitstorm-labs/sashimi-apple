@@ -37,8 +37,8 @@ enum RailOrder {
     /// Requests so its page can say so. `hasWatchlist` is
     /// `hasWatchlist(_:)` of the Watchlist's availability (#894).
     /// `hasDownloads` is the iPad/Mac rail, which has a Downloads page.
-    /// `capabilities` is the active server's: a Plex server has no Watchlist,
-    /// Dashboard or Downloads, whatever the other flags say. Requests (Seerr)
+    /// `capabilities` is the active server's: a Plex server has no Watchlist
+    /// or Dashboard, whatever the other flags say. Requests (Seerr)
     /// stays on every server.
     static func conditionalDestinations(
         seerr: SeerrAuthState,

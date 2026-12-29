@@ -30,7 +30,7 @@ struct ListsView: View {
                 ) { name, isPublic in
                     Task {
                         if let list = await model.create(name: name, isPublic: isPublic) {
-                            ToastManager.shared.show(String(localized: "Created \(list.name)"), type: .success)
+                            ToastManager.shared.show(String(localized: "Created \(list.name)", comment: "toast: a list was created. %@ is its name"), type: .success)
                             creating = false
                         } else {
                             ToastManager.shared.show(String(localized: "Couldn't create the list"))
@@ -80,7 +80,7 @@ struct ListsView: View {
                 if model.isLoading || !watchlistChecked {
                     // Something focusable while loading, or focus falls back
                     // to the rail's first row and takes the selection with it.
-                    ProgressView()
+                    LoadingWheel()
                         .focusable()
                         .focusEffectDisabled()
                         .listsDefaultFocus(in: focusNamespace)
@@ -184,7 +184,7 @@ struct ListCardButton: View {
             }
             .frame(width: ListCardSize.width, alignment: .leading)
             .scaleEffect(isFocused ? 1.04 : 1)
-            .animation(Animation.focusSpring, value: isFocused)
+            .motion(Animation.focusSpring, value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
@@ -215,7 +215,7 @@ struct WatchlistCardButton: View {
             }
             .frame(width: ListCardSize.width, alignment: .leading)
             .scaleEffect(isFocused ? 1.04 : 1)
-            .animation(Animation.focusSpring, value: isFocused)
+            .motion(Animation.focusSpring, value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
@@ -268,7 +268,7 @@ struct PosterStackCover: View {
                     .offset(x: left + layer.xOffset * width, y: (geometry.size.height - height) / 2)
                 }
             }
-            .animation(Animation.focusSpring, value: isFanned)
+            .motion(Animation.focusSpring, value: isFanned)
         }
     }
 
@@ -300,7 +300,7 @@ private struct NewListCard: View {
                                       style: StrokeStyle(lineWidth: isFocused ? 4 : 2, dash: [10, 8]))
                 )
                 .scaleEffect(isFocused ? 1.04 : 1)
-                .animation(Animation.focusSpring, value: isFocused)
+                .motion(Animation.focusSpring, value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

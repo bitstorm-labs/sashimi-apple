@@ -23,6 +23,8 @@ struct OfflineEntry: Identifiable, Equatable {
     let positionTicks: Int64
     /// A position saved offline that the server has not heard about yet.
     let needsSync: Bool
+    /// Watched, and maybe opened again, before the server was told.
+    let isWatchedUnsent: Bool
     let dateCompleted: Date?
 
     var id: String { recordID }
@@ -44,11 +46,12 @@ struct OfflineEntry: Identifiable, Equatable {
         productionYear = record.productionYear
         positionTicks = record.lastPlaybackPositionTicks
         needsSync = DownloadManager.shared.hasUnsentPosition(record)
+        isWatchedUnsent = DownloadManager.shared.isWatchedUnsent(record)
         dateCompleted = record.dateCompleted
     }
 
     var isPlayed: Bool {
-        OfflinePlaybackRules.isPlayed(positionTicks: positionTicks, runTimeTicks: runTimeTicks)
+        isWatchedUnsent || OfflinePlaybackRules.isPlayed(positionTicks: positionTicks, runTimeTicks: runTimeTicks)
     }
 
     var isInProgress: Bool {
@@ -403,10 +406,12 @@ final class DownloadedEpisodeSource: OfflineEpisodeSource {
         guard let record = DownloadManager.shared.downloadStatus(for: item.id, serverID: serverID),
               record.isComplete,
               let fileURL = record.videoFileURL else { return nil }
+        let timeline = DownloadManager.shared.offlineTimeline(for: record.asBaseItemDto, serverID: serverID)
         return OfflinePlaybackMedia(
-            item: record.asBaseItemDto,
+            item: timeline.item,
             fileURL: fileURL,
-            subtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID)
+            subtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID),
+            pictures: timeline.pictures
         )
     }
 

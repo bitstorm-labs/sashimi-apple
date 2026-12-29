@@ -43,6 +43,16 @@ class PlaybackSettings: ObservableObject {
     @AppStorage("subtitlesEnabled") var subtitlesEnabled = false
     @AppStorage("forceDirectPlay") var forceDirectPlay = false
     @AppStorage("use24HourTime") var use24HourTime = false
+    /// The iPhone, iPad and Mac toggle: how times are drawn now, which is the
+    /// device's own format until it is set (`use24HourTime` would read off on a
+    /// 24-hour iPhone).
+    var shows24HourTime: Bool {
+        get { ClockTime.shows24Hour() }
+        set {
+            objectWillChange.send()
+            UserDefaults.standard.set(newValue, forKey: ClockTime.settingKey)
+        }
+    }
     @AppStorage("showQualityBadges") var showQualityBadges = true
     @AppStorage("showReviewRatings") var showReviewRatings = true
     // When false (default) the cover review-rating badge shows a TV show's

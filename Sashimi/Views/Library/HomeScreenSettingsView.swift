@@ -158,6 +158,7 @@ struct HomeScreenRowItem: View {
             // Move up button
             HomeRowMoveButton(
                 direction: .up,
+                name: config.displayName,
                 isEnabled: index > 0,
                 action: onMoveUp
             )
@@ -165,6 +166,7 @@ struct HomeScreenRowItem: View {
             // Move down button
             HomeRowMoveButton(
                 direction: .down,
+                name: config.displayName,
                 isEnabled: index < totalCount - 1,
                 action: onMoveDown
             )
@@ -174,7 +176,7 @@ struct HomeScreenRowItem: View {
 
             // Side menu (#753): only rows that are menu destinations.
             if config.railDestination != nil {
-                HomeRowSideMenuButton(isOn: isInSideMenu, action: onToggleSideMenu)
+                HomeRowSideMenuButton(name: config.displayName, isOn: isInSideMenu, action: onToggleSideMenu)
             } else {
                 Text("\u{2014}")
                     .font(Typography.body)
@@ -201,8 +203,8 @@ struct SideMenuOnlyRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
-                HomeRowMoveButton(direction: .up, isEnabled: index > 0, action: onMoveUp)
-                HomeRowMoveButton(direction: .down, isEnabled: index < totalCount - 1, action: onMoveDown)
+                HomeRowMoveButton(direction: .up, name: name, isEnabled: index > 0, action: onMoveUp)
+                HomeRowMoveButton(direction: .down, name: name, isEnabled: index < totalCount - 1, action: onMoveDown)
 
                 HStack(spacing: 16) {
                     Image(systemName: "minus.circle")
@@ -220,7 +222,7 @@ struct SideMenuOnlyRow: View {
                 .padding(.vertical, 18)
                 .accessibilityElement(children: .combine)
 
-                HomeRowSideMenuButton(isOn: isOn, action: onToggle)
+                HomeRowSideMenuButton(name: name, isOn: isOn, action: onToggle)
             }
             if let note = RailOrder.reachabilityNote(for: destination, isOnHome: false, isInSideMenu: isOn) {
                 ReachabilityNote(text: note)
@@ -242,6 +244,8 @@ struct ReachabilityNote: View {
 
 /// "Side Menu" on/off for one row.
 struct HomeRowSideMenuButton: View {
+    /// The row it belongs to, for VoiceOver.
+    let name: String
     let isOn: Bool
     let action: () -> Void
     @FocusState private var isFocused: Bool
@@ -261,7 +265,7 @@ struct HomeRowSideMenuButton: View {
         .buttonStyle(.card)
         .focusHighlight(isFocused, cornerRadius: 14)
         .focused($isFocused)
-        .accessibilityLabel("Side menu")
+        .accessibilityLabel("\(String(localized: "Side menu")), \(name)")
         .accessibilityValue(isOn ? String(localized: "Shown") : String(localized: "Hidden"))
     }
 }
@@ -279,6 +283,8 @@ enum MoveDirection {
 
 struct HomeRowMoveButton: View {
     let direction: MoveDirection
+    /// The row it moves, for VoiceOver.
+    let name: String
     let isEnabled: Bool
     let action: () -> Void
     @FocusState private var isFocused: Bool
@@ -294,7 +300,7 @@ struct HomeRowMoveButton: View {
         .buttonStyle(.card)
         .focused($isFocused)
         .disabled(!isEnabled)
-        .accessibilityLabel(direction == .up ? "Move Up" : "Move Down")
+        .accessibilityLabel("\(direction == .up ? String(localized: "Move Up") : String(localized: "Move Down")), \(name)")
     }
 }
 
@@ -327,6 +333,7 @@ struct HomeRowToggleButton: View {
             }
         }
         .buttonStyle(.card)
+        .spokenSwitch(String(localized: "Show \(config.displayName) on Home"), isOn: config.isVisible)
         .padding(.horizontal, 24)
         .padding(.vertical, 18)
         .focusHighlight(isFocused, cornerRadius: 14)

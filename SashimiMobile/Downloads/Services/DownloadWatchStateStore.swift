@@ -57,13 +57,13 @@ final class DownloadWatchStateStore: ObservableObject {
         let byServer = Dictionary(grouping: items) { $0.serverID ?? activeServerID ?? "" }
         var answers: [Answer] = []
         for (serverID, refs) in byServer where !serverID.isEmpty {
-            guard let client = SessionManager.shared.makeClient(for: serverID) else { continue }
+            guard let client = SessionManager.shared.makeMediaClient(for: serverID) else { continue }
             let userID = SessionManager.shared.servers.first { $0.id == serverID }?.userId
             var states: [String: ServerWatchState] = [:]
             for start in stride(from: 0, to: refs.count, by: Self.batchSize) {
                 let batch = Array(refs[start..<min(start + Self.batchSize, refs.count)])
                 do {
-                    let fetched = try await client.getItemsWithUserData(itemIds: batch.map(\.itemID))
+                    let fetched = try await Self.items(batch.map(\.itemID), from: client)
                     let byID = Dictionary(fetched.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
                     for ref in batch {
                         if let item = byID[ref.itemID], let data = item.userData {
@@ -93,6 +93,14 @@ final class DownloadWatchStateStore: ObservableObject {
         guard updated != serverStates else { return }
         serverStates = updated
         persist()
+    }
+
+    private static func items(_ ids: [String], from client: any MediaServerClient) async throws -> [BaseItemDto] {
+        switch client {
+        case let jellyfin as JellyfinClient: try await jellyfin.getItemsWithUserData(itemIds: ids)
+        case let plex as PlexClient: try await plex.items(ids)
+        default: []
+        }
     }
 
     /// The server is signed in as someone else: these marks are not theirs.

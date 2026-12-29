@@ -3,6 +3,7 @@ import XCTest
 
 /// Plex's Auto bandwidth probe: a timed ranged read of a real library file,
 /// since Plex has no BitrateTest route.
+@MainActor
 final class PlexBandwidthTests: XCTestCase {
     private let suite = "PlexBandwidthTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard

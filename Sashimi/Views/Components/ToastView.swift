@@ -57,6 +57,7 @@ final class ToastManager: ObservableObject {
     func show(_ message: String, type: ToastMessage.ToastType = .error, duration: TimeInterval = 4.0) {
         dismissTask?.cancel()
         currentToast = ToastMessage(message: message, type: type, duration: duration)
+        Announcement.post(message)
 
         dismissTask = Task {
             try? await Task.sleep(for: .seconds(duration))
@@ -146,7 +147,7 @@ struct ToastModifier: ViewModifier {
                             insertion: .move(edge: .top).combined(with: .opacity),
                             removal: .opacity
                         ))
-                        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: toastManager.currentToast)
+                        .motion(.spring(response: 0.4, dampingFraction: 0.8), value: toastManager.currentToast)
                         .zIndex(1000)
                 }
             }

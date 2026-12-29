@@ -22,12 +22,19 @@ final class KeepNextEpisodesStore: ObservableObject {
 
     static let defaultsKey = "keepNextEpisodesSettings"
     static let removedDefaultsKey = "keepNextEpisodesRemoved"
+    static let queuedDefaultsKey = "keepNextEpisodesQueued"
+    static let byHandDefaultsKey = "keepNextEpisodesByHand"
 
     @Published private(set) var settings: [String: KeepNextEpisodesSetting] = [:]
     /// Episodes the user deleted by hand, per show (same keys as `settings`):
     /// Keep Next leaves them alone rather than downloading them straight
     /// back. Cleared for an episode when the user downloads it again.
     private(set) var removed: [String: Set<String>] = [:]
+    /// Downloads Keep Next queued itself, by record ID.
+    private var queued: Set<String> = []
+    /// Downloads the user asked for, by record ID. One in neither set is from
+    /// before this was noted.
+    private var byHand: Set<String> = []
 
     private let defaults: UserDefaults
 
@@ -41,6 +48,8 @@ final class KeepNextEpisodesStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([String: Set<String>].self, from: data) {
             removed = decoded
         }
+        queued = Set(defaults.stringArray(forKey: Self.queuedDefaultsKey) ?? [])
+        byHand = Set(defaults.stringArray(forKey: Self.byHandDefaultsKey) ?? [])
     }
 
     static func key(serverID: String, seriesId: String) -> String {
@@ -108,18 +117,64 @@ final class KeepNextEpisodesStore: ObservableObject {
         removed[Self.key(serverID: serverID, seriesId: seriesId)] ?? []
     }
 
+    // MARK: - Whose download it is
+
+    func wasQueuedHere(recordID: String) -> Bool { queued.contains(recordID) }
+
+    /// Whether Keep Next may delete it once it is watched: only what it
+    /// queued itself. On a Jellyfin server also one with nothing noted: Keep
+    /// Next was there before the notes, and always deleted those.
+    func mayDelete(recordID: String, on kind: ServerKind) -> Bool {
+        if byHand.contains(recordID) { return false }
+        return wasQueuedHere(recordID: recordID) || kind == .jellyfin
+    }
+
+    /// `byKeepNext` false: the user downloaded it.
+    func noteQueued(recordID: String, byKeepNext: Bool) {
+        note(recordID, queued: byKeepNext, byHand: !byKeepNext)
+    }
+
+    /// The download is gone: a later one with this ID starts afresh.
+    func forgetQueued(recordID: String) {
+        note(recordID, queued: false, byHand: false)
+    }
+
+    /// A download from before there were several servers got one, and with it
+    /// another record ID.
+    func rebindQueued(from old: String, to new: String) {
+        guard queued.contains(old) || byHand.contains(old) else { return }
+        noteQueued(recordID: new, byKeepNext: queued.contains(old))
+        forgetQueued(recordID: old)
+    }
+
+    private func note(_ recordID: String, queued isQueued: Bool, byHand isByHand: Bool) {
+        guard queued.contains(recordID) != isQueued || byHand.contains(recordID) != isByHand else { return }
+        if isQueued { queued.insert(recordID) } else { queued.remove(recordID) }
+        if isByHand { byHand.insert(recordID) } else { byHand.remove(recordID) }
+        persistQueued()
+    }
+
     // MARK: - Clearing
 
     /// Delete All Downloads: every show's setting and memory.
     func removeAll() {
         settings = [:]
         removed = [:]
+        queued = []
+        byHand = []
         persist()
         persistRemoved()
+        persistQueued()
     }
 
     /// A server was removed (or signed out of): its shows' settings go too.
+    /// Its finished downloads stay, so which are the user's own is kept.
     func removeAll(serverID: String) {
+        let kept = queued.filter { DownloadRecordKey.split($0)?.serverID != serverID }
+        if kept != queued {
+            queued = kept
+            persistQueued()
+        }
         let prefix = "\(serverID)|"
         let settingKeys = settings.keys.filter { $0.hasPrefix(prefix) }
         let removedKeys = removed.keys.filter { $0.hasPrefix(prefix) }
@@ -136,6 +191,11 @@ final class KeepNextEpisodesStore: ObservableObject {
         } else if let data = try? JSONEncoder().encode(removed) {
             defaults.set(data, forKey: Self.removedDefaultsKey)
         }
+    }
+
+    private func persistQueued() {
+        defaults.set(queued.isEmpty ? nil : queued.sorted(), forKey: Self.queuedDefaultsKey)
+        defaults.set(byHand.isEmpty ? nil : byHand.sorted(), forKey: Self.byHandDefaultsKey)
     }
 
     private func persist() {

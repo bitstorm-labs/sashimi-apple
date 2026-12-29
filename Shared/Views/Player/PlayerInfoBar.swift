@@ -20,24 +20,30 @@ struct PlayerInfoBarMetrics: Equatable {
     var chipDot: CGFloat
     var chipSpacing: CGFloat
     var clockFont: CGFloat
+    /// The capsules under the clock.
+    var badgeFont: CGFloat
+
+    /// The widths the series' pictures are asked for at.
+    var avatarPixelWidth: Int { Int(avatarSize * 3) }
+    var logoPixelWidth: Int { Int(logoMaxWidth * 3) }
 
     /// Apple TV: the sizes the tvOS player has always used.
     static let tv = PlayerInfoBarMetrics(
         rowSpacing: 12, avatarSize: 80, avatarSpacing: 20, seriesNameFont: 28,
         logoMaxHeight: 100, logoMaxWidth: 500, titleFont: 36, titleSpacing: 10,
-        metaFont: 24, metaSpacing: 8, chipDot: 10, chipSpacing: 8, clockFont: 42
+        metaFont: 24, metaSpacing: 8, chipDot: 10, chipSpacing: 8, clockFont: 42, badgeFont: 19
     )
 
     static let pad = PlayerInfoBarMetrics(
         rowSpacing: 6, avatarSize: 40, avatarSpacing: 10, seriesNameFont: 16,
         logoMaxHeight: 44, logoMaxWidth: 240, titleFont: 20, titleSpacing: 6,
-        metaFont: 13, metaSpacing: 5, chipDot: 7, chipSpacing: 5, clockFont: 22
+        metaFont: 13, metaSpacing: 5, chipDot: 7, chipSpacing: 5, clockFont: 22, badgeFont: 12
     )
 
     static let phone = PlayerInfoBarMetrics(
         rowSpacing: 4, avatarSize: 30, avatarSpacing: 8, seriesNameFont: 14,
         logoMaxHeight: 30, logoMaxWidth: 160, titleFont: 16, titleSpacing: 5,
-        metaFont: 11, metaSpacing: 4, chipDot: 6, chipSpacing: 4, clockFont: 17
+        metaFont: 11, metaSpacing: 4, chipDot: 6, chipSpacing: 4, clockFont: 17, badgeFont: 10
     )
 }
 
@@ -154,10 +160,10 @@ struct StreamInfoChip: View {
 
 /// The player's top info bar, shared by Apple TV and iPhone/iPad: series logo
 /// (or a channel avatar for YouTube), "S2:E7 · Title", then release date ·
-/// resolution · Finishes at · delivery chip, and the clock on the right.
+/// Finishes at · delivery chip, and on the right the clock with what is
+/// really playing under it.
 struct PlayerInfoBar<Artwork: View>: View {
     let item: BaseItemDto
-    let resolution: String?
     let finishesAt: String?
     let streamInfo: PlayerViewModel.StreamInfo?
     let clock: String
@@ -166,33 +172,54 @@ struct PlayerInfoBar<Artwork: View>: View {
     /// clock; nil draws none. The two players' screens look the same, so
     /// this is the one place that tells them apart.
     var playerBadge: String?
+    /// The picture, sound and speed being played, beside it.
+    var playing = PlayingBadges()
     @ViewBuilder let artwork: (PlayerInfoBarArtwork) -> Artwork
 
     private var isYouTubeEpisode: Bool { PlayerInfoText.isYouTubeEpisode(item) }
     private var releaseDate: String? { PlayerInfoText.releaseDate(for: item) }
 
     var body: some View {
-        HStack(alignment: .center) {
+        PlayerInfoBarLayout(spacing: metrics.chipSpacing * 2) {
             VStack(alignment: .leading, spacing: metrics.rowSpacing) {
                 seriesArt
                 titleLine
                 metaLine
             }
-            Spacer()
             VStack(alignment: .trailing, spacing: metrics.metaSpacing) {
                 Text(clock)
                     .font(.system(size: metrics.clockFont, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white)
-                if let playerBadge {
-                    Text(playerBadge)
-                        .font(.system(size: metrics.metaFont * 0.8, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, metrics.metaFont * 0.5)
-                        .padding(.vertical, metrics.metaFont * 0.15)
-                        .background(Capsule().fill(.white.opacity(0.18)))
+                    .fixedSize()
+                badges
+            }
+        }
+    }
+
+    // One line, whatever the room: the sound goes first, then the range.
+    @ViewBuilder private var badges: some View {
+        if playing.text() != nil || playerBadge != nil {
+            ViewThatFits(in: .horizontal) {
+                ForEach(PlayingBadges.Detail.allCases, id: \.self) { detail in
+                    HStack(spacing: metrics.metaSpacing) {
+                        if let text = playing.text(detail) {
+                            badge(text).accessibilityLabel(playing.spoken)
+                        }
+                        if let playerBadge { badge(playerBadge) }
+                    }
                 }
             }
         }
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: metrics.badgeFont, weight: .semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .fixedSize()
+            .padding(.horizontal, metrics.badgeFont * 0.6)
+            .padding(.vertical, metrics.badgeFont * 0.2)
+            .background(Capsule().fill(.white.opacity(0.18)))
     }
 
     // Series logo or channel art
@@ -207,9 +234,10 @@ struct PlayerInfoBar<Artwork: View>: View {
                             artwork(.channelAvatar(seriesId: seriesId))
                                 .clipShape(Circle())
                         )
+                        .accessibilityHidden(true)
                     if let seriesName = item.seriesName {
                         Text(seriesName)
-                            .font(.system(size: metrics.seriesNameFont, weight: .semibold))
+                            .modifier(PlayerSeriesNameFont(size: metrics.seriesNameFont))
                             .foregroundStyle(.white.opacity(0.9))
                     }
                 }
@@ -218,6 +246,10 @@ struct PlayerInfoBar<Artwork: View>: View {
                     .frame(maxHeight: metrics.logoMaxHeight, alignment: .leading)
                     .frame(maxWidth: metrics.logoMaxWidth, alignment: .leading)
                     .clipped()
+                    // The logo is a picture of the name.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.seriesName ?? "")
+                    .accessibilityHidden(item.seriesName == nil)
             }
         }
     }
@@ -238,17 +270,21 @@ struct PlayerInfoBar<Artwork: View>: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.type == .episode ? SpokenText.episode(item) : item.displayTitle)
     }
 
-    // Release date, quality, finish time, and delivery method. On a screen
+    // Release date, finish time, and delivery method. On a screen
     // too narrow for all of it (an iPhone held upright) the date goes first,
     // then the finish time, rather than wrapping every item onto two lines.
     // Where it fits, which is always on a TV, the first line is the one shown.
     private var metaLine: some View {
-        ViewThatFits(in: .horizontal) {
-            metaItems(showsDate: true, showsFinish: true)
-            metaItems(showsDate: false, showsFinish: true)
-            metaItems(showsDate: false, showsFinish: false)
+        ShortestIdealWidth {
+            ViewThatFits(in: .horizontal) {
+                metaItems(showsDate: true, showsFinish: true)
+                metaItems(showsDate: false, showsFinish: true)
+                metaItems(showsDate: false, showsFinish: false)
+            }
         }
         .font(.system(size: metrics.metaFont, weight: .medium))
         .foregroundStyle(.white.opacity(0.6))
@@ -261,26 +297,93 @@ struct PlayerInfoBar<Artwork: View>: View {
             if let dateText {
                 Text(dateText)
             }
-            if let resolution {
+            if let finishText {
                 if dateText != nil {
                     Text("·")
                         .foregroundStyle(.white.opacity(0.4))
-                }
-                Text(resolution)
-            }
-            if let finishText {
-                if dateText != nil || resolution != nil {
-                    Text("·")
-                        .foregroundStyle(.white.opacity(0.4))
+                        .accessibilityHidden(true)
                 }
                 Text(finishText)
             }
             if let streamInfo {
-                Text("·")
-                    .foregroundStyle(.white.opacity(0.4))
+                if dateText != nil || finishText != nil {
+                    Text("·")
+                        .foregroundStyle(.white.opacity(0.4))
+                        .accessibilityHidden(true)
+                }
                 StreamInfoChip(info: streamInfo, dotSize: metrics.chipDot, spacing: metrics.chipSpacing)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// The series name in the info bar. It follows the text size on iPhone and
+/// iPad (#943), but only up: it is small already. Apple TV and the Mac keep the one size.
+struct PlayerSeriesNameFont: ViewModifier {
+    let size: CGFloat
+    /// 100 at the default size, so nothing moves there.
+    @ScaledMetric(relativeTo: .subheadline) private var percent: CGFloat = 100
+
+    private var scaled: CGFloat {
+        #if os(tvOS) || targetEnvironment(macCatalyst)
+        size
+        #else
+        size * max(percent, 100) / 100
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: scaled, weight: .semibold))
+    }
+}
+
+// MARK: - Layout
+
+/// The title's side and the clock's side. The title gets the width it needs
+/// first; the clock's side takes what is left, but never less than its
+/// shortest form, so the line under the clock can't push the title.
+private struct PlayerInfoBarLayout: Layout {
+    let spacing: CGFloat
+
+    private func widths(in width: CGFloat?, _ subviews: Subviews) -> (title: CGFloat, clock: CGFloat) {
+        let title = subviews[0].sizeThatFits(.unspecified).width
+        guard let width, width.isFinite else { return (title, subviews[1].sizeThatFits(.unspecified).width) }
+        let shortest = subviews[1].sizeThatFits(ProposedViewSize(width: 0, height: nil)).width
+        let room = max(shortest, width - spacing - title)
+        let clock = subviews[1].sizeThatFits(ProposedViewSize(width: room, height: nil)).width
+        return (max(0, width - spacing - clock), clock)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(in: proposal.width, subviews)
+        let heights = zip(subviews, [widths.title, widths.clock]).map {
+            $0.sizeThatFits(ProposedViewSize(width: $1, height: proposal.height)).height
+        }
+        return CGSize(width: widths.title + spacing + widths.clock, height: heights.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = widths(in: bounds.width, subviews)
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+            proposal: ProposedViewSize(width: widths.title, height: bounds.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing,
+            proposal: ProposedViewSize(width: widths.clock, height: bounds.height)
+        )
+    }
+}
+
+/// Asked how wide it would like to be, a `ViewThatFits` names its longest
+/// form. This names its shortest: the longer ones are only for spare room.
+private struct ShortestIdealWidth: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width ?? 0, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

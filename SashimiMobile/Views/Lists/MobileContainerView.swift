@@ -95,7 +95,7 @@ struct MobileContainerView: View {
                 Button("Retry") { Task { await grid.reload(.contents) } }
             }
         } else if grid.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .frame(maxWidth: .infinity, minHeight: 200)
         } else if grid.items.isEmpty {
             // Retry here too: a server still filling a new collection
@@ -119,7 +119,7 @@ struct MobileContainerView: View {
                 }
                 .font(MobileTypography.caption)
             } else if grid.isLoadingMore {
-                ProgressView().frame(maxWidth: .infinity)
+                LoadingWheel().frame(maxWidth: .infinity)
             }
         }
     }
@@ -133,6 +133,7 @@ struct MobileContainerView: View {
             .listSpotlightSelected(item.id == spotlightItem?.id)
         }
         .buttonStyle(.plain)
+        .listSpotlightSpoken(isShown: item.id == spotlightItem?.id, opensAtOnce: opensContents(item))
         .onAppear {
             // After a failure the notice's Retry asks again, not every card.
             guard !grid.loadMoreFailed, grid.isNearEnd(item.id) else { return }

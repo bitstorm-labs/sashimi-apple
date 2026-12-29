@@ -12,6 +12,7 @@ struct MobileAuthView: View {
     /// to re-authenticate a saved server whose session expired).
     var prefillServerURL: URL?
     var prefillUsername: String?
+    var localNetwork = LocalNetwork.live
 
     @EnvironmentObject var sessionManager: SessionManager
     @State private var serverURL = ""
@@ -24,12 +25,13 @@ struct MobileAuthView: View {
     /// The sign-in attempt in flight, so the user can cancel it (#476).
     @State private var signInTask: Task<Void, Never>?
     /// A plain-http address off the local network the warning is open for,
-    /// and the one the person already agreed to send the password to
-    /// (`PlainHttpWarning`).
-    @State private var plainHttpWarningURL: URL?
-    @State private var plainHttpAcceptedURL: URL?
+    /// and those the person already said yes to (`PlainHttpWarning`).
+    @State private var plainHttpQuestion: PlainHttpQuestion?
+    @State private var plainHttpAccepted: Set<PlainHttpQuestion> = []
     /// Quick Connect sign-in (#901), offered only when the server has it on.
     @StateObject private var quickConnect = QuickConnectViewModel()
+    @StateObject private var serverFinder = LocalServerFinder()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         // No NavigationStack here on purpose: this view is always hosted inside
@@ -70,19 +72,19 @@ struct MobileAuthView: View {
         .alert(
             PlainHttpWarning.title,
             isPresented: Binding(
-                get: { plainHttpWarningURL != nil },
-                set: { if !$0 { plainHttpWarningURL = nil } }
+                get: { plainHttpQuestion != nil },
+                set: { if !$0 { plainHttpQuestion = nil } }
             ),
-            presenting: plainHttpWarningURL
-        ) { url in
-            Button("Cancel", role: .cancel) { plainHttpWarningURL = nil }
+            presenting: plainHttpQuestion
+        ) { question in
+            Button("Cancel", role: .cancel) { plainHttpQuestion = nil }
             Button(PlainHttpWarning.confirmLabel) {
-                plainHttpWarningURL = nil
-                plainHttpAcceptedURL = url
-                signIn()
+                plainHttpQuestion = nil
+                plainHttpAccepted.insert(question)
+                if question.isForQuickConnect { startQuickConnect() } else { signIn() }
             }
-        } message: { url in
-            Text(PlainHttpWarning.message(url))
+        } message: { question in
+            Text(question.message)
         }
         // Leaving the screen (signed in, sheet dismissed) stops any poll or
         // sign-in under way and drops the typed password: a server must not
@@ -90,7 +92,14 @@ struct MobileAuthView: View {
         .onDisappear {
             quickConnect.cancel()
             cancelSignIn()
+            serverFinder.stop()
             password = ""
+        }
+        .onChange(of: scenePhase) { _, phase in
+            serverFinder.appIsInFront(phase == .active, on: localNetwork)
+        }
+        .onChange(of: showLogin) { _, isPastTheAddress in
+            if isPastTheAddress { serverFinder.stop() }
         }
         // Ask the connected server whether it accepts Quick Connect.
         .task(id: showLogin ? normalizedServerURL : nil) {
@@ -123,7 +132,8 @@ struct MobileAuthView: View {
             } header: {
                 Text("Enter your Jellyfin server address")
             } footer: {
-                Text("Example: https://jellyfin.example.com")
+                // Not the literal itself: SwiftUI makes a link of the address in it.
+                Text(String(localized: "Example: https://jellyfin.example.com"))
             }
 
             Section {
@@ -131,7 +141,7 @@ struct MobileAuthView: View {
                     connectToServer()
                 } label: {
                     if isConnecting {
-                        ProgressView()
+                        LoadingWheel()
                             .frame(maxWidth: .infinity)
                     } else {
                         Text("Connect")
@@ -140,6 +150,8 @@ struct MobileAuthView: View {
                 }
                 .disabled(serverURL.isEmpty || isConnecting)
             }
+
+            FindServersSection(finder: serverFinder, network: localNetwork, saved: sessionManager.servers, serverURL: $serverURL)
         }
     }
 
@@ -162,7 +174,7 @@ struct MobileAuthView: View {
                     signIn()
                 } label: {
                     if isConnecting {
-                        ProgressView()
+                        LoadingWheel()
                             .frame(maxWidth: .infinity)
                     } else {
                         Text("Sign In")
@@ -184,9 +196,9 @@ struct MobileAuthView: View {
                     isAvailable: quickConnect.isAvailable,
                     serverURL: normalizedServerURL,
                     isSigningIn: isConnecting
-                ), let url = normalizedServerURL {
+                ) {
                     Button {
-                        quickConnect.start(serverURL: url)
+                        startQuickConnect()
                     } label: {
                         Label("Use Quick Connect", systemImage: "qrcode")
                             .frame(maxWidth: .infinity)
@@ -248,11 +260,22 @@ struct MobileAuthView: View {
         }
     }
 
+    private func startQuickConnect() {
+        guard let url = normalizedServerURL else { return }
+        let question = PlainHttpQuestion(url: url, isForQuickConnect: true)
+        if PlainHttpWarning.needsWarning(url), !plainHttpAccepted.contains(question) {
+            plainHttpQuestion = question
+            return
+        }
+        quickConnect.start(serverURL: url)
+    }
+
     private func signIn() {
         guard !username.isEmpty, let url = normalizedServerURL else { return }
-        // Asked once per address; the alert's "Sign In Anyway" comes back here.
-        if PlainHttpWarning.needsWarning(url), plainHttpAcceptedURL != url {
-            plainHttpWarningURL = url
+        // Asked once per address and way in; the alert's "Sign In Anyway" comes back here.
+        let question = PlainHttpQuestion(url: url)
+        if PlainHttpWarning.needsWarning(url), !plainHttpAccepted.contains(question) {
+            plainHttpQuestion = question
             return
         }
 

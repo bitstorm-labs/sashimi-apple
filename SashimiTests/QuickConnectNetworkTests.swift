@@ -62,6 +62,7 @@ private final class QuickConnectStubServer: URLProtocol {
 
 /// The Quick Connect requests, checked against the shapes in Jellyfin 12.4's
 /// QuickConnectController and UserController.
+@MainActor
 final class QuickConnectNetworkTests: XCTestCase {
     private let serverURL = URL(string: "http://stub.local")
 
@@ -130,17 +131,20 @@ final class QuickConnectNetworkTests: XCTestCase {
 
     /// Once, and only for a 405: any other answer is the server's own.
     func testInitiateTriesNothingElse() async throws {
+        var wrong: [String] = []
         for (post, methods) in [(405, ["POST", "GET"]), (401, ["POST"]), (500, ["POST"])] {
             QuickConnectStubServer.recorded = []
             QuickConnectStubServer.routes["POST /QuickConnect/Initiate"] = (post, "")
             QuickConnectStubServer.routes["GET /QuickConnect/Initiate"] = (405, "")
             do {
                 _ = try await signedOutClient().initiateQuickConnect()
-                XCTFail("expected an error for \(post)")
+                wrong.append("\(post): no error")
             } catch {
-                XCTAssertEqual(QuickConnectStubServer.recorded.map(\.method), methods, "\(post)")
+                let tried = QuickConnectStubServer.recorded.map(\.method)
+                if tried != methods { wrong.append("\(post): tried \(tried)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testPollingAsksWithTheSecretAndAGoneRequestReadsAsExpired() async throws {
@@ -241,32 +245,38 @@ final class QuickConnectNetworkTests: XCTestCase {
     /// Jellyfin answers a wrong password with 401, and an account limited to
     /// other devices, disabled or at its session limit with 403.
     func testARefusedAccountIsNotToldItsPasswordIsWrong() async throws {
+        var wrong: [String] = []
         for (status, message) in [(401, "Wrong username or password."), (403, notAllowed)] {
             QuickConnectStubServer.routes["POST /Users/AuthenticateByName"] = (status, "Error processing request.")
             let client = JellyfinClient()
             await client.configure(serverURL: try XCTUnwrap(serverURL))
             do {
                 _ = try await client.authenticate(username: "me", password: "pw")
-                XCTFail("expected an error")
+                wrong.append("\(status): no error")
             } catch {
-                XCTAssertEqual(SignInFailure.message(for: error), message, "\(status)")
+                let said = SignInFailure.message(for: error)
+                if said != message { wrong.append("\(status): \(said)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     /// The server checks the account as the code is approved, so the device
     /// that approves gets the 403.
     func testApprovingForARefusedAccountDoesNotBlameQuickConnect() async throws {
         let off = "The server refused the approval. Quick Connect may be turned off."
+        var wrong: [String] = []
         for (status, message) in [(401, off), (403, notAllowed)] {
             QuickConnectStubServer.routes["POST /QuickConnect/Authorize"] = (status, "Error processing request.")
             do {
                 _ = try await signedInClient().authorizeQuickConnect(code: "482917")
-                XCTFail("expected an error")
+                wrong.append("\(status): no error")
             } catch {
-                XCTAssertEqual(QuickConnectApprovalViewModel.message(for: error), message, "\(status)")
+                let said = QuickConnectApprovalViewModel.message(for: error)
+                if said != message { wrong.append("\(status): \(said)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     /// Asking for a code involves no account yet: a 403 there still means off.

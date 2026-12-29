@@ -9,6 +9,7 @@ import XCTest
 /// and cancellation. Each test hands the intents a session snapshot through
 /// `SashimiIntentSession.$override`; the servers answer through
 /// `IntentAuditStub`.
+@MainActor
 @available(iOS 27.0, *)
 final class SashimiIntentMatrixTests: XCTestCase {
     override func setUp() {

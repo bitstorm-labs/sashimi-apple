@@ -7,6 +7,7 @@ import XCTest
 ///
 /// The movie fixture (ratingKey 47673, part 83566) has embedded SRT 442532,
 /// PGS 1442534 and external SRT 1442535 (`/library/streams/1442535`).
+@MainActor
 final class PlexPlaybackTests: XCTestCase {
     private let suite = "PlexPlaybackTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard

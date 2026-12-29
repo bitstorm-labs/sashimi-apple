@@ -112,6 +112,9 @@ struct MobileHomeView: View {
             guard phase == .active else { return }
             Task { await viewModel.refreshIfStale() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { _ in
+            Task { await viewModel.loadContent() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
             Task {
                 try? await Task.sleep(for: .seconds(0.5))
@@ -197,7 +200,7 @@ struct MobileHomeView: View {
         let count = heroSlides.count
         guard count > 1 else { return }
         let current = min(heroIndex, count - 1)
-        withAnimation(.easeInOut(duration: 0.6)) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.6)) {
             heroIndex = ((current + offset) % count + count) % count
         }
     }
@@ -217,7 +220,7 @@ struct MobileHomeView: View {
     }
 
     private var loadingView: some View {
-        ProgressView()
+        LoadingWheel()
             .frame(maxWidth: .infinity, minHeight: 300)
     }
 

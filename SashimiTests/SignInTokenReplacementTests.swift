@@ -149,6 +149,34 @@ final class SignInTokenReplacementTests: XCTestCase {
         XCTAssertEqual(HeldStub.requests(signOut).last?.deviceId, "code-id")
     }
 
+    /// To tell it from other servers with its name.
+    func testASignInSavesTheServersOwnID() async throws {
+        let (manager, server) = try await signedIn(token: "old")
+        XCTAssertEqual(server.jellyfinID, "s")
+        let stored = try JSONDecoder().decode([ServerConfig].self, from: try XCTUnwrap(UserDefaults.standard.data(forKey: "servers")))
+        XCTAssertEqual(stored.map(\.jellyfinID), ["s"])
+
+        // Another server at that address, once its session has expired.
+        HeldStub.answer(passwordSignIn, (200, #"{"User":{"Id":"u1","Name":"me"},"AccessToken":"new","ServerId":"other"}"#))
+        manager.logout(reason: .sessionExpired)
+        try await manager.login(serverURL: home, username: "me", password: "pw")
+        XCTAssertEqual(manager.servers.map(\.id), [server.id])
+        XCTAssertEqual(manager.servers.map(\.jellyfinID), ["other"])
+
+        try await manager.updateServer(id: server.id, nameOverride: "Alias", serverURL: home, username: "me", password: nil)
+        XCTAssertEqual(manager.servers.map(\.jellyfinID), ["other"], "a new name changes nothing else")
+        HeldStub.answer(passwordSignIn, session("newer"))
+        try await enterPasswordAgain(manager, server)
+        XCTAssertEqual(manager.servers.map(\.jellyfinID), ["s"])
+    }
+
+    func testAServerSavedWithoutItsOwnIDStillLoads() throws {
+        let old = #"{"id":"a","name":"Home","url":"http://home.example","username":"me","userId":"u1"}"#
+        let server = try JSONDecoder().decode(ServerConfig.self, from: Data(old.utf8))
+        XCTAssertNil(server.jellyfinID)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(server), as: UTF8.self).contains("jellyfinID"))
+    }
+
     func testTheLiveSessionKeepsItsServerDuringASignIn() async throws {
         let (manager, server) = try await signedIn(token: "old")
         HeldStub.answer(passwordSignIn, (401, ""))

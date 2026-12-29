@@ -21,6 +21,10 @@ struct DownloadButton: View {
     /// The server's answer about Original, kept so re-taps and the queue don't
     /// ask again.
     @State private var originalCheck: OriginalDownloadCheck?
+    /// Subtitles inside a Plex server's video, asked about after the quality.
+    @State private var subtitleChoices: [DownloadSubtitleChoice] = []
+    @State private var qualityAwaitingSubtitle: DownloadQuality?
+    @State private var showingSubtitleSheet = false
     @State private var determiningOptions = false
     @ObservedObject private var downloadManager = DownloadManager.shared
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -76,6 +80,8 @@ struct DownloadButton: View {
         // Clear cached Original availability so we don't show a stale result.
         .onChange(of: item.id) { _, _ in
             originalCheck = nil
+            subtitleChoices = []
+            qualityAwaitingSubtitle = nil
             determiningOptions = false
             // And the download state, or the new item shows the old one's.
             refreshState()
@@ -86,6 +92,11 @@ struct DownloadButton: View {
             if currentOriginalCheck?.isAllowed == false {
                 Text("Original isn't available — this file's format can't play offline on this device.")
             }
+        }
+        .confirmationDialog("Include Subtitles?", isPresented: $showingSubtitleSheet, titleVisibility: .visible) {
+            subtitleOptions
+        } message: {
+            Text("A download can include one of the subtitles inside this video. Plex remembers your choice.")
         }
         .bulkDownloadDialogs(bulkFlow)
         .onAppear { bulkFlow.serverID = serverID }
@@ -233,12 +244,37 @@ struct DownloadButton: View {
     private var qualityOptions: some View {
         ForEach(availableQualities) { option in
             Button("\(option.displayName) — \(option.subtitle)") {
-                downloadManager.enqueueDownload(
-                    item: item, quality: option, serverID: serverID, originalCheck: currentOriginalCheck
-                )
+                guard !subtitleChoices.isEmpty else { return enqueue(option) }
+                qualityAwaitingSubtitle = option
+                Task {
+                    // Let this dialog finish closing before the next.
+                    try? await Task.sleep(for: .milliseconds(300))
+                    showingSubtitleSheet = qualityAwaitingSubtitle != nil
+                }
             }
         }
         Button("Cancel", role: .cancel) {}
+    }
+
+    @ViewBuilder
+    private var subtitleOptions: some View {
+        if let quality = qualityAwaitingSubtitle {
+            ForEach(subtitleChoices) { subtitle in
+                Button(subtitle.title) {
+                    let itemID = item.id
+                    Task {
+                        await downloadManager.choose(subtitle, itemID: itemID, serverID: serverID)
+                        enqueue(quality)
+                    }
+                }
+            }
+            Button("No Subtitles") { enqueue(quality) }
+        }
+        Button("Cancel", role: .cancel) {}
+    }
+
+    private func enqueue(_ quality: DownloadQuality) {
+        downloadManager.enqueueDownload(item: item, quality: quality, serverID: serverID, originalCheck: currentOriginalCheck)
     }
 
     private func handleTap() {
@@ -303,7 +339,11 @@ struct DownloadButton: View {
         guard currentOriginalCheck == nil else { return }
         determiningOptions = true
         defer { determiningOptions = false }
-        let answer = try? await downloadManager.checkOriginal(itemID: item.id, itemType: item.type, serverID: serverID)
+        let itemID = item.id
+        let answer = try? await downloadManager.checkOriginal(itemID: itemID, itemType: item.type, serverID: serverID)
+        let choices = await downloadManager.subtitlesToChoose(itemID: itemID, serverID: serverID)
+        guard itemID == item.id else { return }
+        subtitleChoices = choices
         originalCheck = answer ?? OriginalDownloadCheck(unansweredFor: item.id)
     }
 

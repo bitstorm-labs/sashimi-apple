@@ -231,7 +231,7 @@ struct WatchlistPageView: View {
                 .overlay(Capsule().stroke(menuFocused ? SashimiTheme.focus : .clear, lineWidth: 3))
                 .shadow(color: menuFocused ? SashimiTheme.focusGlow : .clear, radius: 12)
                 .scaleEffect(menuFocused ? 1.05 : 1.0)
-                .animation(.spring(response: 0.3), value: menuFocused)
+                .motion(.spring(response: 0.3), value: menuFocused)
         }
         .focused($menuFocused)
         .menuStyle(.borderlessButton)
@@ -243,7 +243,7 @@ struct WatchlistPageView: View {
     @ViewBuilder
     private var content: some View {
         if model.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .focusable()
                 .focusEffectDisabled()
                 .focused($spinnerFocused)
@@ -332,7 +332,7 @@ struct WatchlistMissingTileButton: View {
                     .frame(width: 220, height: 24, alignment: .center)
             }
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

@@ -16,6 +16,7 @@ enum MobilePlayerOverlayLayout {
     var secondaryButton: CGFloat { self == .pad ? 60 : 48 }
     var transportSpacing: CGFloat { self == .pad ? 44 : 28 }
     var edgePadding: CGFloat { self == .pad ? 28 : 16 }
+    var scrubPreviewWidth: CGFloat { self == .pad ? 300 : 200 }
 
     /// The close button is in the top right corner on an iPad, after the
     /// clock, and in the top left on an iPhone and on the Mac, whose window
@@ -52,6 +53,11 @@ struct MobilePlayerOverlay: View {
     /// Fixed playback state for previews and snapshot tests; nil reads the player.
     var fixedSnapshot: PlaybackSnapshot?
     var fixedClock: Date?
+    /// Where the finger is on the scrubber, for the same.
+    var fixedDragTime: Double?
+
+    /// A picture floats over the scrubber: what it would cover steps aside.
+    @State private var showsScrubPreview = false
 
     var body: some View {
         ZStack {
@@ -59,13 +65,15 @@ struct MobilePlayerOverlay: View {
 
             if isVisible {
                 VStack(spacing: 0) {
-                    topBand
+                    topBand.modifier(SpokenGroup(order: .title))
                     Spacer(minLength: 0)
-                    bottomBand
+                    bottomBand.modifier(SpokenGroup(order: .bottom))
                 }
                 .transition(.opacity)
 
                 transport
+                    .modifier(SpokenGroup(order: .transport))
+                    .modifier(StepsAside(isAway: showsScrubPreview))
                     .transition(.opacity)
 
                 // Channel up/down on a touch screen: explicit buttons rather
@@ -87,7 +95,9 @@ struct MobilePlayerOverlay: View {
             VStack {
                 Spacer()
                 skipButton
+                    .modifier(SpokenGroup(order: .skip))
                     .padding(.bottom, isVisible ? (layout == .pad ? 150 : 124) : 32)
+                    .modifier(StepsAside(isAway: showsScrubPreview))
             }
         }
         .animation(.easeInOut(duration: 0.25), value: isVisible)
@@ -131,14 +141,14 @@ struct MobilePlayerOverlay: View {
                 if !layout.closesOnTheRight() { closeButton }
                 PlayerInfoBar(
                     item: item,
-                    resolution: viewModel.videoResolution,
                     finishesAt: snapshot.duration > 0
                         ? PlayerInfoText.finishesAt(remaining: snapshot.remaining, rate: snapshot.rate, now: now)
                         : nil,
                     // Offline there is no server session to describe.
                     streamInfo: isOffline ? nil : viewModel.streamInfo,
                     clock: ClockTime.time(now),
-                    metrics: layout.infoBar
+                    metrics: layout.infoBar,
+                    playing: viewModel.playingBadges
                 ) { artwork in
                     MobileInfoBarArtwork(
                         artwork: artwork,
@@ -153,7 +163,7 @@ struct MobilePlayerOverlay: View {
             .padding(.top, layout == .pad ? 16 : 10)
             .padding(.bottom, layout == .pad ? 16 : 10)
             .frame(maxWidth: .infinity)
-            .background(.black.opacity(0.4), ignoresSafeAreaEdges: .top)
+            .background(.black.opacity(0.4), ignoresSafeAreaEdges: [.top, .horizontal])
         }
     }
 
@@ -237,20 +247,25 @@ struct MobilePlayerOverlay: View {
                 fullScreen: fullScreen,
                 onInteract: onInteract
             )
-            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                PlayerScrubber(
-                    snapshot: fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player),
-                    onScrubbing: onScrubbing,
-                    onSeek: seek(to:)
-                )
-            }
+            .modifier(StepsAside(isAway: showsScrubPreview))
+            MobilePlayerTimeline(
+                viewModel: viewModel,
+                item: item,
+                isOffline: isOffline,
+                previewWidth: layout.scrubPreviewWidth,
+                fixedSnapshot: fixedSnapshot,
+                fixedDragTime: fixedDragTime,
+                onScrubbing: onScrubbing,
+                onPreview: { showsScrubPreview = $0 },
+                onSeek: seek(to:)
+            )
         }
         .padding(.horizontal, layout.edgePadding)
         .padding(.top, layout == .pad ? 40 : 28)
         .padding(.bottom, layout == .pad ? 18 : 10)
         .background(
             LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .top, endPoint: .bottom),
-            ignoresSafeAreaEdges: .bottom
+            ignoresSafeAreaEdges: [.bottom, .horizontal]
         )
     }
 
@@ -266,6 +281,7 @@ struct MobilePlayerOverlay: View {
                     LiveSkipSegmentPill(
                         segment: segment,
                         accent: MobileColors.accent,
+                        foreground: MobileColors.onAccent,
                         metrics: layout == .pad ? .pad : .phone,
                         currentTime: { [weak viewModel] in
                             viewModel?.player?.currentTime().seconds ?? .nan
@@ -273,11 +289,14 @@ struct MobilePlayerOverlay: View {
                     )
                 }
                 .buttonStyle(SkipSegmentPillButtonStyle())
+                // Without the time left: VoiceOver on it would read each second.
+                .accessibilityLabel(SkipSegmentCountdown.label(for: segment.type))
                 .padding(.trailing, layout.edgePadding)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .animation(.easeInOut, value: viewModel.showingSkipButton)
+        .announces(viewModel.showingSkipButton ? viewModel.currentSegment.map { SkipSegmentCountdown.label(for: $0.type) } : nil)
     }
 
     // MARK: - Playback actions
@@ -293,6 +312,36 @@ struct MobilePlayerOverlay: View {
     private func seek(to seconds: Double) {
         onInteract()
         viewModel.seek(to: seconds)
+    }
+}
+
+/// Out of sight and out of reach, but still in place.
+private struct StepsAside: ViewModifier {
+    let isAway: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isAway ? 0 : 1)
+            .allowsHitTesting(!isAway)
+            .accessibilityHidden(isAway)
+            .animation(.easeOut(duration: 0.15), value: isAway)
+    }
+}
+
+/// VoiceOver's order through the controls (#943): the title and Close, then
+/// play and skip, Skip Intro, the pills and the bar, and last the picture
+/// behind them, whose button covers the whole screen.
+private struct SpokenGroup: ViewModifier {
+    enum Order: Double {
+        case bottom = 1, skip, transport, title
+    }
+
+    let order: Order
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(order.rawValue)
     }
 }
 
@@ -312,18 +361,18 @@ private struct MobileInfoBarArtwork: View {
     var body: some View {
         switch artwork {
         case .channelAvatar(let seriesId):
-            image(seriesId: seriesId, type: "Primary", width: Int(metrics.avatarSize * 3)) { image in
+            image(seriesId: seriesId, type: "Primary", width: metrics.avatarPixelWidth) { image in
                 image.resizable().aspectRatio(contentMode: .fill)
             } fallback: {
                 Color.clear
             }
         case .seriesLogo(let seriesId):
-            image(seriesId: seriesId, type: "Logo", width: Int(metrics.logoMaxWidth * 3)) { image in
+            image(seriesId: seriesId, type: "Logo", width: metrics.logoPixelWidth) { image in
                 image.resizable().aspectRatio(contentMode: .fit)
             } fallback: {
                 if let seriesName {
                     Text(seriesName)
-                        .font(.system(size: metrics.seriesNameFont, weight: .semibold))
+                        .modifier(PlayerSeriesNameFont(size: metrics.seriesNameFont))
                         .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
                 }

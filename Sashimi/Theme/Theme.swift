@@ -29,7 +29,6 @@ enum SashimiTheme {
     static let textSecondary = Color(white: 0.75)
     static let textTertiary = Color(white: 0.55)
     @MainActor static var focusGlow: Color { accent.opacity(0.45) }
-    static let progressBackground = Color(white: 0.25)
     static let success = Color.green
     static let warning = Color.orange
     static let error = Color.red

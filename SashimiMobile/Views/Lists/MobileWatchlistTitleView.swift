@@ -8,7 +8,7 @@ import SwiftUI
 struct MobileWatchlistTitleView: View {
     @StateObject private var model: WatchlistTitleModel
     @State private var seasonPlan: SeerrSeasonPlan?
-    @State private var message: String?
+    @ListMessage private var message: String?
 
     init(seed: WatchlistTitleSeed) {
         _model = StateObject(wrappedValue: WatchlistTitleModel(seed: seed))
@@ -49,7 +49,7 @@ struct MobileWatchlistTitleView: View {
                             .foregroundStyle(MobileColors.textSecondary)
                             .frame(maxWidth: 640, alignment: .leading)
                     } else if model.isLoading {
-                        ProgressView()
+                        LoadingWheel()
                     }
                     actions
                     if let error = model.errorMessage ?? model.seerrModel?.errorMessage {
@@ -79,7 +79,7 @@ struct MobileWatchlistTitleView: View {
         ZStack(alignment: .bottomLeading) {
             ZStack {
                 if let url = model.backdropURL {
-                    LazyImage(url: url) { state in
+                    LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                         if let image = state.image { image.resizable().scaledToFill() }
                     }
                 } else if let poster = model.posterURL {
@@ -138,7 +138,7 @@ struct MobileWatchlistTitleView: View {
                 }
                 .buttonStyle(.bordered)
             case .loading:
-                ProgressView()
+                LoadingWheel()
             case .request:
                 Button { Task { await model.requestMovie() } } label: {
                     Label(ListSpotlightText.request, systemImage: "arrow.down.circle")
@@ -167,7 +167,7 @@ struct MobileWatchlistTitleView: View {
 struct MobileWatchlistSearchView: View {
     @StateObject private var model = WatchlistSearchModel()
     @Environment(\.dismiss) private var dismiss
-    @State private var message: String?
+    @ListMessage private var message: String?
 
     var body: some View {
         List {
@@ -176,7 +176,7 @@ struct MobileWatchlistSearchView: View {
                 Text(WatchlistV2Text.typeToSearch)
                     .foregroundStyle(MobileColors.textTertiary)
             case .searching:
-                ProgressView().frame(maxWidth: .infinity)
+                LoadingWheel().frame(maxWidth: .infinity)
             case .unavailable:
                 Text(WatchlistV2Text.searchUnavailable).foregroundStyle(MobileColors.textTertiary)
             case .failed:
@@ -237,6 +237,7 @@ struct MobileWatchlistSearchView: View {
                         }
                     }
                     .labelStyle(.titleAndIcon)
+                    .accessibilityLabel(WatchlistV2Text.spokenAdd(hit.title, isAdded: model.isAdded(hit)))
                     .font(MobileTypography.scaled(13, weight: .semibold))
                     .buttonStyle(.bordered)
                     .tint(model.isAdded(hit) ? MobileColors.syncedText : MobileColors.accent)
@@ -269,7 +270,7 @@ private struct MobileLibraryItemLoader: View {
             if let item {
                 AdaptiveDetailView(item: item, libraryName: item.libraryName)
             } else {
-                ProgressView()
+                LoadingWheel()
             }
         }
         .task { item = try? await JellyfinClient.shared.getItem(itemId: itemId) }

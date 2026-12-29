@@ -320,12 +320,12 @@ final class DownloadProgressModelTests: XCTestCase {
         )
         XCTAssertEqual(
             DownloadProgressText.accessibilityLabel(for: estimated),
-            "43 percent, 182 MB of about 420 MB, 3.1 MB per second, about 2 min left"
+            "43%, 182 MB of about 420 MB, 3.1 MB per second, about 2 min left"
         )
         let exact = DownloadProgressDetail.make(
             receivedBytes: 182_000_000, exactTotalBytes: 420_000_000, estimatedTotalBytes: nil, bytesPerSecond: nil
         )
-        XCTAssertEqual(DownloadProgressText.accessibilityLabel(for: exact), "43 percent, 182 MB of 420 MB")
+        XCTAssertEqual(DownloadProgressText.accessibilityLabel(for: exact), "43%, 182 MB of 420 MB")
     }
 
     // MARK: - Row state
@@ -345,6 +345,8 @@ final class DownloadProgressModelTests: XCTestCase {
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: true, detail: moving), .preparing)
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: nil), .queued)
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: moving), .downloading(moving))
+        XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: nil, signInTo: "Attic"), .signIn("Attic"))
+        XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: moving, signInTo: "Attic"), .downloading(moving))
         // Started, but the server hasn't sent anything: "Preparing...", not 0%.
         XCTAssertEqual(DownloadRowStatus.resolve(waitReason: nil, isPreparing: false, detail: nothingYet), .preparing)
     }

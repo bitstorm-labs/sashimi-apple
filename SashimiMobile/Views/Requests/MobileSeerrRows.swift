@@ -90,6 +90,7 @@ struct MobileSeerrHomeRow: View {
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
                 .padding(.horizontal, MobileSpacing.md)
+                .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: MobileSpacing.sm) {
                     ForEach(requests.homeRows) { row in

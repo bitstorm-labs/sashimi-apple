@@ -10,6 +10,7 @@ struct MobileSeerrDetailView: View {
     @State private var addingToList = false
     @ObservedObject private var watchlist = WatchlistStore.shared
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var textSize
     private let opensSeasonPicker: Bool
 
     init(target: SeerrTarget, opensSeasonPicker: Bool = false) {
@@ -79,6 +80,7 @@ struct MobileSeerrDetailView: View {
             }
             .padding(.bottom, 40)
         }
+        .readingTextSize()
         .background(MobileColors.background)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -89,7 +91,7 @@ struct MobileSeerrDetailView: View {
         ZStack(alignment: .bottom) {
             // Full width: an iPad's needs more than TMDB's w1280.
             if let url = SeerrImages.backdrop(model.details?.backdropPath, pixelWidth: ImageSizing.isPhone ? 1280 : 2560) {
-                LazyImage(url: url) { state in
+                LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                     if let image = state.image {
                         image.resizable().scaledToFill()
                     }
@@ -109,7 +111,8 @@ struct MobileSeerrDetailView: View {
                 Text(model.details?.title ?? model.target.title)
                     .font(MobileTypography.displayMedium)
                     .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(3)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 3)
+                    .accessibilityAddTraits(.isHeader)
                 metadataRow
             }
         }
@@ -148,7 +151,7 @@ struct MobileSeerrDetailView: View {
         VStack(spacing: MobileSpacing.sm) {
             switch model.action {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity)
+                LoadingWheel().frame(maxWidth: .infinity)
             case .request, .chooseSeasons:
                 Button {
                     if model.action == .chooseSeasons {
@@ -212,6 +215,7 @@ struct MobileSeerrDetailView: View {
             Text("Cast")
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: MobileSpacing.md) {
                     ForEach(cast) { member in
@@ -227,8 +231,12 @@ struct MobileSeerrDetailView: View {
                                     .foregroundStyle(MobileColors.textTertiary)
                             }
                         }
-                        .lineLimit(1)
-                        .frame(width: 84)
+                        .lineLimit(textSize.isAccessibilitySize ? 2 : 1)
+                        .multilineTextAlignment(.center)
+                        .frame(width: textSize.isAccessibilitySize ? 128 : 84)
+                        .cardTextSize()
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel([member.name, member.character ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
                     }
                 }
             }

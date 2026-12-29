@@ -47,7 +47,7 @@ final class MPVTransportModel: ObservableObject {
 /// go to `MPVPlayerViewController`.
 struct MPVTransportBar: View {
     @ObservedObject var model: MPVTransportModel
-    @ObservedObject var preview: MPVTrickplayLoader
+    @ObservedObject var preview: TrickplayLoader
     @ObservedObject var viewModel: PlayerViewModel
 
     static let ink = Color.white
@@ -68,7 +68,8 @@ struct MPVTransportBar: View {
                         viewModel: viewModel,
                         item: item,
                         finishesAt: finishesAt,
-                        now: model.now
+                        now: model.now,
+                        playing: viewModel.playingBadges
                     )
                 }
                 Spacer(minLength: 0)
@@ -110,7 +111,7 @@ struct MPVTransportBar: View {
         VStack(alignment: .leading, spacing: 0) {
             MPVProgressTrack(
                 fraction: fraction,
-                ticks: MPVTransportText.chapterFractions(model.chapters, duration: model.duration),
+                ticks: PlayerTransportText.chapterFractions(model.chapters, duration: model.duration),
                 ink: Self.ink
             )
             .overlay(alignment: .topLeading) { scrubPreview }
@@ -128,12 +129,12 @@ struct MPVTransportBar: View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 if model.isScrubbing {
-                    Text(MPVTransportText.chapterLabel(at: model.shownPosition, chapters: model.chapters) ?? " ")
+                    Text(PlayerTransportText.chapterLabel(at: model.shownPosition, chapters: model.chapters) ?? " ")
                         .lineLimit(1)
                 } else {
                     MPVCenteredUnderHead(headX: geo.size.width * fraction, width: geo.size.width) {
                         HStack(spacing: 10) {
-                            Text(MPVTransportText.elapsed(model.shownPosition))
+                            Text(PlayerTransportText.elapsed(model.shownPosition))
                             if model.isPaused {
                                 Image(systemName: "pause.circle")
                                     .accessibilityLabel(Text("Paused"))
@@ -142,7 +143,7 @@ struct MPVTransportBar: View {
                     }
                 }
                 if !model.isScrubbing, model.duration > 0 {
-                    Text(MPVTransportText.remaining(position: model.shownPosition, duration: model.duration))
+                    Text(PlayerTransportText.remaining(position: model.shownPosition, duration: model.duration))
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
@@ -164,7 +165,7 @@ struct MPVTransportBar: View {
                 MPVScrubPreview(
                     tile: preview.tile,
                     info: preview.info,
-                    time: MPVTransportText.elapsed(model.shownPosition),
+                    time: PlayerTransportText.elapsed(model.shownPosition),
                     ink: Self.ink
                 )
                 .position(
@@ -193,7 +194,7 @@ private struct MPVCenteredUnderHead<Content: View>: View {
                 }
             }
             .onPreferenceChange(MPVBarContentWidthKey.self) { contentWidth = $0 }
-            .offset(x: MPVTransportText.labelOffset(headX: headX, labelWidth: contentWidth, barWidth: width))
+            .offset(x: PlayerTransportText.labelOffset(headX: headX, labelWidth: contentWidth, barWidth: width))
     }
 }
 

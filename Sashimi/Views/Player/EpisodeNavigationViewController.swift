@@ -13,9 +13,9 @@ final class EpisodeNavigationViewController: UIViewController {
     private let settingsButton = EpisodeNavigationViewController.makeButton(title: String(localized: "Settings"), imageName: "gearshape")
 
     private let previousButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Previous Episode"), imageName: "backward.fill")
-    private let skipBackwardButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Skip Backward"), imageName: "gobackward.10")
+    private let skipBackwardButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Skip Backward 10 Seconds"), imageName: "gobackward.10")
     private let playPauseButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Play/Pause"), imageName: "pause.fill")
-    private let skipForwardButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Skip Forward"), imageName: "goforward.10")
+    private let skipForwardButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Skip Forward 10 Seconds"), imageName: "goforward.10")
     private let nextButton = EpisodeNavigationViewController.makeTransportButton(title: String(localized: "Next Episode"), imageName: "forward.fill")
     private let controls = UIStackView()
     private let settingsFocusGuide = UIFocusGuide()
@@ -118,10 +118,11 @@ final class EpisodeNavigationViewController: UIViewController {
 
     private func updatePlayPauseImage() {
         var configuration = playPauseButton.configuration ?? .filled()
-        configuration.image = player?.timeControlStatus == .playing
-            ? UIImage(systemName: "pause.fill")
-            : UIImage(systemName: "play.fill")
+        let isPlaying = player?.timeControlStatus == .playing
+        configuration.image = UIImage(systemName: isPlaying ? "pause.fill" : "play.fill")
         playPauseButton.configuration = configuration
+        // Says what a press does, as its picture shows it.
+        playPauseButton.accessibilityLabel = isPlaying ? String(localized: "Pause") : String(localized: "Play")
     }
 
     private func seek(by seconds: Double) {

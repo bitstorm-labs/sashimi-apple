@@ -29,7 +29,7 @@ extension RailOrder {
 extension RailOrder {
     /// The conditional entries on iPhone, iPad and Mac. Downloads stays while
     /// this device holds any, also on a server it can't download from:
-    /// switching to Plex must not strand what was saved from Jellyfin.
+    /// switching servers must not strand what was saved from another.
     static func mobileConditionalDestinations(
         seerr: SeerrAuthState,
         canViewDashboard: Bool,

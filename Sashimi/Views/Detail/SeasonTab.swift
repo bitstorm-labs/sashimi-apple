@@ -25,11 +25,12 @@ struct SeasonTab: View {
                 )
                 .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 10)
                 .scaleEffect(isFocused ? 1.05 : 1.0)
-                .animation(.spring(response: 0.3), value: isFocused)
+                .motion(.spring(response: 0.3), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
-        .accessibilityLabel("\(season.name)\(isSelected ? ", selected" : "")")
-        .accessibilityHint("Double-tap to show episodes")
+        .accessibilityLabel(season.name)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint("Shows its episodes")
     }
 }

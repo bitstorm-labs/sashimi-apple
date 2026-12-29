@@ -20,7 +20,7 @@ struct PhoneHomeView: View {
             LazyVStack(alignment: .leading, spacing: MobileSpacing.lg) {
                 MobileWrappedHomeRow(continueWatchingWidth: PhoneSizing.continueWatchingWidth)
                 if viewModel.isLoading && viewModel.continueWatchingItems.isEmpty {
-                    ProgressView()
+                    LoadingWheel()
                         .frame(maxWidth: .infinity, minHeight: 300)
                 } else {
                     contentView
@@ -92,6 +92,9 @@ struct PhoneHomeView: View {
             // another device. Reload if what Home shows has gone stale.
             guard phase == .active else { return }
             Task { await viewModel.refreshIfStale() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .sashimiTitleDidChange)) { _ in
+            Task { await viewModel.loadContent() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .playbackDidStop)) { _ in
             Task {

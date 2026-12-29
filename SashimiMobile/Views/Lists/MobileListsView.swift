@@ -14,7 +14,7 @@ struct MobileListsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: MobileSpacing.xl) {
                 if model.isLoading {
-                    ProgressView()
+                    LoadingWheel()
                         .frame(maxWidth: .infinity, minHeight: 200)
                 } else {
                     section(String(localized: "Your lists")) {

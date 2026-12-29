@@ -405,6 +405,7 @@ private final class RecordingServer: URLProtocol {
     override func stopLoading() {}
 }
 
+@MainActor
 final class HeroTrailerClientTests: XCTestCase {
     override func setUp() {
         super.setUp()

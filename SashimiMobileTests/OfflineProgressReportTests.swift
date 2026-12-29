@@ -92,6 +92,42 @@ final class OfflineProgressReportTests: ProgressReportTestCase {
         XCTAssertFalse(try isPending())
     }
 
+    /// Until then it is shown as watched here too, and Keep Next counts it.
+    func testADownloadOpenedAgainStaysWatched() async throws {
+        try insertDownload()
+        try play("first", to: 950)
+        try play("second", to: 100)
+        manager.persistence.flush()
+        XCTAssertTrue(try stored(manager.isWatchedUnsent))
+        let entry = try stored { OfflineEntry($0) }
+        XCTAssertTrue(entry.isPlayed)
+        XCTAssertTrue(entry.isInProgress, "and still goes on from there")
+
+        await manager.syncPendingProgress()
+        XCTAssertTrue(ReportServer.isPlayed)
+        XCTAssertFalse(try stored(manager.isWatchedUnsent), "the server says so from now on")
+    }
+
+    func testADownloadLeftInTheMiddleIsNotWatched() async throws {
+        try insertDownload()
+        try play("first", to: 400)
+        XCTAssertFalse(try stored(manager.isWatchedUnsent))
+    }
+
+    /// Its end is its runtime then: it counts as watched, and starts over.
+    func testAFinishedDownloadWithoutARuntimeIsWatched() async throws {
+        try insertDownload()
+        let item = try XCTUnwrap(items().first)
+        item.runTimeTicks = nil
+        try item.modelContext?.save()
+        manager.savePlaybackPosition(
+            itemId: "ep", serverID: try serverID(), playID: "first", positionTicks: 600, finished: true)
+        await manager.syncPendingProgress()
+        let entry = try stored { OfflineEntry($0) }
+        XCTAssertTrue(entry.isPlayed)
+        XCTAssertEqual(entry.item.userData?.playbackPositionTicks, 0)
+    }
+
     /// The other way round: a stream's stop still waits as the download plays.
     func testAStreamBeforeTheDownloadIsSentFirst() async throws {
         try insertDownload()

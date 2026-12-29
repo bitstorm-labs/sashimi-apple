@@ -51,8 +51,7 @@ struct SashimiTitleSearchIntent: AppIntent {
     // ordinary result path so Siri never receives both actions accidentally.
     // swiftlint:disable:next function_body_length
     func perform() async throws -> some ReturnsValue<[SashimiMediaEntity]> & OpensIntent & ShowsSnippetIntent & ProvidesDialog {
-        let query = SashimiMediaSearchQuery.normalizedTerm(searchTerm)
-        guard !query.isEmpty else {
+        guard !SashimiMediaSearchQuery.normalizedTerm(searchTerm).isEmpty else {
             throw SashimiSiriIntentError.emptySearchQuery
         }
 
@@ -74,14 +73,11 @@ struct SashimiTitleSearchIntent: AppIntent {
         // playback phrases. Siri normally selects PlayVideoIntent, but if it
         // resolves this discoverable action instead, the request still stays
         // inside Sashimi rather than falling through to Apple Music.
-        let playbackRequest = SashimiPlaybackRequest(rawTerm: searchTerm)
-        if playbackRequest.hasExplicitPlaybackDirective {
-            let resolution = await SashimiMediaPlaybackResolver.resolve(request: playbackRequest)
-            try Task.checkCancellation()
-            guard let entity = resolution.matches.first else {
-                throw resolution.emptyReason(for: playbackRequest.selection)
-            }
-
+        let spoken = await SashimiSpokenRequest.read(searchTerm, in: session)
+        var query = spoken.query
+        if spoken.playback.hasExplicitPlaybackDirective,
+           let found = try await SashimiMediaPlaybackResolver.target(for: spoken.playback) {
+            let (entity, playbackRequest) = found
             let dialog = SashimiPlaybackDialog.make(for: playbackRequest, entity: entity)
 
             if case .season = playbackRequest.selection {
@@ -131,12 +127,14 @@ struct SashimiTitleSearchIntent: AppIntent {
 
         // One card per title (a title on two servers used to show twice, so
         // "Open X" listed cards instead of opening it), active server first.
-        let entities = SashimiSearchCards.entities(from: search.results, preferredServerID: session.activeServerID)
+        let named = spoken.playback.namedByWholePhrase(search.results)
+        if named != nil { query = spoken.playback.asWholeTitle.title }
+        let entities = SashimiSearchCards.entities(from: named ?? search.results, preferredServerID: session.activeServerID)
         guard !entities.isEmpty else {
             throw SashimiSiriIntentError.noResults
         }
 
-        if SashimiMediaSearchQuery.isExplicitOpenRequest(searchTerm), entities.count == 1,
+        if spoken.opensSingleResult, entities.count == 1,
            let entity = entities.first {
             let dialog = IntentDialog(
                 full: "Opening \(entity.title) in Sashimi.",

@@ -77,7 +77,7 @@ struct SeerrArtwork: View {
                 .lineLimit(3)
                 .padding(8)
             if let url {
-                LazyImage(url: url) { state in
+                LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                     if let image = state.image {
                         image.resizable().aspectRatio(contentMode: .fill)
                     }

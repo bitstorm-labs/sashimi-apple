@@ -5,6 +5,7 @@ import XCTest
 /// tls-verify=no). The CA file is the host's system trust anchor; a host
 /// without one gets an empty CA file, so its load fails and the play falls
 /// back to AVPlayer instead of trusting any certificate.
+@MainActor
 final class MPVTLSTests: XCTestCase {
     private func value(_ name: String, in properties: [(String, String)]) -> String? {
         properties.first { $0.0 == name }?.1

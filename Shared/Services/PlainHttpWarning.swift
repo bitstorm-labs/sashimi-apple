@@ -20,9 +20,30 @@ enum PlainHttpWarning {
         return String(localized: "\(address) is not on your home network and doesn't use https, so your password would travel unencrypted. Sign in anyway?")
     }
 
+    /// The same for Quick Connect, which sends no password: what comes back
+    /// once the code is approved signs in just as well.
+    static func quickConnectMessage(_ url: URL) -> String {
+        let address = url.host ?? url.absoluteString
+        return String(localized: "\(address) is not on your home network and doesn't use https, so your sign-in would travel unencrypted. Sign in anyway?")
+    }
+
     static var confirmLabel: String { String(localized: "Sign In Anyway") }
 
     static var declinedMessage: String {
         String(localized: "Not signed in. Use an https address to keep your password private.")
+    }
+}
+
+/// The question before a sign-in at `url` goes on.
+///
+/// A yes counts for this sign-in only: Quick Connect sends no password, so
+/// agreeing to it doesn't cover one.
+struct PlainHttpQuestion: Hashable {
+    let url: URL
+    /// The sign-in it holds up: Quick Connect, or the one with a password.
+    var isForQuickConnect = false
+
+    var message: String {
+        isForQuickConnect ? PlainHttpWarning.quickConnectMessage(url) : PlainHttpWarning.message(url)
     }
 }

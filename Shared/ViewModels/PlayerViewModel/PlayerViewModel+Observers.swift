@@ -52,7 +52,9 @@ extension PlayerViewModel {
                     self.logTrackAvailability(for: observed)
                     self.applyPendingResumeSeekIfNeeded(generation: generation)
                     self.applyPendingInStreamSubtitle(on: observed)
+                    await self.turnOffTracksInside(observed)
                     await self.notePlayerAudioSelection(on: observed, generation: generation)
+                    await self.readPlayingStream()
                 }
             }
         }
@@ -113,7 +115,11 @@ extension PlayerViewModel {
                 if !self.automaticSwitch.isRunning, observed.currentItem?.status != .failed {
                     self.notePause(observed.timeControlStatus == .paused)
                 }
-                if observed.timeControlStatus == .playing { self.noteStreamPlays() }
+                if observed.timeControlStatus == .playing {
+                    self.noteStreamPlays()
+                    // Not waited for: the reports below keep their order.
+                    Task { await self.readPlayingStream() }
+                }
                 self.noteReceiverPlayback(isPlaying: observed.timeControlStatus == .playing)
                 self.refreshNowPlayingProgress()
                 await self.reportProgress()
@@ -213,7 +219,10 @@ extension PlayerViewModel {
             queue: .main
         ) { [weak self] note in
             guard let item = note.object as? AVPlayerItem, let generation else { return }
-            Task { @MainActor in await self?.notePlayerAudioSelection(on: item, generation: generation) }
+            Task { @MainActor in
+                await self?.notePlayerAudioSelection(on: item, generation: generation)
+                await self?.readPlayingStream()
+            }
         })
 
         stallObservers.append(center.addObserver(

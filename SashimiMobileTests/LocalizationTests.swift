@@ -27,6 +27,9 @@ final class LocalizationTests: XCTestCase {
                 "es": "Subtítulos esperando Wi-Fi", "de": "Untertitel warten auf WLAN", "fr": "Sous-titres en attente du Wi-Fi",
                 "pt-BR": "Legendas aguardando Wi-Fi", "ja": "字幕はWi-Fiを待機中"
             ],
+            // #1242: the line under the player's clock, for VoiceOver.
+            "%@ surround sound": ["es": "sonido envolvente %@", "de": "%@-Surround-Sound", "fr": "son surround %@",
+                                  "pt-BR": "som surround %@", "ja": "%@サラウンド"],
             // #999: transport failures say what failed.
             "Can't find the server. Check the server address.": [
                 "es": "No se encuentra el servidor. Revisa la dirección del servidor.",
@@ -163,6 +166,66 @@ final class LocalizationTests: XCTestCase {
             let three = String(localized: "Keep the next \(3) episodes downloaded", bundle: bundle, locale: locale)
             XCTAssertEqual(one, text.one, language)
             XCTAssertEqual(three, text.three, language)
+        }
+    }
+
+    /// "Quedan 1 min", "1 pendientes": a count of one has its own words.
+    func testACountOfOneReadsRight() throws {
+        let expected: [String: [String]] = [
+            "es": ["Queda 1 min", "1 pendiente", "1 solicitud"],
+            "de": ["noch 1 Min.", "1 ausstehend", "1 Anfrage"],
+            "fr": ["1 min restante", "1 en attente", "1 demande"],
+            "pt-BR": ["1 min restante", "1 pendente", "1 solicitação"]
+        ]
+        for (language, text) in expected {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"), language)
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            let locale = Locale(identifier: language)
+            let texts = [
+                String(localized: "\(1) min left", bundle: bundle, locale: locale),
+                String(localized: "\(1) pending", bundle: bundle, locale: locale),
+                String(localized: "\(1) requests", bundle: bundle, locale: locale)
+            ]
+            XCTAssertEqual(texts, text, language)
+        }
+    }
+
+    /// "Show" is the word for a series in the app, never the verb.
+    func testShowIsTheNoun() throws {
+        for (language, text) in ["es": "Serie", "de": "Serie", "fr": "Série", "pt-BR": "Série", "ja": "番組"] {
+            XCTAssertEqual(try translation(of: "Show", in: language), text, language)
+        }
+    }
+
+    /// One English text, two meanings: each has its own key, with the word
+    /// that fits what it stands for.
+    func testEachMeaningHasItsOwnWord() throws {
+        // Key, language, word.
+        let expected = [
+            ["from %@", "de", "von %@"], ["spoken release year", "de", "aus dem Jahr %@"],
+            ["from %@", "ja", "%@から"], ["spoken release year", "ja", "%@年"],
+            ["Created %@", "es", "%@ creada"], ["channel created", "es", "%@ creado"],
+            ["Active", "es", "Activo"], ["downloads heading active", "es", "Activas"],
+            ["Completed", "fr", "Terminée"], ["downloads heading completed", "fr", "Terminés"],
+            ["Completed", "pt-BR", "Concluída"], ["downloads heading completed", "pt-BR", "Concluídos"],
+            ["Failed", "es", "Fallida"], ["downloads heading failed", "es", "Fallidas"],
+            ["All", "fr", "Tout"], ["all requests filter", "fr", "Toutes"],
+            ["All", "es", "Todo"], ["all requests filter", "es", "Todas"]
+        ]
+        for row in expected {
+            XCTAssertEqual(try translation(of: row[0], in: row[1]), row[2], "\(row[1]): \(row[0])")
+        }
+    }
+
+    /// The new keys read in English as the text they were split from did.
+    func testSplitTextsReadTheSameInEnglish() throws {
+        let english = [
+            "spoken release year": "from %@", "channel created": "Created %@",
+            "downloads heading active": "Active", "downloads heading completed": "Completed",
+            "downloads heading failed": "Failed", "all requests filter": "All"
+        ]
+        for (key, value) in english {
+            XCTAssertEqual(try translation(of: key, in: "en"), value, key)
         }
     }
 

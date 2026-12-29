@@ -53,6 +53,7 @@ struct MobilePlayerView: View {
         serverID: String? = nil,
         startFromBeginning: Bool = false,
         channelContext: ChannelPlaybackContext? = nil,
+        viewModel: PlayerViewModel? = nil,
         pictureInPicture: PictureInPictureModel? = nil,
         onPlaybackReady: (() -> Void)? = nil,
         onPlaybackFailed: (() -> Void)? = nil
@@ -63,7 +64,7 @@ struct MobilePlayerView: View {
         self.channelContext = channelContext
         self.onPlaybackReady = onPlaybackReady
         self.onPlaybackFailed = onPlaybackFailed
-        _viewModel = StateObject(wrappedValue: PlayerViewModel(
+        _viewModel = StateObject(wrappedValue: viewModel ?? PlayerViewModel(
             serverID: serverID,
             channelContext: channelContext
         ))
@@ -167,24 +168,24 @@ struct MobilePlayerView: View {
                 // A download rolls into the next downloaded episode of its
                 // show, with the same Up Next / end card as online.
                 viewModel.offlineEpisodeSource = DownloadedEpisodeSource(serverID: serverID, userID: viewModel.userID)
+                let timeline = DownloadManager.shared.offlineTimeline(for: item, serverID: serverID)
                 await viewModel.loadMedia(
-                    item: item,
+                    item: timeline.item,
+                    startFromBeginning: startFromBeginning,
                     localFileURL: localFileURL,
-                    offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID)
+                    offlineSubtitles: DownloadManager.shared.offlineSubtitles(for: item.id, serverID: serverID),
+                    offlinePictures: timeline.pictures
                 )
                 // For offline content, apply locally-saved position if newer than server data.
                 // Goes through the view model rather than seeking directly: the
                 // resume position is applied when the item reports .readyToPlay,
                 // so a seek issued here would be overwritten a moment later.
-                // A position past the played line starts over instead of
-                // resuming in the credits.
-                if let offlineTicks = DownloadManager.shared.offlinePlaybackPosition(for: item.id, serverID: serverID),
-                   offlineTicks > 0,
-                   !OfflinePlaybackRules.isPlayed(positionTicks: offlineTicks, runTimeTicks: item.runTimeTicks) {
-                    let serverTicks = item.userData?.playbackPositionTicks ?? 0
-                    if offlineTicks > serverTicks {
-                        viewModel.overrideResumePosition(ticks: offlineTicks)
-                    }
+                if viewModel.currentItem?.id == item.id,
+                   let ticks = OfflinePlaybackRules.resumeTicks(
+                       local: DownloadManager.shared.offlinePlaybackPosition(for: item.id, serverID: serverID),
+                       server: item.userData?.playbackPositionTicks,
+                       runTimeTicks: item.runTimeTicks, startsFromBeginning: startFromBeginning) {
+                    viewModel.overrideResumePosition(ticks: ticks)
                 }
             }
             acknowledgePlaybackHandoff()
@@ -217,6 +218,7 @@ struct MobilePlayerView: View {
             menuOpen: $menuOpen,
             reveal: revealControls
         ))
+        .modifier(PlayerVoiceOver(viewModel: viewModel, onClose: { handleCommand(.escape) }, revealControls: revealControls))
         .onChange(of: menuOpen) { _, open in
             switch PlayerControlsAutoHide.transition(menuOpen: open) {
             case .stopTimer: hideTask?.cancel()
@@ -399,8 +401,9 @@ struct MobilePlayerView: View {
         // livePositionTicks, not the player's clock: until the resume seek
         // lands the clock reads zero, and closing in that window used to save
         // zero over the stored position (#593).
+        // Nor is zero one to save: nothing of it was played.
         guard localFileURL != nil, !viewModel.playbackEnded, viewModel.player != nil,
-              let ticks = viewModel.livePositionTicks() else { return nil }
+              let ticks = viewModel.livePositionTicks(), ticks > 0 else { return nil }
         DownloadManager.shared.savePlaybackPosition(
             itemId: displayedItem.id, serverID: serverID, userID: viewModel.userID, playID: viewModel.playID,
             positionTicks: ticks, finished: false)
@@ -533,7 +536,8 @@ extension MobilePlayerView {
         PlayerControlsAutoHide(
             controlsVisible: showCustomOverlay,
             isScrubbing: isScrubbing,
-            menuOpen: menuOpen || presentationProbe.isShowingPresentation
+            menuOpen: menuOpen || presentationProbe.isShowingPresentation,
+            voiceOver: UIAccessibility.isVoiceOverRunning
         )
     }
 
@@ -598,17 +602,27 @@ extension MobilePlayerView {
         // The Up Next countdown only runs while the app is in front.
         if newPhase == .active {
             viewModel.resumeUpNextCountdown()
+            viewModel.appIsBack()
         } else {
             viewModel.pauseUpNextCountdown()
         }
-        // Picture in Picture is the one way to keep watching outside the
-        // app on iPhone and iPad; leaving the app otherwise stops playback.
+        // Picture in Picture and AirPlay are the ways to keep watching
+        // outside the app on iPhone and iPad; leaving it otherwise stops
+        // playback, and so does the end of AirPlay after that.
         // The Mac keeps the player (see PlayerBackgroundPolicy).
         guard PlayerBackgroundPolicy.stopsPlayback(
             phase: newPhase,
             isPictureInPictureActive: pictureInPicture.isActive,
+            isOnReceiver: viewModel.videoIsOnReceiver,
             isMac: MacPlatform.isMac
-        ) else { return }
+        ) else {
+            // With Picture in Picture on as well, the end of AirPlay leaves
+            // that to go on.
+            if newPhase == .background, viewModel.videoIsOnReceiver, !pictureInPicture.isActive, !MacPlatform.isMac {
+                viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+            }
+            return
+        }
         stopForLeavingTheApp()
     }
 
@@ -622,7 +636,11 @@ extension MobilePlayerView {
             appIsInBackground: pictureInPicture.appIsInBackground(),
             isMac: MacPlatform.isMac
         ) else { return }
-        stopForLeavingTheApp()
+        if viewModel.videoIsOnReceiver {
+            viewModel.playOnWithoutTheApp { stopForLeavingTheApp() }
+        } else {
+            stopForLeavingTheApp()
+        }
     }
 
     private func stopForLeavingTheApp() {
@@ -642,8 +660,10 @@ extension MobilePlayerView {
 /// and audio picks were gone when they came back. A Mac player, like
 /// QuickTime's, carries on behind other windows.
 enum PlayerBackgroundPolicy {
-    static func stopsPlayback(phase: ScenePhase, isPictureInPictureActive: Bool, isMac: Bool) -> Bool {
-        phase == .background && !isPictureInPictureActive && !isMac
+    static func stopsPlayback(
+        phase: ScenePhase, isPictureInPictureActive: Bool, isOnReceiver: Bool = false, isMac: Bool
+    ) -> Bool {
+        phase == .background && !isPictureInPictureActive && !isOnReceiver && !isMac
     }
 
     /// PiP just stopped. Only its X, with the app in the background, leaves

@@ -29,6 +29,17 @@ struct SashimiPhrasePattern: Sendable {
         return String(value[range])
     }
 
+    /// The text of the named capture group in the first match, if the pattern
+    /// has that group and it took part.
+    func capture(named name: String, in value: String) -> String? {
+        guard expression.pattern.contains("(?<\(name)>"),
+              let match = firstMatch(in: value),
+              let range = Range(match.range(withName: name), in: value) else {
+            return nil
+        }
+        return String(value[range])
+    }
+
     /// `value` with every match removed.
     func removing(from value: String) -> String {
         expression.stringByReplacingMatches(

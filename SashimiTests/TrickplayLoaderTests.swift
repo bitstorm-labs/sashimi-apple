@@ -1,12 +1,13 @@
 import Combine
 import CoreGraphics
+import UIKit
 import XCTest
 @testable import Sashimi
 
 /// The scrub preview's sheet loader: what it asks for while the head moves
 /// between sheets, and what a slow, late or failed answer does to the tile.
 @MainActor
-final class MPVTrickplayLoaderTests: XCTestCase {
+final class TrickplayLoaderTests: XCTestCase {
     private static let info = TrickplayInfo(
         width: 320, height: 180, tileWidth: 10, tileHeight: 10, thumbnailCount: 950, interval: 10_000
     )
@@ -46,15 +47,33 @@ final class MPVTrickplayLoaderTests: XCTestCase {
 
     private var fake: FakeMediaServerClient!
     private var server: SheetServer!
-    private var loader: MPVTrickplayLoader!
+    private var loader: TrickplayLoader!
 
     override func setUp() async throws {
         fake = FakeMediaServerClient(kind: .jellyfin)
         await fake.configure { $0.trickplayRequest = URLRequest(url: URL(fileURLWithPath: "/sheet.jpg")) }
         server = SheetServer(image: try XCTUnwrap(Self.image()))
         let server = server!
-        loader = MPVTrickplayLoader(client: fake) { _ in await server.fetch() }
+        loader = TrickplayLoader(client: fake) { _ in await server.fetch() }
         loader.configure(itemId: "item1", mediaSourceId: "abc", info: Self.info)
+    }
+
+    /// A download's pictures come from its folder, never from the server.
+    func testAFolderIsReadInsteadOfTheServer() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let sheet = UIImage(cgImage: try XCTUnwrap(Self.image()))
+        try XCTUnwrap(sheet.pngData()).write(to: OfflinePictures.file(1, in: folder))
+        loader.configure(itemId: "item1", mediaSourceId: "abc", info: Self.info, folder: folder)
+        loader.show(headSeconds: Self.onSheet1)
+        await loader.loadTask?.value
+        XCTAssertNotNil(loader.tile)
+        // Not in the folder: nothing to show, and still nobody is asked.
+        loader.show(headSeconds: Self.onSheet0)
+        await loader.loadTask?.value
+        XCTAssertNil(loader.tile)
+        XCTAssertEqual(server.fetches, 0)
     }
 
     /// The head moved on to sheet 1 while sheet 0 was loading: sheet 0's
@@ -83,6 +102,7 @@ final class MPVTrickplayLoaderTests: XCTestCase {
         loader.show(headSeconds: Self.onSheet1)
         let sheet1Load = loader.loadTask
         await server.arrived(2)
+        XCTAssertNil(loader.tile, "sheet 0 has no picture for there")
         loader.show(headSeconds: Self.onSheet0 + 10)
         let tile = try XCTUnwrap(loader.tile)
 
@@ -126,6 +146,85 @@ final class MPVTrickplayLoaderTests: XCTestCase {
         await loader.loadTask?.value
         XCTAssertEqual(server.fetches, 2)
         XCTAssertNotNil(loader.tile)
+    }
+
+    // MARK: - One picture per request (Plex, #1213)
+
+    /// A picture every ten seconds, each asked for on its own.
+    private func scrubOneByOne() {
+        loader.configure(itemId: "item1", mediaSourceId: "7", info: TrickplayInfo(
+            width: 320, height: 134, tileWidth: 1, tileHeight: 1, thumbnailCount: 720, interval: 10_000
+        ))
+    }
+
+    private func sheetsAskedFor() async -> [String] {
+        await fake.calls.compactMap { $0.components(separatedBy: "sheet:").last.map { String($0.dropLast()) } }
+    }
+
+    /// Waits for the load in flight and the ones it starts in turn.
+    private func settle() async {
+        var last: Task<Void, Never>?
+        while let task = loader.loadTask, task != last {
+            await task.value
+            last = task
+        }
+    }
+
+    /// The head runs on while the first picture loads. That one still shows,
+    /// and the next request is for where the head is by then, not for every
+    /// place it passed.
+    func testAMovingHeadAsksOnlyForWhereItIs() async throws {
+        scrubOneByOne()
+        server.held = [1, 2]
+        loader.show(headSeconds: 0)
+        await server.arrived(1)
+        for seconds in [10.0, 20, 30, 40] { loader.show(headSeconds: seconds) }
+        let first = try XCTUnwrap(Self.image()), second = try XCTUnwrap(Self.image())
+        await server.release(1, with: first)
+        await server.arrived(2)
+        XCTAssertTrue(loader.tile === first, "something to look at meanwhile")
+        await server.release(2, with: second)
+        await settle()
+        XCTAssertTrue(loader.tile === second)
+        let asked = await sheetsAskedFor()
+        XCTAssertEqual(asked, ["0", "4"])
+    }
+
+    /// The last picture stays up until the next one is in; grey in between
+    /// would flicker all the way along the bar.
+    func testTheLastPictureStaysUntilTheNextIsIn() async throws {
+        scrubOneByOne()
+        loader.show(headSeconds: 0)
+        await settle()
+        let shown = try XCTUnwrap(loader.tile)
+        server.held = [2]
+        loader.show(headSeconds: 10)
+        await server.arrived(2)
+        XCTAssertTrue(loader.tile === shown)
+        await server.release(2, with: nil)
+        await settle()
+        XCTAssertNil(loader.tile, "no picture of another moment for one that failed")
+    }
+
+    func testANewScrubDoesNotStartWithTheLastOnesPicture() async throws {
+        scrubOneByOne()
+        loader.show(headSeconds: 0)
+        await settle()
+        loader.endScrub()
+        server.held = [2]
+        loader.show(headSeconds: 3_000)
+        XCTAssertNil(loader.tile)
+        await server.release(2, with: nil)
+        await settle()
+    }
+
+    /// Whatever its size: Plex's picture needn't be exactly as tall as worked
+    /// out from the video.
+    func testAPictureOfItsOwnIsShownWhole() async throws {
+        scrubOneByOne()
+        loader.show(headSeconds: 0)
+        await settle()
+        XCTAssertEqual(loader.tile?.width, 3_200)
     }
 
     private static func image() -> CGImage? {

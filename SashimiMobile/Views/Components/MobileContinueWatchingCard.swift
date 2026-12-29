@@ -191,6 +191,8 @@ struct MobileContinueWatchingCard: View {
             .frame(width: width, alignment: .leading)
         }
         .macHoverHighlight()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.continueWatching(item, title: displayTitle, isYouTube: isYouTube))
     }
 
     private var backdropImage: some View {
@@ -240,7 +242,7 @@ struct MobileContinueWatchingCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(MobileColors.progressBackground)
+                    .fill(ServerAccent.activeProgressTrack)
                 Capsule()
                     .fill(MobileColors.accent)
                     // progressPercent is a 0-1 fraction, not 0-100
@@ -285,6 +287,7 @@ struct MobileContinueWatchingRow<Destination: View>: View {
                 .font(MobileTypography.headline)
                 .foregroundStyle(MobileColors.textPrimary)
                 .padding(.horizontal, MobileSpacing.md)
+                .accessibilityAddTraits(.isHeader)
 
             // Horizontal scroll
             ScrollView(.horizontal, showsIndicators: false) {

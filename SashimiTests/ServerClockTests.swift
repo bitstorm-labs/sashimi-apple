@@ -34,7 +34,7 @@ final class ServerClockTests: XCTestCase {
         return #"[{"Id":"c1","Name":"Movies","Programs":[\#(first),\#(second)]}]"#
     }
 
-    private func loadedGuide(_ guide: [ChannelGuide]) async throws -> GuideViewModel {
+    private func loadedGuide(_ guide: [ChannelGuide]) async -> GuideViewModel {
         let device = Self.device
         let model = GuideViewModel(client: GuideStub(guide: guide), reminders: reminders, deviceNow: { device })
         await model.load()
@@ -42,26 +42,26 @@ final class ServerClockTests: XCTestCase {
     }
 
     func testWhatIsOnIsOnForADeviceWhoseClockIsBehind() async throws {
-        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(40)))
+        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(40)))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
 
     func testWhatIsOnIsOnForADeviceWhoseClockIsAhead() async throws {
-        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(-40), endsIn: 20))
+        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(-40), endsIn: 20))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
 
     func testRemindersGoByTheGuidesClock() async throws {
-        _ = try await loadedGuide(guide(at: Self.device.addingTimeInterval(40)))
+        _ = await loadedGuide(try guide(at: Self.device.addingTimeInterval(40)))
 
         XCTAssertEqual(reminders.time(at: Self.device), Self.device.addingTimeInterval(40))
     }
 
     /// With nothing on, the first programme to come says nothing of the time.
     func testAGuideWithNothingOnLeavesTheDevicesClock() async throws {
-        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(40), isOn: false))
+        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(40), isOn: false))
 
         XCTAssertEqual(model.now, Self.device)
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [false, false])
@@ -88,7 +88,7 @@ final class ServerClockTests: XCTestCase {
     }
 
     func testAClockThatIsHoursOffIsPutRightToo() async throws {
-        let model = try await loadedGuide(guide(at: Self.device.addingTimeInterval(3 * 3600)))
+        let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(3 * 3600)))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
     }
@@ -168,26 +168,6 @@ final class GuideViewClockTests: XCTestCase {
         XCTAssertEqual(lighthouse.accessibilityLabel?.contains("now airing"), true, lighthouse.accessibilityLabel ?? "")
         XCTAssertTrue(lighthouse.accessibilityActivate())
         XCTAssertEqual(tuned, ["c1"])
-    }
-}
-
-@MainActor
-private enum ScreenReader {
-    /// SwiftUI describes its views only to a running assistive technology or UI
-    /// test. This is the switch a UI test turns on.
-    static let isOn: Bool = {
-        guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
-              let symbol = dlsym(library, "_AXSSetAutomationEnabled") else { return false }
-        unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(1)
-        return true
-    }()
-
-    static func elements(in object: NSObject) -> [NSObject] {
-        if object.isAccessibilityElement, object.accessibilityLabel != nil { return [object] }
-        let elements = object.accessibilityElements ?? (0..<max(0, min(object.accessibilityElementCount(), 1000)))
-            .compactMap { object.accessibilityElement(at: $0) }
-        let children = elements.isEmpty ? (object as? UIView)?.subviews ?? [] : elements
-        return children.flatMap { ($0 as? NSObject).map(Self.elements(in:)) ?? [] }
     }
 }
 

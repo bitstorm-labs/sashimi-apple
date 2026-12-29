@@ -48,7 +48,7 @@ struct EmptyStateView: View {
                     )
                     .shadow(color: isButtonFocused ? SashimiTheme.focusGlow : .clear, radius: 12)
                     .scaleEffect(isButtonFocused ? 1.05 : 1.0)
-                    .animation(.spring(response: 0.3), value: isButtonFocused)
+                    .motion(.spring(response: 0.3), value: isButtonFocused)
                 }
                 .buttonStyle(PlainNoHighlightButtonStyle())
                 .focused($isButtonFocused)
@@ -115,8 +115,9 @@ struct LoadingStateView: View {
 
     var body: some View {
         VStack(spacing: Spacing.md) {
-            ProgressView()
+            LoadingWheel()
                 .scaleEffect(1.5)
+                .accessibilityHidden(message != nil)
 
             if let message = message {
                 Text(message)
@@ -189,7 +190,7 @@ struct SashimiProgressBar: View {
             ZStack(alignment: .leading) {
                 if showBackground {
                     RoundedRectangle(cornerRadius: height / 2)
-                        .fill(SashimiTheme.progressBackground)
+                        .fill(ServerAccent.activeProgressTrack)
                 }
 
                 RoundedRectangle(cornerRadius: height / 2)
@@ -204,7 +205,8 @@ struct SashimiProgressBar: View {
     }
 
     private var progressFill: AnyShapeStyle {
-        if useGradient {
+        // Faded, the purple is too close to the track to tell apart (#943).
+        if useGradient, ServerAccent.activeKind != .jellyfin {
             return AnyShapeStyle(
                 LinearGradient(
                     colors: [SashimiTheme.accent, SashimiTheme.accent.opacity(0.7)],

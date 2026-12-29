@@ -1,9 +1,10 @@
 import CoreGraphics
 import Foundation
 
-/// The strings and tick positions the mpv transport bar shows, apart from the
-/// view so they are tested. Fed from `PlayerViewModel`, never from an engine.
-enum MPVTransportText {
+/// The strings and tick positions the players' own transport bars show (mpv's
+/// on Apple TV, and the iPhone, iPad and Mac player), apart from the views so
+/// they are tested. Fed from `PlayerViewModel`, never from an engine.
+enum PlayerTransportText {
     /// Far past any real runtime (over 30 years), and well inside `Int`.
     static let maxDisplayedSeconds: Double = 1_000_000_000
 
@@ -35,15 +36,26 @@ enum MPVTransportText {
             .filter { $0 > 0 && $0 < 1 }
     }
 
-    /// Mockup 2's label under the bar while scrubbing: "Chapter 7 · The
-    /// Beetles" for the last chapter starting at or before `seconds`
-    /// (numbered from 1), "Chapter 7" when it has no name, nil before the
-    /// first chapter or with none.
+    /// The chapter `seconds` is in: the last one starting at or before it,
+    /// nil before the first chapter or with none. The hair of slack is for a
+    /// seek to a chapter's start, which the player rounds to its own clock.
+    static func chapterIndex(at seconds: Double, chapters: [EngineChapter]) -> Int? {
+        chapters.lastIndex { $0.startSeconds <= seconds + 0.01 }
+    }
+
+    /// "Chapter 7 · The Beetles" for the chapter `seconds` is in.
     static func chapterLabel(at seconds: Double, chapters: [EngineChapter]) -> String? {
-        guard let index = chapters.lastIndex(where: { $0.startSeconds <= seconds }) else { return nil }
+        chapterIndex(at: seconds, chapters: chapters).map { chapterName(index: $0, chapters: chapters) }
+    }
+
+    /// "Chapter 7 · The Beetles" (numbered from 1), or "Chapter 7" when it
+    /// has no name. A file whose chapters are only numbered ("Chapter 7",
+    /// "Part 7") shows that as it is, not the number twice.
+    static func chapterName(index: Int, chapters: [EngineChapter]) -> String {
         let number = index + 1
         let title = chapters[index].title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if title.isEmpty { return String(localized: "Chapter \(number)") }
+        if title.range(of: "^\\p{L}+ 0*\(number)$", options: .regularExpression) != nil { return title }
         return String(localized: "Chapter \(number) · \(title)",
                       comment: "Player scrub: chapter number and chapter name, e.g. Chapter 7 · The Beetles")
     }

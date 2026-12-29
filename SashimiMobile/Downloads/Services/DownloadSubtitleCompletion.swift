@@ -63,7 +63,8 @@ enum DownloadSubtitlesOnServer {
 }
 
 /// Downloads whose artwork is settled, by record ID: each image is on disk or
-/// the server has none. The rest are asked for again (`backfillAssets`).
+/// the server has none. The rest are asked for again (`backfillAssets`), and
+/// so is a poster it had none of, once a launch.
 enum DownloadArtworkCompletion {
     static let defaultsKey = "downloadArtworkCompleteRecordIDs"
 

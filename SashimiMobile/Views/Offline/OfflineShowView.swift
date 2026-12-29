@@ -81,7 +81,8 @@ struct OfflineShowView: View {
                                         episode: episode.item,
                                         isCurrentEpisode: episode.itemId == show.playTarget?.itemId,
                                         serverID: episode.serverID,
-                                        artwork: OfflineArtwork.thumbnail(for: episode)
+                                        artwork: OfflineArtwork.thumbnail(for: episode),
+                                        isWaitingToSync: episode.needsSync
                                     ) {
                                         play(episode.item)
                                     }
@@ -187,17 +188,11 @@ struct OfflineShowView: View {
 
     private func cachedLogoRequest(for show: OfflineShow) -> ImageRequest? {
         guard let seriesId = show.seriesId else { return nil }
-        let serverURL = show.serverID.flatMap { id in
-            SessionManager.shared.servers.first { $0.id == id }?.url
-        }
-        guard let url = JellyfinClient.shared.syncImageURL(
-            itemId: seriesId,
-            imageType: "Logo",
-            maxWidth: ImageSizing.mobileLogoWidth,
-            serverURL: serverURL
+        guard let url = DownloadArtwork.serverImageURL(
+            itemId: seriesId, serverID: show.serverID, imageType: "Logo", maxWidth: ImageSizing.mobileLogoWidth
         ) else { return nil }
         // Same URL as the online page, so the request hits its cache entry.
-        var request = SashimiImagePipeline.request(url: url)
+        var request = SashimiImagePipeline.request(url: url, serverID: show.serverID)
         request.options.insert(.returnCacheDataDontLoad)
         return request
     }
@@ -284,7 +279,7 @@ struct OfflineShowView: View {
                             selectedSeason = season
                         } label: {
                             Text(season == 0 ? LocalizedStringKey("Specials") : LocalizedStringKey("Season \(season)"))
-                                .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                .font(MobileTypography.scaled(14, weight: isSelected ? .bold : .medium))
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 8)
                                 .background(isSelected ? MobileColors.accent : MobileColors.cardBackground)
@@ -302,6 +297,7 @@ struct OfflineShowView: View {
         Text("Episodes")
             .font(MobileTypography.headline)
             .foregroundStyle(MobileColors.textPrimary)
+            .accessibilityAddTraits(.isHeader)
     }
 
     /// The tab on screen: the viewer's pick, else the season of the episode
@@ -406,6 +402,9 @@ private struct OfflinePhoneEpisodeRow: View {
             }
         }
         .buttonStyle(.plain)
+        .episodeSpokenLabel(
+            episode.item, isYouTube: false, isCurrent: isCurrent, serverID: episode.serverID, isWaitingToSync: episode.needsSync
+        )
     }
 
     private var thumbnail: some View {

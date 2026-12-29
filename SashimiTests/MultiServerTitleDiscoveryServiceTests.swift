@@ -116,6 +116,7 @@ private struct TitleDiscoveryClientStub: SashimiTitleDiscoveryClient {
     }
 }
 
+@MainActor
 final class MultiServerTitleDiscoveryServiceTests: XCTestCase {
     func testSearchInterleavesServersBeforeApplyingLimit() async throws {
         let servers = [Self.makeServer(id: "server-1"), Self.makeServer(id: "server-2")]
@@ -420,7 +421,7 @@ final class MultiServerTitleDiscoveryServiceTests: XCTestCase {
         XCTAssertEqual(MultiServerTitleDiscoveryService.boundedLimit(100), 50)
     }
 
-    private static func makeServer(id: String) -> ServerConfig {
+    nonisolated private static func makeServer(id: String) -> ServerConfig {
         ServerConfig(
             id: id,
             name: id,
@@ -430,7 +431,7 @@ final class MultiServerTitleDiscoveryServiceTests: XCTestCase {
         )
     }
 
-    private static func makeItem(id: String, name: String) -> BaseItemDto {
+    nonisolated private static func makeItem(id: String, name: String) -> BaseItemDto {
         BaseItemDto(
             id: id,
             name: name,

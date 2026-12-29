@@ -301,7 +301,11 @@ final class PlaybackReportStore {
 
     /// Whose plays of the download are still to be sent.
     func usersOfUnsentDownload(itemID: String, serverID: String) -> [String?] {
-        reports.filter { $0.playID != nil && $0.itemID == itemID && $0.serverID == serverID }.map(\.userID)
+        unsentDownloadReports(itemID: itemID, serverID: serverID).map(\.userID)
+    }
+
+    func unsentDownloadReports(itemID: String, serverID: String) -> [PendingPlaybackReport] {
+        reports.filter { $0.playID != nil && $0.itemID == itemID && $0.serverID == serverID }
     }
 
     /// Changes the report as it is now, if it still waits.

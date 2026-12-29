@@ -3,6 +3,7 @@ import XCTest
 
 /// #881: the wait for a bandwidth probe before Auto playback is bounded by its
 /// timeout, not by however long the probe round runs.
+@MainActor
 final class BandwidthWaitTests: XCTestCase {
     func testWaitReturnsAtTheTimeoutWhileTheProbeIsStillRunning() async throws {
         let server = try XCTUnwrap(URL(string: "https://bandwidth-wait.example"))

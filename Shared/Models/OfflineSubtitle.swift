@@ -14,4 +14,14 @@ struct OfflineSubtitle: Identifiable, Hashable {
     let language: String
     let displayTitle: String
     let fileURL: URL
+
+    /// First line of a file whose text is a track inside the video as well.
+    static let fromInsideHeader = "WEBVTT - from inside the video"
+
+    var isFromInsideTheVideo: Bool {
+        guard let file = try? FileHandle(forReadingFrom: fileURL) else { return false }
+        defer { try? file.close() }
+        let header = Data(Self.fromInsideHeader.utf8)
+        return (try? file.read(upToCount: header.count)) == header
+    }
 }

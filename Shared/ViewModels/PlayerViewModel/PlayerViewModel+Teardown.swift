@@ -148,6 +148,8 @@ extension PlayerViewModel {
 
         automaticSwitch.earlier = nil
         airPlay.task?.cancel()
+        airPlay.stopsWithoutReceiver?.cancel()
+        airPlay.stopsWithoutReceiver = nil
         receiver = ReceiverPlayback()
         pausePlayback()
         invalidatePlayerObservers()

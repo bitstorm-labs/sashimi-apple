@@ -15,6 +15,7 @@ enum DownloadKeyMigration {
         DownloadSubtitleCompletion.defaultsKey,
         DownloadSubtitlesOnServer.defaultsKey,
         DownloadArtworkCompletion.defaultsKey,
+        DownloadTimelineCompletion.defaultsKey,
         DownloadManager.recoveredKey
     ]
 

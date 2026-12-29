@@ -92,9 +92,21 @@ struct MobileQuickConnectSections: View {
                         .frame(maxWidth: .infinity)
                         .spansRowSeparator()
                 }
+            } header: {
+                // Which server the code is for: approving it signs in there.
+                if let url = viewModel.serverURL {
+                    Text("Sign in to \(ServerConfig.displayAddress(url))")
+                        .textCase(nil)
+                }
             } footer: {
-                if let instructions = content.instructions {
-                    Text(instructions)
+                VStack(alignment: .leading, spacing: 8) {
+                    if PlainHttpWarning.needsWarning(viewModel.serverURL) {
+                        Label(PlainHttpWarning.title, systemImage: "lock.open")
+                            .foregroundStyle(.orange)
+                    }
+                    if let instructions = content.instructions {
+                        Text(instructions)
+                    }
                 }
             }
 
@@ -111,6 +123,7 @@ struct MobileQuickConnectSections: View {
                 Button("Cancel", role: .cancel) {
                     onCancel()
                 }
+                .announces(viewModel.phase.spoken)
                 .frame(maxWidth: .infinity)
                 .spansRowSeparator()
             }

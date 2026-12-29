@@ -323,9 +323,14 @@ final class LibraryGridLoader: ObservableObject {
 
     /// Everything not yet loaded, so an A-Z jump can reach any letter.
     func loadAllRemainingItems(_ query: Query) async {
-        guard !isLoadingMore && hasMore else { return }
-        isLoadingMore = true
         let generation = loadGeneration
+        // The grid's own next page may be on its way; the letter still counts.
+        while isLoadingMore, !Task.isCancelled {
+            for await isLoading in $isLoadingMore.values where !isLoading { break }
+        }
+        guard generation == loadGeneration, !Task.isCancelled, hasMore else { return }
+        isLoadingMore = true
+        loadMoreFailed = false
         defer { if generation == loadGeneration { isLoadingMore = false } } // see loadMoreItems
         do {
             // Normally one page; more only if the server gave less than asked.
@@ -335,8 +340,11 @@ final class LibraryGridLoader: ObservableObject {
                 guard generation == loadGeneration else { return }
                 append(rest)
             }
+        } catch where Task.isCancelled {
+            // Ignore
         } catch {
-            // Silent fail — alphabet jump is best-effort
+            // tvOS stays where it is; iPhone, iPad and Mac offer Retry.
+            if generation == loadGeneration { loadMoreFailed = true }
         }
     }
 

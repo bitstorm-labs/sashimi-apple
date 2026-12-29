@@ -61,6 +61,14 @@ final class MPVCoreDecodeTests: XCTestCase {
         XCTAssertEqual(state.audioInput?.channels, 6)
     }
 
+    /// The picture after mpv's own tone mapping (#1242).
+    func testTheTransferMPVPutsOut() {
+        XCTAssertEqual(decodeString("video-target-params", #"{"w":3840,"h":2160,"gamma":"pq"}"#), .videoOutput(transfer: "pq"))
+        XCTAssertEqual(decodeNone("video-target-params"), .videoOutput(transfer: nil))
+        let state = MPVStateReducer.reduce(PlaybackEngineState(), .videoOutput(transfer: "hlg"))
+        XCTAssertEqual(state.outputTransfer, "hlg")
+    }
+
     func testNonePayloadsMapToUnknown() {
         XCTAssertEqual(decodeNone("time-pos"), .timePos(nil))
         XCTAssertEqual(decodeNone("duration"), .duration(nil))

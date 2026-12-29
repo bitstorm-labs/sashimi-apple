@@ -74,7 +74,7 @@ struct SeerrDetailView: View {
             SashimiTheme.background
             SpotlightBackdrop { frame in
                 if let url = SeerrImages.backdrop(model.details?.backdropPath, pixelWidth: frame.requestPixelWidth) {
-                    LazyImage(url: url) { state in
+                    LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                         if let image = state.image {
                             image.resizable().aspectRatio(contentMode: .fill)
                         }
@@ -164,7 +164,7 @@ struct SeerrDetailView: View {
         HStack(spacing: 20) {
             switch model.action {
             case .loading:
-                ProgressView().tint(SashimiTheme.accent)
+                LoadingWheel().tint(SashimiTheme.accent)
             case .request:
                 ActionButton(title: model.isSubmitting ? String(localized: "Requesting…") : String(localized: "Request"), icon: "plus", isPrimary: true) {
                     Task { await model.requestMovie() }
@@ -259,7 +259,7 @@ private struct SeerrCastCard: View {
             }
             .frame(width: 180)
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

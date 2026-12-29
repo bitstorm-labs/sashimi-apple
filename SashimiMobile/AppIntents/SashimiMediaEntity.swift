@@ -305,16 +305,18 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
     }
 
     func entities(matching string: String) async throws -> [SashimiMediaEntity] {
-        let query = SashimiMediaSearchQuery.normalizedTerm(string)
-        guard !query.isEmpty else { return [] }
+        guard !SashimiMediaSearchQuery.normalizedTerm(string).isEmpty else { return [] }
 
         let session = await SashimiIntentSession.current()
+        let spoken = await SashimiSpokenRequest.read(string, in: session)
+        guard !spoken.asksForAnEpisode else { return [] }
+        let query = spoken.query
 
         // A season is not returned by the normal title search endpoint. Resolve
         // an explicit season phrase through the playback resolver so OpenIntent
         // can still turn “Season 2 of Ghosts” into the season's server-scoped
         // entity before the detail route is presented.
-        let playbackRequest = SashimiPlaybackRequest(rawTerm: string)
+        let playbackRequest = spoken.playback
         if playbackRequest.hasExplicitPlaybackDirective,
            case .season = playbackRequest.selection {
             let resolution = await SashimiMediaPlaybackResolver.resolve(request: playbackRequest)
@@ -329,6 +331,9 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
         }
 
         let search = await session.search(query: query)
+        if let named = spoken.playback.namedByWholePhrase(search.results) {
+            return named.map(SashimiMediaEntity.init(result:))
+        }
         if !search.results.isEmpty {
             return search.results.map(SashimiMediaEntity.init(result:))
         }
@@ -412,6 +417,10 @@ struct SashimiMediaEntityQuery: EntityStringQuery {
 /// title is passed to a `ShowInAppSearchResultsIntent`.
 enum SashimiMediaSearchQuery {
     static func isExplicitOpenRequest(_ rawValue: String) -> Bool {
+        if let phrase = localPhrase(rawValue), phrase.isRead {
+            return phrase.reading.opens && !phrase.isLatestAdditions
+        }
+
         let value = SashimiPhrasePattern.collapseWhitespace(rawValue)
         guard Patterns.openCommand.matches(value) else {
             return false
@@ -423,6 +432,8 @@ enum SashimiMediaSearchQuery {
     }
 
     static func isLatestAdditionsRequest(_ rawValue: String) -> Bool {
+        if localPhrase(rawValue)?.isLatestAdditions == true { return true }
+
         var value = normalizedTerm(rawValue).lowercased()
         if value.hasPrefix("the ") {
             value.removeFirst(4)
@@ -437,21 +448,38 @@ enum SashimiMediaSearchQuery {
     }
 
     static func normalizedTerm(_ rawValue: String) -> String {
+        guard let phrase = localPhrase(rawValue) else { return englishTerm(rawValue) }
+        return phrase.isRead ? phrase.reading.title : englishTerm(phrase.reading.title)
+    }
+
+    /// Read with the words of the app's language; nil in English (#1029).
+    private static func localPhrase(_ rawValue: String) -> SashimiSpokenPhrase? {
+        SashimiPhraseLanguage.current?.read(rawValue)
+    }
+
+    /// The title without English wrappers. One command is cut at most (#1217),
+    /// and none when the caller has cut it.
+    static func englishTerm(_ rawValue: String, commandCut: Bool = false) -> String {
         var value = SashimiPhrasePattern.collapseWhitespace(rawValue)
         guard !value.isEmpty else { return value }
 
-        for pattern in Patterns.wrappers {
+        for pattern in Patterns.appWrappers {
             value = pattern.removing(from: value)
+        }
+        if !commandCut, let command = Patterns.commands.first(where: { $0.matches(value) }) {
+            value = command.removing(from: value)
         }
         return value.trimmingCharacters(in: CharacterSet(charactersIn: " .,!?:;\n\t"))
     }
 
-    /// Applied in order: the app name, then the command around the title.
+    /// The app name is cut first, then the command around the title.
     private enum Patterns {
         static let openCommand = SashimiPhrasePattern(#"^\s*(?:please\s+)?(?:open|go\s+to|show(?:\s+me)?)\b"#)
-        static let wrappers = [
+        static let appWrappers = [
             #"\s+(?:in|on|from|using)\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#,
-            #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#,
+            #"\s+(?:the\s+)?sashimi(?:\s+app)?\s*$"#
+        ].map(SashimiPhrasePattern.init)
+        static let commands = [
             #"^\s*(?:search|find|show|look\s+up)\s+(?:(?:in|on)\s+)?(?:the\s+)?sashimi(?:\s+app)?(?:\s+for)?\s*"#,
             #"^\s*(?:please\s+)?(?:play|resume|watch|start|open|go\s+to)\s+"#,
             #"^\s*(?:search|find|show(?:\s+me)?|look\s+up)(?:\s+for)?\s+"#,
@@ -492,12 +520,14 @@ extension SashimiMediaEntityQuery: IntentValueQuery {
     typealias Input = StringSearchCriteria
 
     func values(for input: StringSearchCriteria) async throws -> [SashimiMediaEntity] {
-        let query = SashimiMediaSearchQuery.normalizedTerm(input.term)
-        guard !query.isEmpty else { return [] }
+        guard !SashimiMediaSearchQuery.normalizedTerm(input.term).isEmpty else { return [] }
 
         let session = await SashimiIntentSession.current()
+        let spoken = await SashimiSpokenRequest.read(input.term, in: session)
+        guard !spoken.asksForAnEpisode else { return [] }
+        let query = spoken.query
 
-        let playbackRequest = SashimiPlaybackRequest(rawTerm: input.term)
+        let playbackRequest = spoken.playback
         if playbackRequest.hasExplicitPlaybackDirective,
            case .season = playbackRequest.selection {
             let resolution = await SashimiMediaPlaybackResolver.resolve(request: playbackRequest)
@@ -517,7 +547,7 @@ extension SashimiMediaEntityQuery: IntentValueQuery {
         }
 
         return ServerMediaResultGrouping.groups(
-            from: search.results,
+            from: spoken.playback.namedByWholePhrase(search.results) ?? search.results,
             preferredServerID: session.activeServerID
         )
         .prefix(6)

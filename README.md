@@ -45,6 +45,8 @@ Mac Catalyst.
 - **Server dashboard** for Jellyfin administrators: who is watching, with Stop and
   Send message
 - Administrators can also add a title to a channel or manage channels from the app
+- On iPhone, iPad and Mac, Jellyfin administrators can edit a title's details and
+  choose its artwork (Edit Metadata, Edit Artwork)
 - Credentials kept in the Keychain
 
 **Apple TV**
@@ -85,16 +87,17 @@ their repositories.
 Two more things on the server help:
 - **Hardware transcoding.** Auto quality works best when the server can transcode
   quickly, because it falls back to a transcode when the original won't fit.
-- **Administrator account.** The Server dashboard and channel management only
-  appear for Jellyfin administrators.
+- **Administrator account.** The Server dashboard, channel management, Edit
+  Metadata and Edit Artwork only appear for Jellyfin administrators.
 
 ## Requirements
 
 - tvOS 17+, iOS / iPadOS 17+, macOS with Mac Catalyst support
 - A Jellyfin server (local or remote). Skip segments need Jellyfin 10.10 or newer
-- To build: Xcode 26 or newer (the Mac and iOS builds ship with Xcode 27, tvOS
-  with Xcode 26) and [XcodeGen](https://github.com/yonaskolb/XcodeGen), which
-  generates the Xcode project from `project.yml`
+- To build: Xcode 27 for the iPhone, iPad and Mac app, Xcode 26 or newer for the
+  Apple TV app (exact versions in [docs/BUILDING.md](docs/BUILDING.md)), and
+  [XcodeGen](https://github.com/yonaskolb/XcodeGen), which generates the Xcode
+  project from `project.yml`
 
 ## Installation
 

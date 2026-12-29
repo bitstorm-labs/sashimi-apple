@@ -2,6 +2,7 @@ import XCTest
 @testable import Sashimi
 
 /// `PlexClient`'s browse surface against recorded, scrubbed Plex fixtures.
+@MainActor
 final class PlexClientBrowseTests: XCTestCase {
     private let suite = "PlexClientBrowseTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
@@ -392,13 +393,16 @@ extension PlexClientBrowseTests {
         _ = try await client.search(query: "x")
         _ = try await client.getItem(itemId: "47783")
         XCTAssertEqual(JellyfinRouteStub.recorded.count, 4)
+        var wrong: [String] = []
         for request in JellyfinRouteStub.recorded {
-            XCTAssertNil(request.query["X-Plex-Token"], request.path)
-            XCTAssertFalse(request.url.contains(token), request.path)
-            XCTAssertEqual(request.headers["X-Plex-Token"], token, request.path)
-            XCTAssertEqual(request.headers["Accept"], "application/json", request.path)
-            XCTAssertEqual(request.headers["X-Plex-Client-Identifier"], PlexClientIdentity.identifier(defaults: defaults))
+            if request.query["X-Plex-Token"] != nil || request.url.contains(token) { wrong.append("\(request.path): token in the URL") }
+            if request.headers["X-Plex-Token"] != token { wrong.append("\(request.path): no token header") }
+            if request.headers["Accept"] != "application/json" { wrong.append("\(request.path): Accept") }
+            if request.headers["X-Plex-Client-Identifier"] != PlexClientIdentity.identifier(defaults: defaults) {
+                wrong.append("\(request.path): client identifier")
+            }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testRepointMovesRequestsAndAudioURLs() async throws {

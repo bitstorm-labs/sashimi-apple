@@ -103,7 +103,7 @@ struct ContainerView: View {
         if grid.loadFailed {
             notice(Text("Failed to load"))
         } else if grid.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .focusable()
                 .focusEffectDisabled()
         } else if grid.items.isEmpty {

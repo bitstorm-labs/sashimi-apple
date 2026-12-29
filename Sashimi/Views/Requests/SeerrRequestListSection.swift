@@ -94,7 +94,7 @@ struct SeerrRequestListSection: View {
         if model.rows.isEmpty {
             Group {
                 if model.isLoading || !model.hasLoaded {
-                    ProgressView().tint(SashimiTheme.accent).scaleEffect(1.5)
+                    LoadingWheel().tint(SashimiTheme.accent).scaleEffect(1.5)
                         .frame(maxWidth: .infinity)
                 } else if let error = model.errorMessage {
                     ErrorStateView(title: String(localized: "Couldn't load requests"), message: error) {
@@ -122,7 +122,7 @@ struct SeerrRequestListSection: View {
                     .onAppear { Task { await model.loadMoreIfNeeded(after: row) } }
                 }
                 if model.canLoadMore {
-                    ProgressView().tint(SashimiTheme.accent).frame(maxWidth: .infinity)
+                    LoadingWheel().tint(SashimiTheme.accent).frame(maxWidth: .infinity)
                 }
             }
             .padding(.horizontal, 60)
@@ -200,7 +200,7 @@ struct SeerrRequestListCard: View {
                 }
                 Spacer(minLength: 20)
                 if isBusy {
-                    ProgressView()
+                    LoadingWheel()
                 }
                 HStack(spacing: 12) {
                     if let media = row.mediaStatus {
@@ -226,7 +226,7 @@ struct SeerrRequestListCard: View {
                     .font(.system(size: 14))
                     .foregroundStyle(SashimiTheme.textTertiary)
                 if let serverURL, let url = row.request.requestedBy?.avatarURL(server: serverURL) {
-                    LazyImage(url: url) { state in
+                    LazyImage(request: SashimiImagePipeline.request(withoutSignIn: url)) { state in
                         if let image = state.image { image.resizable().scaledToFill() }
                     }
                     .clipShape(Circle())

@@ -106,6 +106,8 @@ struct PlexMetadata: Decodable, Sendable {
     let guids: [PlexGuid]?
     let images: [PlexImage]?
     let markers: [PlexMarker]?
+    /// Only in single-item answers asked with `includeChapters=1`.
+    let chapters: [PlexChapter]?
     let media: [PlexMedia]?
     /// Trailers among the item's `Extras` (single-item answers asked with
     /// `includeExtras=1`); nil when the answer carries no Extras (lists).
@@ -124,6 +126,7 @@ struct PlexMetadata: Decodable, Sendable {
         case guids = "Guid"
         case images = "Image"
         case markers = "Marker"
+        case chapters = "Chapter"
         case media = "Media"
         case extras = "Extras"
     }
@@ -180,6 +183,7 @@ struct PlexMetadata: Decodable, Sendable {
         guids = c.lossy(.guids)
         images = c.lossy(.images)
         markers = c.lossy(.markers)
+        chapters = c.lossy(.chapters)
         media = c.lossy(.media)
         trailerCount = (try? c.decodeIfPresent(Extras.self, forKey: .extras))
             .flatMap { $0?.metadata?.filter { $0.subtype == "trailer" }.count }
@@ -231,9 +235,12 @@ struct PlexPart: Decodable, Sendable {
     let size: Int?
     let streams: [PlexStream]?
     let decision: String?
+    /// "sd" when the server has made scrubbing pictures for this file. Its
+    /// default is to make none.
+    let indexes: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, key, container, duration, size, decision
+        case id, key, container, duration, size, decision, indexes
         case streams = "Stream"
     }
 
@@ -246,6 +253,7 @@ struct PlexPart: Decodable, Sendable {
         size = c.lossyInt(.size)
         streams = c.lossy(.streams)
         decision = c.lossyString(.decision)
+        indexes = c.lossyString(.indexes)
     }
 }
 
@@ -311,6 +319,21 @@ struct PlexStream: Decodable, Sendable {
         key = c.lossyString(.key)
         profile = c.lossyString(.profile)
         decision = c.lossyString(.decision)
+    }
+}
+
+/// A chapter of the file; the offset is milliseconds. One without a name has
+/// no `tag`.
+struct PlexChapter: Decodable, Sendable {
+    let tag: String?
+    let startTimeOffset: Int?
+
+    private enum CodingKeys: String, CodingKey { case tag, startTimeOffset }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tag = c.lossyString(.tag)
+        startTimeOffset = c.lossyInt(.startTimeOffset)
     }
 }
 
@@ -388,9 +411,11 @@ struct PlexDirectory: Decodable, Sendable {
     let key: String?
     let title: String?
     let type: String?
+    /// Whether the owner lets this viewer download from the library.
+    let allowSync: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case key, title, type
+        case key, title, type, allowSync
     }
 
     init(from decoder: Decoder) throws {
@@ -398,6 +423,7 @@ struct PlexDirectory: Decodable, Sendable {
         key = c.lossyString(.key)
         title = c.lossyString(.title)
         type = c.lossyString(.type)
+        allowSync = c.lossyBool(.allowSync)
     }
 }
 
@@ -480,10 +506,14 @@ struct PlexUser: Decodable, Sendable {
     let username: String?
     let title: String?
     let thumb: String?
+    /// The account's Plex Pass.
+    let subscriptionIsActive: Bool?
 
     private enum CodingKeys: String, CodingKey {
-        case uuid, username, title, thumb
+        case uuid, username, title, thumb, subscription
     }
+
+    private enum SubscriptionKeys: String, CodingKey { case active }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -491,6 +521,7 @@ struct PlexUser: Decodable, Sendable {
         username = c.lossyString(.username)
         title = c.lossyString(.title)
         thumb = c.lossyString(.thumb)
+        subscriptionIsActive = (try? c.nestedContainer(keyedBy: SubscriptionKeys.self, forKey: .subscription))?.lossyBool(.active)
     }
 }
 

@@ -18,6 +18,7 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
     private let monitor = NetworkConnectionMonitor.shared
     private let settings = PlaybackSettings.shared
     private var saved = (maxBitrate: 0, forceDirectPlay: false, audio: "", subtitles: false)
+    private var savedSubtitleLanguage = ""
     private var suite = ""
     private var file = URL(fileURLWithPath: "/")
     private var players: [PlayerViewModel] = []
@@ -25,6 +26,7 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         saved = (settings.maxBitrate, settings.forceDirectPlay, settings.preferredAudioLanguage, settings.subtitlesEnabled)
+        savedSubtitleLanguage = settings.preferredSubtitleLanguage
         settings.maxBitrate = 0
         settings.forceDirectPlay = false
         settings.preferredAudioLanguage = ""
@@ -43,6 +45,7 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
         settings.forceDirectPlay = saved.forceDirectPlay
         settings.preferredAudioLanguage = saved.audio
         settings.subtitlesEnabled = saved.subtitles
+        settings.preferredSubtitleLanguage = savedSubtitleLanguage
         try? FileManager.default.removeItem(at: file)
         UserDefaults().removePersistentDomain(forName: suite)
         try await super.tearDown()
@@ -211,6 +214,73 @@ final class AutoQualityNetworkChangeAVPlayerTests: XCTestCase {
         try await assertPosition(play, 30)
     }
     #endif
+
+    // MARK: - A subtitle that needs the video converted (#1008)
+
+    /// "Always Play Original" is on, and an image subtitle can only be drawn
+    /// into the picture: the viewer is told that the video is converted.
+    func testAnImageSubtitleSaysTheVideoIsConverted() async throws {
+        try await assertSaysTheVideoIsConverted(.jellyfin)
+    }
+
+    func testAnImageSubtitleFromPlexSaysTheVideoIsConverted() async throws {
+        try await assertSaysTheVideoIsConverted(.plex)
+    }
+
+    private func assertSaysTheVideoIsConverted(_ kind: ServerKind) async throws {
+        let play = try await playing(kind: kind)
+        settings.forceDirectPlay = true
+        let notices = try await noticesPicking(5, in: play)
+        let (calls, tracks) = await (play.client.calls, play.client.lastTracks)
+        XCTAssertTrue(calls.last { $0.hasPrefix("getPlaybackInfo") }?.contains("forceDirectPlay:false") == true)
+        XCTAssertEqual(tracks?.subtitleStreamIndex, 5)
+        XCTAssertEqual(notices, [Self.converting])
+    }
+
+    /// Nothing is overridden with the setting off: the subtitle's name, as before.
+    func testAnImageSubtitleIsNamedWithTheSettingOff() async throws {
+        let notices = try await noticesPicking(5, in: try await playing())
+        XCTAssertFalse(notices.contains(Self.converting), "\(notices)")
+        XCTAssertTrue(notices.last?.contains("English PGS") == true, "\(notices)")
+    }
+
+    /// Plex sends a text subtitle beside the video, not in the picture.
+    func testAPlexTextSubtitleIsNotCalledAConversion() async throws {
+        let play = try await playing(kind: .plex)
+        let source = try JSONDecoder().decode(MediaSourceInfo.self, from: Data(#"""
+        {"Id":"movie-1","Container":"mov","SupportsDirectPlay":true,"MediaStreams":[
+          {"Type":"Audio","Index":1,"Language":"eng","DisplayTitle":"English","IsDefault":true},
+          {"Type":"Subtitle","Index":6,"Codec":"srt","Language":"eng","DisplayTitle":"English SRT","IsExternal":false}]}
+        """#.utf8))
+        await play.client.configure { $0.playbackInfo = PlaybackInfoResponse(mediaSources: [source], playSessionId: "text") }
+        play.vm.currentMediaSource = source
+        settings.forceDirectPlay = true
+        let notices = try await noticesPicking(6, in: play)
+        XCTAssertFalse(notices.contains(Self.converting), "\(notices)")
+        XCTAssertTrue(notices.first?.contains("English SRT") == true, "\(notices)")
+    }
+
+    private static let converting = String(localized: "Converting this video to show these subtitles.")
+
+    /// Picks a subtitle in the menu; what the player says until the new
+    /// stream is in.
+    private func noticesPicking(_ index: Int, in play: Play) async throws -> [String] {
+        let vm = play.vm
+        // As the player's view does once the video is in.
+        vm.loadAllTracks()
+        let track = try XCTUnwrap(vm.subtitleTracks.first { $0.index == index })
+        var notices: [String] = []
+        let watch = vm.$playbackNotice.sink { notice in
+            if let notice, notices.last != notice { notices.append(notice) }
+        }
+        defer { watch.cancel() }
+        let outgoing = vm.player
+        vm.selectSubtitleTrack(track)
+        await wait { vm.player != nil && vm.player !== outgoing && !vm.transitionState.isTransitioning }
+        XCTAssertFalse(vm.player === outgoing, "the stream was replaced")
+        XCTAssertNil(vm.error)
+        return notices
+    }
 
     // MARK: - Helpers
 

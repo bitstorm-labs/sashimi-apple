@@ -7,6 +7,8 @@ extension PlayerViewModel {
 
     func setupChapterMarkers(on playerItem: AVPlayerItem, chapters: [ChapterInfo], duration: Double) {
         #if os(tvOS)
+        // Going to one past the end would end the title.
+        let chapters = chapters.filter { duration <= 0 || $0.startSeconds < duration }
         guard !chapters.isEmpty else { return }
 
         var timedGroups: [AVTimedMetadataGroup] = []

@@ -89,6 +89,7 @@ struct MobileWrappedStoryView: View {
             .background(Color(theme(for: card).background).ignoresSafeArea())
             .offset(y: dragOffset)
         }
+        .accessibilityAction(.escape, onClose)
         .statusBarHidden()
         .focusable()
         .focusEffectDisabled()
@@ -128,9 +129,23 @@ struct MobileWrappedStoryView: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: clock.index)
         .contentShape(Rectangle())
         .gesture(pressGesture(width: width))
-        .accessibilityElement(children: .contain)
+        // One stop that stays put as the cards change, and says the new one.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: goNext()
+            case .decrement: goPrevious()
+            @unknown default: break
+            }
+        }
         .accessibilityAction(named: "Next card") { goNext() }
         .accessibilityAction(named: "Previous card") { goPrevious() }
+        .onChange(of: clock.index) { _, _ in Announcement.post(spoken) }
+    }
+
+    private var spoken: String {
+        WrappedCardText.spoken(card, wrapped: wrapped, position: min(clock.index, cards.count - 1) + 1, of: cards.count)
     }
 
     private var chrome: some View {

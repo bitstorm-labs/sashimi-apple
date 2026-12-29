@@ -102,6 +102,134 @@ final class MobileLibraryPagingTests: XCTestCase {
         XCTAssertEqual(grid.items.count, 200)
     }
 
+    /// #1008: a letter touched while the grid is loading its next page did nothing.
+    func testALetterTouchedDuringAPageStillGetsTheRest() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        async let page: Void = grid.loadMoreItems(query)
+        while !grid.isLoadingMore { await Task.yield() }
+        await grid.loadAllRemainingItems(query)
+        await page
+        XCTAssertEqual(grid.items.count, 250)
+        XCTAssertEqual(Set(grid.items.map(\.id)).count, 250)
+        XCTAssertFalse(grid.isLoadingMore)
+    }
+
+    func testAFailedJumpOffersRetry() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        await grid.loadAllRemainingItems(query)
+        XCTAssertTrue(grid.loadMoreFailed)
+        XCTAssertEqual(grid.items.count, 100)
+    }
+
+    /// The page shows the load and its failure, and Retry goes on to the letter.
+    func testAJumpThatFailedGetsThereOnRetry() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        let jump = LetterJump()
+        var scrolledTo: [String] = []
+        let go = { jump.go(to: "Z", in: grid, query: self.query, isCurrent: { _ in true }, scroll: { scrolledTo.append($0) }) }
+
+        go()
+        XCTAssertEqual(jump.state, .loading)
+        await jump.task?.value
+        XCTAssertEqual(jump.state, .failed("Z"))
+        XCTAssertEqual(scrolledTo, [])
+
+        LibraryStubServer.failsFrom = .max
+        go()
+        XCTAssertEqual(jump.state, .loading)
+        await jump.task?.value
+        XCTAssertEqual(jump.state, .idle)
+        XCTAssertEqual(scrolledTo, ["Title 249"], "past the end: the last title")
+    }
+
+    /// Its notice came back with the next failed page, for a letter nobody
+    /// was waiting for.
+    func testAFailedJumpIsOverOnceTheGridLoadsAgain() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        let jump = LetterJump()
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in true }, scroll: { _ in })
+        await jump.task?.value
+        XCTAssertEqual(jump.state, .failed("Z"))
+
+        LibraryStubServer.failsFrom = 200
+        await grid.loadMoreItems(query)
+        XCTAssertEqual(jump.state, .idle)
+        await grid.loadMoreItems(query)
+        XCTAssertTrue(grid.loadMoreFailed)
+        XCTAssertEqual(jump.state, .idle, "that page's failure has its own notice")
+    }
+
+    /// A finger drawn across the letters: each one queued a load of its own,
+    /// and the next in the queue took the notice of the one before away.
+    func testManyLettersTouchedShareOneLoad() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        LibraryStubServer.failsFrom = 100
+        let jump = LetterJump()
+        let go = { jump.go(to: $0, in: grid, query: self.query, isCurrent: { _ in true }, scroll: { _ in }) }
+        go("Z")
+        await jump.task?.value
+        // One page, and however often the client asks again for a failed one.
+        let oneLoad = LibraryStubServer.asked.count - 1
+
+        let before = LibraryStubServer.asked.count
+        var jumps: [Task<Void, Never>] = []
+        for letter in ["U", "V", "W", "X", "Z"] {
+            go(letter)
+            jumps += [jump.task].compactMap { $0 }
+            // Far enough for its load to be under way, or waiting for its turn.
+            for _ in 0..<20 { await Task.yield() }
+        }
+        for jump in jumps { await jump.value }
+        // The loads left in a queue would end after the last jump's own.
+        while grid.isLoadingMore { await Task.yield() }
+        XCTAssertEqual(jumps.count, 5)
+        XCTAssertEqual(LibraryStubServer.asked.count - before, oneLoad)
+        XCTAssertEqual(jump.state, .failed("Z"))
+    }
+
+    /// Pulled to refresh during a jump: the load belonged to the old list, so
+    /// the jump loads the new one's.
+    func testAJumpGoesOnWhenTheListIsRefreshed() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        let jump = LetterJump()
+        var scrolledTo: [String] = []
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in true }, scroll: { scrolledTo.append($0) })
+        while !grid.isLoadingMore { await Task.yield() }
+        await grid.refresh(query)
+        await jump.task?.value
+        XCTAssertEqual(scrolledTo, ["Title 249"])
+        XCTAssertEqual(jump.state, .idle)
+    }
+
+    func testAJumpGivesWayToANewSortAndToAnotherLetter() async throws {
+        let grid = try loader()
+        await grid.loadItems(query)
+        let jump = LetterJump()
+        var scrolledTo: [String] = []
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in false }, scroll: { scrolledTo.append($0) })
+        let first = jump.task
+        await first?.value
+        XCTAssertEqual(jump.state, .idle)
+        XCTAssertEqual(scrolledTo, [], "the list is another one now")
+
+        await grid.reload(query)
+        jump.go(to: "Z", in: grid, query: query, isCurrent: { _ in true }, scroll: { scrolledTo.append("Z " + $0) })
+        let slow = jump.task
+        jump.go(to: "T", in: grid, query: query, isCurrent: { _ in true }, scroll: { scrolledTo.append("T " + $0) })
+        await slow?.value
+        XCTAssertEqual(jump.state, .idle)
+        XCTAssertEqual(scrolledTo, ["T Title 000"])
+    }
+
     /// "Title 249" is on the third page: the server finds it, not the grid.
     func testSearchCoversTheWholeLibrary() async throws {
         let grid = try loader()

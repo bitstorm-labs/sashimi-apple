@@ -27,7 +27,8 @@ extension PlayerViewModel {
             nextEpisode: transitionState.nextEpisode,
             autoPlayNextEpisode: playbackSettings.autoPlayNextEpisode,
             isOffline: isOfflinePlayback,
-            isPictureInPicture: isPictureInPictureActive,
+            // Nor does anyone see a card on a TV the app was left on.
+            isPictureInPicture: isPictureInPictureActive || airPlay.playsWithoutTheApp,
             now: upNextNow()
         ))
         switch decision {
@@ -257,7 +258,8 @@ extension PlayerViewModel {
                 item: media.item,
                 startFromBeginning: startFromBeginning,
                 localFileURL: media.fileURL,
-                offlineSubtitles: media.subtitles
+                offlineSubtitles: media.subtitles,
+                offlinePictures: media.pictures
             )
         } else {
             await loadMedia(item: item, startFromBeginning: startFromBeginning)

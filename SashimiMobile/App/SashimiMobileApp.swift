@@ -56,9 +56,7 @@ struct SashimiMobileApp: App {
             .environmentObject(sessionManager)
             .mobileStationReminders()
             .macWindowConfiguration()
-            // Text follows the person's size (#943) up to the first
-            // accessibility size; past it, fixed-width card rows break apart.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .appTextSize()
         }
         .modelContainer(modelContainer)
         // The Mac menu bar (and the iPad's keyboard shortcut overlay).
@@ -305,6 +303,7 @@ struct ContentView: View {
         ) {
             Button("OK", role: .cancel) {}
         }
+        .titleEditor($itemActions.titleEdit)
         .sheet(item: $itemActions.channelTarget) { target in
             MobileAddToChannelSheet(target: target)
                 .dismissesOnOutsideTap()

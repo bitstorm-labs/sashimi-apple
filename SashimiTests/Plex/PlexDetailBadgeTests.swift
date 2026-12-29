@@ -4,6 +4,7 @@ import XCTest
 /// Task 15 ruling: the Plex detail page draws its quality badges from the
 /// loaded metadata and never makes a decision call for them. Jellyfin keeps
 /// asking PlaybackInfo.
+@MainActor
 final class PlexDetailBadgeTests: XCTestCase {
     private let suite = "PlexDetailBadgeTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard

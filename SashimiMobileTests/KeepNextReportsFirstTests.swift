@@ -67,7 +67,7 @@ final class ReportServer: URLProtocol {
             let played = Self.lock.withLock { Self.watcher == token }
             // Watched after it was downloaded: Keep Next may delete it.
             let date = played ? #","LastPlayedDate":"2099-01-01T00:00:00Z""# : ""
-            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)\#(date)}}"#
+            let item = #"{"Id":"ep","Name":"Pilot","Type":"Episode","SeriesId":"show","UserData":{"PlaybackPositionTicks":0,"PlayCount":0,"IsFavorite":false,"Played":\#(played)\#(date)}}"#
             let send = { [self] in answer(url, 200, #"{"Items":[\#(item)],"TotalRecordCount":1}"#) }
             let isKeepNext = url.path.hasPrefix("/Shows/")
             // The app itself runs too: its Home asks at the same address for
@@ -209,9 +209,10 @@ class ProgressReportTestCase: XCTestCase {
 
     /// A finished download. `noted`: an earlier version of the app left it at
     /// its end and noted on it that the server is still to be told.
-    func insertDownload(noted: Bool = false) throws {
+    func insertDownload(noted: Bool = false, on server: String? = nil) throws {
+        let serverID = try server ?? serverID()
         let context = try XCTUnwrap(container).mainContext
-        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: try serverID())
+        let item = DownloadedItem(itemId: "ep", name: "Pilot", itemType: .episode, quality: .high, serverID: serverID)
         item.seriesId = "show"
         item.status = .completed
         item.videoFileName = "video.mp4"
@@ -222,13 +223,19 @@ class ProgressReportTestCase: XCTestCase {
         }
         context.insert(item)
         try context.save()
-        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: try serverID())
+        let folder = DownloadFileManager.itemDirectory(for: "ep", serverID: serverID)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("video".utf8).write(to: folder.appendingPathComponent("video.mp4"))
     }
 
     func items() throws -> [DownloadedItem] {
         try XCTUnwrap(container).mainContext.fetch(FetchDescriptor<DownloadedItem>())
+    }
+
+    /// Reads the download as it is stored now.
+    func stored<Value>(_ read: (DownloadedItem) -> Value) throws -> Value {
+        let context = ModelContext(try XCTUnwrap(container))
+        return read(try XCTUnwrap(context.fetch(FetchDescriptor<DownloadedItem>()).first))
     }
 
     /// Whether the server is still to be told, for the user signed in now.

@@ -30,6 +30,7 @@ struct MobileQuickConnectApprovalView: View {
                         Spacer()
                         if model.phase == .approving {
                             ProgressView()
+                                .accessibilityLabel("Loading...")
                         } else {
                             Text("Approve").bold()
                         }
@@ -43,9 +44,18 @@ struct MobileQuickConnectApprovalView: View {
         }
         .readableSettingsColumn()
         .navigationTitle("Sign In a TV")
+        .announces(spokenResult)
         .onAppear {
             model.reset()
             codeFieldFocused = true
+        }
+    }
+
+    private var spokenResult: String? {
+        switch model.phase {
+        case .approved: String(localized: "TV signed in")
+        case .failed(let message): message
+        case .entering, .approving: nil
         }
     }
 
@@ -95,11 +105,13 @@ struct MobileQuickConnectApprovalView: View {
         case .approved:
             Section {
                 Label("TV signed in", systemImage: "checkmark.circle.fill")
+                    .labelStyle(ReadingLabelStyle())
                     .foregroundStyle(.green)
             }
         case .failed(let message):
             Section {
                 Label(message, systemImage: "xmark.circle.fill")
+                    .labelStyle(ReadingLabelStyle())
                     .foregroundStyle(.red)
             }
         case .entering, .approving:

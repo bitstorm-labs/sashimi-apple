@@ -74,7 +74,9 @@ extension MediaDetailView {
 
     /// Optimistic favorite toggle (reverts on failure), matching toggleWatched.
     func toggleFavorite() async {
-        guard capabilities.favorites else { return }
+        guard capabilities.favorites, !isSendingFavorite else { return }
+        isSendingFavorite = true
+        defer { isSendingFavorite = false }
         let newState = !isFavorite
         isFavorite = newState
         do {
@@ -198,6 +200,7 @@ extension MediaDetailView {
         case .watched:
             ActionButton(
                 title: String(localized: "Watched"),
+                spokenTitle: isWatched ? String(localized: "Mark as Unwatched") : String(localized: "Mark Watched"),
                 icon: isWatched ? "checkmark.circle.fill" : "checkmark.circle",
                 isActive: isWatched
             ) {

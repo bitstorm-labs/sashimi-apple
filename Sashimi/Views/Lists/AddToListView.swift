@@ -55,7 +55,7 @@ struct AddToListView: View {
                     .padding(.bottom, 18)
 
                 if model.isLoading {
-                    ProgressView()
+                    LoadingWheel()
                         .padding(.top, 40)
                         .focusable()
                         .focusEffectDisabled()
