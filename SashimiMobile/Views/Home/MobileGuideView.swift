@@ -28,7 +28,9 @@ struct MobileGuideView: View {
 
     /// Wide enough that a half-hour programme can show a title.
     private let pointsPerMinute: CGFloat = 6
-    @ScaledMetric(relativeTo: .caption) private var channelColumnWidth: CGFloat = 220
+    @ScaledMetric(relativeTo: .caption) private var scaledColumnWidth: CGFloat = 220
+    /// Leaves an iPad held upright room for the programmes.
+    private var channelColumnWidth: CGFloat { min(scaledColumnWidth, 300) }
     /// Grows with the text in the blocks (`MobileGuideBlock.contentHeight`).
     @ScaledMetric(relativeTo: .caption) private var blockHeight: CGFloat = 64
     private var rowHeight: CGFloat { blockHeight + 32 }
