@@ -28,8 +28,11 @@ struct MobileGuideView: View {
 
     /// Wide enough that a half-hour programme can show a title.
     private let pointsPerMinute: CGFloat = 6
-    private let channelColumnWidth: CGFloat = 220
-    private let rowHeight: CGFloat = 96
+    @ScaledMetric(relativeTo: .caption) private var channelColumnWidth: CGFloat = 220
+    /// Grows with the text in the blocks (`MobileGuideBlock.contentHeight`).
+    @ScaledMetric(relativeTo: .caption) private var blockHeight: CGFloat = 64
+    private var rowHeight: CGFloat { blockHeight + 32 }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var windowEnd: Date { windowStart.addingTimeInterval(windowHours * 3600) }
     private var totalWidth: CGFloat { CGFloat(windowHours * 60) * pointsPerMinute }
@@ -39,7 +42,7 @@ struct MobileGuideView: View {
             header
 
             if viewModel.isLoading {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+                LoadingWheel().frame(maxWidth: .infinity, minHeight: 240)
             } else if viewModel.rows.isEmpty {
                 emptyState
             } else {
@@ -85,21 +88,22 @@ struct MobileGuideView: View {
             Text("Guide")
                 .font(.largeTitle.bold())
                 .foregroundStyle(MobileColors.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             if !reminders.reminders.isEmpty {
                 Button { showReminders = true } label: {
                     Label("\(reminders.reminders.count)", systemImage: "bell.fill")
                         .font(.subheadline.weight(.semibold))
                 }
-                .tint(MobileColors.accent)
-                .accessibilityLabel("Reminders")
+                .tint(MobileColors.accentText)
+                .accessibilityLabel(SpokenText.joined([String(localized: "Reminders"), String(reminders.reminders.count)]))
             }
             if session.canManageChannels(serverID: nil) {
                 Button { showManageChannels = true } label: {
                     Label("Manage", systemImage: "slider.horizontal.3")
                         .font(.subheadline.weight(.semibold))
                 }
-                .tint(MobileColors.accent)
+                .tint(MobileColors.accentText)
                 .accessibilityLabel("Manage Channels")
             }
             TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -122,6 +126,7 @@ struct MobileGuideView: View {
                 : "Channels are created in Jellyfin under Dashboard → Plugins → Channels.")
         )
         .frame(maxWidth: .infinity, minHeight: 240)
+        .announces(viewModel.loadFailed ? String(localized: "Couldn't reach the server") : nil)
     }
 
     /// Now, Tonight, and the next six days — the same chips as tvOS and Roku.
@@ -133,11 +138,13 @@ struct MobileGuideView: View {
                     Button { pick(chip) } label: {
                         Text(chip.label)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(picked ? Color.black : MobileColors.textPrimary)
+                            .foregroundStyle(picked ? MobileColors.onAccent : MobileColors.textPrimary)
                             .padding(.horizontal, 14).padding(.vertical, 7)
                             .background(Capsule().fill(picked ? MobileColors.accent : MobileColors.cardBackground))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(chip.spokenLabel)
+                    .accessibilityAddTraits(picked ? .isSelected : [])
                 }
             }
             .padding(.horizontal, MobileSpacing.md)
@@ -186,14 +193,15 @@ struct MobileGuideView: View {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 10) {
-                            timeRuler
+                            // Every programme says its own time.
+                            timeRuler.accessibilityHidden(true)
                             ForEach(viewModel.rows) { row in
                                 channelRow(row)
                             }
                         }
                         // Overlay rather than a ZStack sibling: a bare Rectangle in
                         // a ZStack has no intrinsic height and stretches the stack.
-                        .overlay(alignment: .topLeading) { nowLine }
+                        .overlay(alignment: .topLeading) { nowLine.accessibilityHidden(true) }
                     }
                     .onChange(of: jump) { _, _ in scroll(proxy) }
                     .onAppear { scroll(proxy) }
@@ -239,6 +247,9 @@ struct MobileGuideView: View {
             Spacer(minLength: 0)
         }
         .padding(.trailing, MobileSpacing.sm)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.joined([row.channel.name, row.channel.description ?? ""]))
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// Half-hour ticks laid out in an HStack rather than offset: offset views
@@ -275,7 +286,7 @@ struct MobileGuideView: View {
         }
         // The tick at or just before the target, so 18:00 lands at the left.
         let tick = Date(timeIntervalSince1970: (target.timeIntervalSince1970 / 1800).rounded(.down) * 1800)
-        withAnimation(.easeOut(duration: 0.25)) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             proxy.scrollTo(tick.timeIntervalSince1970, anchor: .leading)
         }
     }
@@ -298,6 +309,8 @@ struct MobileGuideView: View {
             Spacer(minLength: 0)
         }
         .frame(width: totalWidth, height: rowHeight, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(row.channel.name)
     }
 
     private var nowLine: some View {
@@ -382,6 +395,8 @@ struct MobileGuideBlock: View {
     let onSelect: () -> Void
 
     @ObservedObject private var reminders = StationReminders.shared
+    @ScaledMetric(relativeTo: .caption) private var contentHeight: CGFloat = 64
+    @ScaledMetric(relativeTo: .caption2) private var badgeSize: CGFloat = 9
 
     private var isNow: Bool { entry.isAiring(at: now) }
 
@@ -402,10 +417,10 @@ struct MobileGuideBlock: View {
                         .lineLimit(1)
                     if entry.isNew {
                         Text("NEW")
-                            .font(.system(size: 9, weight: .heavy))
+                            .font(.system(size: badgeSize, weight: .heavy))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.red.opacity(0.85)))
+                            .background(Capsule().fill(BadgeColors.newProgramme))
                     }
                     if hasReminder {
                         Image(systemName: "bell.fill")
@@ -425,10 +440,10 @@ struct MobileGuideBlock: View {
                      ? ClockTime.time(entry.startUtc)
                      : ClockTime.weekdayTime(entry.startUtc))
                     .font(.caption2)
-                    .foregroundStyle(MobileColors.textTertiary)
+                    .foregroundStyle(isNow ? MobileColors.textSecondary : MobileColors.textTertiary)
                     .lineLimit(1)
             }
-            .frame(width: width, height: rowContentHeight, alignment: .topLeading)
+            .frame(width: width, height: contentHeight, alignment: .topLeading)
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
             .background(
@@ -443,27 +458,34 @@ struct MobileGuideBlock: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if !isNow && entry.startUtc > now {
-                Button {
-                    reminders.toggle(.init(
-                        channelID: row.channel.id,
-                        channelName: row.channel.name,
-                        title: row.title(for: entry),
-                        startsAt: entry.startUtc
-                    ))
-                } label: {
-                    Label(hasReminder ? LocalizedStringKey("Cancel Reminder") : LocalizedStringKey("Remind Me"),
-                          systemImage: hasReminder ? "bell.slash" : "bell")
+            if canRemind {
+                Button(action: toggleReminder) {
+                    Label(reminderAction, systemImage: hasReminder ? "bell.slash" : "bell")
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(isNow
-            ? String(localized: "\(row.channel.name), \(row.title(for: entry)), now airing")
-            : String(localized: "\(row.channel.name), \(row.title(for: entry)), at \(ClockTime.time(entry.startUtc))"))
+        .accessibilityLabel(SpokenText.programme(entry, in: row, now: now, hasReminder: hasReminder))
+        .accessibilityActions {
+            if canRemind { Button(reminderAction, action: toggleReminder) }
+        }
     }
 
-    private var rowContentHeight: CGFloat { 64 }
+    private var canRemind: Bool { !isNow && entry.startUtc > now }
+
+    private var reminderAction: String {
+        hasReminder ? String(localized: "Cancel Reminder") : String(localized: "Remind Me")
+    }
+
+    private func toggleReminder() {
+        reminders.toggle(.init(
+            channelID: row.channel.id,
+            channelName: row.channel.name,
+            title: row.title(for: entry),
+            startsAt: entry.startUtc
+        ))
+        Announcement.post(hasReminder ? String(localized: "Reminder set") : String(localized: "Reminder removed"))
+    }
 }
 
 /// What a future programme is, for when the viewer asks about one they cannot
@@ -484,14 +506,17 @@ struct MobileGuideDetailSheet: View {
                         .font(.caption.bold())
                         .tracking(1)
                         .foregroundStyle(MobileColors.accentText)
+                        .accessibilityLabel(row.channel.name)
 
                     Text(row.title(for: entry))
                         .font(.title.bold())
                         .foregroundStyle(MobileColors.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
 
                     Text(timing)
                         .font(.subheadline)
                         .foregroundStyle(MobileColors.textSecondary)
+                        .accessibilityLabel(SpokenText.programmeTimes(entry, in: row))
 
                     if let overview = item?.overview, !overview.isEmpty {
                         Text(overview)
@@ -515,6 +540,7 @@ struct MobileGuideDetailSheet: View {
                 }
             }
         }
+        .readingTextSize()
     }
 
     private var timing: String {

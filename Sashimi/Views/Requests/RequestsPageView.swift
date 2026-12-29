@@ -139,7 +139,7 @@ struct RequestsPageView: View {
                 .frame(maxWidth: 900)
                 .onSubmit { runSearch() }
             if !searchedQuery.isEmpty {
-                GuideChip(label: "Clear", systemImage: "xmark", selected: false) { clearSearch() }
+                GuideChip(label: String(localized: "Clear"), systemImage: "xmark", selected: false) { clearSearch() }
             }
         }
         .focusSection()

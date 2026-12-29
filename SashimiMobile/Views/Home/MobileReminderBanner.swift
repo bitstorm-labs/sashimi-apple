@@ -22,10 +22,13 @@ private struct MobileStationReminderHost: ViewModifier {
                     )
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
+                    // Before the page it lies over (#943).
+                    .accessibilityElement(children: .contain)
+                    .accessibilitySortPriority(1)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .animation(.easeInOut(duration: 0.3), value: reminders.due)
+            .motion(.easeInOut(duration: 0.3), value: reminders.due)
             .onReceive(clock) { _ in reminders.tick() }
             .onAppear { reminders.tick() }
             .fullScreenCover(item: $tuned) { tuned in
@@ -56,27 +59,36 @@ struct MobileReminderBanner: View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             let now = StationReminders.shared.time(at: context.date)
             let minutes = Int((reminder.startsAt.timeIntervalSince(now) / 60).rounded(.up))
-            HStack(spacing: 12) {
-                Image(systemName: "bell.fill").foregroundStyle(MobileColors.accent)
+            ReadingRow(spacing: 12) {
+                Image(systemName: "bell.fill").foregroundStyle(MobileColors.accent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reminder.title).font(.headline).foregroundStyle(.white)
                     Text(minutes > 0 ? LocalizedStringKey("Starts in \(minutes) min on \(reminder.channelName)") : LocalizedStringKey("On now on \(reminder.channelName)"))
                         .font(.subheadline).foregroundStyle(.white.opacity(0.75))
                 }
-                Spacer(minLength: 8)
-                Button("Watch", action: onWatch)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(SpokenText.reminder(reminder, now: now))
+                HStack(spacing: 12) {
+                    Button(action: onWatch) {
+                        Text("Watch").foregroundStyle(MobileColors.onAccent)
+                    }
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .tint(MobileColors.accent)
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark").font(.subheadline.weight(.semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.7))
+                    .accessibilityLabel("Dismiss reminder")
                 }
-                .foregroundStyle(.white.opacity(0.7))
-                .accessibilityLabel("Dismiss reminder")
             }
             .padding(14)
             .frame(maxWidth: 640)
             .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.88)))
+        }
+        .announcesReminder(reminder) {
+            SpokenText.reminder(reminder, now: StationReminders.shared.time(at: Date()))
         }
     }
 }
@@ -95,6 +107,8 @@ struct MobileRemindersList: View {
                         Text("\(ClockTime.weekdayTime(reminder.startsAt, wide: true)) · \(reminder.channelName)")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(SpokenText.reminderRow(reminder))
                     .swipeActions {
                         Button(role: .destructive) { reminders.remove(reminder) } label: { Label("Clear", systemImage: "bell.slash") }
                     }
@@ -115,5 +129,6 @@ struct MobileRemindersList: View {
                 }
             }
         }
+        .readingTextSize()
     }
 }

@@ -98,6 +98,9 @@ struct PlayerView: View {
             if let card = viewModel.upNext {
                 UpNextCardView(card: card)
                     .ignoresSafeArea()
+                    // The player waits underneath.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityAddTraits(.isModal)
                     .zIndex(10)
             }
 
@@ -125,7 +128,7 @@ struct PlayerView: View {
             guard !Task.isCancelled else { return }
             coverGaveUp = true
         }
-        .animation(.easeInOut(duration: 0.5), value: viewModel.upNext)
+        .motion(.easeInOut(duration: 0.5), value: viewModel.upNext)
         .animation(.easeInOut(duration: 0.4), value: viewModel.episodeUpNext == nil)
         .animation(.easeInOut(duration: 0.3), value: viewModel.playbackNotice)
         .task(id: loadAttempt) {

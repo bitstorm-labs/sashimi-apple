@@ -13,9 +13,12 @@ struct UpNextCardView: View {
     #else
     private let scale: CGFloat = 0.6
     #endif
+    /// Larger with the person's text size, on iPhone and iPad.
+    @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
 
-    /// The active server's accent (purple on Jellyfin, gold on Plex).
-    private var accent: Color { ServerAccent.active }
+    private func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size * scale * textScale, weight: weight)
+    }
 
     private func time(_ date: Date) -> String {
         ClockTime.time(date)
@@ -35,26 +38,27 @@ struct UpNextCardView: View {
                         }
                         .frame(width: 110 * scale, height: 110 * scale)
                     }
-                    Text(card.channelName)
-                        .font(.system(size: 40 * scale, weight: .heavy))
+                    Text(card.channelName.uppercased())
+                        .font(font(40, .heavy))
                         .tracking(2)
                         .foregroundStyle(.white)
                 }
 
                 Text("UP NEXT · \(time(card.startsAt))")
-                    .font(.system(size: 24 * scale, weight: .heavy))
+                    .font(font(24, .heavy))
                     .tracking(2)
-                    .foregroundStyle(accent)
+                    .foregroundStyle(ServerAccent.activeText)
                     .padding(.top, 20 * scale)
 
                 Text(card.title)
-                    .font(.system(size: 56 * scale, weight: .bold))
+                    .font(font(56, .bold))
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
+                    .minimumScaleFactor(0.6)
                 if let detail = card.detail {
                     Text(detail)
-                        .font(.system(size: 28 * scale))
+                        .font(font(28))
                         .foregroundStyle(.white.opacity(0.75))
                         .lineLimit(1)
                 }
@@ -62,7 +66,7 @@ struct UpNextCardView: View {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = max(0, Int(card.startsAt.timeIntervalSince(card.clock.time(at: context.date)).rounded(.up)))
                     Text("starts in \(String(format: "%d:%02d", left / 60, left % 60))")
-                        .font(.system(size: 30 * scale, weight: .semibold))
+                        .font(font(30, .semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .monospacedDigit()
                         .padding(.top, 24 * scale)
@@ -76,7 +80,7 @@ struct UpNextCardView: View {
                     Spacer()
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         Text(time(context.date))
-                            .font(.system(size: 30 * scale, weight: .semibold))
+                            .font(font(30, .semibold))
                             .foregroundStyle(.white.opacity(0.7))
                             .monospacedDigit()
                     }
@@ -85,6 +89,9 @@ struct UpNextCardView: View {
             .padding(.horizontal, 80 * scale)
             .padding(.bottom, 60 * scale)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.breakCard(card))
+        .announces(SpokenText.breakCard(card))
         .transition(.opacity)
     }
 }

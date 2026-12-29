@@ -18,8 +18,7 @@ enum StationOptions {
             sheet.addAction(UIAlertAction(title: String(localized: "Subtitles: \(subtitle)"), style: .default) { _ in
                 let pick = UIAlertController(title: String(localized: "Subtitles"), message: nil, preferredStyle: .actionSheet)
                 for track in model.subtitleTracks {
-                    let mark = track.id == model.selectedSubtitleTrackId ? "✓ " : ""
-                    pick.addAction(UIAlertAction(title: mark + track.displayName, style: .default) { _ in
+                    pick.addAction(choice(track.displayName, isChosen: track.id == model.selectedSubtitleTrackId) {
                         model.selectSubtitleTrack(track)
                     })
                 }
@@ -33,8 +32,7 @@ enum StationOptions {
             sheet.addAction(UIAlertAction(title: String(localized: "Audio: \(audio)"), style: .default) { _ in
                 let pick = UIAlertController(title: String(localized: "Audio"), message: nil, preferredStyle: .actionSheet)
                 for track in model.audioTracks {
-                    let mark = track.id == model.selectedAudioTrackId ? "✓ " : ""
-                    pick.addAction(UIAlertAction(title: mark + track.menuLabel, style: .default) { _ in
+                    pick.addAction(choice(track.menuLabel, isChosen: track.id == model.selectedAudioTrackId) {
                         model.selectAudioTrack(track)
                     })
                 }
@@ -51,19 +49,23 @@ enum StationOptions {
         host.present(sheet, animated: true)
     }
 
+    /// One of several, ticked when it is the one in use. An alert's buttons have
+    /// no selected state, and VoiceOver reads the tick as a symbol (#943).
+    static func choice(_ name: String, isChosen: Bool, pick: @escaping () -> Void) -> UIAlertAction {
+        let action = UIAlertAction(title: (isChosen ? "✓ " : "") + name, style: .default) { _ in pick() }
+        action.accessibilityLabel = isChosen ? SpokenText.joined([name, String(localized: "Selected")]) : name
+        return action
+    }
+
     /// "View Mode: Zoom" opens the same choices as the transport bar's View
     /// Mode menu, so a channel frames the picture the way any other video does.
     private static func viewModeAction(host: UIViewController, store: VideoViewModeStore) -> UIAlertAction {
         UIAlertAction(title: String(localized: "View Mode: \(store.activeMode.displayName)"), style: .default) { _ in
             let pick = UIAlertController(title: String(localized: "View Mode"), message: nil, preferredStyle: .actionSheet)
             for mode in VideoViewMode.allCases {
-                let mark = mode == store.activeMode ? "✓ " : ""
-                pick.addAction(UIAlertAction(title: mark + mode.displayName, style: .default) { _ in
-                    store.choose(mode)
-                })
+                pick.addAction(choice(mode.displayName, isChosen: mode == store.activeMode) { store.choose(mode) })
             }
-            let saved = store.activeMode == store.defaultMode ? "✓ " : ""
-            pick.addAction(UIAlertAction(title: saved + String(localized: "Use for All Videos"), style: .default) { _ in
+            pick.addAction(choice(String(localized: "Use for All Videos"), isChosen: store.activeMode == store.defaultMode) {
                 store.useActiveModeForAllVideos()
             })
             pick.addAction(UIAlertAction(title: String(localized: "Cancel"), style: .cancel))

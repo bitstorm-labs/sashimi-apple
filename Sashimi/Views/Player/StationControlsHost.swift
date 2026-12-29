@@ -71,6 +71,8 @@ extension StationControlsHost {
         let controller = UIHostingController(rootView: guide)
         controller.modalPresentationStyle = .overFullScreen
         controller.view.backgroundColor = .clear
+        // The channel is still there behind it.
+        controller.view.accessibilityViewIsModal = true
         host = controller
         present(controller, animated: true)
     }
@@ -104,6 +106,29 @@ extension StationControlsHost {
         view.addGestureRecognizer(select)
     }
 
+    /// What the remote does on a channel, for VoiceOver (#943): nothing on
+    /// screen has a button for it.
+    static var spokenRemoteHelp: String {
+        String(localized: "Press up or down to change the channel, left or right for the guide. Hold Select for subtitles and audio.")
+    }
+
+    /// The same as actions, for when VoiceOver takes the presses itself.
+    func spokenStationActions(isPaused: Bool) -> [UIAccessibilityCustomAction] {
+        let actions: [(String, () -> Void)] = [
+            (String(localized: "Channel up"), { [weak self] in self?.onStationStep(1) }),
+            (String(localized: "Channel down"), { [weak self] in self?.onStationStep(-1) }),
+            (String(localized: "Guide"), { [weak self] in self?.onStationGuide() }),
+            (String(localized: "Options"), { [weak self] in self?.onStationOptions() }),
+            (isPaused ? String(localized: "Play") : String(localized: "Pause"), { [weak self] in self?.onStationPlayPause() })
+        ]
+        return actions.map { name, act in
+            UIAccessibilityCustomAction(name: name) { _ in
+                act()
+                return true
+            }
+        }
+    }
+
     private func stationStep(_ delta: Int) {
         switch delta {
         case -1, 1: onStationStep(delta)
@@ -113,4 +138,15 @@ extension StationControlsHost {
         default: break
         }
     }
+}
+
+extension PlayerViewModel {
+    /// The channel and its programme, for VoiceOver on the picture.
+    var spokenStation: String {
+        let title = currentItem.map { $0.type == .episode ? $0.seriesName ?? "" : $0.name } ?? ""
+        return SpokenText.joined([stationName ?? "SashimiTV", title, currentItem.map(SpokenText.programmeDetail) ?? ""])
+    }
+
+    /// Nil while it plays.
+    var spokenPause: String? { playbackIsPaused() == true ? String(localized: "Paused") : nil }
 }

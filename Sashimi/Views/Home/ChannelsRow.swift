@@ -16,6 +16,7 @@ struct ChannelsRow: View {
             Text("SashimiTV")
                 .font(.system(size: 40, weight: .bold))
                 .foregroundStyle(SashimiTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, 80)
 
             ScrollView(.horizontal, showsIndicators: false) {

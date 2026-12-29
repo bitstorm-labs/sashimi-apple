@@ -28,7 +28,7 @@ private struct StationReminderHost: ViewModifier {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
             }
-            .animation(.easeInOut(duration: 0.35), value: reminders.due)
+            .motion(.easeInOut(duration: 0.35), value: reminders.due)
             // Ignored, it clears itself; the reminder is still in the list
             // until its programme ends.
             .task(id: reminders.due?.id) {
@@ -101,7 +101,7 @@ struct ReminderBanner: View {
                 Spacer(minLength: 24)
                 Label("Watch", systemImage: "playpause.fill")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(SashimiTheme.accentForeground)
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .background(Capsule().fill(SashimiTheme.accent))
             }
@@ -112,6 +112,15 @@ struct ReminderBanner: View {
                     .fill(.black.opacity(0.85))
                     .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.1), lineWidth: 1))
             )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(SpokenText.reminder(reminder, now: now))
+        }
+        // It takes no focus, so how to answer it is said too (#943).
+        .announcesReminder(reminder) {
+            SpokenText.joined([
+                SpokenText.reminder(reminder, now: StationReminders.shared.time(at: Date())),
+                String(localized: "Press Play/Pause to watch.")
+            ])
         }
     }
 }

@@ -90,8 +90,6 @@ custom_rules:
   spring_ignores_reduce_motion:
     name: "Spring Ignores Reduce Motion"
     regex: '\.animation\(\s*(SwiftUI\.)?(Animation)?\.(spring|focusSpring)'
-    # The channel screens are on hold.
-    excluded: "(GuideBlock|GuideChip|ChannelCardView)\\.swift"
     message: "Use .motion(_:value:), which does nothing with Reduce Motion on (#943)"
     severity: error
   keychain_elsewhere:

@@ -122,6 +122,14 @@ final class ChannelManagementViewModel: ObservableObject {
     /// Rule-sourced checkmarks do nothing.
     @discardableResult
     func apply(_ option: ChannelMenuOption, itemId: String) async -> Bool {
+        let name = channel(id: option.channelId)?.name ?? option.title
+        guard await change(option, itemId: itemId) else { return false }
+        // The tick that comes or goes is all there is to see (#943).
+        Announcement.post(option.state == .added ? String(localized: "Removed from \(name)") : String(localized: "Added to \(name)"))
+        return true
+    }
+
+    private func change(_ option: ChannelMenuOption, itemId: String) async -> Bool {
         switch option.action {
         case .none:
             return false

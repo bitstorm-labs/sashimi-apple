@@ -16,6 +16,8 @@ struct ChannelChoiceRow: View {
     var showsLogo = true
     let title: String
     var detail: String?
+    /// `detail` for VoiceOver, where its symbols mean something.
+    var spokenDetail: String?
     var systemImage: String?
     var trailing: Trailing = .none
     var isEnabled = true
@@ -58,6 +60,24 @@ struct ChannelChoiceRow: View {
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         .disabled(!isEnabled)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(isTicked ? .isSelected : [])
+    }
+
+    private var isTicked: Bool {
+        switch trailing {
+        case .checkmark, .viaRule: return true
+        case .none, .chevron, .remove: return false
+        }
+    }
+
+    private var spoken: String {
+        let detail = spokenDetail ?? self.detail.map(SpokenText.withoutDots) ?? ""
+        switch trailing {
+        case .remove: return SpokenText.joined([String(localized: "Remove \(title)"), detail])
+        case .viaRule(let label): return SpokenText.joined([title, detail, label])
+        case .none, .checkmark, .chevron: return SpokenText.joined([title, detail])
+        }
     }
 
     @ViewBuilder
@@ -172,6 +192,7 @@ struct ChannelScreenHeader: View {
             Text(title)
                 .font(.system(size: 48, weight: .bold))
                 .foregroundStyle(SashimiTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             if let subtitle {
                 Text(subtitle)
                     .font(.system(size: 24))
@@ -190,7 +211,7 @@ struct ChannelLoadState: View {
 
     var body: some View {
         if isLoading {
-            ProgressView()
+            LoadingWheel()
                 .padding(.top, 40)
                 .focusable()
                 .focusEffectDisabled()
@@ -202,6 +223,22 @@ struct ChannelLoadState: View {
                 ActionButton(title: String(localized: "Try Again"), icon: "arrow.clockwise", action: retry)
             }
             .padding(.top, 40)
+            // Focus goes to Try Again, which doesn't say what went wrong.
+            .announces(message ?? String(localized: "Couldn't load channels."))
         }
+    }
+}
+
+/// "NAME" over the part of a page it is about.
+struct ChannelSectionTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.system(size: 20, weight: .bold))
+            .tracking(1.4)
+            .foregroundStyle(SashimiTheme.textTertiary)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(.isHeader)
     }
 }

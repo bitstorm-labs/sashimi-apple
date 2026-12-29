@@ -22,13 +22,14 @@ struct MobileChannelsRow: View {
                 Text("SashimiTV")
                     .font(.title2.bold())
                     .foregroundStyle(MobileColors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let onManage {
                     Button(action: onManage) {
                         Label("Manage", systemImage: "slider.horizontal.3")
                             .font(.subheadline.weight(.semibold))
                     }
-                    .tint(MobileColors.accent)
+                    .tint(MobileColors.accentText)
                     .accessibilityLabel("Manage Channels")
                 }
             }
@@ -99,9 +100,7 @@ struct MobileChannelCard: View {
         .opacity(card.isOffAir ? 0.5 : 1)
         .disabled(card.isOffAir)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(card.isOffAir
-            ? LocalizedStringKey("\(card.channel.name), off air")
-            : LocalizedStringKey("\(card.channel.name), now airing \(title)"))
+        .accessibilityLabel(SpokenText.channelCard(card))
         .macHoverHighlight()
     }
 
@@ -162,7 +161,7 @@ struct MobileChannelCard: View {
             if card.channel.logo != nil {
                 ChannelLogoView(channelId: card.channel.id, logo: card.channel.logo, mono: true, size: 18)
             }
-            Text(card.channel.name.uppercased())
+            Text(card.channel.name.uppercased()).lineLimit(1)
         }
         .font(.caption.bold())
         .tracking(0.8)
@@ -218,8 +217,8 @@ struct MobileChannelCard: View {
                 Text(card.item?.overview ?? card.channel.description ?? "")
                     .font(.caption)
                     .foregroundStyle(MobileColors.textSecondary.opacity(0.85))
-                    .lineLimit(2)
-                    .frame(height: 30, alignment: .top)
+                    // Two lines' room at any text size.
+                    .lineLimit(2, reservesSpace: true)
 
                 footer
             }
@@ -238,6 +237,7 @@ struct MobileChannelCard: View {
                     .foregroundStyle(MobileColors.accentText)
                     .monospacedDigit()
             }
+            .layoutPriority(1)
 
             Spacer()
 
@@ -245,10 +245,10 @@ struct MobileChannelCard: View {
                 HStack(spacing: 4) {
                     Text("NEXT")
                         .font(.caption2.bold())
-                        .foregroundStyle(MobileColors.textSecondary.opacity(0.7))
+                        .foregroundStyle(MobileColors.textSecondary)
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(MobileColors.textSecondary.opacity(0.7))
+                        .foregroundStyle(MobileColors.textSecondary)
                     Text(next)
                         .font(.caption2)
                         .foregroundStyle(MobileColors.textSecondary)
@@ -268,7 +268,7 @@ private struct MobileProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.25))
+                Capsule().fill(ServerAccent.activeProgressTrack)
                 Capsule()
                     .fill(MobileColors.accent)
                     .frame(width: geo.size.width * min(max(progress, 0), 1))

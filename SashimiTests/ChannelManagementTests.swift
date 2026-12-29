@@ -359,9 +359,13 @@ final class ChannelManagementViewModelTests: XCTestCase {
         let option = try XCTUnwrap(model.menuEntries.first?.single)
         XCTAssertEqual(option.state, ChannelMembershipState.none)
 
+        var said: [String] = []
+        Announcement.testObserver = { said.append($0) }
+        defer { Announcement.testObserver = nil }
         let didApply = await model.apply(option, itemId: item)
 
         XCTAssertTrue(didApply)
+        XCTAssertEqual(said, ["Added to Cartoons"], "all there is to see is a tick")
         XCTAssertTrue(client.calls.contains("add c \(item) default"))
         XCTAssertEqual(model.menuEntries.first?.single?.state, .added, "the checkmark comes from the server's answer")
         XCTAssertEqual(changes, 1, "the guide and rows are told to reload")
@@ -375,8 +379,12 @@ final class ChannelManagementViewModelTests: XCTestCase {
         let option = try XCTUnwrap(model.menuEntries.first?.dayparts.last)
         XCTAssertEqual(option.state, .added)
 
+        var said: [String] = []
+        Announcement.testObserver = { said.append($0) }
+        defer { Announcement.testObserver = nil }
         await model.apply(option, itemId: item)
 
+        XCTAssertEqual(said, ["Removed from Solstice"])
         XCTAssertTrue(client.calls.contains("remove s \(item) 1"))
         XCTAssertEqual(model.menuEntries.first?.dayparts.last?.state, ChannelMembershipState.none)
     }

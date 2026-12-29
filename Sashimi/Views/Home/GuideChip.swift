@@ -5,6 +5,8 @@ import SwiftUI
 /// showing which chip has focus — the bar had no focus indicator at all.
 struct GuideChip: View {
     let label: String
+    /// What VoiceOver says for a label that is short for something.
+    var spoken: String?
     var systemImage: String?
     let selected: Bool
     let action: () -> Void
@@ -14,11 +16,11 @@ struct GuideChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if let systemImage { Image(systemName: systemImage) }
+                if let systemImage { Image(systemName: systemImage).accessibilityHidden(true) }
                 Text(label)
             }
             .font(.system(size: 21, weight: .semibold))
-            .foregroundStyle(selected || focused ? Color.black : SashimiTheme.textPrimary)
+            .foregroundStyle(focused ? Color.black : selected ? SashimiTheme.accentForeground : SashimiTheme.textPrimary)
             .padding(.horizontal, 22).padding(.vertical, 9)
             .background(Capsule().fill(
                 focused ? Color.white : (selected ? SashimiTheme.accent : SashimiTheme.cardBackground)
@@ -28,10 +30,12 @@ struct GuideChip: View {
             // like every other focused control.
             .overlay(Capsule().stroke(focused ? SashimiTheme.focus : .clear, lineWidth: 3))
             .scaleEffect(focused ? 1.08 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: focused)
+            .motion(.spring(response: 0.25, dampingFraction: 0.8), value: focused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($focused)
+        .accessibilityLabel(spoken ?? label)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -48,6 +52,7 @@ struct RemindersListView: View {
                     Text("Reminders")
                         .font(.system(size: 48, weight: .bold))
                         .foregroundStyle(SashimiTheme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer()
                     if !reminders.reminders.isEmpty {
                         Button("Clear All") { reminders.clearAll() }
@@ -81,6 +86,8 @@ struct RemindersListView: View {
                                     .padding(.vertical, 8)
                                     .frame(width: 1200, alignment: .leading)
                                 }
+                                .accessibilityLabel(SpokenText.reminderRow(reminder))
+                                .accessibilityHint("Cancel Reminder")
                             }
                         }
                         .padding(.vertical, 20)

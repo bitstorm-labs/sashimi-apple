@@ -73,7 +73,7 @@ struct GuideView: View {
                 // finds, which is the Home button in the nav rail. The rail is
                 // focus-driven, so selection follows focus and the viewer is
                 // thrown back to Home the instant they pick the guide.
-                ProgressView()
+                LoadingWheel()
                     .padding(.horizontal, 80).padding(.top, 40)
                     .focusable()
                     .focusEffectDisabled()
@@ -82,7 +82,7 @@ struct GuideView: View {
                 // An administrator with no channels yet gets the way to make
                 // one — which is also the focusable view the screen needs.
                 emptyState
-                GuideChip(label: "Manage Channels", systemImage: "slider.horizontal.3", selected: false) {
+                GuideChip(label: String(localized: "Manage Channels"), systemImage: "slider.horizontal.3", selected: false) {
                     showManageChannels = true
                 }
                 .padding(.horizontal, 80).padding(.top, 30)
@@ -164,6 +164,7 @@ struct GuideView: View {
             Text("Guide")
                 .font(.system(size: 40, weight: .bold))
                 .foregroundStyle(SashimiTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
             Spacer()
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 Text(ClockTime.dateTime(context.date))
@@ -189,6 +190,7 @@ struct GuideView: View {
         }
         .padding(.horizontal, 80)
         .padding(.top, 40)
+        .accessibilityElement(children: .combine)
     }
 
     private var strip: some View {
@@ -222,18 +224,23 @@ struct GuideView: View {
         let chips = GuideJump.chips(now: minute)
         return HStack(spacing: 10) {
             ForEach(chips) { chip in
-                GuideChip(label: chip.label, selected: jump == nil ? chip.kind == .now : jump == chip.id) {
+                GuideChip(label: chip.label, spoken: chip.spokenLabel,
+                          selected: jump == nil ? chip.kind == .now : jump == chip.id) {
                     jump = chip.kind == .now ? nil : chip.id
                     turnAllRows(to: chip)
+                    // The rows change, focus stays: say what they show now (#943).
+                    Announcement.post(chip.kind == .now ? chip.label : ClockTime.weekdayTime(chip.target, wide: true))
                 }
             }
             if !reminders.reminders.isEmpty {
-                GuideChip(label: "Reminders · \(reminders.reminders.count)", systemImage: "bell.fill", selected: false) {
+                let count = reminders.reminders.count
+                GuideChip(label: String(localized: "Reminders · \(count)"),
+                          spoken: SpokenText.joined([String(localized: "Reminders"), String(count)]), systemImage: "bell.fill", selected: false) {
                     showReminders = true
                 }
             }
             if canManageChannels {
-                GuideChip(label: "Manage Channels", systemImage: "slider.horizontal.3", selected: false) {
+                GuideChip(label: String(localized: "Manage Channels"), systemImage: "slider.horizontal.3", selected: false) {
                     showManageChannels = true
                 }
             }
@@ -271,7 +278,7 @@ struct GuideView: View {
                 // disabled when there is nowhere to go. Inserting one on a
                 // turn hands it focus, and a focused button at the far end of
                 // the row is exactly where the viewer was not looking.
-                PageTurn(systemImage: "chevron.left", width: turnWidth, height: rowHeight,
+                PageTurn(systemImage: "chevron.left", channel: row.channel.name, width: turnWidth, height: rowHeight,
                          enabled: offset > 0) { turn(row, to: GuidePaging.previous(offset: offset, count: programs.count)) }
                     .id("turn-back-\(row.id)")
 
@@ -285,7 +292,7 @@ struct GuideView: View {
                     .defaultFocus(in: isFirstRow && offset == 0 && slot == 0 ? focusNamespace : nil)
                 }
 
-                PageTurn(systemImage: "chevron.right", width: turnWidth, height: rowHeight,
+                PageTurn(systemImage: "chevron.right", channel: row.channel.name, width: turnWidth, height: rowHeight,
                          enabled: GuidePaging.hasMore(programs.count, offset: offset)) { turn(row, to: GuidePaging.next(offset: offset, count: programs.count)) }
                     .id("turn-forward-\(row.id)")
 
@@ -303,6 +310,8 @@ struct GuideView: View {
     /// lands in a slot the viewer did not choose — seen on a real Apple TV.
     private func turn(_ row: GuideRow, to offset: Int) {
         offsets[row.id] = offset
+        guard let first = GuidePaging.visible(row.channel.programs, offset: offset).first else { return }
+        Announcement.post(SpokenText.programme(first, in: row, now: viewModel.now, saysChannel: false))
     }
 
     /// Name over its description, against a colour rail.
@@ -347,6 +356,9 @@ struct GuideView: View {
             Spacer(minLength: 0)
         }
         .padding(.trailing, 24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.joined([row.channel.name, row.channel.description ?? ""]))
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// Rail colours, cycled by row. Deliberately no purple: that is the accent

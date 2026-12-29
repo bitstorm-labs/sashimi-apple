@@ -82,9 +82,11 @@ struct MobilePlayerOverlay: View {
                     HStack {
                         Spacer()
                         MobileChannelStepper(
-                            onUp: { onInteract(); Task { await viewModel.changeStation(by: -1) } },
-                            onDown: { onInteract(); Task { await viewModel.changeStation(by: 1) } }
+                            // Up is the next station down the guide, as on the Apple TV.
+                            onUp: { onInteract(); Task { await viewModel.changeStation(by: 1) } },
+                            onDown: { onInteract(); Task { await viewModel.changeStation(by: -1) } }
                         )
+                        .modifier(SpokenGroup(order: .channel))
                         .padding(.trailing, layout.edgePadding)
                     }
                     .transition(.opacity)
@@ -333,7 +335,7 @@ private struct StepsAside: ViewModifier {
 /// behind them, whose button covers the whole screen.
 private struct SpokenGroup: ViewModifier {
     enum Order: Double {
-        case bottom = 1, skip, transport, title
+        case bottom = 1, skip, channel, transport, title
     }
 
     let order: Order

@@ -4,6 +4,10 @@ import SwiftUI
 /// with a live progress bar, and what is next. Same content as tvOS.
 struct MobileStationBannerView: View {
     let banner: PlayerViewModel.StationBanner
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    /// One line each, until the text is so large that little fits on it.
+    private var lines: Int { textSize.isAccessibilitySize ? 3 : 1 }
 
     private func time(_ date: Date) -> String { ClockTime.time(date) }
 
@@ -25,8 +29,8 @@ struct MobileStationBannerView: View {
                     if let description = banner.channelDescription, !description.isEmpty {
                         Text(description)
                             .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
-                            .lineLimit(1)
+                            .foregroundStyle(.white.opacity(0.75))
+                            .lineLimit(lines)
                     }
                 }
                 Spacer()
@@ -35,26 +39,26 @@ struct MobileStationBannerView: View {
             HStack(spacing: 8) {
                 Text("NOW")
                     .font(.caption2.weight(.heavy))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(MobileColors.onAccent)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(MobileColors.accent))
                 Text(banner.title)
                     .font(.headline)
                     .foregroundStyle(.white)
-                    .lineLimit(1)
+                    .lineLimit(lines)
                 if banner.isNew {
                     Text("NEW")
                         .font(.caption2.weight(.heavy))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.red.opacity(0.85)))
+                        .background(Capsule().fill(BadgeColors.newProgramme))
                 }
             }
             if let detail = banner.detail {
                 Text(detail)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.75))
-                    .lineLimit(1)
+                    .lineLimit(lines)
             }
 
             if let start = banner.startsAt, let end = banner.endsAt, end > start {
@@ -63,10 +67,10 @@ struct MobileStationBannerView: View {
                     let total = end.timeIntervalSince(start)
                     let done = min(max(now.timeIntervalSince(start), 0), total)
                     let left = Int((end.timeIntervalSince(now) / 60).rounded(.up))
-                    HStack(spacing: 10) {
+                    ReadingRow(spacing: 10) {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(.white.opacity(0.2))
+                                Capsule().fill(ServerAccent.activeProgressTrack)
                                 Capsule().fill(MobileColors.accent).frame(width: geo.size.width * done / total)
                             }
                         }
@@ -74,17 +78,17 @@ struct MobileStationBannerView: View {
                         Text(Self.scheduleLine(start: time(start), end: time(end), minutesLeft: left))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.8))
-                            .fixedSize()
+                            .wholeUntilLargeText()
                     }
                 }
             }
 
             if let next = banner.nextTitle {
-                HStack(spacing: 6) {
-                    Text("NEXT").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.6))
-                    Text(next).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                ReadingRow(spacing: 6) {
+                    Text("NEXT").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.75))
+                    Text(next).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(lines)
                     if let at = banner.nextStartsAt {
-                        Text("· \(time(at))").font(.caption).foregroundStyle(.white.opacity(0.6))
+                        Text("· \(time(at))").font(.caption).foregroundStyle(.white.opacity(0.75))
                     }
                 }
             }
@@ -92,6 +96,10 @@ struct MobileStationBannerView: View {
         .padding(16)
         .frame(maxWidth: 640, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.78)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.stationBanner(banner))
+        // It is gone again before VoiceOver could find it.
+        .onChange(of: banner.id, initial: true) { Announcement.post(SpokenText.stationNews(banner)) }
     }
 }
 
@@ -107,7 +115,8 @@ struct MobileChannelStepper: View {
                 Image(systemName: "chevron.up").frame(width: 52, height: 52)
             }
             .accessibilityLabel("Channel up")
-            Text("CH").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.7))
+            Text("CH").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.85))
+                .accessibilityHidden(true)
             Button(action: onDown) {
                 Image(systemName: "chevron.down").frame(width: 52, height: 52)
             }
@@ -116,6 +125,6 @@ struct MobileChannelStepper: View {
         .font(.title3.weight(.bold))
         .foregroundStyle(.white)
         .padding(.vertical, 6)
-        .background(Capsule().fill(.black.opacity(0.55)))
+        .background(Capsule().fill(.black.opacity(0.6)))
     }
 }
