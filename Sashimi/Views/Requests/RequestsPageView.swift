@@ -81,7 +81,7 @@ struct RequestsPageView: View {
                 .requestsDefaultFocus(item == .discover, in: focusNamespace)
             }
             Spacer()
-            Text("from \(session.applicationTitle)")
+            Text("from \(session.applicationTitle)", comment: "the request server's name, after the Requests heading")
                 .font(Typography.caption)
                 .foregroundStyle(SashimiTheme.textTertiary)
         }

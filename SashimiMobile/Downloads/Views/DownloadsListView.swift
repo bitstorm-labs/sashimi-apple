@@ -214,7 +214,7 @@ struct DownloadsListView: View {
                         .cardRow()
                     }
                 } header: {
-                    sectionHeader(String(localized: "Active"))
+                    sectionHeader(String(localized: "downloads heading active", defaultValue: "Active"))
                 }
             }
 
@@ -224,7 +224,7 @@ struct DownloadsListView: View {
                         completedGroupRows(group, states: states, lowQualityIDs: Set(lowQuality.map(\.recordID)))
                     }
                 } header: {
-                    sectionHeader(String(localized: "Completed")) {
+                    sectionHeader(String(localized: "downloads heading completed", defaultValue: "Completed")) {
                         Button(isEditing ? LocalizedStringKey("Done") : LocalizedStringKey("Edit")) {
                             withAnimation {
                                 if isEditing {
@@ -263,7 +263,7 @@ struct DownloadsListView: View {
                         .cardRow()
                     }
                 } header: {
-                    sectionHeader(String(localized: "Failed")) {
+                    sectionHeader(String(localized: "downloads heading failed", defaultValue: "Failed")) {
                         Button("Retry All") {
                             Task { await downloadManager.restartAllFailed() }
                         }

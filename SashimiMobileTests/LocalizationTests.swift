@@ -197,6 +197,38 @@ final class LocalizationTests: XCTestCase {
         }
     }
 
+    /// One English text, two meanings: each has its own key, with the word
+    /// that fits what it stands for.
+    func testEachMeaningHasItsOwnWord() throws {
+        // Key, language, word.
+        let expected = [
+            ["from %@", "de", "von %@"], ["spoken release year", "de", "aus dem Jahr %@"],
+            ["from %@", "ja", "%@から"], ["spoken release year", "ja", "%@年"],
+            ["Created %@", "es", "%@ creada"], ["channel created", "es", "%@ creado"],
+            ["Active", "es", "Activo"], ["downloads heading active", "es", "Activas"],
+            ["Completed", "fr", "Terminée"], ["downloads heading completed", "fr", "Terminés"],
+            ["Completed", "pt-BR", "Concluída"], ["downloads heading completed", "pt-BR", "Concluídos"],
+            ["Failed", "es", "Fallida"], ["downloads heading failed", "es", "Fallidas"],
+            ["All", "fr", "Tout"], ["all requests filter", "fr", "Toutes"],
+            ["All", "es", "Todo"], ["all requests filter", "es", "Todas"]
+        ]
+        for row in expected {
+            XCTAssertEqual(try translation(of: row[0], in: row[1]), row[2], "\(row[1]): \(row[0])")
+        }
+    }
+
+    /// The new keys read in English as the text they were split from did.
+    func testSplitTextsReadTheSameInEnglish() throws {
+        let english = [
+            "spoken release year": "from %@", "channel created": "Created %@",
+            "downloads heading active": "Active", "downloads heading completed": "Completed",
+            "downloads heading failed": "Failed", "all requests filter": "All"
+        ]
+        for (key, value) in english {
+            XCTAssertEqual(try translation(of: key, in: "en"), value, key)
+        }
+    }
+
     func testStationBannerCountdownIsBuiltFromLocalizedParts() {
         XCTAssertEqual(MobileStationBannerView.scheduleLine(start: "18:00", end: "19:00", minutesLeft: 0), "18:00 – 19:00")
         let line = MobileStationBannerView.scheduleLine(start: "18:00", end: "19:00", minutesLeft: 12)

@@ -30,7 +30,7 @@ struct ListsView: View {
                 ) { name, isPublic in
                     Task {
                         if let list = await model.create(name: name, isPublic: isPublic) {
-                            ToastManager.shared.show(String(localized: "Created \(list.name)"), type: .success)
+                            ToastManager.shared.show(String(localized: "Created \(list.name)", comment: "toast: a list was created. %@ is its name"), type: .success)
                             creating = false
                         } else {
                             ToastManager.shared.show(String(localized: "Couldn't create the list"))
