@@ -118,6 +118,15 @@ final class ServerClockTests: XCTestCase {
         XCTAssertEqual(card.timeRemaining(at: device), "2m left")
         XCTAssertEqual(ChannelRefreshSchedule.wait(untilSoonestOf: model.cards.compactMap(\.endsAt), now: device), 121)
         XCTAssertEqual(reminders.time(at: device), server)
+
+        // A break doesn't say what time it is: the time told before still holds.
+        JellyfinRouteStub.routes["GET /VirtualChannels/c1/NowPlaying"] = (200, """
+            {"ItemId":"i2","StartPositionSeconds":0,"StartUtc":"\(utc(server.addingTimeInterval(60)))","EndUtc":"\(utc(server.addingTimeInterval(180)))","IsBreak":true}
+            """)
+        await model.load()
+
+        XCTAssertEqual(model.cards.first?.nowPlaying?.isBreak, true)
+        XCTAssertEqual(model.cards.first?.timeRemaining(at: device), "3m left")
     }
 }
 

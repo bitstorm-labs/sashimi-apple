@@ -69,6 +69,31 @@ final class StationRemindersTests: XCTestCase {
         XCTAssertEqual(store.notificationTime(for: reminder("Survivor", at: start)), start.addingTimeInterval(-8 * 60))
     }
 
+    /// The notification of an earlier launch may have been set by a clock that
+    /// was put right since.
+    @MainActor
+    func testNotificationsAreSetAgainOnceTheServerTellsTheTime() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "StationRemindersTests.\(UUID().uuidString)"))
+        StationReminders(defaults: defaults, notify: { _, _ in }).toggle(reminder("Survivor", at: start))
+        var set: [Date?] = []
+        let store = StationReminders(defaults: defaults) { set.append($1) }
+        func follow(_ serverIsAhead: TimeInterval) {
+            store.follow(ServerClock(serverTime: start.addingTimeInterval(serverIsAhead), askedAt: start, answeredAt: start))
+        }
+
+        follow(0)
+        XCTAssertEqual(set, [start.addingTimeInterval(-5 * 60)], "the first answer of a launch")
+        follow(3)
+        XCTAssertEqual(set.count, 1, "seconds don't matter")
+        follow(6)
+        XCTAssertEqual(set.last, start.addingTimeInterval(-5 * 60 - 6), "small steps add up")
+        follow(180)
+        XCTAssertEqual(set.last, start.addingTimeInterval(-8 * 60))
+
+        store.clearAll()
+        XCTAssertEqual(set.last, .some(nil))
+    }
+
     /// One reminder, on a device the server's clock is `serverIsAhead` of.
     @MainActor
     private func makeStore(serverIsAhead: TimeInterval) throws -> StationReminders {

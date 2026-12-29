@@ -8,6 +8,11 @@ struct StationTime {
     var clock: ServerClock?
     var now: () -> Date = { Date() }
     var sleep: @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds(max(0, $0))) }
+
+    /// Seconds until the server's clock says `start`.
+    func left(until start: Date) -> TimeInterval {
+        start.timeIntervalSince((clock ?? ServerClock()).time(at: now()))
+    }
 }
 
 extension PlayerViewModel {
@@ -53,14 +58,17 @@ extension PlayerViewModel {
     func waitOutBreak(before item: BaseItemDto, attempt: Int) async -> Bool {
         if let context = channelContext, let until = context.breakUntil {
             func isCurrent() -> Bool { attempt == playbackAttempt && !Task.isCancelled }
-            if await timeUntilStationStart(until) > 0 {
+            pausePlayback()
+            // The answer in a break doesn't say what time it is, but the guide
+            // does. Without it, the device's clock has to do.
+            if stationTime.clock == nil { await waitAtMost(.seconds(5)) { _ = await self.stationGuide() } }
+            if stationTime.left(until: until) > 0 {
                 guard isCurrent() else { return false }
-                pausePlayback()
                 stationBanner = nil
                 let card = await upNextCard(for: item, channelID: context.channelID, startsAt: until)
                 guard isCurrent() else { return false }
                 upNext = card
-                await stationTime.sleep(await timeUntilStationStart(until))
+                await stationTime.sleep(stationTime.left(until: until))
             }
             guard isCurrent() else { return false }
             channelContext = ChannelPlaybackContext(
@@ -69,14 +77,6 @@ extension PlayerViewModel {
         }
         upNext = nil
         return true
-    }
-
-    /// Seconds until the server's clock says `start`. The answer in a break
-    /// doesn't say what time it is, but the guide does. Without it, the
-    /// device's clock has to do.
-    private func timeUntilStationStart(_ start: Date) async -> TimeInterval {
-        if stationTime.clock == nil { await waitAtMost(.seconds(5)) { _ = await self.stationGuide() } }
-        return start.timeIntervalSince((stationTime.clock ?? ServerClock()).time(at: stationTime.now()))
     }
 
     /// The card a channel shows during a break between slots.

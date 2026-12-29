@@ -33,13 +33,22 @@ final class StationReminders: ObservableObject {
     /// The clock the programmes start by. Nil until this launch's first
     /// answer about what is on.
     private var clock: ServerClock?
+    /// The clock this launch set the notifications by. An earlier launch may
+    /// have gone by another one, so until then they are not to be trusted.
+    private var notificationsClock: ServerClock?
+
+    /// Sets a reminder's notification for a time by the device's clock, or
+    /// takes it away.
+    typealias Notifier = @MainActor (Reminder, Date?) -> Void
+    private let notify: Notifier
 
     private let defaults: UserDefaults
     private let key = "stationReminders.v1"
     private var announced: Set<String> = []
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, notify: Notifier? = nil) {
         self.defaults = defaults
+        self.notify = notify ?? Self.setNotification
         if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode([Reminder].self, from: data) {
             reminders = saved
@@ -55,24 +64,21 @@ final class StationReminders: ObservableObject {
     func toggle(_ reminder: Reminder) {
         if let index = reminders.firstIndex(where: { $0.id == reminder.id }) {
             reminders.remove(at: index)
-            cancelNotification(reminder)
+            notify(reminder, nil)
         } else {
             reminders.append(reminder)
-            scheduleNotification(reminder)
+            notify(reminder, notificationTime(for: reminder))
         }
         save()
     }
 
-    /// The server has told the time. Notifications already set with another
-    /// one are set again.
+    /// The server has told the time. Notifications set by another one are set
+    /// again.
     func follow(_ clock: ServerClock) {
-        let change = abs(clock.isAhead - (self.clock?.isAhead ?? 0))
         self.clock = clock
-        guard change >= 5 else { return }
-        for reminder in reminders {
-            cancelNotification(reminder)
-            scheduleNotification(reminder)
-        }
+        if let set = notificationsClock, abs(clock.isAhead - set.isAhead) < 5 { return }
+        notificationsClock = clock
+        for reminder in reminders { notify(reminder, notificationTime(for: reminder)) }
     }
 
     /// The time in the guide when the device's clock says `deviceTime`.
@@ -109,7 +115,7 @@ final class StationReminders: ObservableObject {
     }
 
     func clearAll() {
-        for reminder in reminders { cancelNotification(reminder) }
+        for reminder in reminders { notify(reminder, nil) }
         reminders = []
         due = nil
         save()
@@ -128,11 +134,13 @@ final class StationReminders: ObservableObject {
         if let data = try? JSONEncoder().encode(reminders) { defaults.set(data, forKey: key) }
     }
 
-    private func scheduleNotification(_ reminder: Reminder) {
+    private static func setNotification(_ reminder: Reminder, at fireAt: Date?) {
         #if os(iOS)
-        let fireAt = notificationTime(for: reminder)
-        guard fireAt > Date() else { return }
         let center = UNUserNotificationCenter.current()
+        guard let fireAt, fireAt > Date() else {
+            center.removePendingNotificationRequests(withIdentifiers: [reminder.id])
+            return
+        }
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
@@ -142,14 +150,9 @@ final class StationReminders: ObservableObject {
             content.userInfo = ["stationID": reminder.channelID]
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fireAt)
             let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            // Replaces the one already waiting for this reminder.
             center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger))
         }
-        #endif
-    }
-
-    private func cancelNotification(_ reminder: Reminder) {
-        #if os(iOS)
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [reminder.id])
         #endif
     }
 }
