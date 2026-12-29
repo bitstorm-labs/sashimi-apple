@@ -7,6 +7,7 @@ import XCTest
 /// answered from memory. These tests check the asset URL leaks nothing, the
 /// byte slicing honours AVFoundation's data requests, and — end to end —
 /// that AVFoundation actually reads the served master through the loader.
+@MainActor
 final class HLSPlaylistResourceLoaderTests: XCTestCase {
     private func playlist(host: String = "127.0.0.1:9") -> String {
         """

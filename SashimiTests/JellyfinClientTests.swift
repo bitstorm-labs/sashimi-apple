@@ -1,6 +1,7 @@
 import XCTest
 @testable import Sashimi
 
+@MainActor
 final class JellyfinClientTests: XCTestCase {
 
     // MARK: - URL Building Tests
@@ -206,18 +207,20 @@ final class JellyfinClientTests: XCTestCase {
     func testGetPlaybackInfoRefusesContainerTypes() async {
         let client = JellyfinClient.shared
 
+        var wrong: [String] = []
         for type in [ItemType.series, .season, .boxSet, .folder, .collectionFolder] {
             do {
                 _ = try await client.getPlaybackInfo(itemId: "some-series-id", itemType: type, engine: .avFoundation)
-                XCTFail("getPlaybackInfo should refuse \(type.rawValue)")
+                wrong.append("\(type.rawValue): not refused")
             } catch {
                 guard case JellyfinError.nonPlayableItem(let refused) = error else {
-                    XCTFail("Expected nonPlayableItem for \(type.rawValue), got \(error)")
+                    wrong.append("\(type.rawValue): \(error), not nonPlayableItem")
                     continue
                 }
-                XCTAssertEqual(refused, type)
+                if refused != type { wrong.append("\(type.rawValue): refused as \(refused.rawValue)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     /// Playable types must pass the guard: on an unauthenticated client the
@@ -228,16 +231,18 @@ final class JellyfinClientTests: XCTestCase {
         let client = JellyfinClient.shared
         await client.configure(serverURL: URL(string: "http://localhost:8096")!)
 
+        var wrong: [String] = []
         for type in [ItemType.movie, .episode, .video, .unknown] {
             do {
                 _ = try await client.getPlaybackInfo(itemId: "some-item-id", itemType: type, engine: .avFoundation)
-                XCTFail("Unauthenticated client should have thrown")
+                wrong.append("\(type.rawValue): an unauthenticated client did not throw")
             } catch {
                 if case JellyfinError.nonPlayableItem = error {
-                    XCTFail("Type guard must not trip for playable type \(type.rawValue)")
+                    wrong.append("\(type.rawValue): the type guard tripped")
                 }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testNonPlayableItemErrorDescription() {

@@ -3,6 +3,7 @@ import XCTest
 
 /// Plex artwork goes through `/photo/:/transcode`; the token rides in a
 /// request header (set by `SashimiImagePipeline`), never in the URL.
+@MainActor
 final class PlexArtworkTests: XCTestCase {
     private let suite = "PlexArtworkTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard

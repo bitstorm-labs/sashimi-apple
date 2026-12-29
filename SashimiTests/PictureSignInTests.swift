@@ -4,6 +4,7 @@ import XCTest
 
 /// Which picture requests carry the server's sign-in: the addresses the app
 /// makes itself, on each kind of server, and the redirects between them.
+@MainActor
 final class PictureSignInTests: XCTestCase {
     private let keys = ["servers", "serverURL", "activeServerId", "userId"]
     private let ids = ["pic-jf", "pic-plex"]
@@ -56,6 +57,7 @@ final class PictureSignInTests: XCTestCase {
     // MARK: - The app's own addresses
 
     func testEveryJellyfinPictureTheAppMakesCarriesTheSignIn() async throws {
+        var wrong: [String] = []
         for base in ["https://jf.example:8920", "https://jf.example:8920/", "https://jf.example/base", "https://jf.example/my%20tv/",
                      "https://home:tv@jf.example/base"] {
             try save(jellyfin: base, plex: "https://plex.example:32400")
@@ -75,12 +77,15 @@ final class PictureSignInTests: XCTestCase {
             pictures.append(await client.channelLogoURL(key: "nebula", mono: true))
             for picture in pictures {
                 let picture = try XCTUnwrap(picture)
-                XCTAssertEqual(tokens(picture, serverID: "pic-jf"), ["jf-tok", "jf-tok"], picture.absoluteString)
+                let sent = tokens(picture, serverID: "pic-jf")
+                if sent != ["jf-tok", "jf-tok"] { wrong.append("\(picture.absoluteString): \(sent)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testEveryPlexPictureTheAppMakesCarriesTheSignIn() async throws {
+        var wrong: [String] = []
         for base in ["https://plex.example:32400", "https://plex.example:32400/", "https://plex.example/base", "https://plex.example/my%20tv/"] {
             try save(jellyfin: "https://jf.example:8920", plex: base)
             let client = PlexClient(serverID: "pic-plex", baseURL: try url(base), token: "plex-tok", accountUUID: "a",
@@ -92,9 +97,11 @@ final class PictureSignInTests: XCTestCase {
             pictures.append(moment?.url)
             for picture in pictures {
                 let picture = try XCTUnwrap(picture)
-                XCTAssertEqual(tokens(picture, serverID: "pic-plex"), ["plex-tok", "plex-tok"], picture.absoluteString)
+                let sent = tokens(picture, serverID: "pic-plex")
+                if sent != ["plex-tok", "plex-tok"] { wrong.append("\(picture.absoluteString): \(sent)") }
             }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     /// A picture's version can come with a size of its own; the app asks for
@@ -257,22 +264,28 @@ final class PictureSignInTests: XCTestCase {
     func testPlexCastPicturesGoWithoutTheSignInAndJellyfinOnesWithIt() async throws {
         try save(jellyfin: "https://jf.example", plex: "https://plex.example")
         let onPlex = PersonInfo(id: "1", name: "A", role: nil, type: "Actor", primaryImageTag: "https://image.tmdb.org/a.jpg")
+        var wrong: [String] = []
         for serverID in [nil, "pic-plex"] {
             let request = try XCTUnwrap(try plexClient().personImageRequest(onPlex, maxWidth: 100, serverURL: nil, serverID: serverID))
-            XCTAssertTrue(WebPicture.isMarked(try XCTUnwrap(request.urlRequest)), "its redirects keep to the web")
+            if try !WebPicture.isMarked(XCTUnwrap(request.urlRequest)) {
+                wrong.append("Plex \(serverID ?? "-"): redirects may leave the web")
+            }
             let sent = try await PictureStub.sent(request)
-            XCTAssertEqual(sent.url?.host, "image.tmdb.org")
-            assertNoSignIn(sent)
+            if sent.url?.host != "image.tmdb.org" { wrong.append("Plex \(serverID ?? "-"): sent to \(sent.url?.host ?? "-")") }
+            wrong += signInHeaders(sent).map { "Plex \(serverID ?? "-"): sent \($0)" }
         }
 
         let client = JellyfinClient(serverURL: try url("https://jf.example"), accessToken: "jf-tok", userId: "u", deviceId: "d")
         let onJellyfin = PersonInfo(id: "0f3a", name: "A", role: nil, type: "Actor", primaryImageTag: "t")
         for serverID in [nil, "pic-jf"] {
             let request = try XCTUnwrap(client.personImageRequest(onJellyfin, maxWidth: 100, serverURL: nil, serverID: serverID))
-            XCTAssertFalse(WebPicture.isMarked(try XCTUnwrap(request.urlRequest)))
+            if try WebPicture.isMarked(XCTUnwrap(request.urlRequest)) {
+                wrong.append("Jellyfin \(serverID ?? "-"): marked as a web picture")
+            }
             let sent = try await PictureStub.sent(request)
-            XCTAssertEqual(sent.jellyfinImageToken, "jf-tok")
+            if sent.jellyfinImageToken != "jf-tok" { wrong.append("Jellyfin \(serverID ?? "-"): no sign-in") }
         }
+        XCTAssertEqual(wrong, [])
         let noPicture = PersonInfo(id: "0f3a", name: "A", role: nil, type: "Actor", primaryImageTag: nil)
         XCTAssertNil(client.personImageRequest(noPicture, maxWidth: 100, serverURL: nil, serverID: nil))
     }
@@ -289,17 +302,21 @@ final class PictureSignInTests: XCTestCase {
         XCTAssertEqual(sent.url?.absoluteString, "https://image.tmdb.org/a.jpg")
         assertNoSignIn(sent)
 
+        var wrong: [String] = []
         for end in ["http://image.tmdb.org/a.jpg", "https://jf.example/a.jpg", "https://plex.example:32400/identity",
                     "https://192.168.1.5/a.jpg", "https://127.0.0.1/a.jpg", "https://nas.local/a.jpg"] {
             for redirects in [[first: end], [first: second, second: end]] {
                 do {
                     _ = try await PictureStub.sent(picture, redirects: redirects)
-                    XCTFail("a picture from \(end)")
+                    wrong.append("a picture from \(end)")
                 } catch {
-                    XCTAssertEqual(PictureStub.last?.url?.absoluteString, redirects.count == 1 ? first : second, "\(end) isn't asked")
+                    if PictureStub.last?.url?.absoluteString != (redirects.count == 1 ? first : second) {
+                        wrong.append("\(end) was asked")
+                    }
                 }
             }
         }
+        XCTAssertEqual(wrong, [])
 
         // Other pictures without a sign-in go where they are sent.
         let avatar = SashimiImagePipeline.request(withoutSignIn: try url(first))
@@ -377,10 +394,13 @@ final class PictureSignInTests: XCTestCase {
         XCTAssertEqual(plain.symmetricDifference(Self.plainPictures).sorted(), [])
     }
 
+    private func signInHeaders(_ request: URLRequest) -> [String] {
+        (CredentialRedirectPolicy.credentialHeaders + ["X-Sashimi-Scoped-Server"])
+            .filter { request.value(forHTTPHeaderField: $0) != nil }
+    }
+
     private func assertNoSignIn(_ request: URLRequest, _ message: String = "", line: UInt = #line) {
-        for header in CredentialRedirectPolicy.credentialHeaders + ["X-Sashimi-Scoped-Server"] {
-            XCTAssertNil(request.value(forHTTPHeaderField: header), "\(header) \(message)", line: line)
-        }
+        XCTAssertEqual(signInHeaders(request), [], message, line: line)
     }
 
     private func plexClient() throws -> PlexClient {

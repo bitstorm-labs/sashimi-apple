@@ -1,6 +1,7 @@
 import XCTest
 @testable import Sashimi
 
+@MainActor
 final class ServerEditTests: XCTestCase {
     func testDisplayNameUsesAliasAndFallsBackToJellyfinName() {
         let server = makeServer(name: "Finney", nameOverride: "Home")

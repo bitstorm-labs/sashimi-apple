@@ -7,6 +7,7 @@ import XCTest
 /// through its own per-server client, which never saw the measurement. Auto
 /// then used the 4 Mbps default, which was keyed on the hostname and not on
 /// the device's network, and nothing raised the stream afterwards.
+@MainActor
 final class AutoQualityHomeNetworkTests: XCTestCase {
     private func uniqueServer(_ scheme: String = "https") -> URL {
         URL(string: "\(scheme)://fin-\(UUID().uuidString.prefix(8).lowercased()).example.com")!

@@ -50,6 +50,7 @@ private final class DashboardStub: URLProtocol {
     }
 }
 
+@MainActor
 final class ServerDashboardClientTests: XCTestCase {
     override func setUp() {
         super.setUp()

@@ -6,6 +6,7 @@ import XCTest
 /// #1029: Siri phrases in the app's other languages. The phrases are machine
 /// written; these tests say what the app does with them, not that people talk
 /// this way.
+@MainActor
 @available(iOS 27.0, *)
 final class SashimiPhraseLanguageTests: XCTestCase {
     private struct Case {

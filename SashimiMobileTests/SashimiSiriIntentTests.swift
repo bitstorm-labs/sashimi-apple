@@ -7,6 +7,7 @@ import XCTest
 // This file keeps the App Intent contract tests together so each route and
 // readiness transition is covered beside the shared request parser tests.
 // swiftlint:disable:next type_body_length
+@MainActor
 final class SashimiSiriIntentTests: XCTestCase {
     func testInAppSearchIntentRejectsBlankQueryBeforeSessionAccess() async {
         let intent = SashimiInAppSearchIntent()

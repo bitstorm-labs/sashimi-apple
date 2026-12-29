@@ -21,6 +21,7 @@ private struct FilmographyClientStub: PeopleFilmographyClient {
     }
 }
 
+@MainActor
 final class PersonFilmographyTests: XCTestCase {
     func testPersonInfoDecodingAndDisplayRole() throws {
         let json = """

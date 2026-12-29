@@ -2,6 +2,7 @@ import XCTest
 @testable import Sashimi
 
 /// #1221: what may be downloaded from a Plex server, and as what.
+@MainActor
 final class PlexDownloadsTests: XCTestCase {
     private let suite = "PlexDownloadsTests-\(UUID().uuidString)"
     private lazy var defaults = UserDefaults(suiteName: suite) ?? .standard
@@ -152,22 +153,28 @@ final class PlexDownloadsTests: XCTestCase {
         JellyfinRouteStub.routes["POST /downloadQueue"] = answer(#"{"DownloadQueue":[{"id":4,"itemCount":0}]}"#)
         JellyfinRouteStub.routes["POST /downloadQueue/4/add"] = answer(#"{"AddedQueueItems":[{"key":"/library/metadata/47673","id":31}]}"#)
         let client = try client()
+        var wrong: [String] = []
         for limits in [nil, PlexDownloadLimits(bitsPerSecond: 8_000_000, width: 1280)] {
             JellyfinRouteStub.recorded = []
+            let made = limits == nil ? "original" : "made smaller"
             let entry = try await client.addDownload(movie, limits: limits, withSubtitle: limits == nil)
-            XCTAssertEqual(entry, PlexDownloadEntry(queue: 4, item: 31))
+            if entry != PlexDownloadEntry(queue: 4, item: 31) { wrong.append("\(made): entry \(entry)") }
 
             let request = try XCTUnwrap(JellyfinRouteStub.requests("POST", "/downloadQueue/4/add").last)
-            XCTAssertEqual(request.query["keys"], "/library/metadata/47673")
-            XCTAssertEqual(request.query["subtitles"], limits == nil ? "embedded" : "none")
-            XCTAssertEqual(request.query["videoBitrate"], limits == nil ? nil : "8000")
-            XCTAssertEqual(request.query["videoResolution"], limits == nil ? nil : "1280x720")
-            XCTAssertNil(request.query["X-Plex-Token"])
+            let expected: [String: String?] = [
+                "keys": "/library/metadata/47673", "subtitles": limits == nil ? "embedded" : "none",
+                "videoBitrate": limits == nil ? nil : "8000", "videoResolution": limits == nil ? nil : "1280x720",
+                "X-Plex-Token": nil
+            ]
+            for (name, value) in expected where request.query[name] != value {
+                wrong.append("\(made): \(name) \(request.query[name] ?? "nothing")")
+            }
             let profile = try XCTUnwrap(request.headers["X-Plex-Client-Profile-Extra"])
-            XCTAssertTrue(profile.contains("subtitleCodec=mov_text"))
+            if !profile.contains("subtitleCodec=mov_text") { wrong.append("\(made): no text subtitles") }
             // Made smaller, never as HEVC.
-            XCTAssertEqual(profile.contains("hevc"), limits == nil)
+            if profile.contains("hevc") != (limits == nil) { wrong.append("\(made): HEVC") }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testHowFarAVideoIs() async throws {
@@ -189,15 +196,17 @@ final class PlexDownloadsTests: XCTestCase {
     /// Only a text subtitle inside the file, and only the viewer's own choice.
     func testTheChosenSubtitle() async throws {
         let recorded = try body("metadata-movie")
+        var wrong: [String] = []
         for (chosen, expected) in [(nil, nil), (442533, 442533), (1442534, nil), (1442535, nil)] as [(Int?, Int?)] {
             var answer = recorded
             if let chosen { answer = recorded.replacingOccurrences(of: "\"id\": \(chosen),", with: "\"id\": \(chosen), \"selected\": true,") }
             JellyfinRouteStub.routes["GET /library/metadata/47673"] = (200, answer)
             let title = try await downloadable(.active)
-            XCTAssertEqual(title.chosenSubtitle?.index, expected, "\(chosen ?? 0)")
+            if title.chosenSubtitle?.index != expected { wrong.append("\(chosen ?? 0): chose \(title.chosenSubtitle?.index ?? 0)") }
             // Nothing to ask once a text subtitle is chosen; an image can't come along.
             let choices = try await client().subtitlesToChoose(movie).map(\.index)
-            XCTAssertEqual(choices, chosen == nil || chosen == 1442534 ? [442532, 442533] : [], "\(chosen ?? 0)")
+            if choices != (chosen == nil || chosen == 1442534 ? [442532, 442533] : []) { wrong.append("\(chosen ?? 0): offered \(choices)") }
         }
+        XCTAssertEqual(wrong, [])
     }
 }

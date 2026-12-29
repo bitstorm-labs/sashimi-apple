@@ -56,11 +56,15 @@ module RerunNeverStarted
     [:manual, "#{names}: another job in the run failed for real"]
   end
 
-  # The run once it has ended. The block reads it.
-  def ended(pause: ->(seconds) { sleep seconds })
+  # Whether someone re-ran the run since `attempt` ended. An empty attempt says
+  # nothing: Release asks while its own run is still ending.
+  def rerun_already?(run, attempt) = !attempt.to_s.empty? && run["run_attempt"] > attempt.to_i
+
+  # The run once it has ended, or has been re-run. The block reads it.
+  def ended(attempt: nil, pause: ->(seconds) { sleep seconds })
     MAX_PAUSES.times do
       run = yield
-      return run if run["status"] == "completed"
+      return run if run["status"] == "completed" || rerun_already?(run, attempt)
 
       pause.call(PAUSE)
     end
@@ -106,11 +110,13 @@ module RerunNeverStarted
     out.strip.empty? ? nil : JSON.parse(out)
   end
 
-  def main(run_id)
+  def main(run_id, attempt = ENV["RUN_ATTEMPT"])
     raise "run id must be a number" unless run_id.to_s.match?(/\A\d+\z/)
 
     base = "repos/#{ENV.fetch('GH_REPO')}"
-    run = ended { gh("#{base}/actions/runs/#{run_id}") }
+    run = ended(attempt: attempt) { gh("#{base}/actions/runs/#{run_id}") }
+    return puts "#{run['name']} run #{run_id} (attempt #{run['run_attempt']}): none it was re-run already" if rerun_already?(run, attempt)
+
     jobs = gh("#{base}/actions/runs/#{run_id}/jobs?per_page=100")["jobs"]
 
     action, detail = plan(run: run, jobs: jobs, newer_run: -> { newer_run?(base, run) }) do |job|

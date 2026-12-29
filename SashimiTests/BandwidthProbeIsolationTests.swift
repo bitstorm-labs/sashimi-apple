@@ -8,6 +8,7 @@ import XCTest
 ///
 /// The two `testIsolation…` cases run in order (XCTest sorts by name): the
 /// first leaves a failing probe behind, the second listens for its retry.
+@MainActor
 final class BandwidthProbeIsolationTests: XCTestCase {
     override func setUp() {
         super.setUp()

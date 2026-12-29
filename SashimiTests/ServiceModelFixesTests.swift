@@ -2,6 +2,7 @@ import XCTest
 @testable import Sashimi
 
 /// Model-level fixes from the services audit (#1004).
+@MainActor
 final class ServiceModelFixesTests: XCTestCase {
     private func item(_ json: String) throws -> BaseItemDto {
         try JSONDecoder().decode(BaseItemDto.self, from: Data(json.utf8))

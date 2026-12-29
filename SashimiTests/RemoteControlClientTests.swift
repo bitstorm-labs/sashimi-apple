@@ -35,6 +35,7 @@ private final class RecordingServer: URLProtocol {
 
 /// The two server-facing halves of remote control: the capabilities POST and
 /// the `/socket` request.
+@MainActor
 final class RemoteControlClientTests: XCTestCase {
     override func setUp() {
         super.setUp()
