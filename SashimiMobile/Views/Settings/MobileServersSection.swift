@@ -24,7 +24,7 @@ struct MobileServersSection: View {
             Button {
                 showAddServer = true
             } label: {
-                Label("Add Server", systemImage: "plus.circle.fill")
+                Label("Add Server", systemImage: "plus.circle.fill").labelStyle(ReadingLabelStyle())
             }
         }
         .onAppear { Task { await switcher.refresh() } }

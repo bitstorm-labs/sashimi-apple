@@ -89,6 +89,7 @@ struct MobilePlayerTimeline: View {
         TimelineView(.periodic(from: .now, by: 0.5)) { _ in
             PlayerScrubber(
                 snapshot: fixedSnapshot ?? PlaybackSnapshot.read(viewModel.player),
+                itemID: item.id,
                 chapters: chapters,
                 preview: preview,
                 previewWidth: previewWidth,
@@ -108,6 +109,8 @@ struct MobilePlayerTimeline: View {
 /// hundreds.
 struct PlayerScrubber: View {
     let snapshot: PlaybackSnapshot
+    /// The title playing: a swipe in one says nothing about the next.
+    var itemID: String?
     var chapters: [EngineChapter] = []
     /// The title's scrubbing pictures; nil when the server has none.
     var preview: ScrubPreviewSource?
@@ -126,12 +129,13 @@ struct PlayerScrubber: View {
     @GestureState private var isTouching = false
 
     init(
-        snapshot: PlaybackSnapshot, chapters: [EngineChapter] = [], preview: ScrubPreviewSource? = nil,
+        snapshot: PlaybackSnapshot, itemID: String? = nil, chapters: [EngineChapter] = [], preview: ScrubPreviewSource? = nil,
         previewWidth: CGFloat = 200, fixedDragTime: Double? = nil,
         onScrubbing: @escaping (Bool) -> Void = { _ in }, onPreview: @escaping (Bool) -> Void = { _ in },
         onSeek: @escaping (Double) -> Void
     ) {
         self.snapshot = snapshot
+        self.itemID = itemID
         // The file can be shorter than the server says the title is.
         self.chapters = chapters.filter { $0.isWithin(seconds: snapshot.duration) }
         self.preview = preview
@@ -191,7 +195,8 @@ struct PlayerScrubber: View {
             labels
         }
         .disabled(snapshot.duration <= 0)
-        .onChange(of: snapshot.current) { _, current in adjustment?.follow(current) }
+        .onChange(of: snapshot.current) { _, current in adjustment = adjustment?.following(current) }
+        .onChange(of: itemID) { adjustment = nil }
         .onChange(of: isTouching) { _, touching in
             guard !touching, dragTime != nil else { return }
             endDrag()
@@ -291,7 +296,8 @@ struct ScrubberAdjustment: Equatable {
     /// Nil when the length isn't known: there is nothing to move along.
     static func after(_ last: Self?, by seconds: Double, from snapshot: PlaybackSnapshot, now: Date = Date()) -> Self? {
         guard snapshot.duration > 0 else { return nil }
-        let base = last.flatMap { $0.isUnderWay(at: now) ? $0.target : nil } ?? snapshot.current
+        let last = last?.following(snapshot.current, now: now)
+        let base = last.flatMap { $0.hasLanded ? nil : $0.target } ?? snapshot.current
         return Self(target: min(max(base + seconds, 0), snapshot.duration), made: now)
     }
 
@@ -300,20 +306,23 @@ struct ScrubberAdjustment: Equatable {
         self.made = made
     }
 
-    mutating func follow(_ current: Double) {
-        if abs(current - target) <= Self.near { hasLanded = true }
-    }
-
-    private func isUnderWay(at now: Date) -> Bool {
-        !hasLanded && now.timeIntervalSince(made) < Self.landsWithin
+    /// The swipe once the player is at `current`. Nil when it is over: it
+    /// never landed, or the player has since gone back or left its minute.
+    func following(_ current: Double, now: Date = Date()) -> Self? {
+        var next = self
+        if abs(current - target) <= Self.near { next.hasLanded = true }
+        guard next.hasLanded else { return now.timeIntervalSince(made) < Self.landsWithin ? next : nil }
+        let wentBack = current < target - Self.near
+        let leftItsMinute = current > target && Int(current) / 60 != Int(target) / 60
+        return wentBack || leftItsMinute ? nil : next
     }
 
     /// "12 minutes, 40 seconds of 45 minutes". While it plays, whole minutes:
     /// the seconds would have VoiceOver talk through the title. A swipe says
     /// exactly where it went.
-    static func spokenPosition(_ snapshot: PlaybackSnapshot, after last: Self?, now: Date = Date()) -> String {
+    @MainActor static func spokenPosition(_ snapshot: PlaybackSnapshot, after last: Self?, now: Date = Date()) -> String {
         var seconds = Int(snapshot.current)
-        if let last, last.isUnderWay(at: now) || (snapshot.isPlaying && Int(last.target) / 60 == seconds / 60) {
+        if let last = last?.following(snapshot.current, now: now), !last.hasLanded || snapshot.isPlaying {
             seconds = Int(last.target)
         } else if snapshot.isPlaying {
             seconds -= seconds % 60

@@ -83,6 +83,16 @@ final class ReadingTextSizeTests: XCTestCase {
         }
     }
 
+    /// The words had half the width beside the icon: "Re-quests".
+    func testAnIconGoesAboveItsTextOnlyAtTheAccessibilitySizes() {
+        func size(_ text: DynamicTypeSize, _ label: some View) -> CGSize {
+            UIHostingController(rootView: label.dynamicTypeSize(text)).sizeThatFits(in: CGSize(width: 400, height: 1000))
+        }
+        let label = Label("Requests", systemImage: "tray.and.arrow.down")
+        XCTAssertEqual(size(.large, label.labelStyle(ReadingLabelStyle())), size(.large, label))
+        XCTAssertLessThan(size(.accessibility5, label.labelStyle(ReadingLabelStyle())).width, size(.accessibility5, label).width - 20)
+    }
+
     func testAnOpenedOverviewIsShownWhole() {
         XCTAssertEqual(DetailText.overviewLines(isExpanded: false, usual: 2, textSize: .accessibility5), 2)
         XCTAssertEqual(DetailText.overviewLines(isExpanded: true, usual: 2, textSize: .large), 50)

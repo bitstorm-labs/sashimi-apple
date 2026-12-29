@@ -83,11 +83,6 @@ final class PlayerVoiceOverTests: XCTestCase {
         }
     }
 
-    func testATwoFingerDoubleTapPauses() {
-        XCTAssertTrue(host().accessibilityPerformMagicTap())
-        XCTAssertEqual(engine.pauseCount, 1)
-    }
-
     /// Swiping up on the bar moves the position, so the way to the buttons is
     /// an action.
     func testTheButtonsAreOfferedAsAnAction() throws {
@@ -111,6 +106,7 @@ final class PlayerVoiceOverTests: XCTestCase {
     /// Focus lands on Play, which names the next episode; what has no such
     /// button is said.
     func testTheEndOfASeriesIsSaid() async throws {
+        XCTAssertTrue(ScreenReader.isOn)
         for next in [try episode(5, "Snow"), nil] {
             let decision = EpisodeUpNext.decide(.init(
                 finishedItem: try episode(4, "Rain"), lookupStatus: next == nil ? .unavailable : .available, nextEpisode: next,
@@ -124,7 +120,9 @@ final class PlayerVoiceOverTests: XCTestCase {
                 EpisodeUpNextScreen(upNext: upNext, imageURLs: { _, _ in [] }, onPlay: {}, onSkip: {}, onCancel: {}, onReplay: {}, onDone: {}),
                 in: window
             )
-            try await Task.sleep(for: .milliseconds(500))
+            // The limit only ends a hang.
+            func isShown() -> Bool { next == nil ? !said.isEmpty : !ScreenReader.elements(in: window).isEmpty }
+            for _ in 0..<600 where !isShown() { try await Task.sleep(for: .milliseconds(50)) }
             window.isHidden = true
             XCTAssertEqual(said.count, next == nil ? 1 : 0, "\(said)")
         }

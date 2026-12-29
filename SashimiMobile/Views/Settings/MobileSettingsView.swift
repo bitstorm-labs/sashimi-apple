@@ -58,6 +58,7 @@ struct MobileSettingsView: View {
                         } icon: {
                             Image(systemName: "puzzlepiece.extension")
                         }
+                        .labelStyle(ReadingLabelStyle())
                     }
                     // Approve the Quick Connect code a TV shows (#801); only when
                     // the server has Quick Connect turned on.
@@ -69,7 +70,7 @@ struct MobileSettingsView: View {
                                 serverName: sessionManager.activeServer?.displayName
                             )
                         } label: {
-                            Label("Sign In a TV", systemImage: "tv")
+                            Label("Sign In a TV", systemImage: "tv").labelStyle(ReadingLabelStyle())
                         }
                     }
                 }
@@ -91,6 +92,7 @@ struct MobileSettingsView: View {
                     } icon: {
                         Image(systemName: "tray.and.arrow.down")
                     }
+                    .labelStyle(ReadingLabelStyle())
                 }
             }
 

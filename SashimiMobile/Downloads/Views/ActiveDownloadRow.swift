@@ -166,7 +166,7 @@ struct DownloadProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(MobileColors.progressBackground)
+                Capsule().fill(ServerAccent.activeProgressTrack)
                 Capsule()
                     .fill(MobileColors.accent.opacity(dimmed ? 0.5 : 1))
                     .frame(width: max(geo.size.width * CGFloat(min(max(fraction, 0), 1)), 5))

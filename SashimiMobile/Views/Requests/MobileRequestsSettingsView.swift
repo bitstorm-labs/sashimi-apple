@@ -52,11 +52,13 @@ struct MobileRequestsSettingsView: View {
                     LabeledContent("Signed in as", value: user.name)
                     if let notice = watchlist.notice {
                         Label(notice, systemImage: "checkmark")
+                            .labelStyle(ReadingLabelStyle())
                             .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                             .foregroundStyle(MobileColors.success)
                     }
                     if let failure = watchlist.switchFailure {
                         Label(failure, systemImage: "exclamationmark.circle")
+                            .labelStyle(ReadingLabelStyle())
                             .foregroundStyle(MobileColors.warning)
                     }
                     Button("Sign Out", role: .destructive) {
@@ -70,6 +72,7 @@ struct MobileRequestsSettingsView: View {
             if let message = session.errorMessage {
                 Section {
                     Label(message, systemImage: "exclamationmark.circle")
+                        .labelStyle(ReadingLabelStyle())
                         .foregroundStyle(MobileColors.warning)
                 }
             }
@@ -137,11 +140,12 @@ struct MobileRequestsSettingsView: View {
             if session.state == .expired {
                 Label("Your \(session.applicationTitle) sign-in has expired. Sign in again to keep requesting.",
                       systemImage: "exclamationmark.triangle.fill")
+                    .labelStyle(ReadingLabelStyle())
                     .foregroundStyle(MobileColors.warning)
             }
             switch session.state {
             case .awaitingPlex, .signingIn:
-                HStack {
+                ReadingRow {
                     ProgressView()
                     Text(session.state == .signingIn ? LocalizedStringKey("Signing in…") : LocalizedStringKey("Waiting for Plex…"))
                         .foregroundStyle(MobileColors.textSecondary)
@@ -156,7 +160,7 @@ struct MobileRequestsSettingsView: View {
                     applyServer()
                     afterAddressConfirmed(signInWithPlex)
                 } label: {
-                    Label("Sign in with Plex", systemImage: "link")
+                    Label("Sign in with Plex", systemImage: "link").labelStyle(ReadingLabelStyle())
                 }
                 .disabled(!canSignIn)
             }

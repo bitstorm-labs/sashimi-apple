@@ -61,6 +61,7 @@ struct MobileServerPluginsView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(MobileColors.accentSecondary)
                         }
+                        .labelStyle(ReadingLabelStyle())
                     }
                 }
             }

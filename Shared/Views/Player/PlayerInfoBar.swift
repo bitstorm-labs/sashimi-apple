@@ -319,7 +319,7 @@ struct PlayerInfoBar<Artwork: View>: View {
 }
 
 /// The series name in the info bar. It follows the text size on iPhone and
-/// iPad (#943); Apple TV and the Mac keep the one size.
+/// iPad (#943), but only up: it is small already. Apple TV and the Mac keep the one size.
 struct PlayerSeriesNameFont: ViewModifier {
     let size: CGFloat
     /// 100 at the default size, so nothing moves there.
@@ -329,7 +329,7 @@ struct PlayerSeriesNameFont: ViewModifier {
         #if os(tvOS) || targetEnvironment(macCatalyst)
         size
         #else
-        size * percent / 100
+        size * max(percent, 100) / 100
         #endif
     }
 

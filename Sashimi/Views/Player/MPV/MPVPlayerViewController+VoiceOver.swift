@@ -82,10 +82,4 @@ extension MPVPlayerViewController {
     @objc private func voiceOverChanged() {
         restartIdle()
     }
-
-    /// Two-finger double tap.
-    override func accessibilityPerformMagicTap() -> Bool {
-        send(.playPause)
-        return true
-    }
 }

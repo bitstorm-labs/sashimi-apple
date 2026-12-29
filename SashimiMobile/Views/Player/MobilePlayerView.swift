@@ -218,7 +218,7 @@ struct MobilePlayerView: View {
             menuOpen: $menuOpen,
             reveal: revealControls
         ))
-        .modifier(PlayerVoiceOver(viewModel: viewModel, onClose: { closePlayer() }, revealControls: revealControls))
+        .modifier(PlayerVoiceOver(viewModel: viewModel, onClose: { handleCommand(.escape) }, revealControls: revealControls))
         .onChange(of: menuOpen) { _, open in
             switch PlayerControlsAutoHide.transition(menuOpen: open) {
             case .stopTimer: hideTask?.cancel()

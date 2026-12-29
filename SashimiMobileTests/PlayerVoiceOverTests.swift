@@ -144,16 +144,43 @@ final class PlayerVoiceOverTests: XCTestCase {
         func at(_ seconds: Double, playing: Bool = true) -> PlaybackSnapshot {
             PlaybackSnapshot(current: seconds, duration: 3600, isPlaying: playing, rate: 1)
         }
-        var swipe = try XCTUnwrap(ScrubberAdjustment.after(nil, by: 10, from: at(100), now: start))
+        let swipe = try XCTUnwrap(ScrubberAdjustment.after(nil, by: 10, from: at(100), now: start))
         XCTAssertEqual(swipe.target, 110)
         XCTAssertEqual(ScrubberAdjustment.after(swipe, by: 10, from: at(100), now: start)?.target, 120, "not there yet")
-        swipe.follow(110.4)
-        XCTAssertEqual(ScrubberAdjustment.after(swipe, by: 10, from: at(130), now: start)?.target, 140, "there: on from where it plays")
+        let landed = try XCTUnwrap(swipe.following(110.4, now: start))
+        XCTAssertEqual(ScrubberAdjustment.after(landed, by: 10, from: at(130), now: start)?.target, 140, "there: on from where it plays")
 
         let lost = try XCTUnwrap(ScrubberAdjustment.after(nil, by: 10, from: at(100), now: start))
         XCTAssertEqual(ScrubberAdjustment.after(lost, by: 10, from: at(300), now: start.addingTimeInterval(11))?.target, 310)
         XCTAssertEqual(ScrubberAdjustment.after(nil, by: 10, from: at(3595), now: start)?.target, 3600)
         XCTAssertEqual(ScrubberAdjustment.after(nil, by: -10, from: at(4), now: start)?.target, 0)
+        XCTAssertNil(ScrubberAdjustment.after(nil, by: 10, from: PlaybackSnapshot(current: 100, duration: 0, isPlaying: true, rate: 1)))
+    }
+
+    /// It stayed at the swipe's place for that minute, wherever playback was.
+    func testALandedSwipeLetsGoOfThePosition() throws {
+        func value(_ seconds: Double, after swipe: ScrubberAdjustment?) -> String {
+            ScrubberAdjustment.spokenPosition(PlaybackSnapshot(current: seconds, duration: 2700, isPlaying: true, rate: 1), after: swipe)
+        }
+        let swipe = try XCTUnwrap(ScrubberAdjustment.after(nil, by: 10, from: PlaybackSnapshot(current: 625, duration: 2700, isPlaying: true, rate: 1)))
+        XCTAssertEqual(value(625, after: swipe), "10 minutes, 35 seconds of 45 minutes", "on its way")
+        let landed = try XCTUnwrap(swipe.following(635))
+        XCTAssertEqual(value(650, after: landed), "10 minutes, 35 seconds of 45 minutes", "no chatter as it plays on")
+        XCTAssertEqual(value(661, after: landed), "11 minutes of 45 minutes")
+        XCTAssertEqual(value(605, after: landed), "10 minutes of 45 minutes", "skipped back")
+        XCTAssertNil(landed.following(661))
+        XCTAssertNil(landed.following(605))
+        XCTAssertNil(swipe.following(625, now: Date().addingTimeInterval(11)), "it never landed")
+    }
+
+    func testASwipeEndsWithItsTitle() async throws {
+        let model = ScrubberModel()
+        try await show(ScrubberHost(model: model))
+        try await wait("the bar") { self.element("Playback position")?.accessibilityValue == "10 minutes of 1 hour" }
+        element("Playback position")?.accessibilityIncrement()
+        try await wait("the swipe") { self.element("Playback position")?.accessibilityValue == "10 minutes, 15 seconds of 1 hour" }
+        model.itemID = "e5"
+        try await wait("the next title's own place") { self.element("Playback position")?.accessibilityValue == "10 minutes of 1 hour" }
     }
 
     /// The value is read out whenever it changes.
@@ -268,6 +295,7 @@ final class PlayerVoiceOverTests: XCTestCase {
         let fixed = UIHostingController(rootView: Text("Weather").font(.system(size: 14, weight: .semibold)))
             .sizeThatFits(in: CGSize(width: 400, height: 400)).height
         XCTAssertEqual(height(.large), fixed, accuracy: 0.1, "the usual size is unchanged")
+        XCTAssertEqual(height(.xSmall), fixed, accuracy: 0.1, "never below it")
         XCTAssertGreaterThan(height(.accessibility1), fixed + 4)
     }
 }
@@ -279,6 +307,15 @@ private struct Presenter: View {
     let item: BaseItemDto
     var body: some View {
         Text("under").fullScreenCover(isPresented: $shown.isPresented) { MobilePlayerView(item: item) }
+    }
+}
+
+private final class ScrubberModel: ObservableObject { @Published var itemID = "e4" }
+
+private struct ScrubberHost: View {
+    @ObservedObject var model: ScrubberModel
+    var body: some View {
+        PlayerScrubber(snapshot: PlaybackSnapshot(current: 605, duration: 3600, isPlaying: true, rate: 1), itemID: model.itemID) { _ in }
     }
 }
 

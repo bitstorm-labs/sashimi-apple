@@ -61,6 +61,23 @@ extension View {
     func wholeUntilLargeText() -> some View { modifier(WholeUntilLargeText()) }
 }
 
+/// A label whose icon goes above its text at the accessibility text sizes. The
+/// system's keeps the icon beside it, which leaves the words half the width.
+struct ReadingLabelStyle: LabelStyle {
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        if textSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                configuration.icon
+                configuration.title.multilineTextAlignment(.leading)
+            }
+        } else {
+            Label(configuration)
+        }
+    }
+}
+
 /// An `HStack` that gives its parts the full width once they no longer fit
 /// beside each other: at the accessibility text sizes.
 struct ReadingRow<Content: View>: View {
