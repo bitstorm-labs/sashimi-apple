@@ -76,7 +76,7 @@ struct CastCard: View {
             }
             .frame(width: 140)
             .scaleEffect(isFocused ? 1.1 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

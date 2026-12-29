@@ -366,7 +366,7 @@ struct BulkDownloadMenu: View {
     @ViewBuilder
     private var label: some View {
         if flow.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .scaleEffect(0.7)
         } else if compact {
             Image(systemName: "arrow.down.circle")

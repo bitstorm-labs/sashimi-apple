@@ -201,7 +201,7 @@ struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             VStack(spacing: 28) {
-                ProgressView().scaleEffect(1.5)
+                LoadingWheel().scaleEffect(1.5).accessibilityHidden(viewModel.playbackNotice != nil)
                 if let notice = viewModel.playbackNotice {
                     Text(notice)
                         .font(.headline)
@@ -293,5 +293,7 @@ struct PlayerView: View {
                 }
             }
         }
+        // Focus lands on a button, which doesn't say what went wrong.
+        .announces(viewModel.errorMessage)
     }
 }

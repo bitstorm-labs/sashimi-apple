@@ -142,7 +142,7 @@ struct ListDetailView: View {
                 .overlay(Capsule().stroke(editMenuFocused ? SashimiTheme.focus : .clear, lineWidth: 3))
                 .shadow(color: editMenuFocused ? SashimiTheme.focusGlow : .clear, radius: 12)
                 .scaleEffect(editMenuFocused ? 1.05 : 1.0)
-                .animation(.spring(response: 0.3), value: editMenuFocused)
+                .motion(.spring(response: 0.3), value: editMenuFocused)
         }
         .focused($editMenuFocused)
         .menuStyle(.borderlessButton)
@@ -153,7 +153,7 @@ struct ListDetailView: View {
     @ViewBuilder
     private var content: some View {
         if model.isLoading {
-            ProgressView()
+            LoadingWheel()
                 .focusable()
                 .focusEffectDisabled()
         } else if model.contents.items.isEmpty {
@@ -286,7 +286,7 @@ private struct SeeAllCard: View {
             .background(SashimiTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(isFocused ? SashimiTheme.focus : .clear, lineWidth: 4))
             .scaleEffect(isFocused ? 1.05 : 1)
-            .animation(Animation.focusSpring, value: isFocused)
+            .motion(Animation.focusSpring, value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

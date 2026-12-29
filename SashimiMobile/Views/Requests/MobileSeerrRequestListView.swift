@@ -39,7 +39,7 @@ struct MobileSeerrRequestListView: View {
                         rowView(row)
                     }
                     if model.canLoadMore {
-                        ProgressView().frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                        LoadingWheel().frame(maxWidth: .infinity).listRowBackground(Color.clear)
                     }
                 }
             }
@@ -83,7 +83,7 @@ struct MobileSeerrRequestListView: View {
     @ViewBuilder
     private var emptyState: some View {
         if model.isLoading || !model.hasLoaded {
-            ProgressView().frame(maxWidth: .infinity)
+            LoadingWheel().frame(maxWidth: .infinity)
         } else if let error = model.errorMessage {
             ContentUnavailableView("Couldn't Load Requests", systemImage: "exclamationmark.triangle", description: Text(error))
         } else {
@@ -163,7 +163,7 @@ struct MobileSeerrRequestListRow: View {
                     if let media = row.mediaStatus {
                         SeerrStatusTag(label: media.label, color: media.tone.color, fontSize: 11)
                     }
-                    if isBusy { ProgressView().controlSize(.small) }
+                    if isBusy { LoadingWheel().controlSize(.small) }
                 }
                 if let progress = row.progress {
                     ProgressView(value: progress)

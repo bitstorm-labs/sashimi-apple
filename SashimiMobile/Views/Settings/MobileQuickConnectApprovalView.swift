@@ -105,11 +105,13 @@ struct MobileQuickConnectApprovalView: View {
         case .approved:
             Section {
                 Label("TV signed in", systemImage: "checkmark.circle.fill")
+                    .labelStyle(ReadingLabelStyle())
                     .foregroundStyle(.green)
             }
         case .failed(let message):
             Section {
                 Label(message, systemImage: "xmark.circle.fill")
+                    .labelStyle(ReadingLabelStyle())
                     .foregroundStyle(.red)
             }
         case .entering, .approving:

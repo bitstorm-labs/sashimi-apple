@@ -115,6 +115,27 @@ enum SpokenText {
         return formatter.string(from: TimeInterval(minutes * 60))
     }
 
+    /// "1 hour, 2 minutes, 9 seconds of 2 hours, 14 minutes"; without a known
+    /// length, the first part alone.
+    @MainActor static func position(_ seconds: Double, of length: Double) -> String {
+        func words(_ seconds: Double) -> String { positionFormatter.string(from: max(0, seconds).rounded(.down)) ?? "" }
+        guard length > 0 else { return words(seconds) }
+        return String(
+            localized: "spoken playback position", defaultValue: "\(words(seconds)) of \(words(length))",
+            comment: "VoiceOver: how far in, and the title's length. 12 minutes, 40 seconds of 45 minutes"
+        )
+    }
+
+    /// Kept: the player's bar asks at every redraw.
+    @MainActor private static let positionFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.calendar = .autoupdatingCurrent
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.zeroFormattingBehavior = .dropAll
+        return formatter
+    }()
+
     /// The tomato is read as "tomato".
     static func criticRating(_ percent: Int) -> String { "Rotten Tomatoes \(percent)%" }
 

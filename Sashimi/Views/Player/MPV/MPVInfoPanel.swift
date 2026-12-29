@@ -15,6 +15,10 @@ struct MPVInfoContent: Equatable {
     let overview: String?
     let rows: [Row]
 
+    var spoken: String {
+        ([title, subtitle, meta, overview].compactMap { $0 } + rows.map { "\($0.label) \($0.value)" }).joined(separator: ", ")
+    }
+
     /// Nil with nothing playing.
     @MainActor static func make(viewModel: PlayerViewModel) -> MPVInfoContent? {
         guard let item = viewModel.currentItem else { return nil }

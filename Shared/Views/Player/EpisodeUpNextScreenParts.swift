@@ -165,7 +165,7 @@ struct EpisodeUpNextButtonStyle: ButtonStyle {
                 .shadow(color: isFocused ? .white.opacity(0.4) : .clear, radius: 18)
                 .scaleEffect(isFocused ? 1.08 : (configuration.isPressed ? 0.96 : 1))
                 .opacity(isEnabled ? 1 : 0.45)
-                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+                .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
                 .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
         }
     }

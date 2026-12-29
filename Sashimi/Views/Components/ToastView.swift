@@ -147,7 +147,7 @@ struct ToastModifier: ViewModifier {
                             insertion: .move(edge: .top).combined(with: .opacity),
                             removal: .opacity
                         ))
-                        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: toastManager.currentToast)
+                        .motion(.spring(response: 0.4, dampingFraction: 0.8), value: toastManager.currentToast)
                         .zIndex(1000)
                 }
             }

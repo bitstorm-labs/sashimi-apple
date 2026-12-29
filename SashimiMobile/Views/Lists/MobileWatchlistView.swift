@@ -15,7 +15,7 @@ struct MobileWatchlistView: View {
     @State private var removing = false
     @State private var removal: WatchlistTile?
     @State private var confirmDisconnect = false
-    @State private var message: String?
+    @ListMessage private var message: String?
     @State private var playing: BaseItemDto?
     @State private var adding = false
     /// The title the Spotlight shows: the one last tapped, else the first.
@@ -74,7 +74,7 @@ struct MobileWatchlistView: View {
         .onChange(of: model.isGone) { _, gone in
             if gone { dismiss() }
         }
-        .plexConnectFeedback(connect, message: $message)
+        .plexConnectFeedback(connect, message: $message.text)
         .disconnectPlexConfirmation(isPresented: $confirmDisconnect) {
             Task { if !(await model.disconnect()) { message = WatchlistText.couldntDisconnect } }
         }
@@ -199,7 +199,7 @@ struct MobileWatchlistView: View {
     @ViewBuilder
     private var content: some View {
         if model.isLoading {
-            ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+            LoadingWheel().frame(maxWidth: .infinity, minHeight: 200)
         } else if model.tiles.isEmpty {
             Text(model.failed ? WatchlistText.couldntLoad : WatchlistText.empty)
                 .font(MobileTypography.body)

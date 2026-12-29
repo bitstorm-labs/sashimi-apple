@@ -23,6 +23,7 @@ enum MPVOverlayRules {
 /// here: `PlayerView` draws both over either engine.
 extension MPVPlayerViewController {
     func installOverlays() {
+        installVoiceOver()
         let station = UIHostingController(rootView: StationOverlay(viewModel: viewModel, controlsVisible: false))
         station.view.backgroundColor = .clear
         station.view.isUserInteractionEnabled = false

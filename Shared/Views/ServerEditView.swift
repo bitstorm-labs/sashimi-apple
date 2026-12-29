@@ -52,7 +52,7 @@ struct ServerEditView: View {
                         } label: {
                             Group {
                                 if isSaving {
-                                    ProgressView()
+                                    LoadingWheel()
                                 } else {
                                     Label("Save Server", systemImage: "checkmark.circle.fill")
                                 }

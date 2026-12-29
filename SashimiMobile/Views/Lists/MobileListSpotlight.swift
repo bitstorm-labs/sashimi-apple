@@ -43,7 +43,7 @@ struct MobilePosterStackCover: View {
                         .offset(x: left + layer.xOffset * width, y: top)
                 }
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isHovered)
+            .motion(.spring(response: 0.3, dampingFraction: 0.75), value: isHovered)
         }
         .aspectRatio(PosterStack.aspectRatio, contentMode: .fit)
         .onHover { isHovered = $0 }
@@ -151,7 +151,7 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
             .padding(.top, MobileSpacing.xxs)
             notice()
         }
-        .animation(.easeInOut(duration: 0.25), value: spotlight?.id)
+        .motion(.easeInOut(duration: 0.25), value: spotlight?.id)
         .frame(maxWidth: layout.detailsMaxWidth(in: pageSize), alignment: .leading)
         .padding(.horizontal, MobileSpacing.md)
         .padding(.top, layout.contentStartsAt == nil ? MobileSpacing.xl : layout.contentInset(in: pageSize))
@@ -171,7 +171,7 @@ struct MobileListSpotlightPage<Actions: View, Notice: View, Content: View>: View
             .offset(x: trailingInset)
             .id(spotlight?.id)
             .transition(.opacity)
-            .animation(.easeInOut(duration: 0.4), value: spotlight?.id)
+            .motion(.easeInOut(duration: 0.4), value: spotlight?.id)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

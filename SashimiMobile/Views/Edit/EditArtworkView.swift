@@ -32,7 +32,7 @@ struct EditArtworkView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        if model.isBusy { ProgressView() } else { Button("Done") { dismiss() } }
+                        if model.isBusy { LoadingWheel() } else { Button("Done") { dismiss() } }
                     }
                 }
                 .navigationDestination(for: Page.self) { page in
@@ -90,7 +90,7 @@ struct EditArtworkView: View {
                 if let reason = model.loadFailure {
                     EditLoadFailure(title: "Couldn't Load the Pictures", reason: reason) { Task { await model.load() } }
                 } else {
-                    ProgressView()
+                    LoadingWheel()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -151,7 +151,7 @@ private struct ArtworkOffersView: View {
                     grid(found)
                 }
             } else {
-                ProgressView().padding(.top, 60)
+                LoadingWheel().padding(.top, 60)
             }
         }
         .contentMargins(MobileSpacing.md, for: .scrollContent)
@@ -213,7 +213,7 @@ private struct OfferedArtworkView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if model.isBusy {
-                    ProgressView()
+                    LoadingWheel()
                 } else {
                     Button(kind.isAdded ? LocalizedStringKey("Add") : LocalizedStringKey("Use")) { model.use(offer, as: kind) }
                 }

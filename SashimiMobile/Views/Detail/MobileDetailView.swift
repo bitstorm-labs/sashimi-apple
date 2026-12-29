@@ -12,6 +12,7 @@ struct MobileDetailView: View {
     @StateObject private var model: DetailContentModel
     var libraryName: String?
     var serverID: String?
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
     /// The highest button's height.
@@ -128,6 +129,7 @@ struct MobileDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padSpotlightContentInset()
+        .readingTextSize()
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         // The backdrop runs up behind the status bar and back button. Left to
@@ -414,25 +416,27 @@ struct MobileDetailView: View {
             }
 
             // Episode title (no S#:E# for YouTube)
-            HStack(spacing: 8) {
+            ReadingRow(spacing: 8) {
                 if !isYouTubeChannelEpisode, let season = item.parentIndexNumber, let episode = item.indexNumber {
                     Text("S\(season):E\(episode)")
                         .font(MobileTypography.scaled(22, weight: .bold))
                         .foregroundStyle(MobileColors.textPrimary)
-                    Text("•")
-                        .foregroundStyle(MobileColors.textTertiary)
+                    if !textSize.isAccessibilitySize {
+                        Text("•")
+                            .foregroundStyle(MobileColors.textTertiary)
+                    }
                 }
                 Text(item.name)
                     .font(MobileTypography.scaled(22, weight: .bold))
                     .foregroundStyle(MobileColors.textPrimary)
-                    .lineLimit(2)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(isYouTubeChannelEpisode ? item.name : SpokenText.episode(item))
             .accessibilityAddTraits(.isHeader)
 
             // Metadata row
-            HStack(spacing: MobileSpacing.sm) {
+            ReadingRow(spacing: MobileSpacing.sm, large: .wraps) {
                 // Movies lead with the release year (right before the runtime);
                 // episodes keep their full air date.
                 if model.isMovie, let year = item.productionYear {
@@ -481,7 +485,7 @@ struct MobileDetailView: View {
                 title: item.name, font: MobileTypography.scaled(28, weight: .bold), color: MobileColors.textPrimary
             )
 
-            HStack(spacing: MobileSpacing.sm) {
+            ReadingRow(spacing: MobileSpacing.sm, large: .wraps) {
                 if let dateText = premiereDateLongText {
                     Text(dateText)
                 } else if let year = item.productionYear {
@@ -530,7 +534,7 @@ struct MobileDetailView: View {
                 Text(cleanOverview)
                     .font(MobileTypography.body)
                     .foregroundStyle(MobileColors.textSecondary)
-                    .lineLimit(overviewExpanded ? 50 : 4)
+                    .lineLimit(DetailText.overviewLines(isExpanded: overviewExpanded, usual: 4, textSize: textSize))
 
                 Button {
                     withAnimation(.easeInOut(duration: MobileAnimation.normal)) {
@@ -546,7 +550,10 @@ struct MobileDetailView: View {
             // right-side backdrop (expanded text just grows downward). Half
             // the page, not the screen: on a Mac (and in iPad split view) the
             // window is narrower than the display.
-            .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in width * 0.5 }
+            .containerRelativeFrame(.horizontal, alignment: .leading) { width, _ in
+                // Large text needs more than half of a narrow page.
+                textSize.isAccessibilitySize ? max(width * 0.5, min(width - 2 * MobileSpacing.md, 560)) : width * 0.5
+            }
         }
     }
 
@@ -776,7 +783,7 @@ struct MobileDetailView: View {
 
             // Episodes
             if model.isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
             } else if !model.episodes.isEmpty {
@@ -928,7 +935,7 @@ struct MobileEpisodeCard: View {
                             GeometryReader { geo in
                                 ZStack(alignment: .leading) {
                                     Rectangle()
-                                        .fill(MobileColors.progressBackground)
+                                        .fill(ServerAccent.activeProgressTrack)
                                     Rectangle()
                                         .fill(MobileColors.accent)
                                         // progressPercent is a 0-1 fraction, not 0-100
@@ -974,6 +981,7 @@ struct MobileEpisodeCard: View {
             episode, isYouTube: isYouTube, isCurrent: isCurrentEpisode, serverID: serverID, isWaitingToSync: isWaitingToSync
         )
         .macHoverHighlight()
+        .cardTextSize()
     }
 
     private var detailLine: String {
@@ -1048,6 +1056,7 @@ struct MobileCastCard: View {
         .accessibilityRemoveTraits(opensPerson ? [] : .isButton)
         .accessibilityHint(opensPerson ? Text("Show other movies and shows with this person") : Text(verbatim: ""))
         .macHoverHighlight()
+        .cardTextSize()
     }
 
     private var placeholderCircle: some View {

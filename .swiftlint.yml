@@ -87,6 +87,13 @@ custom_rules:
     excluded: "Shared/Services/ServerToken\\.swift"
     message: "Read and write a server's token through ServerToken: it checks whose token it is (#1109)"
     severity: error
+  spring_ignores_reduce_motion:
+    name: "Spring Ignores Reduce Motion"
+    regex: '\.animation\(\s*(SwiftUI\.)?(Animation)?\.(spring|focusSpring)'
+    # The channel screens are on hold.
+    excluded: "(GuideBlock|GuideChip|ChannelCardView)\\.swift"
+    message: "Use .motion(_:value:), which does nothing with Reduce Motion on (#943)"
+    severity: error
   keychain_elsewhere:
     name: "Keychain Outside KeychainHelper"
     regex: '\bSecItem(CopyMatching|Add|Update|Delete)\b'

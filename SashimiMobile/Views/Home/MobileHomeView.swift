@@ -200,7 +200,7 @@ struct MobileHomeView: View {
         let count = heroSlides.count
         guard count > 1 else { return }
         let current = min(heroIndex, count - 1)
-        withAnimation(.easeInOut(duration: 0.6)) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.6)) {
             heroIndex = ((current + offset) % count + count) % count
         }
     }
@@ -220,7 +220,7 @@ struct MobileHomeView: View {
     }
 
     private var loadingView: some View {
-        ProgressView()
+        LoadingWheel()
             .frame(maxWidth: .infinity, minHeight: 300)
     }
 

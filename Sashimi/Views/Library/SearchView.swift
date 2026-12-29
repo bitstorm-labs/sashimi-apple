@@ -260,7 +260,7 @@ struct SearchView: View {
     @ViewBuilder
     private var resultsPanel: some View {
         if isSearching && results.isEmpty && !seerr.isVisible {
-            centeredMessage { ProgressView().tint(SashimiTheme.accent).scaleEffect(1.5) }
+            centeredMessage { LoadingWheel().tint(SashimiTheme.accent).scaleEffect(1.5) }
         } else if searchText.isEmpty {
             centeredMessage {
                 EmptyStateView(
@@ -508,7 +508,7 @@ private struct TVKeyButton: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .shadow(color: isFocused ? SashimiTheme.accent.opacity(0.5) : .clear, radius: 12)
             .scaleEffect(isFocused ? 1.1 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
@@ -595,7 +595,7 @@ struct RecentSearchButton: View {
             .clipShape(Capsule())
             .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 12)
             .scaleEffect(isFocused ? 1.03 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

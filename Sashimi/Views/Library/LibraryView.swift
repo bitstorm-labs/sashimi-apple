@@ -195,7 +195,7 @@ struct LibraryDetailView: View {
                         .focusSection()
 
                         if isLoading && items.isEmpty {
-                            ProgressView()
+                            LoadingWheel()
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 100)
                                 .transition(.opacity)
@@ -228,7 +228,7 @@ struct LibraryDetailView: View {
 
                             // Loading indicator for infinite scroll
                             if isLoadingMore {
-                                ProgressView()
+                                LoadingWheel()
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 20)
                                     .transition(.opacity)

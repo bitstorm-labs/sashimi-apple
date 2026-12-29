@@ -40,7 +40,7 @@ struct ListSpotlightPage<Actions: View, Notice: View, Posters: View>: View {
                     notice()
                 }
                 .frame(maxWidth: 1000, alignment: .leading)
-                .animation(.easeInOut(duration: 0.25), value: spotlight?.id)
+                .motion(.easeInOut(duration: 0.25), value: spotlight?.id)
 
                 Spacer(minLength: 20)
 
@@ -111,7 +111,7 @@ struct ListSpotlightBackdrop: View {
                 .id(spotlight?.id)
                 .transition(.opacity)
         }
-        .animation(.easeInOut(duration: 0.5), value: spotlight?.id)
+        .motion(.easeInOut(duration: 0.5), value: spotlight?.id)
     }
 
     @ViewBuilder

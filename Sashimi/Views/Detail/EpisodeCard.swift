@@ -129,7 +129,7 @@ struct EpisodeCard: View {
                 .frame(width: showEpisodeThumbnail ? 240 : 150, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.3), value: isFocused)
+            .motion(.spring(response: 0.3), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)

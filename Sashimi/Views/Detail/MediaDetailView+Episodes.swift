@@ -51,7 +51,7 @@ extension MediaDetailView {
             }
 
             if isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 280)
             } else if !episodes.isEmpty {
@@ -115,7 +115,7 @@ extension MediaDetailView {
                 .accessibilityAddTraits(.isHeader)
 
             if isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 280)
             } else if !episodes.isEmpty {

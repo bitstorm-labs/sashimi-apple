@@ -28,14 +28,16 @@ private struct ReadableColumnModifier: ViewModifier {
             // nil keeps the list's own system margins.
             .contentMargins(.horizontal, ReadableColumn.horizontalMargin(containerWidth: containerWidth), for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+            .readingTextSize()
     }
 }
 
 extension View {
     /// Keeps a Settings List or Form to a centred readable column on iPad
     /// and Mac. No effect where the screen is narrower than the column.
+    /// Its text follows every text size (#943).
     /// Apply it before `.sheet` and `.fullScreenCover`: screens presented
-    /// from inside it inherit its margins (#968).
+    /// from inside it inherit its margins and text size (#968).
     func readableSettingsColumn() -> some View {
         modifier(ReadableColumnModifier())
     }

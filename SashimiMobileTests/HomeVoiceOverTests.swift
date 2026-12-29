@@ -143,17 +143,20 @@ final class HomeVoiceOverTests: XCTestCase {
         let model = ListMessageModel()
         let page = try await show(ListMessageHost(model: model))
         page.layoutIfNeeded()
-        model.message = "Renamed"
+        model.message.text = "Renamed"
         try await wait("the first is said") { self.said == ["Renamed"] }
         try await wait("the first is on screen") { self.labels(page).contains("Renamed") }
-        model.message = "Now public"
+        model.message.text = "Now public"
         try await wait("the second is said") { self.said == ["Renamed", "Now public"] }
         try await wait("the second is on screen") { self.labels(page).contains("Now public") }
+        // A second title added to the same list, say.
+        model.message.text = "Now public"
+        try await wait("the same again is said again") { self.said == ["Renamed", "Now public", "Now public"] }
     }
 }
 
 private final class ListMessageModel: ObservableObject {
-    @Published var message: String?
+    @Published var message = ListMessage.Value()
 }
 
 private struct ListMessageHost: View {

@@ -234,9 +234,10 @@ struct PlayerInfoBar<Artwork: View>: View {
                             artwork(.channelAvatar(seriesId: seriesId))
                                 .clipShape(Circle())
                         )
+                        .accessibilityHidden(true)
                     if let seriesName = item.seriesName {
                         Text(seriesName)
-                            .font(.system(size: metrics.seriesNameFont, weight: .semibold))
+                            .modifier(PlayerSeriesNameFont(size: metrics.seriesNameFont))
                             .foregroundStyle(.white.opacity(0.9))
                     }
                 }
@@ -245,6 +246,10 @@ struct PlayerInfoBar<Artwork: View>: View {
                     .frame(maxHeight: metrics.logoMaxHeight, alignment: .leading)
                     .frame(maxWidth: metrics.logoMaxWidth, alignment: .leading)
                     .clipped()
+                    // The logo is a picture of the name.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(item.seriesName ?? "")
+                    .accessibilityHidden(item.seriesName == nil)
             }
         }
     }
@@ -265,6 +270,8 @@ struct PlayerInfoBar<Artwork: View>: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.type == .episode ? SpokenText.episode(item) : item.displayTitle)
     }
 
     // Release date, finish time, and delivery method. On a screen
@@ -294,6 +301,7 @@ struct PlayerInfoBar<Artwork: View>: View {
                 if dateText != nil {
                     Text("·")
                         .foregroundStyle(.white.opacity(0.4))
+                        .accessibilityHidden(true)
                 }
                 Text(finishText)
             }
@@ -301,11 +309,32 @@ struct PlayerInfoBar<Artwork: View>: View {
                 if dateText != nil || finishText != nil {
                     Text("·")
                         .foregroundStyle(.white.opacity(0.4))
+                        .accessibilityHidden(true)
                 }
                 StreamInfoChip(info: streamInfo, dotSize: metrics.chipDot, spacing: metrics.chipSpacing)
             }
         }
         .fixedSize(horizontal: true, vertical: false)
+    }
+}
+
+/// The series name in the info bar. It follows the text size on iPhone and
+/// iPad (#943), but only up: it is small already. Apple TV and the Mac keep the one size.
+struct PlayerSeriesNameFont: ViewModifier {
+    let size: CGFloat
+    /// 100 at the default size, so nothing moves there.
+    @ScaledMetric(relativeTo: .subheadline) private var percent: CGFloat = 100
+
+    private var scaled: CGFloat {
+        #if os(tvOS) || targetEnvironment(macCatalyst)
+        size
+        #else
+        size * max(percent, 100) / 100
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: scaled, weight: .semibold))
     }
 }
 

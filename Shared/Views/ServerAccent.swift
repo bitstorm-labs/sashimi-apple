@@ -35,6 +35,13 @@ enum ServerAccent {
         }
     }
 
+    /// Behind the accent in a watched-progress bar. The purple reads 2.2:1 on
+    /// the usual grey; on this it is 3:1, WCAG's least for a bar (#943). The
+    /// gold has more than that on the grey.
+    static func progressTrack(for kind: ServerKind) -> Color {
+        Color(white: kind == .jellyfin ? 0.16 : 0.25)
+    }
+
     /// The accent darkened: the unfilled part of a filling Play button. Plex's
     /// is dimmed less, so the dark foreground still reads on it.
     static func deep(for kind: ServerKind) -> Color {
@@ -77,5 +84,6 @@ enum ServerAccent {
     /// The active accent for text: the full purple reads 3.98:1 on the app
     /// background, under WCAG AA's 4.5:1; lifted is 6.95:1 (#943).
     @MainActor static var activeText: Color { lifted(for: activeKind) }
+    @MainActor static var activeProgressTrack: Color { progressTrack(for: activeKind) }
     @MainActor static var activeForeground: Color { foreground(for: activeKind) }
 }

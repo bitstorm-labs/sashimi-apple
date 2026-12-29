@@ -164,7 +164,7 @@ struct HeroSection: View {
                             height: geometry.size.height
                         )
                         .transition(.opacity)
-                        .animation(.easeInOut(duration: 0.6), value: currentItem.id)
+                        .motion(.easeInOut(duration: 0.6), value: currentItem.id)
                     }
 
                     // Left text scrim: black (not charcoal) so the text area

@@ -34,7 +34,7 @@ struct RecentlyAddedLibraryRow: View {
             if isLoading {
                 HStack {
                     Spacer()
-                    ProgressView()
+                    LoadingWheel()
                         .tint(SashimiTheme.accent)
                     Spacer()
                 }

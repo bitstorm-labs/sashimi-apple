@@ -14,6 +14,7 @@ struct MobileRequestsSettingsView: View {
     @State private var password = ""
     /// A sign-in held until the person agrees to the server-set address.
     @State private var pendingSignIn: PendingSeerrSignIn?
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var plexTask: Task<Void, Never>?
 
     var body: some View {
@@ -22,7 +23,7 @@ struct MobileRequestsSettingsView: View {
                 if session.isServerAddressManaged {
                     // A Label as LabeledContent's value drew a ~300pt-tall
                     // row on iPad (#904); a plain HStack stays one line.
-                    HStack {
+                    ReadingRow {
                         Text(WatchlistV2Text.requestsServer)
                         Spacer()
                         Image(systemName: "lock.fill")
@@ -51,11 +52,13 @@ struct MobileRequestsSettingsView: View {
                     LabeledContent("Signed in as", value: user.name)
                     if let notice = watchlist.notice {
                         Label(notice, systemImage: "checkmark")
-                            .lineLimit(1)
+                            .labelStyle(ReadingLabelStyle())
+                            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                             .foregroundStyle(MobileColors.success)
                     }
                     if let failure = watchlist.switchFailure {
                         Label(failure, systemImage: "exclamationmark.circle")
+                            .labelStyle(ReadingLabelStyle())
                             .foregroundStyle(MobileColors.warning)
                     }
                     Button("Sign Out", role: .destructive) {
@@ -69,6 +72,7 @@ struct MobileRequestsSettingsView: View {
             if let message = session.errorMessage {
                 Section {
                     Label(message, systemImage: "exclamationmark.circle")
+                        .labelStyle(ReadingLabelStyle())
                         .foregroundStyle(MobileColors.warning)
                 }
             }
@@ -136,11 +140,12 @@ struct MobileRequestsSettingsView: View {
             if session.state == .expired {
                 Label("Your \(session.applicationTitle) sign-in has expired. Sign in again to keep requesting.",
                       systemImage: "exclamationmark.triangle.fill")
+                    .labelStyle(ReadingLabelStyle())
                     .foregroundStyle(MobileColors.warning)
             }
             switch session.state {
             case .awaitingPlex, .signingIn:
-                HStack {
+                ReadingRow {
                     ProgressView()
                     Text(session.state == .signingIn ? LocalizedStringKey("Signing in…") : LocalizedStringKey("Waiting for Plex…"))
                         .foregroundStyle(MobileColors.textSecondary)
@@ -155,7 +160,7 @@ struct MobileRequestsSettingsView: View {
                     applyServer()
                     afterAddressConfirmed(signInWithPlex)
                 } label: {
-                    Label("Sign in with Plex", systemImage: "link")
+                    Label("Sign in with Plex", systemImage: "link").labelStyle(ReadingLabelStyle(tintsIcon: true))
                 }
                 .disabled(!canSignIn)
             }

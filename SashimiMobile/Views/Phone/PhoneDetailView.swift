@@ -15,6 +15,7 @@ struct PhoneDetailView: View {
 
     // MARK: - What it presents
 
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var playingItem: BaseItemDto?
     @State private var startOverItem: BaseItemDto?
     /// The highest button's height.
@@ -113,6 +114,7 @@ struct PhoneDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .clipped()
+        .readingTextSize()
         .background(MobileColors.background)
         .navigationBarTitleDisplayMode(.inline)
         .themeSong(for: item)
@@ -427,16 +429,18 @@ struct PhoneDetailView: View {
 
     /// tvOS parity: "S1:E2 • Episode Name" inline at title size.
     private var episodeTitleText: some View {
-        HStack(spacing: 8) {
+        ReadingRow(spacing: 8) {
             if !isYouTubeChannelEpisode, let season = item.parentIndexNumber, let episode = item.indexNumber {
                 Text("S\(season):E\(episode)")
                     .foregroundStyle(MobileColors.textPrimary)
-                Text("•")
-                    .foregroundStyle(MobileColors.textTertiary)
+                if !textSize.isAccessibilitySize {
+                    Text("•")
+                        .foregroundStyle(MobileColors.textTertiary)
+                }
             }
             Text(item.name)
                 .foregroundStyle(MobileColors.textPrimary)
-                .lineLimit(3)
+                .lineLimit(textSize.isAccessibilitySize ? nil : 3)
         }
         .font(MobileTypography.scaled(22, weight: .bold))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -449,7 +453,7 @@ struct PhoneDetailView: View {
         Text(isYouTubeSeriesStyle ? item.name.cleanedYouTubeTitle : item.name)
             .font(MobileTypography.scaled(22, weight: .bold))
             .foregroundStyle(MobileColors.textPrimary)
-            .lineLimit(3)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 3)
             .frame(maxWidth: .infinity, alignment: isYouTubeSeriesStyle ? .center : .leading)
             .clipped()
             .accessibilityAddTraits(.isHeader)
@@ -489,7 +493,7 @@ struct PhoneDetailView: View {
 
         // Cert chip + genres — movies only (tvOS-style stroked cert chip)
         if model.isMovie {
-            HStack(spacing: MobileSpacing.sm) {
+            ReadingRow(spacing: MobileSpacing.sm) {
                 if let rating = item.officialRating {
                     Text(rating)
                         .font(MobileTypography.scaled(11, weight: .bold))
@@ -502,7 +506,7 @@ struct PhoneDetailView: View {
                     Text(genres.prefix(3).joined(separator: " \u{2022} "))
                         .font(MobileTypography.caption)
                         .foregroundStyle(MobileColors.textSecondary)
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 }
             }
         }
@@ -673,7 +677,7 @@ struct PhoneDetailView: View {
                 Text(cleanOverview)
                     .font(MobileTypography.body)
                     .foregroundStyle(MobileColors.textSecondary)
-                    .lineLimit(overviewExpanded ? 50 : 2)
+                    .lineLimit(DetailText.overviewLines(isExpanded: overviewExpanded, usual: 2, textSize: textSize))
 
                 Button {
                     withAnimation(.easeInOut(duration: MobileAnimation.normal)) {
@@ -726,7 +730,7 @@ struct PhoneDetailView: View {
             }
 
             if model.isLoadingEpisodes {
-                ProgressView()
+                LoadingWheel()
                     .frame(maxWidth: .infinity)
                     .frame(height: 150)
             } else if !model.episodes.isEmpty {

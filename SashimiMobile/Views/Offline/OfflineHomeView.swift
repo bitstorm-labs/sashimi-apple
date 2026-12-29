@@ -136,7 +136,7 @@ struct OfflineHomeView: View {
     private func showHeroSlide(offset: Int) {
         let count = library.heroEntries.count
         guard count > 1 else { return }
-        withAnimation(.easeInOut(duration: 0.6)) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.6)) {
             heroIndex = ((min(heroIndex, count - 1) + offset) % count + count) % count
         }
     }

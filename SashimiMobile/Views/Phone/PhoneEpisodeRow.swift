@@ -10,10 +10,11 @@ struct PhoneEpisodeRow: View {
     var isYouTube = false
     var serverID: String?
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: MobileSpacing.sm) {
+            ReadingRow(spacing: MobileSpacing.sm) {
                 thumbnail
                     .frame(width: 120, height: 68)
                     .offlineIndicator(itemId: episode.id, serverID: serverID, size: 14)
@@ -22,7 +23,7 @@ struct PhoneEpisodeRow: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     if !isYouTube, let epNum = episode.indexNumber {
-                        HStack(spacing: 4) {
+                        ReadingRow(spacing: 4, large: .wraps) {
                             Text("E\(epNum)")
                                 .foregroundStyle(MobileColors.accentText)
                             if let aired = DateFormatting.formatMediumDate(episode.premiereDate) {
@@ -35,7 +36,7 @@ struct PhoneEpisodeRow: View {
                     Text(episode.name)
                         .font(MobileTypography.titleSmall)
                         .foregroundStyle(MobileColors.textPrimary)
-                        .lineLimit(2)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                     if let runtime = episode.runTimeTicks {
                         Text(Self.formatRuntime(runtime))
                             .font(MobileTypography.captionSmall)
@@ -45,6 +46,7 @@ struct PhoneEpisodeRow: View {
 
                 Spacer()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)
         .episodeSpokenLabel(episode, isYouTube: isYouTube, isCurrent: isCurrentEpisode, serverID: serverID)

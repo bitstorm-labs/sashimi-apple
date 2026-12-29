@@ -20,7 +20,7 @@ struct PhoneHomeView: View {
             LazyVStack(alignment: .leading, spacing: MobileSpacing.lg) {
                 MobileWrappedHomeRow(continueWatchingWidth: PhoneSizing.continueWatchingWidth)
                 if viewModel.isLoading && viewModel.continueWatchingItems.isEmpty {
-                    ProgressView()
+                    LoadingWheel()
                         .frame(maxWidth: .infinity, minHeight: 300)
                 } else {
                     contentView

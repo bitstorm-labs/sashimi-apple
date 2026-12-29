@@ -141,7 +141,7 @@ struct MobileAuthView: View {
                     connectToServer()
                 } label: {
                     if isConnecting {
-                        ProgressView()
+                        LoadingWheel()
                             .frame(maxWidth: .infinity)
                     } else {
                         Text("Connect")
@@ -174,7 +174,7 @@ struct MobileAuthView: View {
                     signIn()
                 } label: {
                     if isConnecting {
-                        ProgressView()
+                        LoadingWheel()
                             .frame(maxWidth: .infinity)
                     } else {
                         Text("Sign In")

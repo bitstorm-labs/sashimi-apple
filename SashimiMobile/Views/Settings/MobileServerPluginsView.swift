@@ -61,6 +61,7 @@ struct MobileServerPluginsView: View {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(MobileColors.accentSecondary)
                         }
+                        .labelStyle(ReadingLabelStyle())
                     }
                 }
             }
@@ -89,7 +90,7 @@ struct MobileServerPluginRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            ReadingRow(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.plugin.title)
                     .font(.body.weight(.semibold))
                 if showsVersion, let version = row.version ?? (row.badge == .notInstalled ? "—" : nil) {

@@ -25,7 +25,7 @@ struct FocusHighlight: ViewModifier {
         if scales {
             highlighted
                 .scaleEffect(isFocused ? 1.02 : 1.0)
-                .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+                .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
         } else {
             highlighted
         }
@@ -46,7 +46,7 @@ struct FocusPillHighlight: ViewModifier {
                     .stroke(isFocused ? SashimiTheme.focus : .clear, lineWidth: 3)
             )
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.7), value: isFocused)
     }
 }
 

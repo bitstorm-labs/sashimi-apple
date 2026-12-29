@@ -54,7 +54,7 @@ struct EditMetadataView: View {
                 if let reason = model.loadFailure {
                     EditLoadFailure(title: "Couldn't Load the Metadata", reason: reason) { Task { await model.load() } }
                 } else {
-                    ProgressView()
+                    LoadingWheel()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

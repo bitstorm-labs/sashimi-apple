@@ -82,7 +82,7 @@ struct MobileSeerrDiscoverView: View {
 
                 if model.rows.isEmpty {
                     if model.isLoading || !model.hasLoaded {
-                        ProgressView().frame(maxWidth: .infinity).padding(.top, MobileSpacing.xl)
+                        LoadingWheel().frame(maxWidth: .infinity).padding(.top, MobileSpacing.xl)
                     } else if let error = model.errorMessage {
                         ContentUnavailableView("Couldn't Load Discover", systemImage: "exclamationmark.triangle", description: Text(error))
                     }

@@ -242,7 +242,7 @@ struct MobileContinueWatchingCard: View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(MobileColors.progressBackground)
+                    .fill(ServerAccent.activeProgressTrack)
                 Capsule()
                     .fill(MobileColors.accent)
                     // progressPercent is a 0-1 fraction, not 0-100
