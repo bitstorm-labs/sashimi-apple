@@ -160,7 +160,7 @@ struct MobileRequestsSettingsView: View {
                     applyServer()
                     afterAddressConfirmed(signInWithPlex)
                 } label: {
-                    Label("Sign in with Plex", systemImage: "link").labelStyle(ReadingLabelStyle())
+                    Label("Sign in with Plex", systemImage: "link").labelStyle(ReadingLabelStyle(tintsIcon: true))
                 }
                 .disabled(!canSignIn)
             }

@@ -64,12 +64,18 @@ extension View {
 /// A label whose icon goes above its text at the accessibility text sizes. The
 /// system's keeps the icon beside it, which leaves the words half the width.
 struct ReadingLabelStyle: LabelStyle {
+    /// For a plain row, whose icon the list gives the tint.
+    var tintsIcon = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     func makeBody(configuration: Configuration) -> some View {
         if textSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
-                configuration.icon
+                if tintsIcon {
+                    configuration.icon.foregroundStyle(.tint)
+                } else {
+                    configuration.icon
+                }
                 configuration.title.multilineTextAlignment(.leading)
             }
         } else {
