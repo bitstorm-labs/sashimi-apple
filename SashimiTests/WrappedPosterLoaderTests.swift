@@ -4,6 +4,7 @@ import XCTest
 
 /// Posters for the story: only for matched titles, through Jellyfin's Primary
 /// image, and the poster's average colour for the poster card.
+@MainActor
 final class WrappedPosterLoaderTests: XCTestCase {
     /// Records every URL the loader asks for.
     private actor FetchLog {

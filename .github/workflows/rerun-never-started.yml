@@ -45,4 +45,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+          # The attempt that just ended; empty when dispatched.
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
         run: ruby scripts/rerun-never-started.rb "$RUN_ID"

@@ -3,6 +3,7 @@ import XCTest
 
 /// PR 1 fix wave item 3: every Plex client shares one ephemeral URLSession
 /// instead of building (and never invalidating) one per client.
+@MainActor
 final class PlexSharedSessionTests: XCTestCase {
     override func tearDown() {
         PlexHTTP.testURLProtocolClasses = []

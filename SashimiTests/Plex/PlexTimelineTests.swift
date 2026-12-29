@@ -4,6 +4,7 @@ import XCTest
 /// Chapters and scrubbing pictures of a Plex title (#1213). The JSON is what
 /// Plex 1.43 answered for two made-up videos, one with chapters and pictures
 /// and one with neither.
+@MainActor
 final class PlexTimelineTests: XCTestCase {
     private let base = "https://plex.example:32400"
     private let suite = "PlexTimelineTests-\(UUID().uuidString)"

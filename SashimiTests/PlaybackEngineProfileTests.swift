@@ -4,6 +4,7 @@ import XCTest
 /// The device profile is engine-shaped, and the `.mpv` shape hinges on the `Container` key being *absent* from the
 /// direct-play profile — an invariant no log line can show. These tests are
 /// the acceptance guard for that, plus the width and dynamic-range conditions.
+@MainActor
 final class PlaybackEngineProfileTests: XCTestCase {
     private func directPlayProfiles(_ profile: [String: Any]) -> [[String: Any]] {
         (profile["DirectPlayProfiles"] as? [[String: Any]]) ?? []
@@ -28,12 +29,13 @@ final class PlaybackEngineProfileTests: XCTestCase {
 
         let entries = directPlayProfiles(profile)
         XCTAssertFalse(entries.isEmpty)
+        var wrong: [String] = []
         for entry in entries {
-            let container = entry["Container"] as? String
-            XCTAssertNotNil(container, "AVFoundation direct play must name a container")
+            if !(entry["Container"] is String) { wrong.append("direct play without a container: \(entry)") }
         }
         // The mp4,m4v entry is what makes MKV negotiate as a transcode.
         XCTAssertTrue(entries.contains { ($0["Container"] as? String) == "mp4,m4v" })
+        XCTAssertEqual(wrong, [])
     }
 
     func testAVFoundationSubtitlesAreExternalOnly() async {
@@ -55,10 +57,12 @@ final class PlaybackEngineProfileTests: XCTestCase {
 
         let entries = directPlayProfiles(profile)
         XCTAssertFalse(entries.isEmpty, "mpv must still declare a direct-play profile")
+        var wrong: [String] = []
         for entry in entries {
-            XCTAssertNil(entry["Container"], "mpv direct play must NOT carry a Container key (absent, not empty)")
-            XCTAssertNil(entry["Container"] as? String, "and certainly not an empty string")
+            // Absent, not empty.
+            if entry["Container"] != nil { wrong.append("mpv direct play carries a Container key: \(entry)") }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testMPVProfileStillKeepsATranscodingProfile() async {
@@ -110,18 +114,22 @@ final class PlaybackEngineProfileTests: XCTestCase {
 
     func testWidthConditionPresentWhenMaxWidthGiven() async {
         let client = JellyfinClient.shared
+        var wrong: [String] = []
         for engine in PlaybackEngineKind.allCases {
             let profile = await client.videoDeviceProfile(engine: engine, streamingBitrate: 8_000_000, maxWidth: 1280)
-            XCTAssertFalse(conditions(profile, property: "Width").isEmpty, "\(engine) should carry a width condition when capped")
+            if conditions(profile, property: "Width").isEmpty { wrong.append("\(engine): no width condition when capped") }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testNoWidthConditionWhenUnrestricted() async {
         let client = JellyfinClient.shared
+        var wrong: [String] = []
         for engine in PlaybackEngineKind.allCases {
             let profile = await client.videoDeviceProfile(engine: engine, streamingBitrate: 8_000_000, maxWidth: nil)
-            XCTAssertTrue(conditions(profile, property: "Width").isEmpty, "\(engine) unrestricted must not downscale")
+            if !conditions(profile, property: "Width").isEmpty { wrong.append("\(engine): downscales when unrestricted") }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     // MARK: - Dynamic range (#606)
@@ -189,6 +197,7 @@ final class PlaybackEngineProfileTests: XCTestCase {
         // An `hev1` MP4 direct-played as audio over a black screen. Listing
         // only hvc1/dvh1 makes Jellyfin answer VideoCodecTagNotSupported, a
         // direct-stream reason: a copy remux re-tagged hvc1, not a re-encode.
+        var wrong: [String] = []
         for supportsDolbyVision in [false, true] {
             let profile = await JellyfinClient.shared.videoDeviceProfile(
                 engine: .avFoundation, streamingBitrate: 100_000_000, maxWidth: nil,
@@ -199,13 +208,13 @@ final class PlaybackEngineProfileTests: XCTestCase {
                 .filter { ($0["Codec"] as? String) == "hevc" }
                 .flatMap { ($0["Conditions"] as? [[String: Any]]) ?? [] }
                 .first { ($0["Property"] as? String) == "VideoCodecTag" }
-            XCTAssertEqual(tag?["Condition"] as? String, "EqualsAny")
+            if tag?["Condition"] as? String != "EqualsAny" { wrong.append("Dolby Vision \(supportsDolbyVision): condition") }
             let tags = Set(((tag?["Value"] as? String) ?? "").split(separator: "|").map(String.init))
-            XCTAssertEqual(tags, ["hvc1", "dvh1"])
-            XCTAssertFalse(tags.contains("hev1"))
+            if tags != ["hvc1", "dvh1"] { wrong.append("Dolby Vision \(supportsDolbyVision): tags \(tags)") }
             // Not required: MKV sources report no tag and must keep copying.
-            XCTAssertEqual(tag?["IsRequired"] as? Bool, false)
+            if tag?["IsRequired"] as? Bool != false { wrong.append("Dolby Vision \(supportsDolbyVision): required") }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     func testMPVProfileHasNoCodecTagCondition() async {

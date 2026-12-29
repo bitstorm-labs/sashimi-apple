@@ -7,6 +7,7 @@ import XCTest
 /// against the display name sent T to the first "The ..." title near the top
 /// and found nothing at all for U. Both servers sort this way (checked
 /// against the owner's Plex and Jellyfin libraries, 2026-12-13).
+@MainActor
 final class LibraryAlphabetJumpTests: XCTestCase {
     override func setUp() {
         super.setUp()

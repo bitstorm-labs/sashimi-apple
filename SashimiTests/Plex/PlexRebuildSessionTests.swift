@@ -146,6 +146,7 @@ final class PlexRebuildSessionTests: XCTestCase {
 /// After a rebuild the stopped timeline has already ended the session, so
 /// the transcode stop finds nothing (404 on a real server, every time).
 /// That is the goal state, not a failure. Other errors still throw.
+@MainActor
 final class PlexTranscodeStopTests: XCTestCase {
     override func setUp() {
         super.setUp()

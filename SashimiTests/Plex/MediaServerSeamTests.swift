@@ -6,6 +6,7 @@ import XCTest
 /// The overload tests compare each call made through `any MediaServerClient`
 /// with the same call made on `JellyfinClient` directly: the requests must be
 /// identical, so moving a call site onto the seam never changes Jellyfin.
+@MainActor
 final class MediaServerSeamTests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -95,7 +96,7 @@ final class MediaServerSeamTests: XCTestCase {
 
     /// JSON bodies re-serialized with sorted keys: dictionary key order is not
     /// stable between two serializations of the same body.
-    private static func canonicalJSON(_ data: Data) -> String {
+    nonisolated private static func canonicalJSON(_ data: Data) -> String {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let sorted = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else {
             return String(bytes: data, encoding: .utf8) ?? data.base64EncodedString()

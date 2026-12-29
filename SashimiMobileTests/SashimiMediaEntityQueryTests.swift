@@ -1,6 +1,7 @@
 import XCTest
 @testable import SashimiMobile
 
+@MainActor
 final class SashimiMediaEntityQueryTests: XCTestCase {
     func testEntitiesForSkipsUnavailableServerAndReturnsResolvableEntities() async throws {
         let unavailable = SashimiMediaEntityIdentifier(

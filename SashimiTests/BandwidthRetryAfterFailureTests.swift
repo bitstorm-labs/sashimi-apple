@@ -4,6 +4,7 @@ import XCTest
 
 /// #1090: once every attempt of a probe round had failed, no play started
 /// another, so a router reboot at launch held Auto on its default all session.
+@MainActor
 final class BandwidthRetryAfterFailureTests: XCTestCase {
     private let suite = "bandwidth-retry-\(UUID().uuidString)"
     private lazy var store = BandwidthMeasurementStore(defaults: UserDefaults(suiteName: suite) ?? .standard)
@@ -81,17 +82,19 @@ final class BandwidthRetryAfterFailureTests: XCTestCase {
             defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), bandwidthStore: store
         )
         let clients: [any PlayerServerClient] = [jellyfin, plex]
+        var wrong: [String] = []
         for client in clients {
             let failed = Task<Void, Never> {}
             store.replaceProbe(for: try server(), with: failed)
             store.noteRoundFailed(for: try server(), at: Date())
             await client.startBandwidthMeasurementIfDue()
-            XCTAssertTrue(store.probe(for: try server()) == failed, "just failed: left alone")
+            if try store.probe(for: server()) != failed { wrong.append("\(type(of: client)): a new round just after one failed") }
 
             store.noteRoundFailed(for: try server(), at: longAgo)
             await client.startBandwidthMeasurementIfDue()
-            XCTAssertFalse(store.probe(for: try server()) == failed, "a new round runs")
+            if try store.probe(for: server()) == failed { wrong.append("\(type(of: client)): no new round later") }
         }
+        XCTAssertEqual(wrong, [])
     }
 
     /// A probe downloads up to 25 MB: not over a stream that just stalled.

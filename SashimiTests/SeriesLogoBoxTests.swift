@@ -78,8 +78,14 @@ final class SeriesLogoBoxTests: XCTestCase {
     func testThePlayersBarSoonNamesASeriesWhoseLogoIsSlow() async throws {
         try showBar()
         let shown = ContinuousClock.now
-        try await waitUntil("the name shows") { self.stage.showsTitle }
-        XCTAssertLessThan(ContinuousClock.now - shown, .milliseconds(2500))
+        // Timed to the start of the look that found it: reading a TV's screen
+        // back takes long on a busy machine, and nothing changes meanwhile.
+        var looked = shown
+        try await waitUntil("the name shows") {
+            looked = .now
+            return self.stage.showsTitle
+        }
+        XCTAssertLessThan(looked - shown, .milliseconds(2500))
     }
 
     func testThePlayersBarNamesASeriesWithoutALogo() async throws {

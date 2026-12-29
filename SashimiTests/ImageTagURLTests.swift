@@ -3,6 +3,7 @@ import XCTest
 
 /// Image URLs carry Jellyfin's image `tag` so a picture replaced on the server
 /// gets a new URL — and so a new image-cache key — instead of the stale copy.
+@MainActor
 final class ImageTagURLTests: XCTestCase {
     private let server = URL(string: "http://jf.local:8096")!
 

@@ -3,6 +3,7 @@ import XCTest
 
 /// Download posters/backdrops/subtitles go through the app's trust policy and
 /// never save an error page (#604).
+@MainActor
 final class DownloadAssetFetcherTests: XCTestCase {
     private var directory: URL!
 

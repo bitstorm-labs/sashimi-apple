@@ -37,6 +37,7 @@ private final class HardeningStub: URLProtocol {
 }
 
 /// #409 / #411 hardening: what Spotlight holds, search order, and exact-item playback.
+@MainActor
 final class SashimiSpotlightHardeningTests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -52,7 +53,7 @@ final class SashimiSpotlightHardeningTests: XCTestCase {
 
     // MARK: helpers
 
-    private func item(_ id: String, name: String, type: ItemType, seriesId: String? = nil) -> BaseItemDto {
+    nonisolated private func item(_ id: String, name: String, type: ItemType, seriesId: String? = nil) -> BaseItemDto {
         BaseItemDto(
             id: id, name: name, type: type,
             seriesName: nil, seriesId: seriesId, seasonId: nil, parentId: nil,
@@ -67,7 +68,7 @@ final class SashimiSpotlightHardeningTests: XCTestCase {
         )
     }
 
-    private func entity(_ itemID: String, server: String = "s1") -> SashimiMediaEntity {
+    nonisolated private func entity(_ itemID: String, server: String = "s1") -> SashimiMediaEntity {
         SashimiMediaEntity(item: item(itemID, name: itemID, type: .movie), serverID: server, serverName: server)
     }
 
