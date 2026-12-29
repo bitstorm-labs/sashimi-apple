@@ -123,7 +123,10 @@ struct HeroSection: View {
         }
 
         if let year = currentItem.productionYear {
-            parts.append(String(localized: "from \(String(year))", comment: "release year in a VoiceOver label"))
+            parts.append(String(
+                localized: "spoken release year", defaultValue: "from \(String(year))",
+                comment: "VoiceOver: the year a title came out. from 2019"
+            ))
         }
 
         if slides.count > 1 {

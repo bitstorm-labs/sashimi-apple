@@ -19,7 +19,10 @@ enum SpokenText {
         if let type = item.type { parts.append(type.displayName) }
         if let year = item.productionYear {
             // As text: a number is read with a thousands separator.
-            parts.append(String(localized: "from \(String(year))", comment: "release year in a VoiceOver label"))
+            parts.append(String(
+                localized: "spoken release year", defaultValue: "from \(String(year))",
+                comment: "VoiceOver: the year a title came out. from 2019"
+            ))
         }
         if isNew { parts.append(String(localized: "NEW")) }
         if let newCount, newCount >= 1 { parts.append(String(localized: "\(newCount) new")) }

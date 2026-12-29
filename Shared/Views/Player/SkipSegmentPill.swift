@@ -71,6 +71,17 @@ struct SkipSegmentPill: View {
         foreground != .white
     }
 
+    /// The time left is a little quieter than the label. Not on a pressed
+    /// white-on-purple pill on a touch screen: over the solid fill, dimmed
+    /// white reads 3.6:1.
+    static func timeOpacity(highlighted: Bool, foreground: Color) -> Double {
+        #if os(tvOS)
+        return 0.8
+        #else
+        return highlighted && foreground == .white ? 1 : 0.8
+        #endif
+    }
+
     @ViewBuilder private var labelLayers: some View {
         label(Self.usesLightTrack(foreground: foreground) ? foreground : .white)
     }
@@ -81,7 +92,7 @@ struct SkipSegmentPill: View {
             Text(countdown.label)
             Text(countdown.remainingText)
                 .monospacedDigit()
-                .opacity(0.8)
+                .opacity(Self.timeOpacity(highlighted: isHighlighted, foreground: foreground))
         }
         .font(.system(size: metrics.fontSize, weight: .semibold))
         .foregroundStyle(color)

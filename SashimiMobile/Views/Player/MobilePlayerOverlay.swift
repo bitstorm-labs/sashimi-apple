@@ -281,6 +281,7 @@ struct MobilePlayerOverlay: View {
                     LiveSkipSegmentPill(
                         segment: segment,
                         accent: MobileColors.accent,
+                        foreground: MobileColors.onAccent,
                         metrics: layout == .pad ? .pad : .phone,
                         currentTime: { [weak viewModel] in
                             viewModel?.player?.currentTime().seconds ?? .nan
