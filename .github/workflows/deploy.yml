@@ -54,12 +54,12 @@ permissions:
   contents: read
 
 env:
-  # TOOLCHAIN (tvOS): macos-15 + Xcode 26.3, pinned. App Store Connect
-  # rejected a tvOS upload built with Xcode 27.0 ("Unsupported SDK or Xcode
-  # version", 2026-09-17), so tvOS stays here until a GA Xcode 27 tvOS upload
-  # is proven. ci.yml's "Build tvOS App" uses the SAME runner + version --
-  # keep them in step (scripts/check-toolchains.rb fails CI if they drift).
-  XCODE_VERSION: '26.3'
+  # TOOLCHAIN (tvOS): xcode-27 + Xcode 27.3, pinned, like iOS and Mac. App
+  # Store Connect rejected a tvOS upload built with Xcode 27.0 on 2026-09-17
+  # and accepted one built with 27.3 on 2026-12-21 (#1074). ci.yml's "Build tvOS
+  # App" uses the SAME runner + version -- keep them in step
+  # (scripts/check-toolchains.rb fails CI if they drift).
+  XCODE_VERSION: '27.3'
 
 jobs:
   tag-origin:
@@ -106,7 +106,7 @@ jobs:
     # hand-pushed tags; stands down for the Release workflow's own tags, and when
     # tag-origin failed or never got a runner ("abandoned").
     if: ${{ !cancelled() && (needs.tag-origin.result == 'success' || needs.tag-origin.result == 'skipped') && needs.tag-origin.outputs.released_by_workflow != 'true' }}
-    runs-on: macos-15
+    runs-on: xcode-27
     environment: ${{ inputs.environment || 'testflight' }}
     timeout-minutes: 60  # the slowest deploy took 31; resolving packages may take 25
     env:
