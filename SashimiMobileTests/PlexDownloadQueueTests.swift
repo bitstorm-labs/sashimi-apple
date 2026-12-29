@@ -706,6 +706,9 @@ final class PlexDownloadQueueTests: XCTestCase {
     /// The app watches its settings on the main thread, and a change to them
     /// made on another one waits for it.
     func testChangesFromTwoThreadsDontWaitForEachOther() async throws {
+        // Or a clean-up of the manager's takes them off the server, and out of
+        // the list, while they are counted.
+        PlexQueueServer.isReachable = false
         let watching = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in }
         defer { NotificationCenter.default.removeObserver(watching) }
