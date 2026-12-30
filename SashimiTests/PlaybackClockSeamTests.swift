@@ -40,9 +40,32 @@ final class PlaybackClockSeamTests: XCTestCase {
         XCTAssertEqual(reporter.preparedTicks, [24_000_000_000])
     }
 
-    /// Deferred from Task 3: leaving mid-seek after the resume point has
-    /// landed (no pending resume) reports the last position, not 0 or nil.
-    func testStoppedReportWhileEngineSeekingWithNoPendingResumeUsesLastPosition() {
+    /// Leaving during a skip, with no pending resume, reports where the skip
+    /// was going, as the bar showed (#1261); not the place before it, 0 or nil.
+    func testReportsWhileEngineSeekingUseTheTarget() async {
+        let reporter = RecordingReporter()
+        let vm = makeViewModel(reporter: reporter)
+        let engine = FakePlaybackEngine(kind: .mpv)
+        vm.engine = engine
+        vm.setCurrentItem(item)
+        vm.playbackStartDate = Date().addingTimeInterval(-120)
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.time = 1000 }
+        vm.seekEngine(to: 1010)
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+        vm.seekEngine(to: 1020)
+
+        await vm.reportProgress()
+        await vm.stop(reason: .userStop)
+
+        XCTAssertEqual(reporter.progress.map(\.ticks), [10_200_000_000])
+        XCTAssertEqual(reporter.preparedTicks, [10_200_000_000])
+        XCTAssertEqual(reporter.stoppedTicks, [10_200_000_000])
+        XCTAssertNil(vm.engineSeekTarget)
+    }
+
+    /// A seek nobody asked the view model for has no target: the last
+    /// position, not 0 or nil.
+    func testStoppedReportWhileEngineSeekingWithNoTargetUsesLastPosition() {
         let reporter = RecordingReporter()
         let vm = makeViewModel(reporter: reporter)
         let engine = FakePlaybackEngine(kind: .mpv)

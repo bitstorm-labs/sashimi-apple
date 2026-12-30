@@ -36,6 +36,12 @@ import UIKit
         subject.send(next)
     }
 
+    /// What an engine reports as it runs a seek that ends at `seconds`.
+    func land(at seconds: Double) {
+        emit { $0.isSeeking = true; $0.time = nil }
+        emit { $0.isSeeking = false; $0.playbackRestarts += 1; $0.time = seconds }
+    }
+
     func attach(to container: UIView) {}
     func load(url: URL, startPosition: Double, headers: [String: String], subtitlesOff: Bool) {
         loads.append(Load(url: url, start: startPosition, headers: headers, subtitlesOff: subtitlesOff))

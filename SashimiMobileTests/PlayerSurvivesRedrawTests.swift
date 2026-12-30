@@ -45,7 +45,7 @@ final class PlayerSurvivesRedrawTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView: Presenter(shown: shown, holder: holder))
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        hideOnceUncovered(window) { shown.isPresented = false }
 
         shown.isPresented = true
         for _ in 0..<100 where window.rootViewController?.presentedViewController == nil { try await Task.sleep(for: .milliseconds(50)) }

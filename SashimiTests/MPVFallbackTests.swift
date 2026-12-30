@@ -70,9 +70,65 @@ final class MPVFallbackTests: XCTestCase {
         XCTAssertTrue(reporter.allTicks.allSatisfy { $0 >= 24_000_000_000 }, "\(reporter.allTicks)")
     }
 
-    /// The same mid-seek error on established playback: the mpv retry loads
-    /// at the last position, not 0.
-    func testRetryAfterErrorWhileSeekingLoadsAtLastPosition() async throws {
+    /// An error during a skip: AVPlayer takes over where the skip was going (#1261).
+    func testErrorDuringASkipFallsBackAtItsTarget() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let engine = try XCTUnwrap(engines.made.first)
+
+        engine.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        vm.seekEngine(to: 2500)
+        engine.emit { $0.isSeeking = true; $0.time = nil }
+        engine.emit { $0.failure = .playbackError("died mid-seek") }
+        await waitUntil { vm.player != nil }
+
+        XCTAssertNotNil(vm.player)
+        XCTAssertEqual(vm.pendingResumeTicks, 25_000_000_000)
+        XCTAssertNil(vm.engineSeekTarget)
+    }
+
+    func testAQualityChangeDuringASkipLoadsAtItsTarget() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        let first = try XCTUnwrap(engines.made.first)
+
+        first.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        vm.seekEngine(to: 2500)
+        first.emit { $0.isSeeking = true; $0.time = nil }
+        await vm.changeQuality(.quality720p)
+        await waitUntil { engines.made.count > 1 && engines.made.last?.loads.isEmpty == false }
+
+        XCTAssertFalse(vm.engine === first)
+        XCTAssertEqual(engines.made.last?.loads.map(\.start), [2500])
+        XCTAssertNil(vm.engineSeekTarget)
+    }
+
+    /// Another title started during a skip begins at its own resume point.
+    func testASkipDoesNotReachTheNextTitle() async throws {
+        setPlayerEngine(.mpv)
+        let fake = try await makeClient()
+        let engines = EngineMaker()
+        let vm = makeViewModel(client: fake, engines: engines)
+        await vm.loadMedia(item: try Self.item(id: "movie-1"))
+        engines.made.first?.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
+        vm.seekEngine(to: 2500)
+
+        await vm.loadMedia(item: try Self.item(id: "movie-2"))
+
+        XCTAssertEqual(engines.made.last?.loads.map(\.start), [2400])
+        XCTAssertNil(vm.engineSeekTarget)
+        XCTAssertEqual(vm.livePositionTicks(), 24_000_000_000)
+    }
+
+    /// The same on established playback: the mpv retry loads where the skip
+    /// was going, not at the place before it and not at 0.
+    func testRetryAfterErrorWhileSeekingLoadsAtTheTarget() async throws {
         setPlayerEngine(.mpv)
         let fake = try await makeClient()
         let engines = EngineMaker()
@@ -85,13 +141,15 @@ final class MPVFallbackTests: XCTestCase {
         first.emit { $0.hasRenderedFirstFrame = true; $0.isPlaying = true; $0.time = 2400 }
         now += 31
         first.emit { $0.time = 2431 }
+        vm.seekEngine(to: 2441)
         first.emit { $0.isSeeking = true; $0.time = nil }
+        vm.seekEngine(to: 2451)
         first.emit { $0.failure = .playbackError("late") }
         // The load follows the new engine: wait for it, not the engine.
         await waitUntil { engines.made.count == 2 && vm.engine === engines.made.last && engines.made.last?.loads.isEmpty == false }
 
         XCTAssertEqual(engines.kinds, [.mpv, .mpv])
-        XCTAssertEqual(engines.made.last?.loads.first?.start ?? 0, 2431, accuracy: 0.001)
+        XCTAssertEqual(engines.made.last?.loads.first?.start ?? 0, 2451, accuracy: 0.001)
     }
 
     /// Review round 1: a failure while another rebuild is in flight waits

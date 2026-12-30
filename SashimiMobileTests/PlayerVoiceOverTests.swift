@@ -198,6 +198,7 @@ final class PlayerVoiceOverTests: XCTestCase {
         let shown = Shown()
         let item = try episode()
         let window = try await show(Presenter(shown: shown, item: item))
+        hideOnceUncovered(window) { shown.isPresented = false }
         shown.isPresented = true
         try await wait("the player is up") {
             let player = window.rootViewController?.presentedViewController

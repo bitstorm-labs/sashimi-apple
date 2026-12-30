@@ -61,6 +61,10 @@ final class MPVStateReducerTests: XCTestCase {
         XCTAssertEqual(s.time, 12)
     }
 
+    func testEveryRestartIsCounted() {
+        XCTAssertEqual(reduce([.playbackRestart, .seeking(true), .seeking(false), .playbackRestart]).playbackRestarts, 2)
+    }
+
     func testPauseAndPausedForCacheFlags() {
         var s = reduce([.pause(false)])
         XCTAssertTrue(s.isPlaying)

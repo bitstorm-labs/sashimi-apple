@@ -56,11 +56,6 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     private let idleDelay: Duration
     private var idleTask: Task<Void, Never>?
     private var tickTask: Task<Void, Never>?
-    /// Where the seek in flight is going. mpv reports no time while it
-    /// seeks (and the view model's clock is then the pre-seek time), so a
-    /// quick second skip and the bar build on this. Cleared once the engine
-    /// reports a time again: the seek has landed.
-    private var pendingSeekTarget: Double?
     /// Whether VoiceOver is on; tests say so themselves.
     var voiceOverIsOn: () -> Bool = { UIAccessibility.isVoiceOverRunning }
     /// Menu leaves once; a second press during the dismiss animation is ignored.
@@ -180,7 +175,6 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         // matters when one engine is swapped straight for another.
         guard let engine, engine !== attachedEngine else { return }
         attachedEngine = engine
-        pendingSeekTarget = nil
         // A new engine starts with its subtitles in the usual spot.
         subtitlesLifted = false
         engine.attach(to: videoContainer)
@@ -248,7 +242,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
             case nil: break
             }
         case .skip(by: let delta):
-            guard let base = seekBase() else { return }
+            guard let base = viewModel.currentPlaybackSeconds() else { return }
             seek(to: base + delta)
         case .seek(to: let target):
             seek(to: target)
@@ -268,18 +262,8 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         onDismiss()
     }
 
-    private func seekBase() -> Double? {
-        pendingSeekTarget ?? viewModel.currentPlaybackSeconds()
-    }
-
-    /// Clamped to the title; with no known length only to 0.
     private func seek(to seconds: Double) {
-        guard let engine = viewModel.engine, seconds.isFinite else { return }
-        var target = max(seconds, 0)
-        if controls.duration > 0 { target = min(target, controls.duration) }
-        pendingSeekTarget = target
-        controls.position = target
-        engine.seek(to: target)
+        if let target = viewModel.seekEngine(to: seconds) { controls.position = target }
     }
 
     /// Only the bar times out; a scrub or an open menu waits for the user.
@@ -331,8 +315,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
         let duration = viewModel.playbackDurationSeconds() ?? 0
         controls.duration = duration.isFinite ? max(duration, 0) : 0
         controls.stationsActive = viewModel.isWatchingStation
-        if viewModel.engine?.state.time != nil { pendingSeekTarget = nil }
-        if let position = pendingSeekTarget ?? viewModel.currentPlaybackSeconds(), position.isFinite {
+        if let position = viewModel.currentPlaybackSeconds(), position.isFinite {
             controls.position = position
         }
     }
@@ -421,7 +404,7 @@ final class MPVPlayerViewController: UIViewController, StationControlsHost {
     }
 }
 
-// Same file: these read the controller's private seek and pan state.
+// Same file: these read the controller's private pan state.
 extension MPVPlayerViewController {
     /// On the top row the focus engine and the row's buttons own the arrows
     /// and select; this screen keeps Menu (one level back), Play/Pause
@@ -434,11 +417,9 @@ extension MPVPlayerViewController {
         return input == .menu || input == .playPause || (input == .down && open == nil)
     }
 
-    /// A seek made elsewhere (the Skip pill): the bar and the next skip
-    /// build on its target until the engine reports a time again.
+    /// A seek made elsewhere (the Skip pill): the bar goes there now rather
+    /// than with the next tick.
     func noteSeek(to target: Double) {
-        guard target.isFinite else { return }
-        pendingSeekTarget = target
         controls.position = target
         if controls.level != .hidden { publish() }
     }

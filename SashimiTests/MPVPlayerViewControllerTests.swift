@@ -11,7 +11,7 @@ final class MPVPlayerViewControllerTests: XCTestCase {
 
     override func setUp() async throws {
         engine = FakePlaybackEngine(kind: .mpv)
-        engine.emit { $0.time = 100; $0.duration = 3600; $0.isPlaying = true }
+        engine.emit { $0.time = 100; $0.duration = 3600; $0.isPlaying = true; $0.hasRenderedFirstFrame = true }
         vm = PlayerViewModel(client: JellyfinClient(), reporter: ChannelPlaybackReporter())
         vm.engine = engine
         dismissals = 0
@@ -24,15 +24,16 @@ final class MPVPlayerViewControllerTests: XCTestCase {
     func testArrowsSkipTenSeconds() {
         let host = host()
         host.send(.right)
+        engine.land(at: 110)
         host.send(.left)
-        XCTAssertEqual(engine.seeks, [110, 90])
+        XCTAssertEqual(engine.seeks, [110, 100])
     }
 
     func testSkipClampsToTheTitle() {
         let host = host()
         engine.emit { $0.time = 3595 }
         host.send(.right)
-        engine.emit { $0.time = 4 }
+        engine.land(at: 4)
         host.send(.left)
         XCTAssertEqual(engine.seeks, [3600, 0])
     }
@@ -44,6 +45,33 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         engine.emit { $0.time = nil; $0.isSeeking = true }
         host.send(.right)
         XCTAssertEqual(engine.seeks, [110, 120])
+    }
+
+    /// mpv says that a seek has started a moment after it is asked. A press in
+    /// that moment used to build on the old position: one skip was lost (#1261).
+    func testAPressBeforeTheSeekStartsIsNotLost() {
+        let host = host()
+        host.send(.right)
+        engine.emit { $0.time = 100.1 }
+        host.refresh()
+        XCTAssertEqual(host.controls.position, 110)
+        host.send(.right)
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+        host.send(.right)
+        XCTAssertEqual(engine.seeks, [110, 120, 130])
+    }
+
+    /// The first of two skips lands: the bar stays on the second's target.
+    func testTheFirstSkipLandingDoesNotLoseTheSecond() {
+        let host = host()
+        host.send(.right)
+        engine.emit { $0.time = nil; $0.isSeeking = true }
+        host.send(.right)
+        engine.emit { $0.isSeeking = false; $0.playbackRestarts += 1; $0.time = 110 }
+        host.refresh()
+        XCTAssertEqual(host.controls.position, 120)
+        host.send(.right)
+        XCTAssertEqual(engine.seeks, [110, 120, 130])
     }
 
     func testSkipWithUnknownDurationOnlyClampsAtZero() {
@@ -145,12 +173,12 @@ final class MPVPlayerViewControllerTests: XCTestCase {
         XCTAssertEqual(host.controlsLevel, .bar)
     }
 
-    /// An old skip's target must not outlive the seek it started: once the
-    /// engine reports a time again, later skips build on the real position.
+    /// An old skip's target must not outlive the seek it started: once that
+    /// has landed, later skips build on the real position.
     func testLandedSeekForgetsItsTarget() {
         let host = host()
         host.send(.right)
-        engine.emit { $0.time = 2500 }
+        engine.land(at: 2500)
         host.refresh()
         engine.emit { $0.time = nil; $0.isSeeking = true }
         host.send(.right)
