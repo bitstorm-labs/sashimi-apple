@@ -55,25 +55,7 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("hadPlayer", hasActivePlayback),
             PlayerDiagnostics.field("previousItem", currentItem?.id)
         ])
-        // Tuned during a break between slots: the programme starts when its
-        // slot opens, so hold on an "up next" card until then. A newer load —
-        // a channel change during the card — supersedes this one.
-        if let until = channelContext?.breakUntil, until > Date(), let context = channelContext {
-            pausePlayback()
-            stationBanner = nil
-            upNext = await upNextCard(for: item, channelID: context.channelID, startsAt: until)
-            let wait = until.timeIntervalSinceNow
-            if wait > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            }
-            guard attempt == playbackAttempt, !Task.isCancelled else { return }
-            upNext = nil
-            channelContext = ChannelPlaybackContext(
-                channelID: context.channelID, startPositionSeconds: 0,
-                endsAt: context.endsAt, nextItemID: context.nextItemID)
-        } else {
-            upNext = nil
-        }
+        guard await waitOutBreak(before: item, attempt: attempt) else { return }
         self.offlineSubtitles = offlineSubtitles
         self.offlinePictures = offlinePictures
         // Tear down everything tied to the previous player first — auto-play

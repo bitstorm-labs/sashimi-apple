@@ -84,7 +84,8 @@ struct ReminderBanner: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
-            let minutes = Int((reminder.startsAt.timeIntervalSince(context.date) / 60).rounded(.up))
+            let now = StationReminders.shared.time(at: context.date)
+            let minutes = Int((reminder.startsAt.timeIntervalSince(now) / 60).rounded(.up))
             HStack(spacing: 18) {
                 Image(systemName: "bell.fill")
                     .font(.system(size: 30, weight: .semibold))

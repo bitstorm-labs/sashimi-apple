@@ -275,9 +275,9 @@ final class PlayerViewModel: ObservableObject {
     var upNextLookupTask: Task<Void, Never>?
     /// Injectable for tests: the countdown's clock and its wait.
     var upNextNow: () -> Date = { Date() }
-    var upNextSleep: @Sendable (TimeInterval) async throws -> Void = { seconds in
-        try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
-    }
+    var upNextSleep: @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds(max(0, $0))) }
+    /// What time it is for a channel, by its server.
+    var stationTime = StationTime()
 
     var nextEpisode: BaseItemDto? { transitionState.nextEpisode }
     var previousEpisode: BaseItemDto? { transitionState.previousEpisode }

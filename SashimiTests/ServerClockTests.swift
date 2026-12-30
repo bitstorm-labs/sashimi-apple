@@ -9,6 +9,8 @@ final class ServerClockTests: XCTestCase {
     /// The device's clock in these tests; the server's differs by the test.
     private static let device = Date(timeIntervalSince1970: 1_800_000_000)
 
+    private let reminders = StationReminders(defaults: UserDefaults(suiteName: "ServerClockTests") ?? .standard)
+
     // MARK: The guide
 
     private struct GuideStub: GuideClient {
@@ -34,7 +36,7 @@ final class ServerClockTests: XCTestCase {
 
     private func loadedGuide(_ guide: [ChannelGuide]) async -> GuideViewModel {
         let device = Self.device
-        let model = GuideViewModel(client: GuideStub(guide: guide), deviceNow: { device })
+        let model = GuideViewModel(client: GuideStub(guide: guide), reminders: reminders, deviceNow: { device })
         await model.load()
         return model
     }
@@ -49,6 +51,12 @@ final class ServerClockTests: XCTestCase {
         let model = await loadedGuide(try guide(at: Self.device.addingTimeInterval(-40), endsIn: 20))
 
         XCTAssertEqual(model.rows[0].channel.programs.map { model.isOnAir($0) }, [true, false])
+    }
+
+    func testRemindersGoByTheGuidesClock() async throws {
+        _ = await loadedGuide(try guide(at: Self.device.addingTimeInterval(40)))
+
+        XCTAssertEqual(reminders.time(at: Self.device), Self.device.addingTimeInterval(40))
     }
 
     /// With nothing on, the first programme to come says nothing of the time.
@@ -101,7 +109,7 @@ final class ServerClockTests: XCTestCase {
             {"ItemId":"i1","StartPositionSeconds":600,"StartUtc":"\(utc(server.addingTimeInterval(-600)))","EndUtc":"\(utc(server.addingTimeInterval(120)))"}
             """)
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "t", userId: "u1")
-        let model = ChannelsViewModel(client: client, capabilities: { .jellyfin }, deviceNow: { device })
+        let model = ChannelsViewModel(client: client, capabilities: { .jellyfin }, reminders: reminders, deviceNow: { device })
 
         await model.load()
 
@@ -109,6 +117,16 @@ final class ServerClockTests: XCTestCase {
         XCTAssertFalse(card.isOffAir)
         XCTAssertEqual(card.timeRemaining(at: device), "2m left")
         XCTAssertEqual(ChannelRefreshSchedule.wait(untilSoonestOf: model.cards.compactMap(\.endsAt), now: device), 121)
+        XCTAssertEqual(reminders.time(at: device), server)
+
+        // A break doesn't say what time it is: the time told before still holds.
+        JellyfinRouteStub.routes["GET /VirtualChannels/c1/NowPlaying"] = (200, """
+            {"ItemId":"i2","StartPositionSeconds":0,"StartUtc":"\(utc(server.addingTimeInterval(60)))","EndUtc":"\(utc(server.addingTimeInterval(180)))","IsBreak":true}
+            """)
+        await model.load()
+
+        XCTAssertEqual(model.cards.first?.nowPlaying?.isBreak, true)
+        XCTAssertEqual(model.cards.first?.timeRemaining(at: device), "3m left")
     }
 }
 

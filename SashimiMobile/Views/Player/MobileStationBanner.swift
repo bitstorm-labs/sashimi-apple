@@ -59,9 +59,10 @@ struct MobileStationBannerView: View {
 
             if let start = banner.startsAt, let end = banner.endsAt, end > start {
                 TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let now = banner.clock.time(at: context.date)
                     let total = end.timeIntervalSince(start)
-                    let done = min(max(context.date.timeIntervalSince(start), 0), total)
-                    let left = Int((end.timeIntervalSince(context.date) / 60).rounded(.up))
+                    let done = min(max(now.timeIntervalSince(start), 0), total)
+                    let left = Int((end.timeIntervalSince(now) / 60).rounded(.up))
                     HStack(spacing: 10) {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
