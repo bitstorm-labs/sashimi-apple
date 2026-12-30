@@ -6,24 +6,24 @@ What to install, and the commands from a clean checkout to a tested build.
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Xcode, iPhone / iPad / Mac app | 27.3 | Xcode 27 (Swift 6.4) or later is required |
-| Xcode, Apple TV app | 26.3 | What CI tests and ships with. It also builds with Xcode 27.3 |
+| Xcode, every app | 27.3 | What CI tests and ships with. The iPhone, iPad and Mac app needs Xcode 27 (Swift 6.4) or later |
 | Oldest system the apps run on | tvOS 17, iOS / iPadOS 17 | Siri and Shortcuts actions need iOS 27 |
 | XcodeGen | 2.44 or later | Not pinned. CI takes Homebrew's current version |
 | SwiftLint | 0.63.0 | Pinned. Other versions report other problems |
 
 These versions change. If this table and [`ci.yml`](../.github/workflows/ci.yml)
 disagree, `ci.yml` is right: it has the Xcode table at the top and the SwiftLint
-version in the `swiftlint` job. Why the Apple TV app is on an older Xcode is in
+version in the `swiftlint` job. Why the Xcode version is pinned is in
 [RELEASING.md](RELEASING.md#toolchains--ci-builds-with-what-ships).
 
 ### If you only have Xcode 26
 
-You can build, run and test the Apple TV app (the `Sashimi` scheme). The iPhone,
-iPad and Mac app (`SashimiMobile`) stops with "SashimiMobile needs Xcode 27",
-because its Siri and Shortcuts actions use the iOS 27 SDK. There is no reduced
-build without them. If your change touches `Shared/`, say in the PR that you
-couldn't build `SashimiMobile`; CI builds and tests it.
+The Apple TV app (the `Sashimi` scheme) may still build, but CI no longer checks
+it with Xcode 26. The iPhone, iPad and Mac app (`SashimiMobile`) stops with
+"SashimiMobile needs Xcode 27", because its Siri and Shortcuts actions use the
+iOS 27 SDK. There is no reduced build without them. If your change touches
+`Shared/`, say in the PR that you couldn't build `SashimiMobile`; CI builds and
+tests it.
 
 ### Two Xcodes side by side
 
@@ -70,7 +70,7 @@ xcodebuild test -project Sashimi.xcodeproj -scheme SashimiMobile \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-### Apple TV (Xcode 26.3)
+### Apple TV (Xcode 27.3)
 
 ```bash
 xcodebuild -downloadPlatform tvOS       # once, if the tvOS simulator is missing
