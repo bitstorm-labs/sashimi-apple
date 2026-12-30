@@ -140,6 +140,7 @@ exactly what's needed.
 ### Generated project, dependencies, and assets
 
 - `project.yml` is the source of truth for Xcode targets, build settings, entitlements, and package attachment. Update it and run `xcodegen generate` when needed; do not hand-edit generated project files.
+- Keep `OTHER_SWIFT_FLAGS` in `project.yml` until `scripts/check-optimiser.rb` (run by CI) says the compiler no longer needs it: without it optimised builds lose results of async work that debug builds and unit tests get right (#1260). A target that sets its own flags starts them with `$(inherited)`.
 - Respect the existing target/dependency graph. Keep Nuke/NukeUI image loading on the targets that use it and use `SashimiImagePipeline` so image requests share the app's caching and certificate-trust policy.
 - Add images through the appropriate asset catalog. Preserve tvOS layered icon structures, iOS app-icon structures, and required scale/device variants.
 

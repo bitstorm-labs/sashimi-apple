@@ -109,6 +109,11 @@ jobs:
         timeout-minutes: 25
         run: scripts/resolve-packages.sh Sashimi
 
+      - name: Optimised builds keep the results of async work
+        # Unit tests run unoptimised and can't see this (#1260).
+        if: ${{ !inputs.tests_only }}
+        run: ruby scripts/check-optimiser.rb
+
       - name: List Available Destinations
         run: xcodebuild -project Sashimi.xcodeproj -scheme Sashimi -showdestinations | head -30
 
@@ -231,6 +236,11 @@ jobs:
         timeout-minutes: 25
         run: scripts/resolve-packages.sh SashimiMobile
 
+      - name: Optimised builds keep the results of async work
+        # Unit tests run unoptimised and can't see this (#1260).
+        if: ${{ !inputs.tests_only }}
+        run: ruby scripts/check-optimiser.rb
+
       - name: Build for iOS Simulator
         if: ${{ !inputs.tests_only }}
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
@@ -338,6 +348,11 @@ jobs:
       - name: Resolve Dependencies
         timeout-minutes: 25
         run: scripts/resolve-packages.sh SashimiMobile
+
+      - name: Optimised builds keep the results of async work
+        # Unit tests run unoptimised and can't see this (#1260).
+        if: ${{ !inputs.tests_only }}
+        run: ruby scripts/check-optimiser.rb
 
       - name: Build for Mac Catalyst (Debug and Release)
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty

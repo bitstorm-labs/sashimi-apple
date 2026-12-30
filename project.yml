@@ -18,6 +18,13 @@ settings:
     # The beta number Settings shows ("1.7.0 (beta 3)"). Empty here; the deploy
     # sets it from the release tag (fastlane/Fastfile, #1147).
     SASHIMI_BETA: ""
+    # Swift 6.3 and 6.4 lose results in optimised builds (#1260): LLVM's
+    # dead-store elimination drops a write to the memory an async closure
+    # returns through, so `do { return (key, try await ...) } catch { return
+    # (key, nil) }` in a task group returns a zero key, or crashes. Zero turns
+    # that step off. Fixed in Swift 6.5 (swiftlang/swift#93118);
+    # scripts/check-optimiser.rb says when this can go, and fails without it.
+    OTHER_SWIFT_FLAGS: "$(inherited) -Xllvm -dse-memoryssa-scanlimit=0"
 
 schemes:
   Sashimi:

@@ -307,6 +307,37 @@ final class SeerrRequestManagementTests: XCTestCase {
         XCTAssertEqual(query(recent)["take"], "10")
     }
 
+    private static let oneTitle = "{\"page\":1,\"totalPages\":1,\"results\":[{\"id\":1,\"mediaType\":\"movie\",\"title\":\"A\"}]}"
+
+    func testARowTheServerDroppedIsAskedForAgainOnce() async {
+        let session = await session(id: 45, permissions: 32)
+        SeerrStubServer.on("GET", "/api/v1/discover/trending", status: 503)
+        SeerrStubServer.on("GET", "/api/v1/discover/trending", body: Self.oneTitle)
+        SeerrStubServer.on("GET", "/api/v1/discover/movies", body: Self.oneTitle)
+        SeerrStubServer.on("GET", "/api/v1/discover/watchlist", status: 404)
+        let model = SeerrDiscoverModel(session: session)
+
+        await model.load()
+
+        XCTAssertEqual(model.rows.map(\.slider), [.trending, .popularMovies])
+        XCTAssertEqual(SeerrStubServer.requests("GET", "/api/v1/discover/trending").count, 2)
+        XCTAssertEqual(SeerrStubServer.requests("GET", "/api/v1/discover/watchlist").count, 1, "a refusal is not asked again")
+    }
+
+    func testARowThatFailsLaterKeepsWhatItShowed() async {
+        let session = await session(id: 45, permissions: 32)
+        SeerrStubServer.on("GET", "/api/v1/discover/trending", body: Self.oneTitle)
+        SeerrStubServer.on("GET", "/api/v1/discover/trending", status: 500)
+        SeerrStubServer.on("GET", "/api/v1/discover/movies", body: Self.oneTitle)
+        let model = SeerrDiscoverModel(session: session)
+        await model.load()
+
+        await model.load()
+
+        XCTAssertEqual(model.rows.map(\.slider), [.trending, .popularMovies])
+        XCTAssertNil(model.errorMessage)
+    }
+
     func testAPlexWatchlistGetsItsPostersFromTheDetails() async throws {
         let session = await session(id: 45, permissions: 32)
         SeerrStubServer.on("GET", "/api/v1/discover/watchlist", body: """

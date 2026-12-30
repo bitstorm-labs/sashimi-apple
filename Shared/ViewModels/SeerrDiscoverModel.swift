@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// One Discover row: a slider's titles so far and where its paging is.
 struct SeerrDiscoverRow: Identifiable, Equatable {
@@ -26,7 +27,10 @@ final class SeerrDiscoverModel: ObservableObject {
     /// Seerr web's Recent Requests slider takes ten.
     static let recentRequestsCount = 10
 
+    private static let logger = Logger(subsystem: "com.mondominator.sashimi", category: "SeerrDiscover")
     private let session: SeerrSession
+    /// Whose rows are showing: another account never sees them.
+    private var rowsClient: SeerrClient?
     private let titles = SeerrTitleCache()
     private var loadingMore: Set<SeerrDiscoverSlider> = []
 
@@ -46,33 +50,24 @@ final class SeerrDiscoverModel: ObservableObject {
             hasLoaded = true
         }
         let userId = session.state.user?.id
-        var firstError: Error?
-        let loaded = await withTaskGroup(of: (SeerrDiscoverSlider, Result<SeerrDiscoverRow, Error>).self) { group in
-            for slider in SeerrDiscoverSlider.allCases {
-                group.addTask { [titles] in
-                    do {
-                        return (slider, .success(try await Self.firstPage(slider, client: client, titles: titles, userId: userId)))
-                    } catch {
-                        return (slider, .failure(error))
-                    }
-                }
-            }
-            var loaded: [SeerrDiscoverSlider: SeerrDiscoverRow] = [:]
-            for await (slider, result) in group {
-                switch result {
-                case .success(let row): loaded[slider] = row
-                case .failure(let error): firstError = firstError ?? error
-                }
-            }
-            return loaded
-        }
+        var outcomes = await Self.firstPages(SeerrDiscoverSlider.allCases, client: client, titles: titles, userId: userId)
         guard !Task.isCancelled else { return }
-        rows = SeerrDiscoverSlider.allCases.compactMap { loaded[$0] }.filter { !$0.items.isEmpty }
-        if rows.isEmpty, let firstError, !(firstError is CancellationError) {
-            errorMessage = firstError.localizedDescription
-            await session.handle(firstError)
-        } else {
-            errorMessage = nil
+        show(outcomes, from: client)
+        // Seven requests at once is where a busy server drops one: ask again,
+        // once, unless nothing answered at all.
+        let dropped = SeerrDiscoverSlider.allCases.filter { slider in
+            guard case .failure(let error)? = outcomes[slider] else { return false }
+            return Self.isWorthAnotherTry(error)
+        }
+        if !dropped.isEmpty, dropped.count < outcomes.count {
+            let again = await Self.firstPages(dropped, client: client, titles: titles, userId: userId)
+            guard !Task.isCancelled else { return }
+            outcomes.merge(again) { _, new in new }
+            // Only these: another row may have paged on meanwhile.
+            show(again, from: client)
+        }
+        if let error = failure(in: outcomes), rows.isEmpty || !outcomes.values.contains(where: { (try? $0.get()) != nil }) {
+            await session.handle(error)
         }
     }
 
@@ -97,6 +92,58 @@ final class SeerrDiscoverModel: ObservableObject {
     }
 
     // MARK: Private
+
+    /// Puts the answers on the page. A row that failed, or wasn't asked for,
+    /// keeps what it showed for this account.
+    private func show(_ outcomes: [SeerrDiscoverSlider: Result<SeerrDiscoverRow, Error>], from client: SeerrClient) {
+        let earlier = rowsClient === client ? rows : []
+        rows = SeerrDiscoverSlider.allCases.compactMap { slider in
+            switch outcomes[slider] {
+            case .success(let row): return row.items.isEmpty ? nil : row
+            case .failure(let error):
+                Self.logger.error("Discover row \(slider.rawValue, privacy: .public) failed: \(error.localizedDescription, privacy: .private)")
+                return earlier.first { $0.slider == slider }
+            case nil: return earlier.first { $0.slider == slider }
+            }
+        }
+        rowsClient = client
+        errorMessage = rows.isEmpty ? failure(in: outcomes)?.localizedDescription : nil
+    }
+
+    private func failure(in outcomes: [SeerrDiscoverSlider: Result<SeerrDiscoverRow, Error>]) -> Error? {
+        for slider in SeerrDiscoverSlider.allCases {
+            if case .failure(let error)? = outcomes[slider], !(error is CancellationError) { return error }
+        }
+        return nil
+    }
+
+    private static func firstPages(
+        _ sliders: [SeerrDiscoverSlider], client: SeerrClient, titles: SeerrTitleCache, userId: Int?
+    ) async -> [SeerrDiscoverSlider: Result<SeerrDiscoverRow, Error>] {
+        await withTaskGroup(of: (SeerrDiscoverSlider, Result<SeerrDiscoverRow, Error>).self) { group in
+            for slider in sliders {
+                group.addTask {
+                    do {
+                        return (slider, .success(try await Self.firstPage(slider, client: client, titles: titles, userId: userId)))
+                    } catch {
+                        return (slider, .failure(error))
+                    }
+                }
+            }
+            var outcomes: [SeerrDiscoverSlider: Result<SeerrDiscoverRow, Error>] = [:]
+            for await (slider, outcome) in group { outcomes[slider] = outcome }
+            return outcomes
+        }
+    }
+
+    /// Not a refusal: no watchlist, or no permission, fails the same way again.
+    private static func isWorthAnotherTry(_ error: Error) -> Bool {
+        switch error as? SeerrError {
+        case .network: return true
+        case .server(let status, _): return status >= 500 || status == 429
+        default: return false
+        }
+    }
 
     private static func firstPage(
         _ slider: SeerrDiscoverSlider,
