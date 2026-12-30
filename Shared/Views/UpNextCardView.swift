@@ -42,6 +42,7 @@ struct UpNextCardView: View {
                         .font(font(40, .heavy))
                         .tracking(2)
                         .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
                 }
 
                 Text("UP NEXT · \(time(card.startsAt))")

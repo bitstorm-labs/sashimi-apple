@@ -391,12 +391,7 @@ struct GuideView: View {
             return
         }
         Task {
-            let outcome = await tuner.tune(
-                channelID: row.channel.id,
-                resolve: { await viewModel.tuneIn(to: row.channel.id) },
-                item: { try await JellyfinClient.shared.getItem(itemId: $0) }
-            )
-            switch outcome {
+            switch await tuner.tune(to: row.channel.id) {
             case .tuned(let result):
                 tuned = result
             case .offAir:

@@ -125,17 +125,4 @@ final class GuideViewModel: ObservableObject {
             loadFailed = true
         }
     }
-
-    /// Resolve a tune-in for a programme that is airing now.
-    func tuneIn(to channelID: String) async -> (itemID: String, context: ChannelPlaybackContext)? {
-        do {
-            guard let now = try await client.getChannelNowPlaying(channelId: channelID) else { return nil }
-            return (
-                now.itemId,
-                ChannelPlaybackContext(channelID: channelID, now: now)
-            )
-        } catch {
-            return nil
-        }
-    }
 }

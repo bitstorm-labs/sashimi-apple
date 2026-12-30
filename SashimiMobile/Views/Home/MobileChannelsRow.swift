@@ -51,6 +51,7 @@ struct MobileChannelCard: View {
     let card: ChannelCard
     let width: CGFloat
     let onTune: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var artworkHeight: CGFloat { width * 9 / 16 }
 
@@ -161,7 +162,7 @@ struct MobileChannelCard: View {
             if card.channel.logo != nil {
                 ChannelLogoView(channelId: card.channel.id, logo: card.channel.logo, mono: true, size: 18)
             }
-            Text(card.channel.name.uppercased()).lineLimit(1)
+            Text(card.channel.name.uppercased()).lineLimit(1).minimumScaleFactor(0.7)
         }
         .font(.caption.bold())
         .tracking(0.8)
@@ -211,7 +212,8 @@ struct MobileChannelCard: View {
                     Text(metadata)
                         .font(.caption)
                         .foregroundStyle(MobileColors.textSecondary)
-                        .lineLimit(1)
+                        // The same room on every card, or the row is uneven.
+                        .lineLimit(textSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
                 }
 
                 Text(card.item?.overview ?? card.channel.description ?? "")
@@ -254,7 +256,7 @@ struct MobileChannelCard: View {
                         .foregroundStyle(MobileColors.textSecondary)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: width * 0.5, alignment: .trailing)
+                .frame(maxWidth: textSize.isAccessibilitySize ? nil : width * 0.5, alignment: .trailing)
             }
         }
     }

@@ -44,12 +44,7 @@ private struct StationReminderHost: ViewModifier {
                 Task {
                     // The banner stays up until the channel is actually tuned,
                     // so a failed tune can be retried with another press.
-                    let outcome = await tuner.tune(
-                        channelID: due.channelID,
-                        resolve: { await GuideViewModel().tuneIn(to: due.channelID) },
-                        item: { try await JellyfinClient.shared.getItem(itemId: $0) }
-                    )
-                    switch outcome {
+                    switch await tuner.tune(to: due.channelID) {
                     case .tuned(let result):
                         reminders.dismiss()
                         tuned = result

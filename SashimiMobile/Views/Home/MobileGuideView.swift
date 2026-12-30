@@ -9,6 +9,8 @@ import SwiftUI
 struct MobileGuideView: View {
     @StateObject private var viewModel = GuideViewModel(hours: 168)
     @State private var tuned: TunedChannel?
+    @StateObject private var tuner = ChannelTuner()
+    @State private var tuneFailure: ChannelTuneFailure?
     @State private var selected: GuideSelection?
 
     /// The day on screen. A week is fetched, but a week drawn at honest
@@ -23,14 +25,13 @@ struct MobileGuideView: View {
     @State private var minute = Date()
     @State private var showReminders = false
     @State private var showManageChannels = false
-    @ObservedObject private var reminders = StationReminders.shared
-    @ObservedObject private var session = SessionManager.shared
 
     /// Wide enough that a half-hour programme can show a title.
     private let pointsPerMinute: CGFloat = 6
     @ScaledMetric(relativeTo: .caption) private var scaledColumnWidth: CGFloat = 220
-    /// Leaves an iPad held upright room for the programmes.
-    private var channelColumnWidth: CGFloat { min(scaledColumnWidth, 300) }
+    @Environment(\.horizontalSizeClass) private var widthClass
+    /// Leaves an iPad held upright, or a narrow window, room for the programmes.
+    private var channelColumnWidth: CGFloat { min(scaledColumnWidth, widthClass == .compact ? 220 : 300) }
     /// Grows with the text in the blocks (`MobileGuideBlock.contentHeight`).
     @ScaledMetric(relativeTo: .caption) private var blockHeight: CGFloat = 64
     private var rowHeight: CGFloat { blockHeight + 32 }
@@ -41,7 +42,7 @@ struct MobileGuideView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
+            MobileGuideHeader(showReminders: $showReminders, showManageChannels: $showManageChannels)
 
             if viewModel.isLoading {
                 LoadingWheel().frame(maxWidth: .infinity, minHeight: 240)
@@ -54,6 +55,7 @@ struct MobileGuideView: View {
             Spacer(minLength: 0)
         }
         .background(MobileColors.background)
+        .channelTuneFailure($tuneFailure)
         .task {
             await viewModel.load()
             followTheClock()
@@ -83,40 +85,6 @@ struct MobileGuideView: View {
             MobileGuideDetailSheet(row: selection.row, entry: selection.entry)
                 .dismissesOnOutsideTap()
         }
-    }
-
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Guide")
-                .font(.largeTitle.bold())
-                .foregroundStyle(MobileColors.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if !reminders.reminders.isEmpty {
-                Button { showReminders = true } label: {
-                    Label("\(reminders.reminders.count)", systemImage: "bell.fill")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .tint(MobileColors.accentText)
-                .accessibilityLabel(SpokenText.joined([String(localized: "Reminders"), String(reminders.reminders.count)]))
-            }
-            if session.canManageChannels(serverID: nil) {
-                Button { showManageChannels = true } label: {
-                    Label("Manage", systemImage: "slider.horizontal.3")
-                        .font(.subheadline.weight(.semibold))
-                }
-                .tint(MobileColors.accentText)
-                .accessibilityLabel("Manage Channels")
-            }
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(ClockTime.dateTime(context.date))
-                    .font(.subheadline)
-                    .foregroundStyle(MobileColors.textSecondary)
-            }
-        }
-        .padding(.horizontal, MobileSpacing.md)
-        .padding(.top, MobileSpacing.md)
-        .padding(.bottom, MobileSpacing.sm)
     }
 
     private var emptyState: some View {
@@ -234,6 +202,7 @@ struct MobileGuideView: View {
                         .tracking(0.8)
                         .foregroundStyle(MobileColors.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                 }
 
                 if let description = row.channel.description, !description.isEmpty {
@@ -377,12 +346,16 @@ struct MobileGuideView: View {
             return
         }
         Task {
-            guard let result = await viewModel.tuneIn(to: row.channel.id),
-                  let item = try? await JellyfinClient.shared.getItem(itemId: result.itemID) else {
+            switch await tuner.tune(to: row.channel.id) {
+            case .tuned(let result):
+                tuned = result
+            case .offAir:
                 await viewModel.load()
-                return
+            case .failed:
+                tuneFailure = ChannelTuneFailure(channelName: row.channel.name)
+            case .busy:
+                break
             }
-            tuned = TunedChannel(item: item, context: result.context)
         }
     }
 }
@@ -444,6 +417,7 @@ struct MobileGuideBlock: View {
                     .font(.caption2)
                     .foregroundStyle(isNow ? MobileColors.textSecondary : MobileColors.textTertiary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .frame(width: width, height: contentHeight, alignment: .topLeading)
             .padding(.horizontal, 8)

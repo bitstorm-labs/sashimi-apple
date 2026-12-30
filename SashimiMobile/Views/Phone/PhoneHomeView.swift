@@ -7,6 +7,8 @@ struct PhoneHomeView: View {
     @ObservedObject private var sharedLists = SharedListsStore.shared
     @StateObject private var channelsViewModel = ChannelsViewModel()
     @State private var tunedChannel: TunedChannel?
+    @StateObject private var channelTuner = ChannelTuner()
+    @State private var tuneFailure: ChannelTuneFailure?
     /// The Seerr requests row's model and the pages it opens (#861).
     @StateObject private var seerrRequests = SeerrRequestsModel()
     @State private var seerrTarget: SeerrTarget?
@@ -30,6 +32,7 @@ struct PhoneHomeView: View {
         }
         .background(MobileColors.background)
         .continueWatchingRemovalToast(viewModel)
+        .channelTuneFailure($tuneFailure)
         .seerrHomeRequests(seerrRequests, target: $seerrTarget, item: $seerrItem)
         .navigationBarHidden(true)
         .safeAreaInset(edge: .top) {
@@ -188,8 +191,16 @@ struct PhoneHomeView: View {
 
     private func tuneToChannel(_ card: ChannelCard) {
         Task {
-            if let tuned = await channelsViewModel.tunedChannel(for: card) {
+            switch await channelTuner.tune(to: card.channel.id) {
+            case .tuned(let tuned):
                 tunedChannel = tuned
+            case .offAir:
+                // Went off air since the row loaded: reload it, so it says so.
+                await channelsViewModel.load()
+            case .failed:
+                tuneFailure = ChannelTuneFailure(channelName: card.channel.name)
+            case .busy:
+                break
             }
         }
     }

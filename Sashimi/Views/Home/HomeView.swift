@@ -195,12 +195,7 @@ struct HomeView: View {
                 }
                 guard let station = ProcessInfo.processInfo.environment["SASHIMI_TUNE_STATION"] else { return }
                 try? await Task.sleep(nanoseconds: Self.debugTuneDelaySeconds * NSEC_PER_SEC)
-                let guide = GuideViewModel()
-                guard let tuned = await guide.tuneIn(to: station),
-                      let item = try? await JellyfinClient.shared.getItem(itemId: tuned.itemID) else {
-                    return
-                }
-                tunedChannel = TunedChannel(item: item, context: tuned.context)
+                if case .tuned(let tuned) = await channelTuner.tune(to: station) { tunedChannel = tuned }
             }
             #endif
             // Back from a detail view: reload only if Home has gone stale. A
@@ -439,12 +434,7 @@ extension HomeView {
     /// on whether or not anyone is looking at it.
     private func tuneToChannel(_ card: ChannelCard) {
         Task {
-            let outcome = await channelTuner.tune(
-                channelID: card.channel.id,
-                resolve: { await channelsViewModel.tuneIn(to: card.channel) },
-                item: { try await JellyfinClient.shared.getItem(itemId: $0) }
-            )
-            switch outcome {
+            switch await channelTuner.tune(to: card.channel.id) {
             case .tuned(let tuned):
                 tunedChannel = tuned
             case .offAir:

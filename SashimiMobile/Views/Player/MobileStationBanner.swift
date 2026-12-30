@@ -7,7 +7,7 @@ struct MobileStationBannerView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     /// One line each, until the text is so large that little fits on it.
-    private var lines: Int { textSize.isAccessibilitySize ? 3 : 1 }
+    private var lines: Int { textSize >= .xxLarge ? 3 : 1 }
 
     private func time(_ date: Date) -> String { ClockTime.time(date) }
 
@@ -31,6 +31,7 @@ struct MobileStationBannerView: View {
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.75))
                             .lineLimit(lines)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer()
@@ -84,7 +85,7 @@ struct MobileStationBannerView: View {
             }
 
             if let next = banner.nextTitle {
-                ReadingRow(spacing: 6) {
+                ReadingRow(spacing: 6, large: .wraps) {
                     Text("NEXT").font(.caption2.weight(.heavy)).foregroundStyle(.white.opacity(0.75))
                     Text(next).font(.subheadline.weight(.semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(lines)
                     if let at = banner.nextStartsAt {
@@ -100,6 +101,35 @@ struct MobileStationBannerView: View {
         .accessibilityLabel(SpokenText.stationBanner(banner))
         // It is gone again before VoiceOver could find it.
         .onChange(of: banner.id, initial: true) { Announcement.post(SpokenText.stationNews(banner)) }
+    }
+}
+
+/// The banner over the picture, for some seconds. It would cover the player's
+/// controls, so it waits for them to go, as on the Apple TV.
+struct MobileStationBannerOverlay: View {
+    let banner: PlayerViewModel.StationBanner
+    let controlsVisible: Bool
+    let onDone: () -> Void
+
+    var body: some View {
+        // Laid over nothing: a banner taller than the screen would push the
+        // controls off it.
+        Color.clear.overlay(alignment: .bottom) {
+            // There while it waits too: VoiceOver says it as it comes up, and
+            // may keep the controls on screen.
+            MobileStationBannerView(banner: banner)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 24)
+                .opacity(controlsVisible ? 0 : 1)
+                .accessibilityHidden(controlsVisible)
+                .task(id: [banner.id.uuidString, String(controlsVisible)]) {
+                    guard !controlsVisible else { return }
+                    try? await Task.sleep(for: Announcement.visibleFor(.seconds(6)))
+                    guard !Task.isCancelled else { return }
+                    onDone()
+                }
+        }
+        .allowsHitTesting(false)
     }
 }
 

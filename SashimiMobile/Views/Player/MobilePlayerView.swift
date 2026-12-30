@@ -123,18 +123,9 @@ struct MobilePlayerView: View {
                 }
 
                 if let banner = viewModel.stationBanner {
-                    VStack {
-                        Spacer()
-                        MobileStationBannerView(banner: banner)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, showCustomOverlay ? 170 : 24)
-                            .task(id: banner.id) {
-                                try? await Task.sleep(for: Announcement.visibleFor(.seconds(6)))
-                                guard !Task.isCancelled else { return }
-                                viewModel.dismissStationBanner(banner.id)
-                            }
+                    MobileStationBannerOverlay(banner: banner, controlsVisible: showCustomOverlay) {
+                        viewModel.dismissStationBanner(banner.id)
                     }
-                    .allowsHitTesting(false)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             } else {

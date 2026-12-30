@@ -171,7 +171,7 @@ final class OneChannelServer: URLProtocol {
         UserDefaults.standard.set(savedServer, forKey: "serverURL")
     }
 
-    private static func guide() -> String {
+    static func guide() -> String {
         let now = Date()
         func utc(_ minutes: Double) -> String {
             now.addingTimeInterval(minutes * 60).formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))

@@ -6,6 +6,9 @@ import SwiftUI
 private struct MobileStationReminderHost: ViewModifier {
     @ObservedObject private var reminders = StationReminders.shared
     @State private var tuned: TunedChannel?
+    @StateObject private var tuner = ChannelTuner()
+    @State private var tuning: Task<Void, Never>?
+    @State private var tuneFailure: ChannelTuneFailure?
     @ObservedObject private var session = SessionManager.shared
     /// SashimiTV is a Jellyfin plugin: no reminders over a Plex server.
     private var channelsAllowed: Bool { session.activeCapabilities.channels }
@@ -14,19 +17,27 @@ private struct MobileStationReminderHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
-                if channelsAllowed, let due = reminders.due {
-                    MobileReminderBanner(
-                        reminder: due,
-                        onWatch: { watch(due) },
-                        onDismiss: { reminders.dismiss() }
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    // Before the page it lies over (#943).
-                    .accessibilityElement(children: .contain)
-                    .accessibilitySortPriority(1)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                // The message goes under the banner, which stays up to try again.
+                VStack(spacing: MobileSpacing.xs) {
+                    if channelsAllowed, let due = reminders.due {
+                        MobileReminderBanner(
+                            reminder: due,
+                            isTuning: tuner.tuningChannelID != nil,
+                            onWatch: { watch(due) },
+                            onDismiss: {
+                                tuning?.cancel()
+                                reminders.dismiss()
+                            }
+                        )
+                        .padding(.horizontal, 16)
+                        // Before the page it lies over (#943).
+                        .accessibilityElement(children: .contain)
+                        .accessibilitySortPriority(1)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                    ChannelTuneFailureToast(failure: $tuneFailure)
                 }
+                .padding(.top, 8)
             }
             .motion(.easeInOut(duration: 0.3), value: reminders.due)
             .onReceive(clock) { _ in reminders.tick() }
@@ -37,11 +48,19 @@ private struct MobileStationReminderHost: ViewModifier {
     }
 
     private func watch(_ reminder: StationReminders.Reminder) {
-        reminders.dismiss()
-        Task {
-            guard let result = await GuideViewModel().tuneIn(to: reminder.channelID),
-                  let item = try? await JellyfinClient.shared.getItem(itemId: result.itemID) else { return }
-            tuned = TunedChannel(item: item, context: result.context)
+        tuning = Task {
+            let outcome = await tuner.tune(to: reminder.channelID)
+            // Dismissed while the server was being asked.
+            guard !Task.isCancelled else { return }
+            switch outcome {
+            case .tuned(let result):
+                reminders.dismiss()
+                tuned = result
+            case .offAir, .failed:
+                tuneFailure = ChannelTuneFailure(channelName: reminder.channelName)
+            case .busy:
+                break
+            }
         }
     }
 }
@@ -52,6 +71,8 @@ extension View {
 
 struct MobileReminderBanner: View {
     let reminder: StationReminders.Reminder
+    /// The channel is being opened: Watch waits for that.
+    var isTuning = false
     let onWatch: () -> Void
     let onDismiss: () -> Void
 
@@ -76,6 +97,7 @@ struct MobileReminderBanner: View {
                     .font(.subheadline.weight(.semibold))
                     .buttonStyle(.borderedProminent)
                     .tint(MobileColors.accent)
+                    .disabled(isTuning)
                     Button(action: onDismiss) {
                         Image(systemName: "xmark").font(.subheadline.weight(.semibold))
                     }
@@ -85,7 +107,7 @@ struct MobileReminderBanner: View {
             }
             .padding(14)
             .frame(maxWidth: 640)
-            .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.88)))
+            .background(RoundedRectangle(cornerRadius: 16).fill(.black.opacity(0.95)))
         }
         .announcesReminder(reminder) {
             SpokenText.reminder(reminder, now: StationReminders.shared.time(at: Date()))

@@ -26,7 +26,7 @@ private class ChannelStub: URLProtocol {
     override func stopLoading() {}
 }
 
-/// Tapping a channel card on iPhone and iPad Home shares one resolution path.
+/// Every tune, from Home, the guide or a reminder, asks the server the same way.
 @MainActor
 final class ChannelsTuneTests: XCTestCase {
     override func setUp() {
@@ -41,24 +41,14 @@ final class ChannelsTuneTests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeModel() throws -> ChannelsViewModel {
+    private func tune() async throws -> ChannelTuner.Outcome {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "t", userId: "u1")
-        return ChannelsViewModel(client: client, capabilities: { .jellyfin })
+        return await ChannelTuner().tune(to: "c1", client: client)
     }
 
-    private func card() throws -> ChannelCard {
-        let channel = try JSONDecoder().decode(VirtualChannel.self, from: Data(
-            #"{"Id":"c1","Name":"Movies","TimeZoneId":"UTC","DaypartCount":1}"#.utf8))
-        return ChannelCard(channel: channel, nowPlaying: nil, item: nil, nextItem: nil)
-    }
-
-    func testAChannelThatWentOffAirReloadsTheRowAndOpensNothing() async throws {
-        let model = try makeModel()
-
-        let tuned = await model.tunedChannel(for: try card())
-
-        XCTAssertNil(tuned)
-        XCTAssertTrue(ChannelStub.requested.contains("/VirtualChannels"), "the row is refreshed")
+    func testAChannelThatWentOffAirOpensNothing() async throws {
+        let outcome = try await tune()
+        XCTAssertEqual(outcome, .offAir)
     }
 
     func testAnAiringChannelResolvesToItsCurrentItem() async throws {
@@ -66,11 +56,18 @@ final class ChannelsTuneTests: XCTestCase {
         {"ItemId":"i1","StartPositionSeconds":12,"StartUtc":"2026-12-19T10:00:00Z","EndUtc":"2026-12-19T11:00:00Z"}
         """)
         ChannelStub.routes["/Users/u1/Items/i1"] = (200, #"{"Id":"i1","Name":"Heat","Type":"Movie"}"#)
-        let model = try makeModel()
 
-        let tuned = await model.tunedChannel(for: try card())
+        let outcome = try await tune()
 
-        XCTAssertEqual(tuned?.item.id, "i1")
-        XCTAssertEqual(tuned?.context.channelID, "c1")
+        guard case .tuned(let tuned) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(tuned.item.id, "i1")
+        XCTAssertEqual(tuned.context.channelID, "c1")
+    }
+
+    /// Passed for a channel that is off air, so nothing was said.
+    func testAServerThatRefusesIsAFailure() async throws {
+        ChannelStub.routes["/VirtualChannels/c1/NowPlaying"] = (400, "")
+        let outcome = try await tune()
+        XCTAssertEqual(outcome, .failed)
     }
 }

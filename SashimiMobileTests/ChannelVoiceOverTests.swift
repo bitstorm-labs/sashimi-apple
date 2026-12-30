@@ -127,6 +127,19 @@ final class ChannelVoiceOverTests: XCTestCase {
         XCTAssertGreaterThan(heights[1], heights[0] * 1.4, "\(heights)")
     }
 
+    /// "Guid-e": the date took its room.
+    func testTheGuidesTitleStaysOnOneLineInANarrowWindow() async throws {
+        StationReminders.shared.toggle(.init(
+            channelID: "c1", channelName: "Sea TV", title: "Pier", startsAt: Date().addingTimeInterval(8400)))
+        var heights: [CGFloat] = []
+        for width in [1024.0, 320] {
+            _ = try await show(MobileGuideView().environment(\.dynamicTypeSize, .accessibility1), size: CGSize(width: width, height: 844))
+            try await wait("the title at \(width)") { (self.element("Guide")?.accessibilityFrame.height ?? 0) > 0 }
+            heights.append(try XCTUnwrap(element("Guide")).accessibilityFrame.height)
+        }
+        XCTAssertEqual(heights[1], heights[0], accuracy: 1)
+    }
+
     // MARK: Reminders
 
     func testADueReminderIsSaidAndItsButtonsAreNamed() async throws {
@@ -150,6 +163,20 @@ final class ChannelVoiceOverTests: XCTestCase {
         let words = "Sea TV, now airing Weather, Season 2, Episode 4, Rain"
         try await wait("the banner") { self.said == [words] && !self.labels().isEmpty }
         XCTAssertEqual(labels(), [words])
+    }
+
+    /// It covered the player's buttons and its title, and was cut off at larger
+    /// text. It is said all the same: VoiceOver keeps the controls up.
+    func testTheBannerWaitsForTheControls() async throws {
+        let banner = PlayerViewModel.StationBanner(
+            channelName: "Sea TV", channelDescription: nil, title: "Weather", detail: nil, isNew: false,
+            startsAt: nil, endsAt: nil, nextTitle: nil, nextStartsAt: nil)
+        let words = "Sea TV, now airing Weather"
+        _ = try await show(MobileStationBannerOverlay(banner: banner, controlsVisible: true) {})
+        try await wait("it is said") { self.said == [words] }
+        XCTAssertEqual(labels(), [])
+        _ = try await show(MobileStationBannerOverlay(banner: banner, controlsVisible: false) {})
+        try await wait("it is on screen") { self.labels() == [words] }
     }
 
     /// The card covers the whole player, its Close button included: there was
