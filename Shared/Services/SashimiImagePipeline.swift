@@ -16,15 +16,10 @@ private final class JellyfinImageDataLoader: DataLoading, @unchecked Sendable {
         loader.delegate = delegate
     }
 
-    // Closure parameters deliberately carry no `@Sendable`: Nuke's `DataLoading`
-    // declares them without it, and marking them `@Sendable` here is *stricter*
-    // than the requirement, so the conformance doesn't match (an error under the
-    // Swift 6 language mode). They are handed straight to `DataLoader`, whose own
-    // conformance has the same signature.
     func loadData(
         with request: URLRequest,
-        didReceiveData: @escaping (Data, URLResponse) -> Void,
-        completion: @escaping (Error?) -> Void
+        didReceiveData: @escaping @Sendable (Data, URLResponse) -> Void,
+        completion: @escaping @Sendable (Error?) -> Void
     ) -> any Cancellable {
         loader.loadData(
             with: SashimiImagePipeline.authorized(request),
@@ -106,6 +101,12 @@ enum SashimiImagePipeline {
             // without useful cache headers, so honouring the response would mean
             // re-fetching constantly.
             $0.dataCachePolicy = .storeAll
+            // Off by default before Nuke 14. The scrub pictures are cut from
+            // the image's `cgImage`, which this keeps a plain 8-bit bitmap.
+            $0.isUsingPrepareForDisplay = false
+            // Every view draws `state.image`, a still, so parsing the frames of
+            // an animated poster would only cost time and memory.
+            $0.isAnimatedImageParsingEnabled = false
         }
     }
 

@@ -162,11 +162,35 @@ final class DetailLogoWaitTests: XCTestCase {
         XCTAssertEqual(Set(heights.values), [100])
     }
 
+    // MARK: - Cached
+
+    /// A logo from the memory cache is there from the first frame. The full item
+    /// then says there is none: its space stays, so nothing moves.
+    func testACachedLogoThatIsGoneMovesNothing() async throws {
+        let cache = ImageCache()
+        ImagePipeline.shared = ImagePipeline { [loader] in
+            $0.dataLoader = loader
+            $0.imageCache = cache
+        }
+        let picture = try XCTUnwrap(UIImage(data: try XCTUnwrap(LogoStage.logoData)))
+        ImagePipeline.shared.cache.storeCachedImage(
+            ImageContainer(image: picture), for: ImageRequest(url: try address()), caches: .memory
+        )
+        try show()
+        try await waitUntil("the logo shows") { self.stage.showsLogo }
+        XCTAssertFalse(loader.isAsked)
+
+        logo.url = nil
+        try await waitUntil("the title shows") { self.stage.showsTitle }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(Set(heights.values), [100])
+    }
+
     // MARK: - Helpers
 
     private final class Logo: ObservableObject {
-        @Published var url: URL
-        init(url: URL) { self.url = url }
+        @Published var url: URL?
+        init(url: URL?) { self.url = url }
     }
 
     /// Every height the logo has had.

@@ -78,6 +78,8 @@ struct DetailLogo: View {
                                 .accessibilityLabel(title ?? "")
                                 .accessibilityAddTraits([.isImage, .isHeader])
                                 .accessibilityHidden(title == nil)
+                                // A cached logo is drawn at once: `wait` never ran.
+                                .onChange(of: id, initial: true) { heldID = id }
                         } else {
                             space.task(id: id) { await wait() }
                         }

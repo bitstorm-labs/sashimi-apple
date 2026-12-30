@@ -40,12 +40,6 @@ updates:
     groups:
       swift-minor-patch:
         update-types: [minor, patch]
-    # Nuke 14 needs Swift tools 6.4 (Xcode 27), which every platform now builds
-    # with. The major is taken on purpose in its own PR, which deletes this
-    # block (#1074).
-    ignore:
-      - dependency-name: "github.com/kean/nuke"
-        update-types: ["version-update:semver-major"]
 
   # fastlane (Gemfile / Gemfile.lock)
   - package-ecosystem: bundler
