@@ -1,12 +1,12 @@
 import Foundation
 
-/// What the user took out of the side menu (#753), per device. Kept apart
+/// What the user took out of the side menu (#753), per account on
+/// this device (`SettingsSyncAccounts` swaps it). Kept apart
 /// from the Home row config on purpose: the menu also lists libraries Home
 /// has no row for (Collections, Playlists), and hiding something from one is
 /// not hiding it from the other. Home and Settings are not
 /// `RailOrder.Destination`s, so they can never be hidden; Search and
 /// Downloads can (A1 parity).
-/// Library ids are server GUIDs, so one set serves every server.
 @MainActor
 final class SideMenuSettings: ObservableObject {
     static let shared = SideMenuSettings()
@@ -19,7 +19,16 @@ final class SideMenuSettings: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        hidden = Set((defaults.stringArray(forKey: Self.defaultsKey) ?? []).compactMap(RailOrder.Destination.init(storageKey:)))
+        hidden = Self.saved(defaults)
+    }
+
+    /// The saved set was replaced (another account).
+    func reload() {
+        hidden = Self.saved(defaults)
+    }
+
+    private static func saved(_ defaults: UserDefaults) -> Set<RailOrder.Destination> {
+        Set((defaults.stringArray(forKey: defaultsKey) ?? []).compactMap(RailOrder.Destination.init(storageKey:)))
     }
 
     func isShown(_ destination: RailOrder.Destination) -> Bool {

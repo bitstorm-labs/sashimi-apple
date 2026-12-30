@@ -3,8 +3,8 @@ import Foundation
 
 /// A device's side menu as the `sideMenu` sync value (WORK-106 phase 2,
 /// plans/sashimi/2026-11-12-settings-sync-schema.md). Each app target
-/// supplies its stored state; the rules (what the combined order is, what
-/// counts as customised, how a remote value lands) live in the extension
+/// supplies its stored state; the rules (what the combined order is, how a
+/// remote value lands) live in the extension
 /// below so tvOS and iPhone/iPad/Mac share them.
 ///
 /// The value is the side menu's whole combined order: Home's rows and the
@@ -15,6 +15,11 @@ import Foundation
 protocol SettingsSyncSideMenuSource: AnyObject {
     /// Where the stamp is kept. Per server where the order is.
     var stampKey: String { get }
+    func stampKey(serverID: String) -> String
+    /// The UserDefaults keys that hold it for a saved server entry.
+    func settingKeys(serverID: String) -> [String]
+    /// Those keys were replaced (another account): read them again.
+    func reload()
     /// Home's rows in their order, as the side menu sees them; nil while the
     /// device doesn't know them yet.
     func currentRows() -> [SideMenuOrder.Row]?
@@ -81,34 +86,6 @@ extension SettingsSyncSideMenuSource {
             (savedOrder ?? []).map { SettingsSync.MenuEntry(id: $0) }
                 + hidden.map(\.storageKey).sorted().map { SettingsSync.MenuEntry(id: $0, menu: false) }
         ))
-    }
-
-    /// Seeding: only when the user clearly customised the menu, some entry
-    /// hidden or the order not the platform default (Search, Watchlist,
-    /// SashimiTV, libraries in any order, Lists, Requests, Dashboard,
-    /// Downloads).
-    var isCustomised: Bool {
-        guard let rows = currentRows() else { return false }
-        if !hidden.isEmpty { return true }
-        // Requests is left out: a row order saved before #861 has it under
-        // Continue Watching, where the app put it, not the user. Dashboard
-        // and Downloads only count if moved up from the end: an order saved
-        // before one of them was available has them the other way round.
-        let order: [RailOrder.Destination] = currentEntries(rows: rows).compactMap { entry in
-            switch entry {
-            case .row(let id): return rows.first { $0.id == id }?.destination
-            case .menuOnly(let destination): return destination
-            }
-        }.filter { $0 != .requests }
-        let late: [RailOrder.Destination] = [.dashboard, .downloads]
-        let main = order.filter { !late.contains($0) }
-        if let lastMain = main.last.flatMap(order.lastIndex(of:)),
-           order.indices.contains(where: { late.contains(order[$0]) && $0 < lastMain }) {
-            return true
-        }
-        let libraries = main.filter { if case .library = $0 { return true }; return false }
-        let fallback: [RailOrder.Destination] = [.search, .watchlist, .finTV] + libraries + [.lists]
-        return main != fallback.filter(main.contains)
     }
 
     /// The entries now, before a remote `homeRows` moves the rows

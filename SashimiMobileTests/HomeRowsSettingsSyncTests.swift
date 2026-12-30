@@ -85,30 +85,53 @@ final class HomeRowsSettingsSyncTests: XCTestCase {
         XCTAssertEqual(settings.rows.map(\.id), rows.map(\.id), "the rows did not move")
     }
 
-    /// Seeding: Downloads saved before the Dashboard was available sits
-    /// above it, the app's doing; Downloads moved above Lists is the user's.
-    func testDownloadsAboveTheDashboardIsNotACustomisation() throws {
-        let settings = HomeRowSettings.shared
-        let original = settings.serverID
-        let suite = "HomeRowsSettingsSyncTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer {
-            settings.use(serverID: original)
-            UserDefaults.standard.removeObject(forKey: "homeRowOrder.sync-seed")
-            UserDefaults.standard.removeObject(forKey: "sideMenuOrder.sync-seed")
-            defaults.removePersistentDomain(forName: suite)
-        }
-        let sync = SideMenuSettingsSync(settings: settings, menu: SideMenuSettings(defaults: defaults),
-                                        activeServerID: { "sync-seed" })
-        _ = sync.currentRows()
-        settings.rows = rows
-        let rowKeys = rows.map(\.id)
-        settings.applySideMenuOrder((["menu:search", "menu:watchlist"] + rowKeys + ["menu:lists", "menu:downloads"])
-            .map(SideMenuOrder.Entry.init(storageKey:)))
-        XCTAssertFalse(sync.isCustomised)
+    // MARK: Two accounts on one device
 
-        settings.applySideMenuOrder((["menu:search", "menu:watchlist", "menu:downloads"] + rowKeys + ["menu:lists"])
-            .map(SideMenuOrder.Entry.init(storageKey:)))
-        XCTAssertTrue(sync.isCustomised)
+    /// The rows are kept per server, but what is hidden from the side menu
+    /// was not, and rows from before servers were kept apart seeded every new
+    /// one: one person's menu and rows went to the next person's account.
+    /// (Nothing here suspends: the app's own service follows the same rows.)
+    func testRowsAndHiddenEntriesStayWithTheirAccount() throws {
+        let settings = HomeRowSettings.shared
+        let defaults = UserDefaults.standard
+        let original = settings.serverID
+        let domain = Bundle.main.bundleIdentifier ?? ""
+        let before = defaults.persistentDomain(forName: domain) ?? [:]
+        defer {
+            defaults.setPersistentDomain(before, forName: domain)
+            settings.use(serverID: original)
+            settings.loadRows()
+        }
+        var saved = rows
+        saved[3].isEnabled = false
+        defaults.set(try JSONEncoder().encode(saved), forKey: "homeRowOrder")
+        defaults.removeObject(forKey: SettingsSyncAccounts.ownerKey)
+
+        let first = SettingsSyncAccount(serverID: "sync-first", userID: "ann")
+        let second = SettingsSyncAccount(serverID: "sync-second", userID: "ben")
+        var active = first
+        let menu = SideMenuSettings(defaults: defaults)
+        let sync = SettingsSyncService(defaults: defaults, client: { nil }, now: { 9_000 }, bindings: [],
+                                       capabilities: { .jellyfin }, account: { active }, savedAccounts: { [first] })
+        sync.layoutSource = HomeRowsSettingsSync(settings: settings, activeServerID: { active.serverID })
+        sync.sideMenuSource = SideMenuSettingsSync(settings: settings, menu: menu, activeServerID: { active.serverID })
+        sync.start()
+        XCTAssertEqual(settings.rows, saved)
+        XCTAssertEqual(sync.stamps, [:], "from before: shown, and nobody's to write")
+        menu.setShown(false, for: .lists)
+        sync.sideMenuChanged()
+        XCTAssertEqual(sync.stamps, ["sideMenu.sync-first": 9_000])
+
+        active = second
+        sync.noteLocalChanges()
+        XCTAssertEqual(settings.rows, HomeRowSettings.defaultRows)
+        XCTAssertEqual(menu.hidden, [])
+        XCTAssertEqual(sync.stamps, [:])
+
+        active = first
+        sync.noteLocalChanges()
+        XCTAssertEqual(settings.rows, saved)
+        XCTAssertEqual(menu.hidden, [.lists])
+        XCTAssertEqual(sync.stamps, ["sideMenu.sync-first": 9_000])
     }
 }

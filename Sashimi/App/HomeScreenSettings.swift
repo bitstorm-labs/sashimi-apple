@@ -70,7 +70,7 @@ final class HomeScreenSettings: ObservableObject {
     /// Kept apart from `rowConfigs` so Home never sees those entries.
     @Published private(set) var sideMenuOrder: [String]?
 
-    private let userDefaultsKey = "homeScreenRowOrder"
+    static let rowsKey = "homeScreenRowOrder"
     static let sideMenuOrderKey = "sideMenuOrder"
     private let defaults: UserDefaults
 
@@ -83,9 +83,17 @@ final class HomeScreenSettings: ObservableObject {
         sideMenuOrder = defaults.stringArray(forKey: Self.sideMenuOrderKey)
         // Falling back to defaults is correct, but doing it silently made a
         // schema change indistinguishable from "user never customised".
-        guard let data = defaults.data(forKey: userDefaultsKey),
+        guard let data = defaults.data(forKey: Self.rowsKey),
               let configs = decodeSavedConfigs(data) else { return }
         rowConfigs = Self.withRequestsRow(configs)
+    }
+
+    /// The saved rows and order were replaced (another account). With none
+    /// saved the rows are unknown until Home has loaded the libraries, as on
+    /// a new install.
+    func reload() {
+        rowConfigs = []
+        loadSettings()
     }
 
     /// `configs` with the Requests row (#861), straight after Continue
@@ -109,9 +117,9 @@ final class HomeScreenSettings: ObservableObject {
 
     func saveSettings() {
         do {
-            let saved = defaults.data(forKey: userDefaultsKey).flatMap(decodeSavedConfigs) ?? []
+            let saved = defaults.data(forKey: Self.rowsKey).flatMap(decodeSavedConfigs) ?? []
             let data = try JSONEncoder().encode(Self.keepingOtherLibraries(rowConfigs, saved: saved))
-            defaults.set(data, forKey: userDefaultsKey)
+            defaults.set(data, forKey: Self.rowsKey)
         } catch {
             // The user's row layout is silently dropped if this throws.
             logger.error("Failed to encode home row config: \(error.localizedDescription, privacy: .public)")
@@ -122,10 +130,10 @@ final class HomeScreenSettings: ObservableObject {
     /// `rows` plus the saved library rows they lack, each after the saved
     /// row it followed.
     ///
-    /// One layout is saved for every server, and `rowConfigs` holds only the
-    /// active server's libraries (or none, after a load that failed). Saving
-    /// just those dropped every other server's rows, so switching back showed
-    /// its hidden rows again in the default order.
+    /// `rowConfigs` holds only the libraries the server lists now (or none,
+    /// after a load that failed), and a layout from before each account had
+    /// its own names every server's. Saving just those dropped the rest, so
+    /// they came back shown and in the default order.
     static func keepingOtherLibraries(_ rows: [HomeRowConfig], saved: [HomeRowConfig]) -> [HomeRowConfig] {
         var result = rows
         for (index, row) in saved.enumerated()
@@ -140,7 +148,7 @@ final class HomeScreenSettings: ObservableObject {
     func updateWithLibraries(_ libraries: [JellyfinLibrary]) {
         // The saved rows, for a library this session has not shown yet: it
         // keeps the visibility it was given on an earlier visit to its server.
-        let saved = defaults.data(forKey: userDefaultsKey).flatMap(decodeSavedConfigs) ?? []
+        let saved = defaults.data(forKey: Self.rowsKey).flatMap(decodeSavedConfigs) ?? []
         var newConfigs: [HomeRowConfig] = []
 
         // Add built-in rows if not already present. Requests follows the
@@ -183,7 +191,7 @@ final class HomeScreenSettings: ObservableObject {
         }
 
         // Preserve order from saved settings
-        if let data = defaults.data(forKey: userDefaultsKey),
+        if let data = defaults.data(forKey: Self.rowsKey),
            let savedConfigs = decodeSavedConfigs(data) {
             let savedOrder = Self.withRequestsRow(savedConfigs).map { $0.id }
             // Stable: rows the saved order lacks (new libraries) keep the

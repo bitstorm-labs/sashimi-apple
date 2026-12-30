@@ -35,7 +35,8 @@ final class SettingsSyncServiceTests: XCTestCase {
     private func service() throws -> SettingsSyncService {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(host)")), accessToken: "token", userId: "me")
         return SettingsSyncService(defaults: defaults, client: { client }, now: { [unowned self] in clock },
-                                   pushDelay: .zero)
+                                   pushDelay: .zero, account: { SettingsSyncAccount(serverID: "s1", userID: "me") },
+                                   savedAccounts: { [] })
     }
 
     /// A stored entry whose CustomPrefs hold `prefs` (values escaped as JSON strings).
@@ -70,18 +71,21 @@ final class SettingsSyncServiceTests: XCTestCase {
         XCTAssertTrue(JellyfinRouteStub.requests(host: host).isEmpty, "sync off: no request at all")
     }
 
-    func testV10AndV6FirstRunPublishesExplicitSettingsOnlyAndKeepsEverythingElse() async throws {
-        defaults.set(true, forKey: "autoSkipIntro")
+    /// V10 as of #1258: a value set before anybody was known to have chosen it is not published.
+    func testV10AndV6AWriteHoldsOnlyWhatChangedHereAndKeepsEverythingElse() async throws {
+        defaults.set(true, forKey: "autoSkipCredits")
         JellyfinRouteStub.routes[getRoute] = (200, try stored([
             "subscriptions": #"[{"id":"L","seen":[]}]"#, "skipBackLength": "10000", "futureKey": #"{"v":1,"t":9}"#,
         ]))
         JellyfinRouteStub.routes["POST \(path)"] = (204, "")
         let sync = try service()
         sync.start()
+        defaults.set(true, forKey: "autoSkipIntro")
         await sync.reconcile()
 
         let prefs = try postedPrefs()
-        XCTAssertEqual(prefs["autoSkipIntro"], #"{"t":1,"v":true}"#)
+        XCTAssertEqual(prefs["autoSkipIntro"], #"{"t":5000,"v":true}"#)
+        XCTAssertNil(prefs["autoSkipCredits"], "nobody knows whose choice that was")
         XCTAssertNil(prefs["showQualityBadges"], "a default is never published")
         XCTAssertEqual(prefs["subscriptions"], #"[{"id":"L","seen":[]}]"#)
         XCTAssertEqual(prefs["skipBackLength"], "10000")
@@ -204,7 +208,6 @@ final class SettingsSyncServiceTests: XCTestCase {
 private final class FakeLayout: SettingsSyncLayoutSource {
     let stampKey: String
     var rows: [SettingsSync.LayoutEntry]
-    var isExplicit = false
     private let subject = PassthroughSubject<Void, Never>()
 
     init(stampKey: String, rows: [SettingsSync.LayoutEntry]) {
@@ -212,6 +215,9 @@ private final class FakeLayout: SettingsSyncLayoutSource {
         self.rows = rows
     }
 
+    func stampKey(serverID: String) -> String { stampKey }
+    func settingKeys(serverID: String) -> [String] { [] }
+    func reload() {}
     func currentLayout() -> [SettingsSync.LayoutEntry]? { rows.isEmpty ? nil : rows }
 
     func apply(_ layout: [SettingsSync.LayoutEntry]) {

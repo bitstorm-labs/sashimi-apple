@@ -2,25 +2,24 @@ import Combine
 import Foundation
 
 /// tvOS Home rows as the `homeRows` sync value (WORK-106). The rows are
-/// `HomeScreenSettings.rowConfigs`, one layout for every server.
+/// `HomeScreenSettings.rowConfigs`, the current account's.
 @MainActor
 final class HomeRowsSettingsSync: SettingsSyncLayoutSource {
     private let settings: HomeScreenSettings
-    private let defaults: UserDefaults
 
     /// `settings` nil: `HomeScreenSettings.shared` (a default argument can't
     /// name the main-actor singleton).
-    init(settings: HomeScreenSettings? = nil, defaults: UserDefaults = .standard) {
+    init(settings: HomeScreenSettings? = nil) {
         self.settings = settings ?? .shared
-        self.defaults = defaults
     }
 
     let stampKey = SettingsSync.homeRowsKey
 
-    /// `HomeScreenSettings`' saved row order (its private `userDefaultsKey`).
-    static let savedRowsKey = "homeScreenRowOrder"
+    func stampKey(serverID: String) -> String { stampKey }
 
-    var isExplicit: Bool { defaults.object(forKey: Self.savedRowsKey) != nil }
+    func settingKeys(serverID: String) -> [String] { [HomeScreenSettings.rowsKey] }
+
+    func reload() { settings.reload() }
 
     func currentLayout() -> [SettingsSync.LayoutEntry]? {
         let rows = settings.rowConfigs
@@ -58,7 +57,7 @@ final class HomeRowsSettingsSync: SettingsSyncLayoutSource {
 
 /// tvOS side menu as the `sideMenu` sync value (WORK-106 phase 2): the order
 /// `HomeScreenSettings.sideMenuOrder` saves among `rowConfigs`, and
-/// `SideMenuSettings.hidden`. One for every server, like the rows.
+/// `SideMenuSettings.hidden`. The current account's, like the rows.
 @MainActor
 final class SideMenuSettingsSync: SettingsSyncSideMenuSource {
     private let settings: HomeScreenSettings
@@ -70,6 +69,13 @@ final class SideMenuSettingsSync: SettingsSyncSideMenuSource {
     }
 
     let stampKey = SettingsSync.sideMenuKey
+
+    func stampKey(serverID: String) -> String { stampKey }
+
+    func settingKeys(serverID: String) -> [String] { [HomeScreenSettings.sideMenuOrderKey, SideMenuSettings.defaultsKey] }
+
+    /// The order came with the rows (`HomeRowsSettingsSync.reload`).
+    func reload() { menu.reload() }
 
     func currentRows() -> [SideMenuOrder.Row]? {
         settings.rowConfigs.isEmpty ? nil : settings.rowConfigs.map(\.sideMenuRow)

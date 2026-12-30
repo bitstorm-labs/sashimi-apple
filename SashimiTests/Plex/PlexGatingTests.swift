@@ -211,7 +211,8 @@ final class PlexGatingTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let client = try jellyfinClient()
-        let service = SettingsSyncService(defaults: defaults, client: { client }, capabilities: { .plex })
+        let service = SettingsSyncService(defaults: defaults, client: { client }, capabilities: { .plex },
+                                          account: { SettingsSyncAccount(serverID: "plex-1", userID: "u") }, savedAccounts: { [] })
         await service.reconcile()
         XCTAssertTrue(JellyfinRouteStub.recorded.isEmpty)
     }

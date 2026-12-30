@@ -91,6 +91,13 @@ final class VideoViewModeStore: ObservableObject {
         defaultMode = stored.flatMap(VideoViewMode.init(rawValue:)) ?? .normal
     }
 
+    /// Another account's settings replaced the last one's: its saved default,
+    /// and nothing of what the last person picked in the player.
+    func startOver() {
+        sessionMode = nil
+        reloadDefault()
+    }
+
     /// Saves `mode` as the default for every video, replacing any session pick.
     func setDefault(_ mode: VideoViewMode) {
         defaults.set(mode.rawValue, forKey: Self.defaultModeKey)
