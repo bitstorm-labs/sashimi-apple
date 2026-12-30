@@ -159,40 +159,6 @@ final class ChannelsViewModel: ObservableObject {
         return ChannelCard(channel: channel, nowPlaying: now, item: await item, nextItem: await next, clock: clock)
     }
 
-    /// Resolve what to play for a channel.
-    ///
-    /// Returns the item to open and the context that makes playback ephemeral,
-    /// or `nil` when the channel is off air.
-    func tuneIn(to channel: VirtualChannel) async -> (itemID: String, context: ChannelPlaybackContext)? {
-        do {
-            guard let now = try await client.getChannelNowPlaying(channelId: channel.id) else {
-                return nil
-            }
-
-            return (
-                now.itemId,
-                ChannelPlaybackContext(channelID: channel.id, now: now)
-            )
-        } catch {
-            return nil
-        }
-    }
-
-    /// Resolve what a tapped card is airing and fetch it, ready to present.
-    ///
-    /// Resolved at the moment of tapping rather than from the card: the row may
-    /// have been on screen for a while, and a channel moves on whether or not
-    /// anyone is looking at it. A channel that went off air in between reloads
-    /// the row, so it tells the truth rather than appearing to do nothing.
-    func tunedChannel(for card: ChannelCard) async -> TunedChannel? {
-        guard let tuned = await tuneIn(to: card.channel) else {
-            await load()
-            return nil
-        }
-        guard let item = try? await client.getItem(itemId: tuned.itemID) else { return nil }
-        return TunedChannel(item: item, context: tuned.context)
-    }
-
     /// Keep the row honest while Home is on screen until the task is cancelled.
     ///
     /// Wake when the soonest programme actually ends rather than on a fixed

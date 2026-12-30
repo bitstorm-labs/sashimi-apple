@@ -29,6 +29,8 @@ struct ChannelLogoKeyView: View {
             }
         }
         .frame(width: size, height: size)
+        // Beside the name it stands for, wherever it is drawn (#943).
+        .accessibilityHidden(true)
         .task(id: key) {
             guard let key else {
                 url = nil
@@ -79,6 +81,13 @@ extension ChannelMenuEntry {
         if !added.isEmpty { return "✓ " + added.joined(separator: ", ") }
         if dayparts.contains(where: { $0.state == .viaRule }) { return String(localized: "Airs through a rule") }
         return String(localized: "Scheduled · pick a daypart")
+    }
+
+    /// The same for VoiceOver, which reads the tick as a symbol.
+    var spokenSummary: String {
+        let added = dayparts.filter { $0.state == .added }.map(\.title)
+        guard added.isEmpty else { return SpokenText.joined([String(localized: "Added")] + added) }
+        return SpokenText.withoutDots(scheduledSummary)
     }
 }
 

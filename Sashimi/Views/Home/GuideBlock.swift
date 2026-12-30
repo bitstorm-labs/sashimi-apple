@@ -36,7 +36,7 @@ struct GuideBlock: View {
                             .tracking(0.8)
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7).padding(.vertical, 2)
-                            .background(Capsule().fill(Color.red.opacity(0.85)))
+                            .background(Capsule().fill(BadgeColors.newProgramme))
                     }
                     if hasReminder {
                         Image(systemName: "bell.fill")
@@ -57,7 +57,7 @@ struct GuideBlock: View {
                 // true on a row's first page.
                 Text(isNow ? String(localized: "Now · \(remaining) left") : startLabel)
                     .font(.system(size: 16, weight: isNow ? .semibold : .regular))
-                    .foregroundStyle(isNow ? SashimiTheme.accent : SashimiTheme.textTertiary)
+                    .foregroundStyle(isNow ? SashimiTheme.accentText : SashimiTheme.textTertiary)
                     .lineLimit(1)
             }
             .frame(width: width, height: 72, alignment: .topLeading)
@@ -67,7 +67,10 @@ struct GuideBlock: View {
                 RoundedRectangle(cornerRadius: 10)
                     // What is on now reads as filled; everything later is a
                     // quieter surface, so the eye lands on the present first.
-                    .fill(isNow ? SashimiTheme.accent.opacity(0.28) : SashimiTheme.cardBackground)
+                    .fill(SashimiTheme.accent.opacity(isNow ? 0.28 : 0))
+                    // Under the tint too: over a playing channel the picture
+                    // would show through and take the text's contrast (#943).
+                    .background(RoundedRectangle(cornerRadius: 10).fill(SashimiTheme.cardBackground))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
@@ -78,29 +81,40 @@ struct GuideBlock: View {
             // whole. The previous grid clipped its timeline and sliced them.
             .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 12)
             .scaleEffect(isFocused ? 1.04 : 1.0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isFocused)
+            .motion(.spring(response: 0.3, dampingFraction: 0.75), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
         // Long press on anything still to come: "Remind me". What is on now
         // needs no reminder — selecting it tunes in.
         .contextMenu {
-            if !isNow && entry.startUtc > now {
-                Button {
-                    reminders.toggle(.init(
-                        channelID: row.channel.id,
-                        channelName: row.channel.name,
-                        title: row.title(for: entry),
-                        startsAt: entry.startUtc
-                    ))
-                } label: {
-                    Label(hasReminder ? "Cancel Reminder" : "Remind Me",
-                          systemImage: hasReminder ? "bell.slash" : "bell")
+            if canRemind {
+                Button(action: toggleReminder) {
+                    Label(reminderAction, systemImage: hasReminder ? "bell.slash" : "bell")
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibility)
+        .accessibilityLabel(SpokenText.programme(entry, in: row, now: now, hasReminder: hasReminder))
+        .accessibilityActions {
+            if canRemind { Button(reminderAction, action: toggleReminder) }
+        }
+    }
+
+    private var canRemind: Bool { !isNow && entry.startUtc > now }
+
+    private var reminderAction: String {
+        hasReminder ? String(localized: "Cancel Reminder") : String(localized: "Remind Me")
+    }
+
+    private func toggleReminder() {
+        reminders.toggle(.init(
+            channelID: row.channel.id,
+            channelName: row.channel.name,
+            title: row.title(for: entry),
+            startsAt: entry.startUtc
+        ))
+        Announcement.post(hasReminder ? String(localized: "Reminder set") : String(localized: "Reminder removed"))
     }
 
     /// "13:55" today; "Sat 18:00" for any other day, because a week of guide
@@ -115,12 +129,6 @@ struct GuideBlock: View {
     private var remaining: String {
         let minutes = max(1, Int((entry.endUtc.timeIntervalSince(now) / 60).rounded(.up)))
         return minutes >= 60 ? String(localized: "\(minutes / 60)h \(minutes % 60)m") : String(localized: "\(minutes) min")
-    }
-
-    private var accessibility: String {
-        let time = ClockTime.time(entry.startUtc)
-        let when = isNow ? String(localized: "now airing, \(remaining) left") : String(localized: "at \(time)")
-        return "\(row.channel.name), \(row.title(for: entry)), \(when)"
     }
 }
 
@@ -143,14 +151,17 @@ struct GuideDetailView: View {
                     .font(.system(size: 20, weight: .heavy))
                     .tracking(1.2)
                     .foregroundStyle(SashimiTheme.accentText)
+                    .accessibilityLabel(row.channel.name)
 
                 Text(row.title(for: entry))
                     .font(.system(size: 48, weight: .bold))
                     .foregroundStyle(SashimiTheme.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
 
                 Text(timing)
                     .font(.system(size: 24, weight: .medium))
                     .foregroundStyle(SashimiTheme.textSecondary)
+                    .accessibilityLabel(SpokenText.programmeTimes(entry, in: row))
 
                 if let overview = item?.overview, !overview.isEmpty {
                     Text(overview)
@@ -169,6 +180,12 @@ struct GuideDetailView: View {
             }
             .padding(80)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        // Focus is on Close, the page's only button: the rest is said.
+        .onAppear {
+            Announcement.post(SpokenText.joined([
+                row.title(for: entry), SpokenText.programmeTimes(entry, in: row), item?.overview ?? ""
+            ]), waits: true)
         }
     }
 
@@ -190,6 +207,8 @@ struct GuideDetailView: View {
 /// the row's structure must not change under the viewer.
 struct PageTurn: View {
     let systemImage: String
+    /// Whose row it turns, for VoiceOver.
+    let channel: String
     let width: CGFloat
     let height: CGFloat
     let enabled: Bool
@@ -215,7 +234,9 @@ struct PageTurn: View {
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .disabled(!enabled)
-        .accessibilityLabel(systemImage == "chevron.left" ? "Earlier" : "Later")
+        .accessibilityLabel(SpokenText.joined([
+            systemImage == "chevron.left" ? String(localized: "Earlier") : String(localized: "Later"), channel
+        ]))
         .focused($isFocused)
     }
 }

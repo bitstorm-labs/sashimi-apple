@@ -119,6 +119,7 @@ struct AddToChannelView: View {
                         logoKey: entry.channel.logo,
                         title: entry.channel.name,
                         detail: entry.scheduledSummary,
+                        spokenDetail: entry.spokenSummary,
                         trailing: .chevron,
                         isEnabled: !model.isWorking
                     ) { show(.dayparts(entry.id), focusing: entry.dayparts.first.map { .daypart($0.id) }) }

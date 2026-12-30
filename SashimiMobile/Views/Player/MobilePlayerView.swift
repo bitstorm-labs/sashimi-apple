@@ -95,7 +95,7 @@ struct MobilePlayerView: View {
 
             // A break between slots on a channel covers everything, loading included.
             if let card = viewModel.upNext {
-                UpNextCardView(card: card)
+                MobileBreakCard(card: card) { closePlayer() }
                     .zIndex(10)
             }
 
@@ -123,18 +123,9 @@ struct MobilePlayerView: View {
                 }
 
                 if let banner = viewModel.stationBanner {
-                    VStack {
-                        Spacer()
-                        MobileStationBannerView(banner: banner)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, showCustomOverlay ? 170 : 24)
-                            .task(id: banner.id) {
-                                try? await Task.sleep(nanoseconds: 6 * NSEC_PER_SEC)
-                                guard !Task.isCancelled else { return }
-                                viewModel.dismissStationBanner(banner.id)
-                            }
+                    MobileStationBannerOverlay(banner: banner, controlsVisible: showCustomOverlay) {
+                        viewModel.dismissStationBanner(banner.id)
                     }
-                    .allowsHitTesting(false)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             } else {

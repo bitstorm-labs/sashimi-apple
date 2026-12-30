@@ -30,7 +30,8 @@ struct MobileAddToChannelSheet: View {
                                     MobileChannelLabel(
                                         logoKey: entry.channel.logo,
                                         title: entry.channel.name,
-                                        detail: entry.scheduledSummary
+                                        detail: entry.scheduledSummary,
+                                        spokenDetail: entry.spokenSummary
                                     )
                                 }
                             }
@@ -67,6 +68,7 @@ struct MobileAddToChannelSheet: View {
         }
         .channelErrorAlert(model)
         .preferredColorScheme(.dark)
+        .readingTextSize()
     }
 
     private func daypartList(channelId: String) -> some View {
@@ -94,24 +96,26 @@ struct MobileAddToChannelSheet: View {
                 Task { await model.apply(option, itemId: target.itemId) }
             }
         } label: {
-            HStack {
+            ReadingRow {
                 MobileChannelLabel(logoKey: logoKey, title: option.title, detail: detail, showsLogo: showsLogo)
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let via = option.viaLabel {
                     Text(via)
                         .font(.footnote)
-                        .foregroundStyle(Color.secondary.opacity(0.7))
+                        .foregroundStyle(Color.secondary)
                 }
                 if option.isChecked {
                     Image(systemName: "checkmark")
                         .fontWeight(.semibold)
-                        .foregroundStyle(option.isEnabled ? MobileColors.accent : Color.secondary.opacity(0.7))
+                        .foregroundStyle(option.isEnabled ? MobileColors.accent : Color.secondary)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!option.isEnabled)
+        .accessibilityLabel(SpokenText.joined([option.title, detail.map(SpokenText.withoutDots) ?? "", option.viaLabel ?? ""]))
+        .accessibilityAddTraits(option.isChecked ? .isSelected : [])
     }
 }
 
@@ -120,6 +124,8 @@ struct MobileChannelLabel: View {
     let logoKey: String?
     let title: String
     var detail: String?
+    /// `detail` for VoiceOver, where its symbols mean something.
+    var spokenDetail: String?
     var showsLogo = true
 
     var body: some View {
@@ -137,6 +143,8 @@ struct MobileChannelLabel: View {
                 }
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.joined([title, spokenDetail ?? detail.map(SpokenText.withoutDots) ?? ""]))
     }
 }
 
@@ -149,7 +157,7 @@ struct MobileChannelLoadState: View {
         if isLoading {
             HStack {
                 Spacer()
-                ProgressView()
+                LoadingWheel()
                 Spacer()
             }
             .listRowBackground(Color.clear)
@@ -159,6 +167,7 @@ struct MobileChannelLoadState: View {
                     .foregroundStyle(Color.secondary)
                 Button("Try Again", action: retry)
             }
+            .announces(message ?? String(localized: "Couldn't load channels."))
         }
     }
 }

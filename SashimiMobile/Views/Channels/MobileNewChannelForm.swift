@@ -73,7 +73,11 @@ struct MobileChannelLogoGrid: View {
     var isEnabled = true
     let onSelect: (String?) -> Void
 
-    private let columns = [GridItem(.adaptive(minimum: 76), spacing: 12)]
+    /// Wider with the text, up to the longest word of a logo's name.
+    @ScaledMetric(relativeTo: .caption2) private var tileWidth: CGFloat = 76
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    private var columns: [GridItem] { [GridItem(.adaptive(minimum: min(tileWidth, 200)), spacing: 12)] }
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
@@ -93,15 +97,16 @@ struct MobileChannelLogoGrid: View {
                     ChannelLogoKeyView(key: key, name: key, size: 44)
                 } else {
                     Image(systemName: "nosign")
-                        .font(MobileTypography.scaled(22))
+                        .font(.system(size: 22))
                         .foregroundStyle(Color.secondary)
                         .frame(width: 44, height: 44)
                 }
                 Text(label)
                     .font(.caption2)
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                    .lineLimit(1)
+                    .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
             }
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, minHeight: 76)
             .background(
                 RoundedRectangle(cornerRadius: 10)

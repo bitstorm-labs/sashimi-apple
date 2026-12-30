@@ -63,7 +63,7 @@ struct ChannelCard_View: View {
             )
             .shadow(color: isFocused ? SashimiTheme.focusGlow : .clear, radius: 15)
             .scaleEffect(isFocused ? 1.05 : 1.0)
-            .animation(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
+            .motion(.spring(response: 0.35, dampingFraction: 0.7), value: isFocused)
         }
         .buttonStyle(PlainNoHighlightButtonStyle())
         .focused($isFocused)
@@ -74,9 +74,9 @@ struct ChannelCard_View: View {
         // press instead.
         .disabled(card.isOffAir)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(card.isOffAir
-            ? String(localized: "\(card.channel.name), off air")
-            : String(localized: "\(card.channel.name), now airing \(title)"))
+        .accessibilityLabel(SpokenText.channelCard(card))
+        // The wheel on the card, once it is pressed.
+        .announces(isTuning ? String(localized: "Loading...") : nil)
     }
 
     // MARK: - Artwork

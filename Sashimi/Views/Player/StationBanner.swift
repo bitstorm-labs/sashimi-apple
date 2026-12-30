@@ -121,6 +121,10 @@ class StationSelectRecognizer: UIGestureRecognizer {
 struct StationBannerView: View {
     let banner: PlayerViewModel.StationBanner
 
+    /// The text that isn't plain white. Over a white picture it is 4.7:1 with
+    /// the bar's black behind it (#943).
+    private let quiet = Color.white.opacity(0.85)
+
     private func time(_ date: Date) -> String {
         ClockTime.time(date)
     }
@@ -145,7 +149,7 @@ struct StationBannerView: View {
                     if let description = banner.channelDescription, !description.isEmpty {
                         Text(description)
                             .font(.system(size: 22))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(quiet)
                             .lineLimit(1)
                     }
                 }
@@ -160,11 +164,11 @@ struct StationBannerView: View {
                     if banner.isPaused {
                         Label("PAUSED", systemImage: "pause.fill")
                             .font(.system(size: 20, weight: .heavy))
-                            .foregroundStyle(SashimiTheme.accentText)
+                            .foregroundStyle(.white)
                     } else if banner.minutesBehindLive > 0 {
                         Text("\(banner.minutesBehindLive) min behind live")
                             .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(quiet)
                     }
                 }
             }
@@ -173,7 +177,7 @@ struct StationBannerView: View {
                 Text("NOW")
                     .font(.system(size: 18, weight: .heavy))
                     .tracking(1.2)
-                    .foregroundStyle(.black)
+                    .foregroundStyle(SashimiTheme.accentForeground)
                     .padding(.horizontal, 10).padding(.vertical, 4)
                     .background(Capsule().fill(SashimiTheme.accent))
                 Text(banner.title)
@@ -183,7 +187,7 @@ struct StationBannerView: View {
                 if let detail = banner.detail {
                     Text(detail)
                         .font(.system(size: 24))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(quiet)
                         .lineLimit(1)
                 }
                 if banner.isNew {
@@ -192,7 +196,7 @@ struct StationBannerView: View {
                         .tracking(1.2)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(Capsule().fill(Color.red.opacity(0.85)))
+                        .background(Capsule().fill(BadgeColors.newProgramme))
                 }
             }
 
@@ -205,7 +209,7 @@ struct StationBannerView: View {
                     HStack(spacing: 16) {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
-                                Capsule().fill(.white.opacity(0.25))
+                                Capsule().fill(ServerAccent.activeProgressTrack)
                                 Capsule().fill(SashimiTheme.accent)
                                     .frame(width: geo.size.width * done / total)
                             }
@@ -213,13 +217,13 @@ struct StationBannerView: View {
                         .frame(height: 6)
                         Text("\(time(start)) – \(time(end))")
                             .font(.system(size: 22, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(quiet)
                             .monospacedDigit()
                             .fixedSize()
                         if left > 0 {
                             Text("\(left) min left")
                                 .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(SashimiTheme.accentText)
+                                .foregroundStyle(.white)
                                 .monospacedDigit()
                                 .fixedSize()
                         }
@@ -232,28 +236,32 @@ struct StationBannerView: View {
                     Text("NEXT")
                         .font(.system(size: 18, weight: .heavy))
                         .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(quiet)
                     if let at = banner.nextStartsAt {
                         Text(time(at))
                             .font(.system(size: 22))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(quiet)
                     }
                     Text(next)
                         .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(quiet)
                         .lineLimit(1)
                 }
                 Spacer()
                 Text("▲▼ channels     ◀▶ guide     click  info     hold  subtitles & audio")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(quiet)
             }
         }
         .padding(.horizontal, 80)
         .padding(.top, 28)
         .padding(.bottom, 48)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.black.opacity(0.4))
+        .background(.black.opacity(0.6))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SpokenText.stationBanner(banner))
+        // It is gone again before VoiceOver could find it.
+        .onChange(of: banner.id, initial: true) { Announcement.post(SpokenText.stationNews(banner)) }
     }
 }
 
@@ -277,7 +285,7 @@ struct StationOverlay: View {
                         // moving, and "paused, 4 min behind live" is the point.
                         .task(id: banner.id) {
                             guard !banner.isPaused else { return }
-                            try? await Task.sleep(nanoseconds: 6 * NSEC_PER_SEC)
+                            try? await Task.sleep(for: Announcement.visibleFor(.seconds(6)))
                             guard !Task.isCancelled else { return }
                             viewModel.dismissStationBanner(banner.id)
                         }
@@ -290,11 +298,12 @@ struct StationOverlay: View {
             } else if let mark = viewModel.stationMark, !controlsVisible {
                 StationMarkView(mark: mark)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: controlsVisible)
-        .animation(.easeInOut(duration: 0.35), value: viewModel.stationBanner)
+        .motion(.easeInOut(duration: 0.3), value: controlsVisible)
+        .motion(.easeInOut(duration: 0.35), value: viewModel.stationBanner)
     }
 }
 

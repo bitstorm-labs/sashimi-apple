@@ -12,6 +12,11 @@ struct GuideJump: Identifiable, Equatable {
 
     var id: String { label }
 
+    /// "Saturday" for "Sat", which isn't always read as a day.
+    var spokenLabel: String {
+        kind == .day ? target.formatted(.dateTime.weekday(.wide)) : label
+    }
+
     static let primeTimeHour = 18
 
     /// Whether `chip` is the one picked (nil: Now). By kind and moment, never

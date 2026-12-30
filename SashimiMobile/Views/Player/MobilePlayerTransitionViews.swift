@@ -1,5 +1,40 @@
 import SwiftUI
 
+/// The way out while there are no player controls to close from.
+struct MobilePlayerCornerCloseButton: View {
+    let onClose: () -> Void
+
+    var body: some View {
+        Button(action: onClose) {
+            Image(systemName: "xmark")
+                .font(MobileTypography.scaled(16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.white.opacity(0.15))
+                .clipShape(Circle())
+        }
+        .accessibilityLabel("Close")
+        .padding(20)
+    }
+}
+
+/// A channel's break. It covers the whole player, so it brings its own way out.
+struct MobileBreakCard: View {
+    let card: PlayerViewModel.UpNext
+    var layout: MobilePlayerOverlayLayout = .current
+    let onClose: () -> Void
+
+    var body: some View {
+        UpNextCardView(card: card)
+            .overlay(alignment: layout.closesOnTheRight() ? .topTrailing : .topLeading) {
+                MobilePlayerCornerCloseButton(onClose: onClose)
+            }
+            // The player waits underneath.
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+    }
+}
+
 struct MobilePlayerLoadingView: View {
     @ObservedObject var viewModel: PlayerViewModel
     var layout: MobilePlayerOverlayLayout = .current
@@ -10,16 +45,7 @@ struct MobilePlayerLoadingView: View {
     var body: some View {
         ZStack(alignment: layout.closesOnTheRight() ? .topTrailing : .topLeading) {
             Color.black
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(MobileTypography.scaled(16, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(.white.opacity(0.15))
-                    .clipShape(Circle())
-            }
-            .accessibilityLabel("Close")
-            .padding(20)
+            MobilePlayerCornerCloseButton(onClose: onClose)
 
             VStack(spacing: 16) {
                 if viewModel.isLoading {

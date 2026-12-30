@@ -14,10 +14,9 @@ final class TVSeamAuditTests: XCTestCase {
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:deleteItem": "capabilities.deleteItem",
         "Sashimi/Views/Detail/MediaDetailView+Actions.swift:refreshMetadata": "capabilities.refreshMetadata",
         "Sashimi/Views/Components/MediaRow.swift:refreshMetadata": "capabilities.refreshMetadata",
-        "Sashimi/Views/Home/HomeView.swift:getItem": "capabilities.channels",
-        "Sashimi/Views/Home/GuideView.swift:getItem": "capabilities.channels",
         "Sashimi/Views/Home/ChannelCardView.swift:syncImageURL": "capabilities.channels",
-        "Sashimi/Views/Home/ReminderBanner.swift:getItem": "capabilities.channels",
+        // Every tune from Home, the guide and a reminder.
+        "Shared/ViewModels/ChannelTuner.swift:default": "capabilities.channels",
         "Shared/ViewModels/ChannelsViewModel.swift:shared": "capabilities.channels",
         "Shared/ViewModels/GuideViewModel.swift:shared": "capabilities.channels",
         "Shared/ViewModels/ChannelManagementViewModel.swift:shared": "capabilities.channels",

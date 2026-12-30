@@ -17,13 +17,7 @@ enum SpokenText {
     ) -> String {
         var parts = [title]
         if let type = item.type { parts.append(type.displayName) }
-        if let year = item.productionYear {
-            // As text: a number is read with a thousands separator.
-            parts.append(String(
-                localized: "spoken release year", defaultValue: "from \(String(year))",
-                comment: "VoiceOver: the year a title came out. from 2019"
-            ))
-        }
+        if let year = item.productionYear { parts.append(releaseYear(year)) }
         if isNew { parts.append(String(localized: "NEW")) }
         if let newCount, newCount >= 1 { parts.append(String(localized: "\(newCount) new")) }
         if let watched = percentWatched(item) { parts.append(watched) }
@@ -54,11 +48,24 @@ enum SpokenText {
     /// "Season 2, Episode 4, The Name": "S2:E4" is read letter by letter.
     /// Without numbers, or with a date for one, the name alone.
     static func episode(_ item: BaseItemDto) -> String {
-        guard !item.hasDatedEpisodeNumbers else { return item.name }
+        episode(season: item.parentIndexNumber, number: item.indexNumber, name: item.name)
+    }
+
+    static func episode(season: Int?, number: Int?, name: String) -> String {
+        if let season, let number, BaseItemDto.isDatedEpisode(season: season, episode: number) { return name }
         var parts: [String] = []
-        if let season = item.parentIndexNumber { parts.append(String(localized: "Season \(String(season))")) }
-        if let number = item.indexNumber { parts.append(String(localized: "Episode \(String(number))")) }
-        return joined(parts + [item.name])
+        if let season { parts.append(String(localized: "Season \(String(season))")) }
+        if let number { parts.append(String(localized: "Episode \(String(number))")) }
+        return joined(parts + [name])
+    }
+
+    /// "from 2019".
+    static func releaseYear(_ year: Int) -> String {
+        // As text: a number is read with a thousands separator.
+        String(
+            localized: "spoken release year", defaultValue: "from \(String(year))",
+            comment: "VoiceOver: the year a title came out. from 2019"
+        )
     }
 
     /// An episode's card on a title page: number, name, then what the card
@@ -157,7 +164,7 @@ enum SpokenText {
         return percent > 0 ? String(localized: "\(percent)% watched") : nil
     }
 
-    private static func joined(_ parts: [String]) -> String {
+    static func joined(_ parts: [String]) -> String {
         parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

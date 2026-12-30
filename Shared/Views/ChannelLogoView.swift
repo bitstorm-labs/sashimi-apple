@@ -22,6 +22,8 @@ struct ChannelLogoView: View {
             }
         }
         .frame(width: size, height: size)
+        // Beside the name it stands for, wherever it is drawn (#943).
+        .accessibilityHidden(true)
         // The key is part of the URL, so a seasonal swap loads the new logo
         // instead of reusing the cached old one.
         .task(id: logo) {

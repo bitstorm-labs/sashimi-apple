@@ -54,6 +54,7 @@ struct MobileManageChannelsView: View {
         .task { await model.loadChannels() }
         .channelErrorAlert(model)
         .preferredColorScheme(.dark)
+        .readingTextSize()
     }
 }
 
@@ -94,7 +95,7 @@ struct MobileChannelDetailView: View {
                     Section {
                         if daypart.addedItems.isEmpty {
                             Text("Nothing added here yet.")
-                                .foregroundStyle(Color.secondary.opacity(0.7))
+                                .foregroundStyle(Color.secondary)
                         }
                         ForEach(daypart.addedItems) { item in
                             itemRow(item, channel: channel, daypartIndex: daypart.index)
@@ -102,6 +103,7 @@ struct MobileChannelDetailView: View {
                     } header: {
                         if channel.isScheduled {
                             Text("\(daypart.name) · \(daypart.scheduleLine)")
+                                .accessibilityLabel(SpokenText.joined([daypart.name, SpokenText.withoutDots(daypart.scheduleLine)]))
                         } else {
                             Text("Shows added here")
                         }
@@ -160,13 +162,15 @@ struct MobileChannelDetailView: View {
                         .foregroundStyle(Color.secondary)
                 }
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(SpokenText.joined([item.name, SpokenText.withoutDots(item.detailLine)]))
             Spacer()
             Button {
                 requestRemoval(item, channel: channel, daypartIndex: daypartIndex)
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(Color.secondary.opacity(0.7))
+                    .foregroundStyle(Color.secondary)
             }
             .buttonStyle(.plain)
             .disabled(model.isWorking)

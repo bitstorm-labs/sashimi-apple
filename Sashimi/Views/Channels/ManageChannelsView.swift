@@ -229,6 +229,7 @@ private struct ChannelDetail: View {
                         Text(channel.name)
                             .font(.system(size: 48, weight: .bold))
                             .foregroundStyle(SashimiTheme.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
                         if let number = channel.number {
                             Text("Channel \(number)")
                                 .font(.system(size: 22))
@@ -288,6 +289,9 @@ private struct ChannelDetail: View {
                         .font(.system(size: 20))
                         .foregroundStyle(SashimiTheme.textTertiary)
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(SpokenText.joined([daypart.name, SpokenText.withoutDots(daypart.scheduleLine)]))
+                .accessibilityAddTraits(.isHeader)
             }
 
             if daypart.addedItems.isEmpty {
@@ -305,7 +309,6 @@ private struct ChannelDetail: View {
                     trailing: .remove,
                     isEnabled: !model.isWorking
                 ) { onRemove(channel, item, daypart.index) }
-                .accessibilityLabel("Remove \(item.name)")
             }
 
             if let rule = daypart.ruleSentence {
@@ -320,10 +323,7 @@ private struct ChannelDetail: View {
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(title.uppercased())
-                .font(.system(size: 20, weight: .bold))
-                .tracking(1.4)
-                .foregroundStyle(SashimiTheme.textTertiary)
+            ChannelSectionTitle(title: title)
             content()
         }
     }

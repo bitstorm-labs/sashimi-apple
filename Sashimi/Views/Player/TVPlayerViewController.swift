@@ -430,7 +430,7 @@ struct PlayerContentOverlay: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: controlsVisible)
-        .animation(.easeInOut(duration: 0.35), value: viewModel.stationBanner)
+        .motion(.easeInOut(duration: 0.35), value: viewModel.stationBanner)
         .onReceive(clockTimer) { _ in
             clockTime = Date()
         }

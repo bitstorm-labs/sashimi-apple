@@ -7,14 +7,29 @@ import UIKit
 /// (#943): one stop with the title, and the position to swipe up and down
 /// on. The position is only looked up when VoiceOver asks, so it isn't read
 /// out again as the title plays.
-final class MPVBarAnchor: UIView {
+final class MPVBarAnchor: SpokenPictureView {
     var focusAllowed = true
     override var canBecomeFocused: Bool { focusAllowed }
 
+    var onAdjust: (MPVControlsState.Input) -> Void = { _ in }
+
+    /// A channel has no position to move.
+    override var accessibilityTraits: UIAccessibilityTraits {
+        get { isStation() ? .none : .adjustable }
+        set { super.accessibilityTraits = newValue }
+    }
+
+    override func accessibilityIncrement() { onAdjust(.right) }
+    override func accessibilityDecrement() { onAdjust(.left) }
+}
+
+/// What VoiceOver reads for the picture. Looked up when it asks.
+class SpokenPictureView: UIView {
+    var isStation: () -> Bool = { false }
     var spokenLabel: () -> String? = { nil }
     var spokenValue: () -> String? = { nil }
     var spokenHint: () -> String? = { nil }
-    var onAdjust: (MPVControlsState.Input) -> Void = { _ in }
+    var spokenActions: () -> [UIAccessibilityCustomAction] = { [] }
 
     override var accessibilityLabel: String? {
         get { spokenLabel() }
@@ -31,35 +46,46 @@ final class MPVBarAnchor: UIView {
         set { super.accessibilityHint = newValue }
     }
 
-    override func accessibilityIncrement() { onAdjust(.right) }
-    override func accessibilityDecrement() { onAdjust(.left) }
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get { spokenActions() }
+        set { super.accessibilityCustomActions = newValue }
+    }
 }
 
 extension MPVPlayerViewController {
     func installVoiceOver() {
         barAnchor.isAccessibilityElement = true
-        barAnchor.accessibilityTraits = .adjustable
+        barAnchor.isStation = { [weak self] in self?.viewModel.isWatchingStation ?? false }
         barAnchor.spokenLabel = { [weak self] in
+            if let self, self.viewModel.isWatchingStation { return self.viewModel.spokenStation }
             let item = self?.viewModel.currentItem
             let title = item.map { $0.type == .episode ? SpokenText.episode($0) : $0.displayTitle }
             return [item?.seriesName, title, String(localized: "Playback position")].compactMap { $0 }.joined(separator: ", ")
         }
-        barAnchor.spokenValue = { [weak self] in self?.spokenPosition }
+        barAnchor.spokenValue = { [weak self] in
+            guard let self else { return nil }
+            return self.viewModel.isWatchingStation ? self.viewModel.spokenPause : self.spokenPosition
+        }
         // The picture and sound under the clock.
-        barAnchor.spokenHint = { [weak self] in self?.viewModel.playingBadges.spoken }
+        barAnchor.spokenHint = { [weak self] in
+            guard let self else { return nil }
+            return self.viewModel.isWatchingStation ? Self.spokenRemoteHelp : self.viewModel.playingBadges.spoken
+        }
         // An arrow's ten seconds, and like them quick ones add up. With no
         // known length there is nothing to move along.
         barAnchor.onAdjust = { [weak self] input in
-            guard let self, (self.viewModel.playbackDurationSeconds() ?? 0) > 0 else { return }
+            guard let self, !self.viewModel.isWatchingStation, (self.viewModel.playbackDurationSeconds() ?? 0) > 0 else { return }
             self.send(input)
         }
         // Swiping up and down moves the position, so the way up to the
         // buttons is offered as an action too.
-        barAnchor.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: String(localized: "Show Playback Controls")) { [weak self] _ in
+        barAnchor.spokenActions = { [weak self] in
+            guard let self else { return [] }
+            if self.viewModel.isWatchingStation { return self.spokenStationActions(isPaused: self.viewModel.spokenPause != nil) }
+            return [UIAccessibilityCustomAction(name: String(localized: "Show Playback Controls")) { [weak self] _ in
                 self?.showTopRow() ?? false
-            }
-        ]
+            }]
+        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(voiceOverChanged),
             name: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil

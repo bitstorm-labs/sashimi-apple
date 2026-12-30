@@ -40,7 +40,8 @@ final class StationReminders: ObservableObject {
     /// Sets a reminder's notification for a time by the device's clock, or
     /// takes it away.
     typealias Notifier = @MainActor (Reminder, Date?) -> Void
-    private let notify: Notifier
+    /// Tests put their own here, or the system would ask them for permission.
+    var notify: Notifier
 
     private let defaults: UserDefaults
     private let key = "stationReminders.v1"

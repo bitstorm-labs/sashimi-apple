@@ -39,6 +39,8 @@ extension PlayerViewModel {
         var minutesBehindLive = 0
         /// The clock the times above are told by.
         var clock = ServerClock()
+        /// `detail` for VoiceOver.
+        var spokenDetail: String?
     }
 
     /// What is on and what follows, on every channel.
@@ -88,6 +90,8 @@ extension PlayerViewModel {
         let startsAt: Date
         /// The clock `startsAt` is counted down by.
         var clock = ServerClock()
+        /// `detail` for VoiceOver.
+        var spokenDetail: String?
     }
 
     func upNextCard(for item: BaseItemDto, channelID: String, startsAt: Date) async -> UpNext {
@@ -111,13 +115,15 @@ extension PlayerViewModel {
         }
         return UpNext(
             logoURL: logoURL,
-            channelName: (station?.name ?? "SashimiTV").uppercased(),
+            channelName: station?.name ?? "SashimiTV",
             title: isEpisode ? (item.seriesName ?? item.name).cleanedYouTubeTitle : item.name,
             detail: detail,
             startsAt: startsAt,
-            clock: stationTime.clock ?? ServerClock()
+            clock: stationTime.clock ?? ServerClock(),
+            spokenDetail: SpokenText.programmeDetail(item)
         )
     }
+
     /// The station's mark, laid faintly over the picture while it plays:
     /// white logo and name.
     struct StationMark: Equatable {
@@ -148,6 +154,12 @@ extension PlayerViewModel {
     }
 
     var isWatchingStation: Bool { channelContext != nil }
+
+    /// The name of the station playing, once the list of them is in.
+    var stationName: String? {
+        guard let key = channelContext.map({ Self.stationKey($0.channelID) }) else { return nil }
+        return stations.first { Self.stationKey($0.id) == key }?.name
+    }
 
     /// Channel up/down: tune the station above or below this one in guide
     /// order, skipping any that are off air, wrapping at the ends.
@@ -224,8 +236,10 @@ extension PlayerViewModel {
 
         var title = currentItem.map { $0.type == .episode ? ($0.seriesName ?? $0.name) : $0.name } ?? ""
         var detail: String?
+        var spokenDetail = currentItem.map(SpokenText.programmeDetail)
         if let labels, let now {
             title = labels.title(for: now)
+            spokenDetail = labels.spokenSubtitle(for: now)
             detail = labels.subtitle(for: now)
             // Many episodes are named after their show; "S10E19 · Australian
             // Survivor" under "Australian Survivor (2002)" says nothing twice.
@@ -267,7 +281,8 @@ extension PlayerViewModel {
             logoURL: logoURL,
             isPaused: stationPausedAt != nil,
             minutesBehindLive: Int(behind / 60),
-            clock: clock
+            clock: clock,
+            spokenDetail: spokenDetail
         )
     }
 

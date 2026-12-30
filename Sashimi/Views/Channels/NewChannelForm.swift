@@ -26,7 +26,7 @@ struct NewChannelForm: View {
                 )
 
                 VStack(alignment: .leading, spacing: 12) {
-                    sectionLabel("Name")
+                    ChannelSectionTitle(title: String(localized: "Name"))
                     TextField("Channel name", text: $name)
                         .font(.system(size: 28))
                         .frame(maxWidth: 900)
@@ -35,7 +35,7 @@ struct NewChannelForm: View {
                 .focusSection()
 
                 VStack(alignment: .leading, spacing: 16) {
-                    sectionLabel("Logo")
+                    ChannelSectionTitle(title: String(localized: "Logo"))
                     if model.logoKeys.isEmpty {
                         Text("No logos available from the server.")
                             .font(.system(size: 22))
@@ -74,13 +74,6 @@ struct NewChannelForm: View {
             // Name first: it is the one thing a channel cannot be made without.
             nameFocused = true
         }
-    }
-
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(.system(size: 20, weight: .bold))
-            .tracking(1.4)
-            .foregroundStyle(SashimiTheme.textTertiary)
     }
 
     private func create() {
