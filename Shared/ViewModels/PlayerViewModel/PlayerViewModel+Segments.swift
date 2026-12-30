@@ -124,10 +124,9 @@ extension PlayerViewModel {
             PlayerDiagnostics.field("segmentType", segment.type.rawValue),
             PlayerDiagnostics.field("targetSeconds", segment.endSeconds)
         ])
-        if let engine {
+        if engine != nil {
             engineSkippedSegmentID = segment.id
-            engine.seek(to: segment.endSeconds)
-            return segment.endSeconds
+            return seekEngine(to: segment.endSeconds)
         }
         // Exact: AVPlayer's default tolerance may stop at a keyframe seconds
         // short of the end, and the pill would come straight back.

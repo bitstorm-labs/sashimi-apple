@@ -14,6 +14,8 @@ final class NoticeOverHomeFocusTests: XCTestCase {
     private var savedRows: [HomeRowConfig] = []
     private var manager = SessionManager(restoreOnLaunch: false, suppressRestore: true)
     private var window: SteeredWindow?
+    /// The app's own windows, put away while the test's is up.
+    private var appWindows: [UIWindow] = []
     private let views = "GET /Users/u1/Views"
     /// What the library's row lists. Without an answer it offers Retry, and no cards.
     private let latest = "GET /Users/u1/Items"
@@ -44,6 +46,8 @@ final class NoticeOverHomeFocusTests: XCTestCase {
     override func tearDown() async throws {
         window?.rootViewController?.dismiss(animated: false)
         window?.rootViewController = nil
+        appWindows.forEach { $0.isHidden = false }
+        appWindows = []
         window?.isHidden = true
         for server in manager.servers { await manager.removeServer(id: server.id) }
         await manager.lastSessionRevocation?.value
@@ -116,9 +120,7 @@ final class NoticeOverHomeFocusTests: XCTestCase {
         JellyfinRouteStub.delays[latest] = 5
         try showHome()
         try await wait("the row asks for its films") { self.rowAsksForItsFilms }
-        try await Task.sleep(for: .seconds(1))
-        let home = focusedFrame
-        XCTAssertLessThan(home.minX, 120, "the side menu has focus while Home loads")
+        let home = try await settledSideMenuFocus()
 
         let window = try XCTUnwrap(window)
         let rows = focusItems(under: window).filter { $0.frame.minX < 120 && $0.frame.width > 20 }
@@ -157,6 +159,26 @@ final class NoticeOverHomeFocusTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: ContentView().environmentObject(manager))
         window.makeKeyAndVisible()
         self.window = window
+        // The app itself is signed out, and its first sign-in button could keep
+        // the focus: a window can't take it from another, only be given it (#1263).
+        appWindows = scene.windows.filter { $0 !== window && !$0.isHidden && $0.windowLevel == .normal }
+        appWindows.forEach { $0.isHidden = true }
+    }
+
+    /// Where the side menu's focus is, once it has stayed there for half a
+    /// second: the menu opens as it gets focus.
+    private func settledSideMenuFocus() async throws -> CGRect {
+        var last = CGRect.null
+        var unchanged = 0
+        try await wait("the side menu has focus while Home loads") {
+            let now = self.focusedFrame
+            // With nothing focused, the engine doesn't always look by itself.
+            if now.isNull { self.window?.setNeedsFocusUpdate() }
+            unchanged = now.minX < 120 && now == last ? unchanged + 1 : 0
+            last = now
+            return unchanged >= 10
+        }
+        return last
     }
 
     /// What OK does.
@@ -190,10 +212,22 @@ final class NoticeOverHomeFocusTests: XCTestCase {
         XCTFail("no card has focus, but what is at \(focused)", line: line)
     }
 
+    /// Null while nothing in the test's window has focus: the windows share
+    /// one focus, and another's is not Home's.
     private var focusedFrame: CGRect {
-        guard let window, let item = UIFocusSystem.focusSystem(for: window)?.focusedItem,
+        guard let window, let item = UIFocusSystem.focusSystem(for: window)?.focusedItem, isInside(window, item),
               let space = item.parentFocusEnvironment?.focusItemContainer?.coordinateSpace else { return .null }
         return space.convert(item.frame, to: window)
+    }
+
+    /// SwiftUI's focused items are not views, so walk up from them.
+    private func isInside(_ window: UIWindow, _ item: any UIFocusItem) -> Bool {
+        var environment: (any UIFocusEnvironment)? = item
+        while let current = environment {
+            if let view = current as? UIView { return view === window || view.isDescendant(of: window) }
+            environment = current.parentFocusEnvironment
+        }
+        return false
     }
 
     /// Everything that can take focus, with where it is on screen.

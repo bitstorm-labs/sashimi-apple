@@ -151,15 +151,19 @@ final class PlayerViewModel: ObservableObject {
         didSet {
             guard engine !== oldValue else { return }
             engineLastKnownTime = nil
+            engineSeekTarget = nil
             engineIsPlaying = false
             engineClockCancellable = engine?.statePublisher
-                .compactMap(\.time)
-                .sink { [weak self] seconds in self?.engineLastKnownTime = seconds }
+                .sink { [weak self] state in self?.followEngineClock(state) }
         }
     }
     /// The engine's last reported position. Its `time` is nil while it
-    /// seeks; a report or rebuild in that window uses this, never 0.
+    /// seeks; with no target known, a report or rebuild in that window uses
+    /// this, never 0.
     var engineLastKnownTime: Double?
+    /// Where the seek under way is going (`seekEngine(to:)`). It goes with its
+    /// engine: a failure, a stop and the next title all retire that.
+    var engineSeekTarget: EngineSeekTarget?
     var engineClockCancellable: AnyCancellable?
     /// The engine's clock feeding segment detection (`setupSegmentTracking`).
     var engineTickCancellable: AnyCancellable?

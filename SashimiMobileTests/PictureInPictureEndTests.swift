@@ -22,7 +22,7 @@ final class PictureInPictureEndTests: XCTestCase {
             rootView: Presenter(shown: shown, item: item, pictureInPicture: pictureInPicture)
         )
         window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        hideOnceUncovered(window) { shown.isPresented = false }
         shown.isPresented = true
         try await wait("the player is up") {
             let player = window.rootViewController?.presentedViewController

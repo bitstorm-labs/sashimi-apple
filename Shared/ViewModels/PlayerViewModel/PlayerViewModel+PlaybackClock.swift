@@ -13,11 +13,31 @@ extension PlayerViewModel {
 
     /// Seconds into the item. Nil before the engine's first frame (the
     /// pending resume point covers that window, #593). While the engine
-    /// seeks, its last reported position: a failure or a stop mid-seek
-    /// after the resume landed must not read as 0.
+    /// seeks, where it is going: what the bar shows is also what is saved,
+    /// reported and gone on from (#1261). With no target, its last reported
+    /// position, never 0.
     func currentPlaybackSeconds() -> Double? {
-        if let engine { return engine.state.time ?? engineLastKnownTime }
+        if let engine { return engineSeekTarget?.seconds ?? engine.state.time ?? engineLastKnownTime }
         return player?.currentItem?.currentTime().seconds
+    }
+
+    /// Every seek on an engine goes through here. Clamped to the title; with no
+    /// known length only to 0. Returns where it went, nil with no engine.
+    @discardableResult
+    func seekEngine(to seconds: Double) -> Double? {
+        guard let engine, seconds.isFinite else { return nil }
+        var target = max(seconds, 0)
+        if let duration = playbackDurationSeconds(), duration.isFinite, duration > 0 { target = min(target, duration) }
+        // Before the seek, so that no answer to it is missed.
+        engineSeekTarget = EngineSeekTarget(seconds: target, engine: engine.state, replacing: engineSeekTarget)
+        engine.seek(to: target)
+        return target
+    }
+
+    /// Follows the engine's reports: its position, and the end of a seek.
+    func followEngineClock(_ state: PlaybackEngineState) {
+        if let time = state.time { engineLastKnownTime = time }
+        if engineSeekTarget?.hasLanded(in: state, now: engineNow()) == true { engineSeekTarget = nil }
     }
 
     func playbackDurationSeconds() -> Double? {
@@ -67,11 +87,10 @@ extension PlayerViewModel {
         if playbackIsPaused() == true { resumePlayback() } else { pausePlayback() }
     }
 
-    /// Remote skip on an engine, from its clock. Fails while it has none
-    /// (before the first frame, mid-seek).
-    func skipEngine(_ engine: any PlaybackEngine, by delta: Double) -> MPRemoteCommandHandlerStatus {
-        guard let time = engine.state.time else { return .commandFailed }
-        engine.seek(to: max(0, time + delta))
+    /// Skip on an engine from where the viewer is, so quick presses add up.
+    /// Fails before the first frame, when that isn't known.
+    func skipEngine(by delta: Double) -> MPRemoteCommandHandlerStatus {
+        guard let position = currentPlaybackSeconds(), seekEngine(to: position + delta) != nil else { return .commandFailed }
         return .success
     }
 

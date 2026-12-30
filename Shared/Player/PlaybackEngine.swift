@@ -44,6 +44,8 @@ struct PlaybackEngineState: Equatable {
     var isBuffering = false
     var isSeeking = false
     var hasRenderedFirstFrame = false
+    /// How many times playback has started: after the load and after each seek.
+    var playbackRestarts = 0
     var didEnd = false
     var failure: PlaybackEngineFailure?
     var audioTracks: [EngineTrack] = []

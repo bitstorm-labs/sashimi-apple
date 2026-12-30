@@ -40,6 +40,7 @@ enum MPVStateReducer {
             next.didEnd = reached
         case .playbackRestart:
             next.hasRenderedFirstFrame = true
+            next.playbackRestarts += 1
         case .endFile(let error):
             if let error {
                 next.failure = state.hasRenderedFirstFrame ? .playbackError(error) : .loadFailed(error)

@@ -116,12 +116,16 @@ enum PlaybackPosition {
 }
 
 extension PlayerViewModel {
+    /// The resume point, unless the viewer has moved on from it: a scrub made
+    /// before the engine's first frame.
+    private var awaitedResumeTicks: Int64 { engineSeekTarget == nil ? pendingResumeTicks : 0 }
+
     /// The viewer's position right now: the pending resume point while a
     /// rebuilt item loads, the item's clock otherwise.
     func livePositionTicks() -> Int64? {
         PlaybackPosition.ticks(
             currentSeconds: currentPlaybackSeconds(),
-            pendingResumeTicks: pendingResumeTicks
+            pendingResumeTicks: awaitedResumeTicks
         )
     }
 
@@ -130,7 +134,7 @@ extension PlayerViewModel {
     func reportablePositionTicks() -> Int64? {
         PlaybackPosition.ticks(
             currentSeconds: currentPlaybackSeconds(),
-            pendingResumeTicks: pendingResumeTicks,
+            pendingResumeTicks: awaitedResumeTicks,
             resumePositionTicks: resumePositionTicks,
             secondsSinceStart: playbackStartDate.map { Date().timeIntervalSince($0) } ?? 0
         )

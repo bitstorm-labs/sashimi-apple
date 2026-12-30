@@ -53,7 +53,7 @@ extension PlayerViewModel {
         commandCenter.skipForwardCommand.preferredIntervals = [15]
         registration.add(to: commandCenter.skipForwardCommand) { [weak self] _ in
             if self?.skipDuringSwitch(by: 15) == true { return .success }
-            if let engine = self?.engine { return self?.skipEngine(engine, by: 15) ?? .commandFailed }
+            if let self, self.engine != nil { return self.skipEngine(by: 15) }
             guard let self = self, let player = self.player else { return .commandFailed }
             let currentTime = player.currentTime().seconds
             let newTime = currentTime + 15
@@ -65,7 +65,7 @@ extension PlayerViewModel {
         commandCenter.skipBackwardCommand.preferredIntervals = [15]
         registration.add(to: commandCenter.skipBackwardCommand) { [weak self] _ in
             if self?.skipDuringSwitch(by: -15) == true { return .success }
-            if let engine = self?.engine { return self?.skipEngine(engine, by: -15) ?? .commandFailed }
+            if let self, self.engine != nil { return self.skipEngine(by: -15) }
             guard let self = self, let player = self.player else { return .commandFailed }
             let currentTime = player.currentTime().seconds
             let newTime = max(0, currentTime - 15)
@@ -111,8 +111,7 @@ extension PlayerViewModel {
     /// never consulted on that path.
     func nowPlayingElapsedSeconds(item: BaseItemDto) -> Double? {
         if engine != nil {
-            if pendingResumeTicks > 0 { return Double(pendingResumeTicks) / 10_000_000 }
-            return currentPlaybackSeconds() ?? 0
+            return livePositionTicks().map { Double($0) / 10_000_000 } ?? 0
         }
         if let current = player?.currentTime().seconds, current.isFinite { return current }
         return item.userData?.playbackPositionTicks.map { Double($0) / 10_000_000.0 }

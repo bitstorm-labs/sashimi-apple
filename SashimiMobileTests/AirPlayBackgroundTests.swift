@@ -177,18 +177,21 @@ final class AirPlayBackgroundTests: XCTestCase {
             rootView: Presenter(shown: shown, item: item, viewModel: vm, pictureInPicture: pictureInPicture)
         )
         window.makeKeyAndVisible()
-        addTeardownBlock { @MainActor in
-            await vm.beginStop().value
-            window.isHidden = true
-        }
+        hideOnceUncovered(window) { shown.isPresented = false }
+        addTeardownBlock { @MainActor in await vm.beginStop().value }
         shown.isPresented = true
-        try await wait("the video plays") { vm.isPlayerReady && vm.playbackIsPaused() == false && !vm.isLoading }
+        // The first video on a new simulator can take a busy machine longer
+        // than any other step. It goes on as soon as the video plays, or fails.
+        try await wait("the video plays", for: .seconds(120)) {
+            vm.error != nil || (vm.isPlayerReady && vm.playbackIsPaused() == false && !vm.isLoading)
+        }
+        XCTAssertNil(vm.error, "the video doesn't play")
         return Play(vm: vm, route: route, shown: shown, reporter: reporter)
     }
 
     // XCTestCase offers its methods to Objective-C, which can't take this one.
-    @nonobjc private func wait(_ what: String, until done: () -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(20)
+    @nonobjc private func wait(_ what: String, for limit: Duration = .seconds(20), until done: () -> Bool) async throws {
+        let end = ContinuousClock.now + limit
         while ContinuousClock.now < end {
             if done() { return }
             try await Task.sleep(for: .milliseconds(50))
