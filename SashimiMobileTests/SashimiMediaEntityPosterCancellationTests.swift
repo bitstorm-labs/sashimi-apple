@@ -2,7 +2,7 @@ import Nuke
 import XCTest
 @testable import SashimiMobile
 
-/// Nuke 13 reports a cancelled load as `ImagePipeline.Error.cancelled` instead
+/// Nuke reports a cancelled load as `ImagePipeline.Error.cancelled` instead
 /// of `CancellationError`; the Siri/Spotlight poster loader must still treat it
 /// as a cancellation (no image) rather than a failure (fallback symbol).
 final class SashimiMediaEntityPosterCancellationTests: XCTestCase {

@@ -182,6 +182,8 @@ jobs:
             xcrun simctl shutdown ci-atv || true
             run_tests
           else
+            # xcpretty drops some compile errors, and the job failed without a reason.
+            grep -E "^/.*: error: " test.log | sort -u | head -20 || true
             exit 1
           fi
 

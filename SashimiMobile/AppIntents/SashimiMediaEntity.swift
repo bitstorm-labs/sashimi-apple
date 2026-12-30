@@ -158,7 +158,7 @@ struct SashimiMediaEntity: AppEntity, Codable, Transferable, Hashable, Sendable 
     }
 
     /// A cancelled poster load yields no image rather than the fallback.
-    /// Nuke 13 reports cancellation as `ImagePipeline.Error.cancelled`, not
+    /// Nuke reports cancellation as `ImagePipeline.Error.cancelled`, not
     /// `CancellationError`, so both count.
     static func isCancellation(_ error: Error) -> Bool {
         if case ImagePipeline.Error.cancelled = error { return true }
