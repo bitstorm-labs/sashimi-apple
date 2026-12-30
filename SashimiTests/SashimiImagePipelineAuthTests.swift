@@ -59,7 +59,7 @@ final class SashimiImagePipelineAuthTests: XCTestCase {
             XCTAssertNil(request.urlRequest?.value(forHTTPHeaderField: "X-Emby-Token"))
             XCTAssertEqual(request.url, url, "the URL is untouched, so the cache key is the artwork's own")
             XCTAssertFalse(request.urlRequest?.url?.absoluteString.contains("secret-token") ?? true)
-            XCTAssertFalse((request.imageId ?? "").contains("secret-token"))
+            XCTAssertFalse((request.imageID ?? "").contains("secret-token"))
         }
     }
 
