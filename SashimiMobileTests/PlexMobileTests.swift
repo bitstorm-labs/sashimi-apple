@@ -576,8 +576,6 @@ final class MobileSeamAuditTests: XCTestCase {
     private static let allowed: [String: String] = [
         "AppIntents/SashimiIntentMediaDestinationView.swift:getItem": "inside a Jellyfin server scope",
         "Views/Home/MobileChannelsRow.swift:syncImageURL": "SashimiTV (capabilities.channels)",
-        "Views/Home/MobileGuideView.swift:getItem": "SashimiTV (capabilities.channels)",
-        "Views/Home/MobileReminderBanner.swift:getItem": "SashimiTV (capabilities.channels)",
         "Views/Lists/MobileListDetailView.swift:getRandomItem": "capabilities.lists",
         "Views/Lists/MobileWatchlistView.swift:syncImageURL": "capabilities.watchlist",
         "Views/Lists/MobileWatchlistTitleView.swift:syncImageURL": "capabilities.watchlist",
