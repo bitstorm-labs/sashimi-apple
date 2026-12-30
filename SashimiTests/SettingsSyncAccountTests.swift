@@ -173,6 +173,21 @@ final class SettingsSyncAccountTests: XCTestCase {
         XCTAssertEqual(posted(to: ann).last?["autoSkipIntro"], #"{"t":9000,"v":true}"#, "with the time it was made")
     }
 
+    /// Picked in the player for one video: "Use for All Videos" would have
+    /// saved it as the next person's default.
+    func testAViewModePickedInThePlayerIsNotTheNextAccounts() async {
+        let store = VideoViewModeStore.shared
+        defer { store.startOver() }
+        let sync = service()
+        store.choose(.zoom)
+        self.store(["defaultViewMode": #"{"v":"stretch","t":7000}"#])
+        await sync.reconcile()
+        XCTAssertEqual(store.sessionMode, .zoom, "another device's change leaves it")
+        switchTo(ben, sync)
+        XCTAssertNil(store.sessionMode)
+        await sync.waitForPendingWork()
+    }
+
     // MARK: Work under way
 
     func testAPushStillWaitingAtTheSwitchDoesNotGoToTheNextAccount() async {
@@ -270,12 +285,12 @@ final class SettingsSyncAccountTests: XCTestCase {
 
     func testAnUpgradedInstallKeepsItsSettingsAndWritesNone() async {
         upgradedInstall()
-        store(["subtitlesEnabled": #"{"v":false,"t":100}"#])
+        store(["subtitlesEnabled": #"{"v":false,"t":100}"#, "resumeThresholdSeconds": #"{"v":60,"t":1}"#])
         let sync = service()
         await signIn(ben, sync)
         XCTAssertEqual(posted(to: ben), [])
         XCTAssertFalse(defaults.bool(forKey: "subtitlesEnabled"), "what ben's account says wins")
-        XCTAssertEqual(defaults.integer(forKey: "resumeThresholdSeconds"), 120, "nothing stored: as it was")
+        XCTAssertEqual(defaults.integer(forKey: "resumeThresholdSeconds"), 120, "never a choice made on a date: as it was")
 
         store([:])
         await signIn(ann, sync)
@@ -299,6 +314,64 @@ final class SettingsSyncAccountTests: XCTestCase {
         XCTAssertEqual(home.rowConfigs[4].isVisible, false)
         XCTAssertEqual(menu.hidden, [.lists])
         XCTAssertEqual(posted(to: ben), [])
+    }
+
+    /// Each device had seeded its own value at 1, so the entry this one had
+    /// always passed over must not turn Skip Intro off at the upgrade.
+    func testAnUpgradeChangesNothingForAPersonWhoNeverSharedTheDevice() async {
+        home.rowConfigs = rows
+        home.rowConfigs[4].isVisible = false
+        home.saveSettings()
+        menu.setShown(false, for: .lists)
+        defaults.set(true, forKey: "autoSkipIntro")
+        defaults.set(120, forKey: "resumeThresholdSeconds")
+        defaults.set(["autoSkipIntro": 1, "resumeThresholdSeconds": 9_000, "homeRows": 1, "sideMenu": 7_000], forKey: SettingsSyncService.stampsKey)
+        saved = [ann]
+        let otherRows = #"[{"id":"library:b","on":true},{"id":"hero","on":false}]"#
+        let otherMenu = #"[{"id":"lists","menu":true},{"id":"watchlist","menu":false}]"#
+        store(["autoSkipIntro": #"{"v":false,"t":1}"#, "resumeThresholdSeconds": #"{"v":60,"t":8000}"#,
+               "homeRows": #"{"v":\#(otherRows),"t":1}"#, "sideMenu": #"{"v":\#(otherMenu),"t":7000}"#])
+        let before = home.rowConfigs
+        let sync = service(layouts: true)
+        await signIn(ann, sync)
+        XCTAssertTrue(defaults.bool(forKey: "autoSkipIntro"))
+        XCTAssertEqual(defaults.integer(forKey: "resumeThresholdSeconds"), 120)
+        XCTAssertEqual(home.rowConfigs, before)
+        XCTAssertEqual(menu.hidden, [.lists])
+        XCTAssertEqual(posted(to: ann), [], "what was seen is no reason to write")
+
+        // A change made elsewhere since then still arrives.
+        store(["autoSkipIntro": #"{"v":false,"t":9500}"#, "homeRows": #"{"v":\#(otherRows),"t":9500}"#, "sideMenu": #"{"v":\#(otherMenu),"t":9500}"#])
+        await signIn(ann, sync)
+        XCTAssertFalse(defaults.bool(forKey: "autoSkipIntro"))
+        XCTAssertEqual(home.rowConfigs.first { $0.id == "hero" }?.isVisible, false)
+        XCTAssertEqual(menu.hidden, [.watchlist])
+        XCTAssertEqual(posted(to: ann), [])
+    }
+
+    /// Straight from a version before sync: no stamps to go by.
+    func testAnUpgradeFromBeforeSyncKeepsWhatWasSet() async {
+        defaults.set(true, forKey: "autoSkipIntro")
+        saved = [ann]
+        store(["autoSkipIntro": #"{"v":false,"t":1}"#, "showQualityBadges": #"{"v":false,"t":1}"#])
+        let sync = service()
+        await signIn(ann, sync)
+        XCTAssertTrue(defaults.bool(forKey: "autoSkipIntro"))
+        XCTAssertEqual(defaults.object(forKey: "showQualityBadges") as? Bool, false, "never set here")
+        XCTAssertEqual(posted(to: ann), [])
+    }
+
+    /// iPhone, iPad and Mac kept the rows per server entry, so whose those
+    /// were is known with several accounts too.
+    func testWhatWasSeenPerServerStaysWithItsAccount() {
+        defaults.set(["homeRows.entry-a": 700, "homeRows.entry-b": 800, "autoSkipIntro": 900], forKey: SettingsSyncService.stampsKey)
+        let accounts = SettingsSyncAccounts(defaults: defaults)
+        let keys: (String) -> [String: [String]] = { ["homeRows.\($0)": ["rows.\($0)"], "autoSkipIntro": ["autoSkipIntro"]] }
+        XCTAssertFalse(accounts.enter(ann, saved: saved, settingKeys: keys))
+        XCTAssertEqual(defaults.dictionary(forKey: SettingsSyncService.seenKey) as? [String: Int], ["homeRows.entry-a": 700])
+        XCTAssertTrue(accounts.enter(ben, saved: saved, settingKeys: keys))
+        XCTAssertEqual(defaults.dictionary(forKey: SettingsSyncService.seenKey) as? [String: Int], ["homeRows.entry-b": 800])
+        XCTAssertNil(defaults.object(forKey: SettingsSyncService.stampsKey))
     }
 
     /// Killed while ben's settings were replacing ann's.

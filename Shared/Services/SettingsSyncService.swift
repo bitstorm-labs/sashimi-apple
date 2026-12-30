@@ -11,6 +11,7 @@ private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Se
 protocol SettingsSyncLayoutSource: AnyObject {
     /// Where this layout's stamp is kept. Per server where the rows are.
     var stampKey: String { get }
+    func stampKey(serverID: String) -> String
     /// The UserDefaults keys that hold it for a saved server entry.
     func settingKeys(serverID: String) -> [String]
     /// Those keys were replaced (another account): read them again.
@@ -33,6 +34,8 @@ struct SettingsSyncBinding {
     var unsetFollowsDevice = false
     /// Runs after a remote value is written, for stores that cache it.
     var didApply: (@MainActor () -> Void)?
+    /// Runs instead when the value is another account's.
+    var didSwitch: (@MainActor () -> Void)?
 
     func read(_ defaults: UserDefaults) -> SettingsSync.Value {
         switch defaultValue {
@@ -68,13 +71,14 @@ struct SettingsSyncBinding {
     /// sync, rather than the app crashing at launch.
     static func binding(_ name: String, local: String? = nil, _ fallback: SettingsSync.Value,
                         unsetFollowsDevice: Bool = false,
+                        didSwitch: (@MainActor () -> Void)? = nil,
                         didApply: (@MainActor () -> Void)? = nil) -> SettingsSyncBinding? {
         guard let key = SettingsSync.key(name) else {
             logger.error("Settings sync: no key named \(name, privacy: .public); skipped")
             return nil
         }
         return SettingsSyncBinding(key: key, localKey: local ?? name, defaultValue: fallback,
-                                   unsetFollowsDevice: unsetFollowsDevice, didApply: didApply)
+                                   unsetFollowsDevice: unsetFollowsDevice, didApply: didApply, didSwitch: didSwitch)
     }
 
     /// This platform's scalar settings.
@@ -89,9 +93,9 @@ struct SettingsSyncBinding {
             binding("preferredAudioLanguage", .string("")),
             binding("preferredSubtitleLanguage", .string("")),
             binding("tvShuffleMode", .string(PlaybackSettings.defaultTVShuffleMode.rawValue)),
-            binding("defaultViewMode", local: VideoViewModeStore.defaultModeKey, .string(VideoViewMode.normal.rawValue)) {
-                VideoViewModeStore.shared.reloadDefault()
-            },
+            binding("defaultViewMode", local: VideoViewModeStore.defaultModeKey, .string(VideoViewMode.normal.rawValue),
+                    didSwitch: { VideoViewModeStore.shared.startOver() },
+                    didApply: { VideoViewModeStore.shared.reloadDefault() }),
             binding("showQualityBadges", .bool(true)),
             binding("showReviewRatings", .bool(true)),
             binding("useEpisodeRatings", .bool(false)),
@@ -121,6 +125,8 @@ final class SettingsSyncService {
     static let enabledKey = "settingsSyncEnabled"
     static let toggleFooter = String(localized: "Playback, display and Home row choices follow you to every Sashimi app signed in as you on this server. Turn off to keep this device's settings to itself.")
     static let stampsKey = "settingsSyncStamps"
+    /// How far an earlier version had got with each setting (`SettingsSyncAccounts`).
+    static let seenKey = "settingsSyncSeen"
     static let snapshotKey = "settingsSyncSnapshot"
     static let layoutCacheKey = "settingsSyncLayoutCache"
 
@@ -190,6 +196,10 @@ final class SettingsSyncService {
         set { defaults.set(newValue.mapValues { NSNumber(value: $0) }, forKey: Self.stampsKey) }
     }
 
+    private var seen: [String: Int64] {
+        (defaults.dictionary(forKey: Self.seenKey) ?? [:]).compactMapValues { ($0 as? NSNumber)?.int64Value }
+    }
+
     private var snapshot: [String: String] {
         get { defaults.dictionary(forKey: Self.snapshotKey) as? [String: String] ?? [:] }
         set { defaults.set(newValue, forKey: Self.snapshotKey) }
@@ -255,15 +265,17 @@ final class SettingsSyncService {
         if accounts.isSettled { recordChanges() }
         isApplying = true
         let replaced = accounts.enter(account, saved: savedAccounts()) { serverID in
-            bindings.map(\.localKey) + (layoutSource?.settingKeys(serverID: serverID) ?? [])
-                + (sideMenuSource?.settingKeys(serverID: serverID) ?? [])
+            var keys = Dictionary(bindings.map { ($0.key.name, [$0.localKey]) }, uniquingKeysWith: +)
+            if let layoutSource { keys[layoutSource.stampKey(serverID: serverID)] = layoutSource.settingKeys(serverID: serverID) }
+            if let sideMenuSource { keys[sideMenuSource.stampKey(serverID: serverID)] = sideMenuSource.settingKeys(serverID: serverID) }
+            return keys
         }
         if replaced {
             // Its reconcile would be the new account's, which has its own.
             pendingPush?.cancel()
             layoutSource?.reload()
             sideMenuSource?.reload()
-            bindings.forEach { $0.didApply?() }
+            bindings.forEach { ($0.didSwitch ?? $0.didApply)?() }
         }
         isApplying = false
         recordChanges()
@@ -342,7 +354,7 @@ final class SettingsSyncService {
         let grew = !Set(current.map(\.id)).isSubset(of: previous.map(\.id))
         guard grew, let cached = layoutCache[key],
               case .valid(let synced) = SettingsSync.decode(cached, kind: .layout),
-              synced.t == stamps[key], case .layout(let layout) = synced.value else { return }
+              synced.t == stamps[key] ?? seen[key], case .layout(let layout) = synced.value else { return }
         let placed = SettingsSync.applyLayout(local: current, remote: layout)
         guard placed != current else { return }
         snapshot[key] = SettingsSync.encodeValue(.layout(placed))
@@ -440,12 +452,13 @@ extension SettingsSyncService {
 
     private func reconcileScalars(remote: [String: String], writes: inout [String: String]) {
         var stamps = self.stamps
+        let seen = self.seen
         var snapshot = self.snapshot
         var applied: [(SettingsSyncBinding, SettingsSync.Value)] = []
         for binding in bindings {
             let name = binding.key.name
             let local = binding.read(defaults)
-            let decision = SettingsSync.decide(kind: binding.key.kind, localValue: local, localStamp: stamps[name],
+            let decision = SettingsSync.decide(kind: binding.key.kind, localValue: local, localStamp: stamps[name], seen: seen[name],
                                                remote: SettingsSync.decode(remote[name], kind: binding.key.kind))
             switch decision {
             case .apply(let stamped):
@@ -474,7 +487,7 @@ extension SettingsSyncService {
         guard let source = layoutSource, let local = source.currentLayout() else { return }
         let key = source.stampKey
         let decoded = SettingsSync.decode(remote[SettingsSync.homeRowsKey], kind: .layout)
-        switch SettingsSync.decide(kind: .layout, localValue: .layout(local), localStamp: stamps[key], remote: decoded) {
+        switch SettingsSync.decide(kind: .layout, localValue: .layout(local), localStamp: stamps[key], seen: seen[key], remote: decoded) {
         case .apply(let stamped):
             guard case .layout(let layout) = stamped.value else { return }
             let applied = SettingsSync.applyLayout(local: local, remote: layout)
@@ -510,10 +523,10 @@ extension SettingsSyncService {
         guard let source = sideMenuSource, let local = source.currentLayout() else { return }
         let key = source.stampKey
         let decoded = SettingsSync.decode(remote[SettingsSync.sideMenuKey], kind: .menuLayout)
-        switch SettingsSync.decide(kind: .menuLayout, localValue: .menuLayout(local), localStamp: stamps[key], remote: decoded) {
+        switch SettingsSync.decide(kind: .menuLayout, localValue: .menuLayout(local), localStamp: stamps[key], seen: seen[key], remote: decoded) {
         case .apply(let stamped):
             guard case .menuLayout(let layout) = stamped.value else { return }
-            let rowsStamp = layoutSource.flatMap { stamps[$0.stampKey] } ?? 0
+            let rowsStamp = layoutSource.flatMap { stamps[$0.stampKey] ?? seen[$0.stampKey] } ?? 0
             stamps[key] = stamped.t
             source.apply(remote: layout, rowsFromMenu: stamped.t > rowsStamp)
             // Neither the new order nor rows it moved are local edits; the

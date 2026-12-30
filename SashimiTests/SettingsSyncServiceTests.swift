@@ -215,6 +215,7 @@ private final class FakeLayout: SettingsSyncLayoutSource {
         self.rows = rows
     }
 
+    func stampKey(serverID: String) -> String { stampKey }
     func settingKeys(serverID: String) -> [String] { [] }
     func reload() {}
     func currentLayout() -> [SettingsSync.LayoutEntry]? { rows.isEmpty ? nil : rows }

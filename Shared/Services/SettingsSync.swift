@@ -12,6 +12,9 @@ enum SettingsSync {
     static let preferencesClient = "sashimi"
     static let schemaKey = "schema"
     static let schemaVersion = "1"
+    /// Older than any real change: what an entry published for a value from
+    /// before sync holds.
+    static let seedStamp: Int64 = 1
     static let homeRowsKey = "homeRows"
     static let sideMenuKey = "sideMenu"
 
@@ -211,8 +214,10 @@ enum SettingsSync {
     }
 
     /// Reconcile's rule for one key. `localStamp` is nil when the setting has
-    /// never changed here.
-    static func decide(kind: Kind, localValue: Value?, localStamp: Int64?, remote: Remote) -> Decision {
+    /// never changed here; `seen` then says how far an earlier version had got
+    /// with it (`SettingsSyncAccounts`): only what is newer is news. It is
+    /// never a reason to write.
+    static func decide(kind: Kind, localValue: Value?, localStamp: Int64?, seen: Int64? = nil, remote: Remote) -> Decision {
         let canWrite = localStamp != nil && localValue.map { isValid($0, kind: kind) } == true
         switch remote {
         case .unreadable:
@@ -226,7 +231,7 @@ enum SettingsSync {
             guard canWrite, let localStamp, localStamp > t else { return .none }
             return .write(t: localStamp)
         case .valid(let stamped):
-            guard let localStamp else { return .apply(stamped) }
+            guard let localStamp else { return stamped.t > (seen ?? .min) ? .apply(stamped) : .none }
             if stamped.t > localStamp { return .apply(stamped) }
             if localStamp > stamped.t, canWrite { return .write(t: localStamp) }
             return .none

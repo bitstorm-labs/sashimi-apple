@@ -18,8 +18,10 @@ final class HomeRowsSettingsSync: SettingsSyncLayoutSource {
     }
 
     var stampKey: String {
-        settings.serverID.map { "\(SettingsSync.homeRowsKey).\($0)" } ?? SettingsSync.homeRowsKey
+        settings.serverID.map(stampKey(serverID:)) ?? SettingsSync.homeRowsKey
     }
+
+    func stampKey(serverID: String) -> String { "\(SettingsSync.homeRowsKey).\(serverID)" }
 
     func settingKeys(serverID: String) -> [String] { HomeRowSettings.rowKeys(serverID: serverID) }
 
@@ -79,8 +81,10 @@ final class SideMenuSettingsSync: SettingsSyncSideMenuSource {
     }
 
     var stampKey: String {
-        settings.serverID.map { "\(SettingsSync.sideMenuKey).\($0)" } ?? SettingsSync.sideMenuKey
+        settings.serverID.map(stampKey(serverID:)) ?? SettingsSync.sideMenuKey
     }
+
+    func stampKey(serverID: String) -> String { "\(SettingsSync.sideMenuKey).\(serverID)" }
 
     func settingKeys(serverID: String) -> [String] {
         ["\(HomeRowSettings.sideMenuOrderKey).\(serverID)", SideMenuSettings.defaultsKey]

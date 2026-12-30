@@ -15,6 +15,8 @@ final class HomeRowsSettingsSync: SettingsSyncLayoutSource {
 
     let stampKey = SettingsSync.homeRowsKey
 
+    func stampKey(serverID: String) -> String { stampKey }
+
     func settingKeys(serverID: String) -> [String] { [HomeScreenSettings.rowsKey] }
 
     func reload() { settings.reload() }
@@ -67,6 +69,8 @@ final class SideMenuSettingsSync: SettingsSyncSideMenuSource {
     }
 
     let stampKey = SettingsSync.sideMenuKey
+
+    func stampKey(serverID: String) -> String { stampKey }
 
     func settingKeys(serverID: String) -> [String] { [HomeScreenSettings.sideMenuOrderKey, SideMenuSettings.defaultsKey] }
 

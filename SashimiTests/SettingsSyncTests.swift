@@ -32,6 +32,18 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(try decide("autoSkipIntro", local: .bool(false), stamp: 200, remote: #"{"v":true,"t":200}"#), .none)
     }
 
+    /// Seen by a version from before settings belonged to an account.
+    func testV12ToV14WhatWasSeenOnlyDecidesWhatIsNews() {
+        let older = SettingsSync.Remote.valid(.init(value: .bool(false), t: 200))
+        func decide(seen: Int64?, _ remote: SettingsSync.Remote) -> SettingsSync.Decision {
+            SettingsSync.decide(kind: .bool, localValue: .bool(true), localStamp: nil, seen: seen, remote: remote)
+        }
+        XCTAssertEqual(decide(seen: 200, older), .none, "V12: passed over before")
+        XCTAssertEqual(decide(seen: 199, older), .apply(.init(value: .bool(false), t: 200)), "V13: news")
+        XCTAssertEqual(decide(seen: 300, older), .none, "V14: newer here, but not known to be this account's: not written")
+        XCTAssertEqual(decide(seen: 300, .missing), .none)
+    }
+
     func testV4ResumeThresholdOutsideTheListIsIgnored() throws {
         XCTAssertEqual(try decide("resumeThresholdSeconds", local: .int(30), stamp: 0, remote: #"{"v":45,"t":500}"#), .none)
         XCTAssertEqual(try decide("resumeThresholdSeconds", local: .int(30), stamp: 0, remote: #"{"v":10,"t":500}"#),

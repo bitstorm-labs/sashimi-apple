@@ -38,7 +38,7 @@ struct SettingsSyncAccounts {
     static let profilesKey = "settingsSyncAccounts"
 
     /// The sync bookkeeping that goes with the settings.
-    private static let stateKeys = [SettingsSyncService.stampsKey, SettingsSyncService.snapshotKey, SettingsSyncService.layoutCacheKey]
+    private static let stateKeys = [SettingsSyncService.stampsKey, SettingsSyncService.seenKey, SettingsSyncService.snapshotKey, SettingsSyncService.layoutCacheKey]
 
     let defaults: UserDefaults
 
@@ -50,9 +50,9 @@ struct SettingsSyncAccounts {
     var isSettled: Bool { owner != nil && defaults.string(forKey: Self.enteringKey) == nil }
 
     /// Makes the live settings `account`'s. `saved`: every account on this
-    /// device. `settingKeys`: where the synced settings of a server entry are
-    /// kept. False if the settings stay as they are (`claim`).
-    func enter(_ account: SettingsSyncAccount, saved: [SettingsSyncAccount], settingKeys: (String) -> [String]) -> Bool {
+    /// device. `settingKeys`: where each synced setting of a server entry is
+    /// kept, by its stamp's key. False if the settings stay as they are (`claim`).
+    func enter(_ account: SettingsSyncAccount, saved: [SettingsSyncAccount], settingKeys: (String) -> [String: [String]]) -> Bool {
         let isEntering = defaults.string(forKey: Self.enteringKey) != nil
         guard owner != nil || isEntering else {
             claim(for: account, saved: saved, settingKeys: settingKeys)
@@ -61,7 +61,7 @@ struct SettingsSyncAccounts {
 
         var profiles = self.profiles
         if !isEntering, let leaving = owner.flatMap(SettingsSyncAccount.init(key:)) {
-            profiles[leaving.key] = contents(of: settingKeys(leaving.serverID) + Self.stateKeys)
+            profiles[leaving.key] = contents(of: settingKeys(leaving.serverID).values.flatMap(\.self) + Self.stateKeys)
         }
         // Signing out removes the entry and signing in again makes a new one:
         // the same user finds their settings there.
@@ -79,7 +79,7 @@ struct SettingsSyncAccounts {
         // defaults, as on a device of its own, not the last account's choices.
         let profile = profiles[account.key] ?? [:]
         defaults.set(account.key, forKey: Self.enteringKey)
-        for key in settingKeys(account.serverID) + Self.stateKeys {
+        for key in settingKeys(account.serverID).values.flatMap(\.self) + Self.stateKeys {
             if let value = profile[key] {
                 defaults.set(value, forKey: key)
             } else {
@@ -93,15 +93,41 @@ struct SettingsSyncAccounts {
 
     /// An install from before settings were kept per account: nobody knows
     /// who made the choices on it. Every account it has keeps seeing them
-    /// (nothing on screen changes), but their stamps go, so none is written
-    /// to anybody's account and a stored entry wins over them.
-    private func claim(for account: SettingsSyncAccount, saved: [SettingsSyncAccount], settingKeys: (String) -> [String]) {
+    /// (nothing on screen changes), but their stamps stop being stamps, so
+    /// none is written to anybody's account. They stay as `seen` where it is
+    /// known whose they are, so that an entry this device had already passed
+    /// over does not change it now.
+    private func claim(for account: SettingsSyncAccount, saved: [SettingsSyncAccount], settingKeys: (String) -> [String: [String]]) {
+        let isShared = saved.contains { $0 != account }
+        let stamps = defaults.dictionary(forKey: SettingsSyncService.stampsKey) as? [String: Int64] ?? [:]
+        let layouts = defaults.dictionary(forKey: SettingsSyncService.layoutCacheKey) as? [String: String] ?? [:]
+        // iPhone, iPad and Mac kept Home's rows per server entry. The rest
+        // (what is hidden from the side menu too) was one for the device:
+        // with several accounts on it, it may be another person's, and what
+        // an account has stored wins over it.
+        func isKnown(_ key: String, for owner: SettingsSyncAccount) -> Bool {
+            !isShared || key == "\(SettingsSync.homeRowsKey).\(owner.serverID)"
+        }
+        func state(of owner: SettingsSyncAccount) -> [String: Any] {
+            var seen = stamps.filter { isKnown($0.key, for: owner) }
+            // A value set here never gave way to an entry that only says how
+            // a setting was before sync, whoever's it is.
+            for (name, keys) in settingKeys(owner.serverID) where keys.contains(where: { defaults.object(forKey: $0) != nil }) {
+                seen[name] = max(seen[name] ?? 0, SettingsSync.seedStamp)
+            }
+            return [SettingsSyncService.seenKey: seen,
+                    SettingsSyncService.layoutCacheKey: layouts.filter { isKnown($0.key, for: owner) }]
+        }
         var profiles = self.profiles
         for other in saved where other != account {
-            profiles[other.key] = contents(of: settingKeys(other.serverID))
+            profiles[other.key] = contents(of: settingKeys(other.serverID).values.flatMap(\.self))
+                .merging(state(of: other)) { $1 }
         }
         defaults.set(profiles, forKey: Self.profilesKey)
-        Self.stateKeys.forEach(defaults.removeObject(forKey:))
+        let own = state(of: account)
+        Self.stateKeys.forEach { key in
+            if let value = own[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
         defaults.set(account.key, forKey: Self.ownerKey)
     }
 

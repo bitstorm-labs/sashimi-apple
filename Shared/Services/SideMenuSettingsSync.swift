@@ -15,6 +15,7 @@ import Foundation
 protocol SettingsSyncSideMenuSource: AnyObject {
     /// Where the stamp is kept. Per server where the order is.
     var stampKey: String { get }
+    func stampKey(serverID: String) -> String
     /// The UserDefaults keys that hold it for a saved server entry.
     func settingKeys(serverID: String) -> [String]
     /// Those keys were replaced (another account): read them again.
