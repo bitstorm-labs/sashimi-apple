@@ -74,7 +74,7 @@ final class SettingsSyncTests: XCTestCase {
     }
 
     func testV10SeededSettingIsWrittenWithStampOneAndADefaultIsNot() throws {
-        XCTAssertEqual(try decide("autoSkipIntro", local: .bool(true), stamp: SettingsSync.seedStamp, remote: nil), .write(t: 1))
+        XCTAssertEqual(try decide("autoSkipIntro", local: .bool(true), stamp: 1, remote: nil), .write(t: 1))
         XCTAssertEqual(try decide("showQualityBadges", local: .bool(true), stamp: nil, remote: nil), .none)
     }
 

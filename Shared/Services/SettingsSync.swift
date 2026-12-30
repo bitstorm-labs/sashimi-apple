@@ -12,8 +12,6 @@ enum SettingsSync {
     static let preferencesClient = "sashimi"
     static let schemaKey = "schema"
     static let schemaVersion = "1"
-    /// The stamp a seeded setting gets: older than any real change.
-    static let seedStamp: Int64 = 1
     static let homeRowsKey = "homeRows"
     static let sideMenuKey = "sideMenu"
 
@@ -213,7 +211,7 @@ enum SettingsSync {
     }
 
     /// Reconcile's rule for one key. `localStamp` is nil when the setting has
-    /// never changed here and was never seeded.
+    /// never changed here.
     static func decide(kind: Kind, localValue: Value?, localStamp: Int64?, remote: Remote) -> Decision {
         let canWrite = localStamp != nil && localValue.map { isValid($0, kind: kind) } == true
         switch remote {

@@ -51,8 +51,9 @@ final class SettingsSyncSideMenuTests: XCTestCase {
     private func service() throws -> SettingsSyncService {
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://stub.local")), accessToken: "token", userId: "me")
         let sync = SettingsSyncService(defaults: defaults, client: { client }, now: { [unowned self] in clock },
-                                       bindings: [], pushDelay: .zero)
-        sync.layoutSource = HomeRowsSettingsSync(settings: home, defaults: defaults)
+                                       bindings: [], pushDelay: .zero,
+                                       account: { SettingsSyncAccount(serverID: "s1", userID: "me") }, savedAccounts: { [] })
+        sync.layoutSource = HomeRowsSettingsSync(settings: home)
         sync.sideMenuSource = SideMenuSettingsSync(settings: home, menu: menu)
         return sync
     }
@@ -218,14 +219,13 @@ final class SettingsSyncSideMenuTests: XCTestCase {
         JellyfinRouteStub.routes["POST \(path)"] = (204, "")
         let sync = try service()
         sync.start()
-        XCTAssertEqual(sync.stamps["sideMenu"], 1, "seeded: Lists sits above Continue Watching")
         await sync.reconcile()
         sync.sideMenuChanged()
 
         XCTAssertEqual(home.sideMenuEntries(libraryIds: ["a", "b"], available: available).map(\.storageKey),
                        ["menu:search", "continueWatching", "menu:lists", "hero", "menu:watchlist",
                         "channels", "library_b", "library_a", "requests", "menu:dashboard"])
-        XCTAssertEqual(sync.stamps["sideMenu"], 1, "not a side-menu edit")
+        XCTAssertNil(sync.stamps["sideMenu"], "not a side-menu edit")
     }
 
     /// The other way round: a newer `sideMenu` moves the rows too, without
@@ -282,13 +282,13 @@ final class SettingsSyncSideMenuTests: XCTestCase {
         XCTAssertEqual(entries[1], Menu(id: "podcasts", menu: true))
     }
 
-    // MARK: Change detection and seeding
+    // MARK: Change detection
 
     func testAMoveInTheEditorStampsBothKeysButNewRowsDoNot() async throws {
         let sync = try service()
         sync.isEnabled = false
         sync.start()
-        XCTAssertNil(sync.stamps["sideMenu"], "the default menu is not seeded")
+        XCTAssertNil(sync.stamps["sideMenu"])
 
         clock = 600
         home.rowConfigs.append(.library(id: "c", name: "C"))
@@ -319,35 +319,20 @@ final class SettingsSyncSideMenuTests: XCTestCase {
         XCTAssertNil(sync.stamps["homeRows"])
     }
 
-    func testSeedingOnlyWhenClearlyCustomised() throws {
-        // An order from before Search was an entry, Lists moved up: customised.
-        defaults.set(["hero", "menu:lists", "continueWatching", "channels", "library_a", "library_b", "requests"],
-                     forKey: HomeScreenSettings.sideMenuOrderKey)
+    /// Customised before this account was known to be the one here: it stays
+    /// as it is, and is nobody's change to publish.
+    func testAMenuFromBeforeIsKeptButNotStamped() throws {
+        let order = ["hero", "menu:lists", "continueWatching", "channels", "library_a", "library_b", "requests"]
+        defaults.set(order, forKey: HomeScreenSettings.sideMenuOrderKey)
         home.loadSettings()
-        let sync = try service()
-        sync.isEnabled = false
-        sync.start()
-        XCTAssertEqual(sync.stamps["sideMenu"], 1)
-    }
-
-    func testSeedingAHiddenEntry() throws {
         menu.setShown(false, for: .dashboard)
         let sync = try service()
         sync.isEnabled = false
         sync.start()
-        XCTAssertEqual(sync.stamps["sideMenu"], 1)
-    }
-
-    func testAnOrderSavedInTheDefaultPlacesIsNotSeeded() throws {
-        // Only the libraries differ from the default, or Requests sits where
-        // the app put it before #861: neither is the user's customisation.
-        home.rowConfigs = [.builtIn(.hero), .builtIn(.continueWatching), .builtIn(.requests), .builtIn(.channels),
-                           .library(id: "b", name: "B"), .library(id: "a", name: "A")]
-        home.saveSettings()
-        let sync = try service()
-        sync.isEnabled = false
-        sync.start()
         XCTAssertNil(sync.stamps["sideMenu"])
+        XCTAssertNil(sync.stamps["homeRows"])
+        XCTAssertEqual(home.sideMenuOrder, order)
+        XCTAssertEqual(menu.hidden, [.dashboard])
     }
 
     /// The A1 migration puts Search on top and Watchlist under it once, for

@@ -11,8 +11,10 @@ private let logger = Logger(subsystem: "com.mondominator.sashimi", category: "Se
 protocol SettingsSyncLayoutSource: AnyObject {
     /// Where this layout's stamp is kept. Per server where the rows are.
     var stampKey: String { get }
-    /// Whether the layout was ever saved on this device (seeding).
-    var isExplicit: Bool { get }
+    /// The UserDefaults keys that hold it for a saved server entry.
+    func settingKeys(serverID: String) -> [String]
+    /// Those keys were replaced (another account): read them again.
+    func reload()
     /// The rows now, in order; nil while the device doesn't know them yet.
     func currentLayout() -> [SettingsSync.LayoutEntry]?
     /// Reorders and switches this device's rows to `layout` and saves them.
@@ -108,7 +110,8 @@ struct SettingsSyncBinding {
 
 /// Keeps this device's synced settings in step with the user's
 /// `sashimi-settings` entry (WORK-106). Records a stamp whenever a synced
-/// setting changes here, however it changed; reconciles on launch, on return
+/// setting changes here, however it changed, for the account it changed under
+/// (`SettingsSyncAccounts`); reconciles on launch, on return
 /// to the foreground, on a server or user switch, when sync is turned on and
 /// shortly after a local change. Makes no network call while sync is off.
 @MainActor
@@ -137,6 +140,10 @@ final class SettingsSyncService {
     private let client: @MainActor () -> JellyfinClient?
     /// The active server's capabilities: no settings sync on Plex.
     private let capabilities: @MainActor () -> ServerCapabilities
+    /// The active account, nil while signed out or not restored yet.
+    private let account: @MainActor () -> SettingsSyncAccount?
+    private let savedAccounts: @MainActor () -> [SettingsSyncAccount]
+    private let accounts: SettingsSyncAccounts
     private let now: () -> Int64
     private let bindings: [SettingsSyncBinding]
     private let pushDelay: Duration
@@ -157,10 +164,15 @@ final class SettingsSyncService {
          client: @escaping @MainActor () -> JellyfinClient? = SettingsSyncService.activeServerClient,
          now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
          bindings: [SettingsSyncBinding]? = nil,
-         pushDelay: Duration = .seconds(1), capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities }) {
+         pushDelay: Duration = .seconds(1), capabilities: @escaping @MainActor () -> ServerCapabilities = { SessionManager.shared.activeCapabilities },
+         account: @escaping @MainActor () -> SettingsSyncAccount? = { SessionManager.shared.activeServer.map(SettingsSyncAccount.init) },
+         savedAccounts: @escaping @MainActor () -> [SettingsSyncAccount] = { (SessionManager.shared.savedServers ?? []).map(SettingsSyncAccount.init) }) {
         self.defaults = defaults
         self.client = client
         self.capabilities = capabilities
+        self.account = account
+        self.savedAccounts = savedAccounts
+        self.accounts = SettingsSyncAccounts(defaults: defaults)
         self.now = now
         self.bindings = bindings ?? SettingsSyncBinding.platform
         self.pushDelay = pushDelay
@@ -188,8 +200,8 @@ final class SettingsSyncService {
         set { defaults.set(newValue, forKey: Self.layoutCacheKey) }
     }
 
-    /// Seeds stamps for settings seen for the first time and starts watching
-    /// for changes. Call once at launch, before any setting can change.
+    /// Notes the settings as they are and starts watching for changes. Call
+    /// once at launch, before any setting can change.
     func start() {
         guard !started else { return }
         started = true
@@ -204,15 +216,20 @@ final class SettingsSyncService {
     }
 
     /// The app's entry point, from its `init` (before anything can change a
-    /// setting, so the first change is stamped rather than seeded). Reconciles
-    /// on every signed-in session (launch, server or user switch) and on each
-    /// return to the foreground.
+    /// setting, so the first change is stamped). Reconciles on every signed-in
+    /// session (launch, server or user switch) and on each return to the
+    /// foreground.
     func startApp(layout: SettingsSyncLayoutSource, sideMenu: SettingsSyncSideMenuSource) {
         layoutSource = layout
         sideMenuSource = sideMenu
         start()
         let session = SessionManager.shared
         appObservers = [
+            // Every account, one that does not sync (Plex) too: its changes
+            // are not the last account's.
+            session.objectWillChange
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] in self?.followAccount() },
             session.objectWillChange
                 .receive(on: DispatchQueue.main)
                 .map { Self.syncIdentity(isAuthenticated: session.isAuthenticated, session: session.activeSessionIdentity, userId: session.currentUser?.id, capabilities: session.activeCapabilities) }
@@ -226,34 +243,62 @@ final class SettingsSyncService {
         ]
     }
 
+    // MARK: Accounts
+
+    /// Makes the live settings the active account's, before anything is
+    /// compared, stamped or sent. Saving the active server posts a defaults
+    /// change, so this runs before the new account's screens are drawn.
+    private func followAccount() {
+        guard !isApplying, let account = account() else { return }
+        guard !(accounts.isSettled && accounts.owner == account.key) else { return }
+        // A change not noted yet is still the last account's.
+        if accounts.isSettled { recordChanges() }
+        isApplying = true
+        let replaced = accounts.enter(account, saved: savedAccounts()) { serverID in
+            bindings.map(\.localKey) + (layoutSource?.settingKeys(serverID: serverID) ?? [])
+                + (sideMenuSource?.settingKeys(serverID: serverID) ?? [])
+        }
+        if replaced {
+            // Its reconcile would be the new account's, which has its own.
+            pendingPush?.cancel()
+            layoutSource?.reload()
+            sideMenuSource?.reload()
+            bindings.forEach { $0.didApply?() }
+        }
+        isApplying = false
+        recordChanges()
+        layoutChanged()
+        sideMenuChanged()
+    }
+
     // MARK: Local changes
 
-    /// Compares every scalar setting with its last known value. A changed one
-    /// gets `stamp = now`; one never seen before is seeded instead.
-    func noteLocalChanges() {
-        guard !isApplying else { return }
+    /// Compares every scalar setting with its last known value and stamps a
+    /// changed one. One never seen before is only noted: a value that was
+    /// there already could be anybody's, so it is shown but never written.
+    @discardableResult
+    private func recordChanges() -> Bool {
         var snapshot = self.snapshot
         var stamps = self.stamps
         var changed = false
         for binding in bindings {
             let encoded = binding.snapshotValue(defaults)
-            guard let previous = snapshot[binding.key.name] else {
-                // First sighting (an upgrade, or a key added later): an
-                // explicitly set value gets the seed stamp, a default none.
-                if stamps[binding.key.name] == nil, binding.isExplicit(defaults) {
-                    stamps[binding.key.name] = SettingsSync.seedStamp
-                }
-                snapshot[binding.key.name] = encoded
-                continue
-            }
-            if previous != encoded {
-                snapshot[binding.key.name] = encoded
+            let previous = snapshot.updateValue(encoded, forKey: binding.key.name)
+            if let previous, previous != encoded {
                 stamps[binding.key.name] = now()
                 changed = true
             }
         }
         if snapshot != self.snapshot { self.snapshot = snapshot }
         if stamps != self.stamps { self.stamps = stamps }
+        return changed
+    }
+
+    /// Stamps what changed, under the account it changed for, and sends it.
+    func noteLocalChanges() {
+        guard !isApplying else { return }
+        followAccount()
+        let changed = recordChanges()
 
         let enabled = isEnabled
         let turnedOn = enabled && !lastEnabled
@@ -275,11 +320,11 @@ final class SettingsSyncService {
     /// rows arriving on their own (a new library) are placed by the last
     /// synced layout instead.
     func layoutChanged() {
+        followAccount()
         guard let source = layoutSource, let current = source.currentLayout() else { return }
         let key = source.stampKey
         let encoded = SettingsSync.encodeValue(.layout(current))
         guard let previousEncoded = snapshot[key] else {
-            if stamps[key] == nil, source.isExplicit { stamps[key] = SettingsSync.seedStamp }
             snapshot[key] = encoded
             // The rows just became known (a fresh tvOS install, a server
             // switch): a remote layout may be waiting for them.
@@ -314,11 +359,11 @@ final class SettingsSyncService {
     /// editor) or a menu switch is the user's edit; rows coming, going or
     /// moving on their own, and the migration's Search, are not.
     func sideMenuChanged() {
+        followAccount()
         guard let source = sideMenuSource, source.currentRows() != nil else { return }
         let key = source.stampKey
         let signature = source.editSignature
         guard let previous = snapshot[key] else {
-            if stamps[key] == nil, source.isCustomised { stamps[key] = SettingsSync.seedStamp }
             snapshot[key] = signature
             schedulePush()
             return
@@ -345,9 +390,11 @@ final class SettingsSyncService {
         await pendingPush?.value
         await inFlight?.value
     }
+}
 
-    // MARK: Reconcile
+// MARK: - Reconcile
 
+extension SettingsSyncService {
     /// Reads the entry once, applies newer remote values, and writes newer
     /// local ones in one POST. Calls run one at a time.
     func reconcile() async {
@@ -363,7 +410,9 @@ final class SettingsSyncService {
     private func performReconcile() async {
         guard isEnabled, capabilities().settingsSync else { return }
         noteLocalChanges()
-        guard let client = client() else { return }
+        // The client is this account's for good, so a write already on its
+        // way when the account changes still goes where it belongs.
+        guard let account = account(), accounts.owner == account.key, let client = client() else { return }
         let stored: Data
         do {
             stored = try await client.getDisplayPreferences(id: SettingsSync.preferencesId, client: SettingsSync.preferencesClient)
@@ -372,7 +421,9 @@ final class SettingsSyncService {
             logger.error("Settings sync read failed: \(error.localizedDescription, privacy: .public)")
             return
         }
-        guard isEnabled else { return }
+        // The answer is no use to another account that became active meanwhile.
+        noteLocalChanges()
+        guard isEnabled, self.account() == account, accounts.owner == account.key else { return }
         let remote = SettingsSync.customPrefs(in: stored)
         var writes: [String: String] = [:]
         reconcileScalars(remote: remote, writes: &writes)

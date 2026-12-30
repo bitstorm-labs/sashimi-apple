@@ -21,13 +21,11 @@ final class HomeRowsSettingsSync: SettingsSyncLayoutSource {
         settings.serverID.map { "\(SettingsSync.homeRowsKey).\($0)" } ?? SettingsSync.homeRowsKey
     }
 
-    /// Whether `HomeRowSettings` ever saved rows for this server (its
-    /// `homeRowOrder.<server>` key, or the pre-multi-server `homeRowOrder`).
-    var isExplicit: Bool {
-        let defaults = UserDefaults.standard
-        let legacy = "homeRowOrder"
-        return defaults.object(forKey: settings.serverID.map { "\(legacy).\($0)" } ?? legacy) != nil
-            || defaults.object(forKey: legacy) != nil
+    func settingKeys(serverID: String) -> [String] { HomeRowSettings.rowKeys(serverID: serverID) }
+
+    func reload() {
+        settings.use(serverID: activeServerID())
+        settings.loadRows()
     }
 
     func currentLayout() -> [SettingsSync.LayoutEntry]? {
@@ -83,6 +81,13 @@ final class SideMenuSettingsSync: SettingsSyncSideMenuSource {
     var stampKey: String {
         settings.serverID.map { "\(SettingsSync.sideMenuKey).\($0)" } ?? SettingsSync.sideMenuKey
     }
+
+    func settingKeys(serverID: String) -> [String] {
+        ["\(HomeRowSettings.sideMenuOrderKey).\(serverID)", SideMenuSettings.defaultsKey]
+    }
+
+    /// The order came with the rows (`HomeRowsSettingsSync.reload`).
+    func reload() { menu.reload() }
 
     func currentRows() -> [SideMenuOrder.Row]? {
         // Never the previous server's order on a server switch.

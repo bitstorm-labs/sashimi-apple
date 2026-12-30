@@ -66,7 +66,8 @@ extension SessionManagerPlexTests {
         XCTAssertNil(SettingsSyncService.syncIdentity(
             isAuthenticated: manager.isAuthenticated, session: manager.activeSessionIdentity,
             userId: manager.currentUser?.id, capabilities: manager.activeCapabilities))
-        await SettingsSyncService(defaults: suite, client: { jellyfin }, capabilities: capabilities).reconcile()
+        await SettingsSyncService(defaults: suite, client: { jellyfin }, capabilities: capabilities,
+                                  account: { manager.activeServer.map(SettingsSyncAccount.init) }, savedAccounts: { [] }).reconcile()
 
         // Seerr: an address the last Jellyfin server's Lists plugin set, with a
         // saved session. Restore checks it with Seerr (not Jellyfin), and the

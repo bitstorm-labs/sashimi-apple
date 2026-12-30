@@ -75,13 +75,21 @@ final class HomeRowSettings: ObservableObject {
 
     /// Pre-multi-server installs saved one unscoped list; it seeds a server
     /// that has no list of its own yet.
-    private let legacyKey = "homeRowOrder"
+    private static let legacyKey = "homeRowOrder"
+
+    /// Where a saved server entry's rows are. The unscoped list is among
+    /// them so that it seeds only accounts it was there for, never one added
+    /// later (`SettingsSyncAccounts`).
+    static func rowKeys(serverID: String) -> [String] {
+        [legacyKey, "\(legacyKey).\(serverID)", "\(legacyKey).\(serverID).unlisted"]
+    }
+
     /// Library ids belong to one server, so each server keeps its own list:
     /// sharing one let a switch prune the other server's rows (apple#422).
     private(set) var serverID: String?
 
     private var userDefaultsKey: String {
-        serverID.map { "\(legacyKey).\($0)" } ?? legacyKey
+        serverID.map { "\(Self.legacyKey).\($0)" } ?? Self.legacyKey
     }
 
     /// Library rows saved for this server that it doesn't list now, by id:
@@ -110,7 +118,7 @@ final class HomeRowSettings: ObservableObject {
     func loadRows() {
         let defaults = UserDefaults.standard
         sideMenuOrder = defaults.stringArray(forKey: sideMenuOrderDefaultsKey)
-        if let data = defaults.data(forKey: userDefaultsKey) ?? defaults.data(forKey: legacyKey),
+        if let data = defaults.data(forKey: userDefaultsKey) ?? defaults.data(forKey: Self.legacyKey),
            let savedRows = decodeSavedRows(data) {
             let unlisted = Set(defaults.stringArray(forKey: unlistedDefaultsKey) ?? [])
             rows = savedRows.filter { !unlisted.contains($0.id) }

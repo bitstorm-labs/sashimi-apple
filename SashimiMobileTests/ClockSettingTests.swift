@@ -103,6 +103,7 @@ final class ClockSettingTests: XCTestCase {
         JellyfinRouteStub.routes["GET \(path)"] = (200, body)
         JellyfinRouteStub.routes["POST \(path)"] = (204, "")
         let client = JellyfinClient(serverURL: try XCTUnwrap(URL(string: "http://\(host)")), accessToken: "token", userId: "me")
-        return SettingsSyncService(defaults: defaults, client: { client }, now: { 5_000 }, pushDelay: .zero, capabilities: { .jellyfin })
+        return SettingsSyncService(defaults: defaults, client: { client }, now: { 5_000 }, pushDelay: .zero, capabilities: { .jellyfin },
+                                   account: { SettingsSyncAccount(serverID: "s1", userID: "me") }, savedAccounts: { [] })
     }
 }
