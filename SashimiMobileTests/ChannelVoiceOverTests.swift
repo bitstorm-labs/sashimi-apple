@@ -190,6 +190,18 @@ final class ChannelVoiceOverTests: XCTestCase {
         XCTAssertEqual(closed, 1)
     }
 
+    /// The factor was rounded to a pixel: 1.33 at both sizes on an iPhone, 1
+    /// and 1.5 on an iPad.
+    func testTheBreakCardGrowsWithEachSize() throws {
+        let card = PlayerViewModel.UpNext(logoURL: nil, channelName: "Sea TV", title: "Harbour", detail: nil, startsAt: Date().addingTimeInterval(90))
+        func width(_ size: DynamicTypeSize) throws -> CGFloat {
+            try XCTUnwrap(ImageRenderer(content: UpNextCardView(card: card).environment(\.dynamicTypeSize, size)).uiImage).size.width
+        }
+        let widths = try [DynamicTypeSize.large, .xxxLarge, .accessibility1].map(width)
+        XCTAssertGreaterThan(widths[1], widths[0] * 1.05, "\(widths)")
+        XCTAssertGreaterThan(widths[2], widths[1] * 1.03, "\(widths)")
+    }
+
     func testTheChannelButtonsAreNamed() async throws {
         _ = try await show(MobileChannelStepper(onUp: {}, onDown: {}))
         try await wait("the buttons") { self.element("Channel up") != nil }

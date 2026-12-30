@@ -13,11 +13,13 @@ struct UpNextCardView: View {
     #else
     private let scale: CGFloat = 0.6
     #endif
-    /// Larger with the person's text size, on iPhone and iPad.
-    @ScaledMetric(relativeTo: .title) private var textScale: CGFloat = 1
+    /// Larger with the person's text size, on iPhone and iPad. In percent:
+    /// scaled values are rounded to a pixel, and 1 stayed 1 on an iPad until
+    /// the accessibility sizes.
+    @ScaledMetric(relativeTo: .title) private var textPercent: CGFloat = 100
 
     private func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size * scale * textScale, weight: weight)
+        .system(size: size * scale * textPercent / 100, weight: weight)
     }
 
     private func time(_ date: Date) -> String {
