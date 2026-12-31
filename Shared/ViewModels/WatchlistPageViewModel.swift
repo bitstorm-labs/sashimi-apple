@@ -91,7 +91,8 @@ final class WatchlistPageViewModel: ObservableObject {
     private var removedIds = Set<String>()
 
     init(store: WatchlistStore = .shared, service: WatchlistService = WatchlistService(),
-         seerr: SeerrSession = .shared, features: SashimiListsFeatures = .shared, lookup: RequestedLookup? = nil) {
+         seerr: SeerrSession = .shared, features: SashimiListsFeatures = .shared, lookup: RequestedLookup? = nil,
+         defaults: UserDefaults = .standard) {
         self.store = store
         self.service = service
         self.seerr = seerr
@@ -352,4 +353,14 @@ final class WatchlistPageViewModel: ObservableObject {
         syncCacheOwner()
         if !tiles.isEmpty { rebuildTiles() }
     }
+}
+
+extension WatchlistPageViewModel {
+    var filter: WatchlistFilter { .all }
+    var spotlightId: String? { get { nil } set {} }
+    var shownTiles: [WatchlistTile] { tiles }
+    var spotlightTile: WatchlistTile? { tiles.first }
+    var offersFilter: Bool { false }
+    var isNothingAvailable: Bool { false }
+    func show(_ filter: WatchlistFilter) {}
 }

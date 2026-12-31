@@ -158,10 +158,12 @@ jobs:
       - name: Run Tests
         env:
           TEST_ITERATIONS: ${{ inputs.test_iterations || 1 }}
+          TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/test-pictures
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
           # xcodebuild rejects -test-iterations 1, so pass it only for >1
           # (the nightly flaky-test run).
+          mkdir -p "$TEST_RUNNER_SNAPSHOT_DIR"
           ITERATIONS=()
           if [ "$TEST_ITERATIONS" -gt 1 ]; then ITERATIONS=(-test-iterations "$TEST_ITERATIONS"); fi
           run_tests() {
@@ -186,6 +188,16 @@ jobs:
             grep -E "^/.*: error: " test.log | sort -u | head -20 || true
             exit 1
           fi
+
+      - name: Keep Pictures
+        # The pages some tests draw (made-up titles), to look at.
+        if: ${{ !cancelled() && !inputs.tests_only }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-pictures-tvos-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test-pictures
+          if-no-files-found: ignore
+          retention-days: 5
 
       - name: Keep Crash Reports
         # A crashed test is only a name in the log; the report has the stack.
@@ -289,10 +301,12 @@ jobs:
       - name: Run Tests
         env:
           TEST_ITERATIONS: ${{ inputs.test_iterations || 1 }}
+          TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/test-pictures
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
           # xcodebuild rejects -test-iterations 1, so pass it only for >1
           # (the nightly flaky-test run).
+          mkdir -p "$TEST_RUNNER_SNAPSHOT_DIR"
           ITERATIONS=()
           if [ "$TEST_ITERATIONS" -gt 1 ]; then ITERATIONS=(-test-iterations "$TEST_ITERATIONS"); fi
           xcodebuild test \
@@ -302,6 +316,16 @@ jobs:
             "${ITERATIONS[@]}" \
             CODE_SIGNING_ALLOWED=NO \
             | xcpretty --color
+
+      - name: Keep Pictures
+        # The pages some tests draw (made-up titles), to look at.
+        if: ${{ !cancelled() && !inputs.tests_only }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-pictures-ios-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/test-pictures
+          if-no-files-found: ignore
+          retention-days: 5
 
       - name: Keep Crash Reports
         # A crashed test is only a name in the log; the report has the stack.
