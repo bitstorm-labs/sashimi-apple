@@ -21,18 +21,44 @@ enum WatchlistFilter: String, CaseIterable, Identifiable {
     /// Apple TV's one button: what pressing it does.
     var switchTitle: String {
         switch self {
-        case .all: ""
-        case .available: ""
+        case .all: String(localized: "Available Only")
+        case .available: String(localized: "Show All")
         }
     }
 
     /// What that button changes to.
     var other: WatchlistFilter { self == .all ? .available : .all }
 
-    // Not filtering yet: only what the tests need to compile.
-    func save(in defaults: UserDefaults) {}
-    func shown(_ tiles: [WatchlistTile]) -> [WatchlistTile] { tiles }
-    func isOffered(for tiles: [WatchlistTile]) -> Bool { false }
-    func countLine(for tiles: [WatchlistTile]) -> String { ListText.titles(tiles.count) }
-    static func spotlight(_ id: String?, in shown: [WatchlistTile]) -> WatchlistTile? { shown.first }
+    static func saved(in defaults: UserDefaults) -> WatchlistFilter {
+        defaults.string(forKey: defaultsKey).flatMap(WatchlistFilter.init(rawValue:)) ?? .all
+    }
+
+    func save(in defaults: UserDefaults) {
+        defaults.set(rawValue, forKey: Self.defaultsKey)
+    }
+
+    /// The titles to show, in the server's order.
+    func shown(_ tiles: [WatchlistTile]) -> [WatchlistTile] {
+        self == .all ? tiles : tiles.filter(\.isAvailable)
+    }
+
+    /// Whether the page offers the choice: there is something to tell apart,
+    /// or Available is on and has to be possible to turn off.
+    func isOffered(for tiles: [WatchlistTile]) -> Bool {
+        guard !tiles.isEmpty else { return false }
+        return self == .available || (tiles.contains(where: \.isAvailable) && !tiles.allSatisfy(\.isAvailable))
+    }
+
+    /// "12 titles", or "5 of 12 titles" while only some are asked for.
+    func countLine(for tiles: [WatchlistTile]) -> String {
+        self == .all || tiles.isEmpty
+            ? ListText.titles(tiles.count)
+            : ListText.titles(shown(tiles).count, of: tiles.count)
+    }
+
+    /// The title the Spotlight shows: the one it was on while that is shown,
+    /// else the first.
+    static func spotlight(_ id: String?, in shown: [WatchlistTile]) -> WatchlistTile? {
+        shown.first { $0.id == id } ?? shown.first
+    }
 }

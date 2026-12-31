@@ -161,9 +161,9 @@ jobs:
           TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/test-pictures
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
+          mkdir -p "$TEST_RUNNER_SNAPSHOT_DIR"
           # xcodebuild rejects -test-iterations 1, so pass it only for >1
           # (the nightly flaky-test run).
-          mkdir -p "$TEST_RUNNER_SNAPSHOT_DIR"
           ITERATIONS=()
           if [ "$TEST_ITERATIONS" -gt 1 ]; then ITERATIONS=(-test-iterations "$TEST_ITERATIONS"); fi
           run_tests() {
@@ -304,9 +304,9 @@ jobs:
           TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/test-pictures
         shell: bash # explicit bash enables pipefail so xcodebuild failures aren't masked by xcpretty
         run: |
+          mkdir -p "$TEST_RUNNER_SNAPSHOT_DIR"
           # xcodebuild rejects -test-iterations 1, so pass it only for >1
           # (the nightly flaky-test run).
-          mkdir -p "$TEST_RUNNER_SNAPSHOT_DIR"
           ITERATIONS=()
           if [ "$TEST_ITERATIONS" -gt 1 ]; then ITERATIONS=(-test-iterations "$TEST_ITERATIONS"); fi
           xcodebuild test \
