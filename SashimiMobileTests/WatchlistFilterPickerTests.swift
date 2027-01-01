@@ -50,16 +50,16 @@ final class WatchlistFilterPickerTests: XCTestCase {
         choose(1)
         try await waitUntil("the others are gone") { self.poster("Paper Moons") == nil && self.poster("Glass Orchard") == nil }
         XCTAssertNotNil(poster("Harbour Lights"))
-        XCTAssertEqual(heading, "Harbour Lights", "the Spotlight shows a title that is shown")
-        XCTAssertEqual(selectedPart, "Available")
-        XCTAssertNotNil(element("WATCHLIST · 1 OF 3 TITLES"))
+        try await waitUntil("the Spotlight shows a title that is shown") { self.heading == "Harbour Lights" }
+        try await waitUntil("Available is read as selected") { self.selectedPart == "Available" }
+        try await waitUntil("the count line follows") { self.element("WATCHLIST · 1 OF 3 TITLES") != nil }
         XCTAssertEqual(UserDefaults.standard.string(forKey: "watchlistFilter"), "available")
         try await keepPicture("watchlist-iphone-available")
 
         try await open(size: CGSize(width: 1180, height: 820))
         try await waitUntil("the next visit is filtered too") { self.poster("Harbour Lights") != nil }
         XCTAssertNil(poster("Paper Moons"))
-        XCTAssertEqual(self.picker?.selectedSegmentIndex, 1)
+        try await waitUntil("its picker is on Available") { self.picker?.selectedSegmentIndex == 1 }
         try await keepPicture("watchlist-ipad-available")
     }
 
@@ -68,7 +68,7 @@ final class WatchlistFilterPickerTests: XCTestCase {
         serve([missing("m1", "Paper Moons")])
         try await open(size: CGSize(width: 393, height: 852))
         try await waitUntil("it says so") { self.element("Nothing on your Watchlist is on this server yet.") != nil }
-        XCTAssertNotNil(picker)
+        try await waitUntil("the picker is there, on Available") { self.picker?.selectedSegmentIndex == 1 }
         XCTAssertNil(poster("Paper Moons"))
         try await keepPicture("watchlist-iphone-nothing-available")
 
