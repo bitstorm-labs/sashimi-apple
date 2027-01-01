@@ -120,7 +120,7 @@ final class WatchlistFilterPageTests: XCTestCase {
             WatchlistStore.shared.reset()
             try await open(BesideARail())
             try await waitUntil("the posters are there") { self.poster("Night Ferry") != nil }
-            try await moveFocus(to: try XCTUnwrap(poster("Night Ferry")))
+            try await moveFocus(toWhatIs: "Night Ferry") { self.poster("Night Ferry") }
             // The page knows by then, as it does long before a viewer's next reload.
             try await waitUntil("the Spotlight shows it") { self.element("Harbour Lights") == nil && self.element("Night Ferry") != nil }
 
@@ -235,19 +235,24 @@ final class WatchlistFilterPageTests: XCTestCase {
     }
 
     private func moveFocus(to label: String, line: UInt = #line) async throws {
-        try await moveFocus(to: try XCTUnwrap(element(label), label, line: line), line: line)
+        try await moveFocus(toWhatIs: label, line: line) { self.element(label) }
     }
 
-    private func moveFocus(to element: NSObject, line: UInt = #line) async throws {
+    /// Looks for it again each time: the page may still be moving it.
+    private func moveFocus(toWhatIs name: String, line: UInt = #line, _ find: () -> NSObject?) async throws {
         let window = try XCTUnwrap(window)
-        let center = CGPoint(x: element.accessibilityFrame.midX, y: element.accessibilityFrame.midY)
-        let items = focusItems(under: window)
-        window.target = try XCTUnwrap(
-            items.first { $0.frame.contains(center) }?.item, "nothing to focus at \(center), among \(items.map(\.frame))", line: line)
-        window.setNeedsFocusUpdate()
-        window.updateFocusIfNeeded()
-        window.target = nil
-        try await waitUntil("the focus moved", line: line) { self.hasFocus(element) }
+        defer { window.target = nil }
+        try await waitUntil("the focus moved to \(name)", line: line) {
+            guard let frame = find()?.accessibilityFrame else { return false }
+            if self.hasFocus(find()) { return true }
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            guard let item = self.focusItems(under: window).first(where: { $0.frame.contains(center) })?.item else { return false }
+            window.target = item
+            window.setNeedsFocusUpdate()
+            window.updateFocusIfNeeded()
+            window.target = nil
+            return self.hasFocus(find())
+        }
     }
 
     /// Everything that can take focus, with where it is on screen.
