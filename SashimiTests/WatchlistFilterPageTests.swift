@@ -114,16 +114,22 @@ final class WatchlistFilterPageTests: XCTestCase {
 
     func testTheFocusGoesToShowAllWhenTheLastPosterGoes() async throws {
         UserDefaults.standard.set("available", forKey: "watchlistFilter")
-        serve([missing("m1", "Paper Moons"), onServer("a", "Harbour Lights", "i1")])
-        try await open(BesideARail())
-        try await waitUntil("the poster is there") { self.poster("Harbour Lights") != nil }
-        try await moveFocus(to: try XCTUnwrap(poster("Harbour Lights")))
+        // More than once: it failed only now and then.
+        for _ in 0..<5 {
+            serve([missing("m1", "Paper Moons"), onServer("a", "Harbour Lights", "i1"), onServer("b", "Night Ferry", "i2")])
+            WatchlistStore.shared.reset()
+            try await open(BesideARail())
+            try await waitUntil("the posters are there") { self.poster("Night Ferry") != nil }
+            try await moveFocus(to: try XCTUnwrap(poster("Night Ferry")))
+            // The page knows by then, as it does long before a viewer's next reload.
+            try await waitUntil("the Spotlight shows it") { self.element("Harbour Lights") == nil && self.element("Night Ferry") != nil }
 
-        serve([missing("m1", "Paper Moons"), missing("a", "Harbour Lights")])
-        await WatchlistStore.shared.refresh()
+            serve([missing("m1", "Paper Moons"), missing("a", "Harbour Lights"), missing("b", "Night Ferry")])
+            await WatchlistStore.shared.refresh()
 
-        try await see("Nothing on your Watchlist is on this server yet.")
-        try await staysFocused("Show All")
+            try await see("Nothing on your Watchlist is on this server yet.")
+            try await staysFocused("Show All")
+        }
     }
 
     // MARK: - The page
@@ -157,12 +163,15 @@ final class WatchlistFilterPageTests: XCTestCase {
 
     private func open(_ page: some View) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = self.window
+        previous?.isHidden = true
+        previous?.rootViewController = nil
         let window = SteeredWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
         self.window = window
         try await ScreenReader.present(page, in: window)
         // One of its buttons could keep the focus, which the windows share.
-        appWindows = scene.windows.filter { $0 !== window && !$0.isHidden && $0.windowLevel == .normal }
+        appWindows += scene.windows.filter { $0 !== window && $0 !== previous && !$0.isHidden && $0.windowLevel == .normal }
         appWindows.forEach { $0.isHidden = true }
     }
 

@@ -122,7 +122,7 @@ struct WatchlistPageView: View {
         .onChange(of: model.isLoading) { _, loading in
             guard !loading else { return }
             // More is there before the titles and can have had the focus since.
-            if menuFocused, model.isNothingAvailable { filterFocused = true }
+            if menuFocused, model.isNothingAvailable { focusFilter() }
             guard spinnerHeldFocus, let focusNamespace else { return }
             spinnerHeldFocus = false
             resetFocus(in: focusNamespace)
@@ -134,7 +134,18 @@ struct WatchlistPageView: View {
         .onChange(of: model.isNothingAvailable) { _, nothing in
             guard nothing, focusedPoster != nil || focusNamespace == nil else { return }
             focusedPoster = nil
-            filterFocused = true
+            focusFilter()
+        }
+    }
+
+    /// Show All takes the focus. Asked again for a moment: a request made
+    /// while the poster that had it is being taken away can come to nothing.
+    private func focusFilter() {
+        Task {
+            for _ in 0..<5 where model.isNothingAvailable && !filterFocused {
+                filterFocused = true
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 
@@ -323,7 +334,7 @@ struct WatchlistPageView: View {
         Task {
             if !(await model.remove(tile)) { ToastManager.shared.show(WatchlistText.couldntChange) }
             // The question may still have had the focus when the last title went.
-            if model.isNothingAvailable { filterFocused = true }
+            if model.isNothingAvailable { focusFilter() }
         }
     }
 }
