@@ -56,8 +56,11 @@ final class WatchlistFilterPageTests: XCTestCase {
         try await open(WatchlistPageView())
         try await see("Available Only")
         try await see("WATCHLIST · 4 TITLES")
-        let row = try ["Available Only", "Add"].map { try XCTUnwrap(element($0), $0).accessibilityFrame.minX }
-        XCTAssertLessThan(row[0], row[1], "right before Add")
+        // The page is still moving Add over for the buttons that came before it.
+        try await waitUntil("it is between the Spotlight's button and Add") {
+            let row = ["Sign in to Requests", "Available Only", "Add"].compactMap { self.element($0)?.accessibilityFrame.minX }
+            return row.count == 3 && row[0] < row[1] && row[1] < row[2]
+        }
         keepPicture("watchlist-tv-all")
 
         try await moveFocus(to: "Available Only")
@@ -98,10 +101,14 @@ final class WatchlistFilterPageTests: XCTestCase {
 
     func testWithNothingAvailableTheRailsPageStartsOnShowAll() async throws {
         UserDefaults.standard.set("available", forKey: "watchlistFilter")
-        JellyfinRouteStub.delays[list] = 1 // the loading wheel has the focus first
+        JellyfinRouteStub.delays[list] = 1 // something else has the focus first
         serve([missing("m1", "Paper Moons")])
         try await open(BesideARail())
         try await see("Nothing on your Watchlist is on this server yet.")
+        try await staysFocused("Show All")
+
+        try await moveFocus(to: "Rail")
+        try press("Rail")
         try await staysFocused("Show All")
     }
 
@@ -124,10 +131,12 @@ final class WatchlistFilterPageTests: XCTestCase {
     /// The page as the rail shows it, in the rail's focus scope.
     private struct BesideARail: View {
         @Namespace private var scope
+        @Environment(\.resetFocus) private var resetFocus
 
         var body: some View {
             HStack {
-                Button("Rail") {}
+                // What Right from the rail does.
+                Button("Rail") { resetFocus(in: scope) }
                 WatchlistPageView(onBackAtRoot: {}, focusNamespace: scope)
             }
             .focusScope(scope)

@@ -120,7 +120,10 @@ struct WatchlistPageView: View {
             if focused { spinnerHeldFocus = true } else if model.isLoading { spinnerHeldFocus = false }
         }
         .onChange(of: model.isLoading) { _, loading in
-            guard !loading, spinnerHeldFocus, let focusNamespace else { return }
+            guard !loading else { return }
+            // More is there before the titles and can have had the focus since.
+            if menuFocused, model.isNothingAvailable { filterFocused = true }
+            guard spinnerHeldFocus, let focusNamespace else { return }
             spinnerHeldFocus = false
             resetFocus(in: focusNamespace)
         }
