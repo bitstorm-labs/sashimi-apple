@@ -12,6 +12,8 @@ struct WatchlistTile: Identifiable, Equatable {
 
     var id: String { entry.id }
     var isMissing: Bool { libraryItem == nil }
+    /// The server says it has the title. A requested one it doesn't have yet.
+    var isAvailable: Bool { entry.itemId != nil }
 }
 
 enum WatchlistHeader: Equatable { case connectCard, synced, needsReconnect, none }
@@ -52,7 +54,11 @@ final class WatchlistPageViewModel: ObservableObject {
     #endif
     private static let maxConcurrentLookups = 4
 
+    /// Every title, whatever the filter.
     @Published private(set) var tiles: [WatchlistTile] = []
+    @Published private(set) var filter: WatchlistFilter
+    /// The title picked for the Spotlight: the last one focused (Apple TV) or tapped.
+    @Published var spotlightId: String?
     @Published private(set) var isLoading = true
     @Published private(set) var failed = false
     @Published private(set) var isGone = false
@@ -67,6 +73,7 @@ final class WatchlistPageViewModel: ObservableObject {
     private let seerr: SeerrSession
     private let features: SashimiListsFeatures
     private let injectedLookup: RequestedLookup?
+    private let defaults: UserDefaults
     private var libraryItems: [String: BaseItemDto] = [:]
     /// Seerr's answers this model has seen (a nil value: asked, nothing known).
     private var known: [String: SeerrMediaInfo?] = [:]
@@ -91,12 +98,15 @@ final class WatchlistPageViewModel: ObservableObject {
     private var removedIds = Set<String>()
 
     init(store: WatchlistStore = .shared, service: WatchlistService = WatchlistService(),
-         seerr: SeerrSession = .shared, features: SashimiListsFeatures = .shared, lookup: RequestedLookup? = nil) {
+         seerr: SeerrSession = .shared, features: SashimiListsFeatures = .shared, lookup: RequestedLookup? = nil,
+         defaults: UserDefaults = .standard) {
         self.store = store
         self.service = service
         self.seerr = seerr
         self.features = features
         self.injectedLookup = lookup
+        self.defaults = defaults
+        filter = WatchlistFilter.saved(in: defaults)
         syncCacheOwner()
         // ＋ Add and the title page follow the plugin's answer.
         features.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &cancellables)
@@ -126,12 +136,12 @@ final class WatchlistPageViewModel: ObservableObject {
         case let plex? where plex.needsReconnect: items = [.reconnectPlex, .disconnectPlex]
         default: items = [.disconnectPlex]
         }
-        if !tiles.isEmpty { items.append(.removeTitles) }
+        if !shownTiles.isEmpty { items.append(.removeTitles) }
         return items
     }
 
-    /// Over the Spotlight: "Watchlist · 8 titles".
-    var eyebrow: String { "\(WatchlistText.name) · \(ListText.titles(tiles.count))" }
+    /// Over the Spotlight: "Watchlist · 8 titles", or "Watchlist · 5 of 8 titles".
+    var eyebrow: String { "\(WatchlistText.name) · \(filter.countLine(for: tiles))" }
 
     /// The Spotlight for a tile: Request needs this device signed into Requests.
     func spotlight(for tile: WatchlistTile) -> ListSpotlight {
@@ -148,6 +158,9 @@ final class WatchlistPageViewModel: ObservableObject {
     }
 
     func load() async {
+        // Another Watchlist page (a tab, the side menu) may have changed it.
+        let saved = WatchlistFilter.saved(in: defaults)
+        if saved != filter { show(saved) }
         async let featuresLoad: Void = features.refresh()
         await store.refresh()
         await featuresLoad
@@ -351,5 +364,28 @@ final class WatchlistPageViewModel: ObservableObject {
     private func seerrChanged() {
         syncCacheOwner()
         if !tiles.isEmpty { rebuildTiles() }
+    }
+}
+
+// MARK: All / Available
+
+extension WatchlistPageViewModel {
+    /// The titles the page shows, in the server's order.
+    var shownTiles: [WatchlistTile] { filter.shown(tiles) }
+
+    var spotlightTile: WatchlistTile? { WatchlistFilter.spotlight(spotlightId, in: shownTiles) }
+
+    var offersFilter: Bool { filter.isOffered(for: tiles) }
+
+    /// There are titles, but the filter shows none of them.
+    var isNothingAvailable: Bool { !tiles.isEmpty && shownTiles.isEmpty }
+
+    /// The Spotlight stays on its title if that is still shown. It is settled
+    /// here, so a title picked before the change doesn't come back after the next.
+    func show(_ filter: WatchlistFilter) {
+        let current = spotlightTile?.id
+        self.filter = filter
+        filter.save(in: defaults)
+        spotlightId = WatchlistFilter.spotlight(current, in: shownTiles)?.id
     }
 }

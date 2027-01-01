@@ -6,7 +6,8 @@ import SwiftUI
 /// the server doesn't have), "Use Plex too?" (or the Plex sync line), then
 /// every title, with those the server doesn't have dimmed and tagged "Not on
 /// server" or "Requested". A tap shows a title in the Spotlight; a tap on the
-/// title it shows, or Details, opens it.
+/// title it shows, or Details, opens it. All | Available, over the titles,
+/// leaves out what the server doesn't have.
 struct MobileWatchlistView: View {
     @StateObject private var model = WatchlistPageViewModel()
     @StateObject private var connect = PlexConnectModel()
@@ -18,8 +19,6 @@ struct MobileWatchlistView: View {
     @ListMessage private var message: String?
     @State private var playing: BaseItemDto?
     @State private var adding = false
-    /// The title the Spotlight shows: the one last tapped, else the first.
-    @State private var spotlightId: String?
     /// Taps that selected a title, so the page scrolls back up to it.
     @State private var selectionCount = 0
     @State private var opened: WatchlistOpenedTitle?
@@ -30,7 +29,7 @@ struct MobileWatchlistView: View {
     var body: some View {
         MobileListSpotlightPage(
             eyebrow: model.eyebrow,
-            spotlight: spotlightTile.map(model.spotlight(for:)),
+            spotlight: model.spotlightTile.map(model.spotlight(for:)),
             selectionCount: selectionCount,
             actions: { actions },
             notice: { plexAndRemoval },
@@ -47,8 +46,8 @@ struct MobileWatchlistView: View {
             if old != nil && new == nil { reload() }
         }
         .fullScreenPlayer(item: $playing)
-        .task(id: spotlightTile?.id) {
-            if let tile = spotlightTile { await model.spotlightShown(tile) }
+        .task(id: model.spotlightTile?.id) {
+            if let tile = model.spotlightTile { await model.spotlightShown(tile) }
         }
         .navigationTitle(WatchlistText.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -74,6 +73,9 @@ struct MobileWatchlistView: View {
         .onChange(of: model.isGone) { _, gone in
             if gone { dismiss() }
         }
+        .onChange(of: model.shownTiles.isEmpty) { _, empty in
+            if empty { removing = false }
+        }
         .plexConnectFeedback(connect, message: $message.text)
         .disconnectPlexConfirmation(isPresented: $confirmDisconnect) {
             Task { if !(await model.disconnect()) { message = WatchlistText.couldntDisconnect } }
@@ -87,13 +89,9 @@ struct MobileWatchlistView: View {
 
     // MARK: Header
 
-    private var spotlightTile: WatchlistTile? {
-        model.tiles.first { $0.id == spotlightId } ?? model.tiles.first
-    }
-
     @ViewBuilder
     private var actions: some View {
-        if let tile = spotlightTile {
+        if let tile = model.spotlightTile {
             MobileListSpotlightAction(action: model.spotlight(for: tile).action) { playing = $0 }
             MobileListSpotlightDetailsButton { open(tile) }
         }
@@ -205,13 +203,35 @@ struct MobileWatchlistView: View {
                 .font(MobileTypography.body)
                 .foregroundStyle(MobileColors.textTertiary)
         } else {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: MobileSpacing.md) {
-                ForEach(model.tiles) { tile in
-                    tileLink(tile)
-                        .opacity(model.isRemoving(tile) ? 0.4 : 1)
-                        .disabled(model.isRemoving(tile))
-                        .onAppear { model.tileAppeared(tile) }
+            VStack(alignment: .leading, spacing: MobileSpacing.md) {
+                if model.offersFilter { filterPicker }
+                if model.isNothingAvailable {
+                    Text(WatchlistText.nothingAvailable)
+                        .font(MobileTypography.body)
+                        .foregroundStyle(MobileColors.textTertiary)
+                } else {
+                    grid
                 }
+            }
+        }
+    }
+
+    private var filterPicker: some View {
+        Picker("Filter", selection: Binding(get: { model.filter }, set: { model.show($0) })) {
+            ForEach(WatchlistFilter.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 320)
+    }
+
+    private var grid: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: MobileSpacing.md) {
+            ForEach(model.shownTiles) { tile in
+                tileLink(tile)
+                    .opacity(model.isRemoving(tile) ? 0.4 : 1)
+                    .disabled(model.isRemoving(tile))
+                    .onAppear { model.tileAppeared(tile) }
             }
         }
     }
@@ -219,14 +239,14 @@ struct MobileWatchlistView: View {
     @ViewBuilder
     private func tileLink(_ tile: WatchlistTile) -> some View {
         let label = WatchlistTileView(tile: tile)
-            .listSpotlightSelected(!removing && tile.id == spotlightTile?.id)
+            .listSpotlightSelected(!removing && tile.id == model.spotlightTile?.id)
         if removing {
             Button { removal = tile } label: { label }
                 .buttonStyle(.plain)
         } else {
             Button { tap(tile) } label: { label }
                 .buttonStyle(.plain)
-                .listSpotlightSpoken(isShown: tile.id == spotlightTile?.id)
+                .listSpotlightSpoken(isShown: tile.id == model.spotlightTile?.id)
                 .contextMenu {
                     Button(ListSpotlightText.details, systemImage: "info.circle") { open(tile) }
                     Button(WatchlistText.remove, systemImage: "minus.circle", role: .destructive) { remove(tile) }
@@ -235,9 +255,9 @@ struct MobileWatchlistView: View {
     }
 
     private func tap(_ tile: WatchlistTile) {
-        switch ListSpotlightTap.tapped(tile.id, shownId: spotlightTile?.id) {
+        switch ListSpotlightTap.tapped(tile.id, shownId: model.spotlightTile?.id) {
         case .select(let id):
-            spotlightId = id
+            model.spotlightId = id
             selectionCount += 1
         case .open:
             open(tile)

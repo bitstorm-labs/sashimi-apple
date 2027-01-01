@@ -103,6 +103,7 @@ enum WatchlistText {
     static let disconnectQuestion = String(localized: "Disconnect Plex?")
     static let disconnectMessage = String(localized: "Your Watchlist stays as it is and stops syncing.")
     static let empty = String(localized: "Nothing on your Watchlist yet. Use Add to List on any movie or show.")
+    static let nothingAvailable = String(localized: "Nothing on your Watchlist is on this server yet.")
     static let remove = String(localized: "Remove from Watchlist")
     static let addToList = String(localized: "Add to List")
     static let switchButton = String(localized: "Switch")

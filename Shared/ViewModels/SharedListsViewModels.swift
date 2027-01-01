@@ -27,6 +27,11 @@ enum ListText {
         count == 1 ? String(localized: "1 title") : String(localized: "\(count) titles")
     }
 
+    /// While a filter hides some: "5 of 12 titles".
+    static func titles(_ shown: Int, of count: Int) -> String {
+        count == 1 ? String(localized: "\(shown) of 1 title") : String(localized: "\(shown) of \(count) titles")
+    }
+
     /// Over a list page's Spotlight: "Picks · 3 titles", or
     /// "Christmas Movies · Marge · 14 titles" for someone else's list.
     static func eyebrow(listName: String, ownerName: String?, isOwn: Bool, count: Int) -> String {

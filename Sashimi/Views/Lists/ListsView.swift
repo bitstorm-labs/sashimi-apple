@@ -308,11 +308,13 @@ private struct NewListCard: View {
 }
 
 extension View {
-    /// Default focus in the rail's scope, when one is given.
+    /// Default focus in the rail's scope, when one is given. What changes
+    /// while the page is up goes in `isPreferred`: another namespace makes it
+    /// another view, which loses the focus it has.
     @ViewBuilder
-    func listsDefaultFocus(in namespace: Namespace.ID?) -> some View {
+    func listsDefaultFocus(_ isPreferred: Bool = true, in namespace: Namespace.ID?) -> some View {
         if let namespace {
-            prefersDefaultFocus(true, in: namespace)
+            prefersDefaultFocus(isPreferred, in: namespace)
         } else {
             self
         }

@@ -5,7 +5,7 @@ import SwiftUI
 /// the server doesn't have, over a row of every title (those the server
 /// doesn't have dimmed and tagged "Not on server" or "Requested"). "Use Plex
 /// too?" (or the Plex sync line) sits under the actions. Remove a Title works
-/// as Edit List's does.
+/// as Edit List's does. Available Only leaves out what the server doesn't have.
 ///
 /// Opened from Lists it is a full-screen cover; opened from the rail (#894)
 /// it is the rail's page, and Menu goes back to Home like the other pages.
@@ -24,13 +24,14 @@ struct WatchlistPageView: View {
     @State private var signingIn = false
     @State private var adding = false
     @State private var titleSeed: WatchlistTitleSeed?
-    /// The title the Spotlight shows: the last poster focused, else the first.
-    @State private var spotlightId: String?
     @State private var connecting = false
     @State private var removing = false
     @State private var removal: WatchlistTile?
     @State private var confirmDisconnect = false
     @FocusState private var menuFocused: Bool
+    @FocusState private var filterFocused: Bool
+    /// The poster with focus. Still set when that poster itself goes away.
+    @State private var focusedPoster: String?
     /// The loading spinner holds focus (Right from the rail while loading).
     @FocusState private var spinnerFocused: Bool
     /// The spinner had focus when the load ended, so the first title takes it.
@@ -40,7 +41,7 @@ struct WatchlistPageView: View {
     var body: some View {
         ListSpotlightPage(
             eyebrow: model.eyebrow,
-            spotlight: spotlightTile.map(model.spotlight(for:)),
+            spotlight: model.spotlightTile.map(model.spotlight(for:)),
             actions: { actions },
             notice: { notice },
             posters: { content }
@@ -54,8 +55,8 @@ struct WatchlistPageView: View {
         .fullScreenCover(isPresented: $signingIn) {
             RequestsSignInCover()
         }
-        .task(id: spotlightTile?.id) {
-            if let tile = spotlightTile { await model.spotlightShown(tile) }
+        .task(id: model.spotlightTile?.id) {
+            if let tile = model.spotlightTile { await model.spotlightShown(tile) }
         }
         .fullScreenCover(isPresented: $adding) {
             WatchlistSearchView()
@@ -119,12 +120,32 @@ struct WatchlistPageView: View {
             if focused { spinnerHeldFocus = true } else if model.isLoading { spinnerHeldFocus = false }
         }
         .onChange(of: model.isLoading) { _, loading in
-            guard !loading, spinnerHeldFocus, let focusNamespace else { return }
+            guard !loading else { return }
+            // More is there before the titles and can have had the focus since.
+            if menuFocused, model.isNothingAvailable { focusFilter() }
+            guard spinnerHeldFocus, let focusNamespace else { return }
             spinnerHeldFocus = false
             resetFocus(in: focusNamespace)
         }
-        .onChange(of: model.tiles.isEmpty) { _, empty in
+        .onChange(of: model.shownTiles.isEmpty) { _, empty in
             if empty { removing = false }
+        }
+        // The last title shown went, and focus with it. Focus in the rail stays there.
+        .onChange(of: model.isNothingAvailable) { _, nothing in
+            guard nothing, focusedPoster != nil || focusNamespace == nil else { return }
+            focusedPoster = nil
+            focusFilter()
+        }
+    }
+
+    /// Show All takes the focus. Asked again for a moment: a request made
+    /// while the poster that had it is being taken away can come to nothing.
+    private func focusFilter() {
+        Task {
+            for _ in 0..<5 where model.isNothingAvailable && !filterFocused {
+                filterFocused = true
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 
@@ -134,13 +155,9 @@ struct WatchlistPageView: View {
 
     // MARK: Header
 
-    private var spotlightTile: WatchlistTile? {
-        model.tiles.first { $0.id == spotlightId } ?? model.tiles.first
-    }
-
     @ViewBuilder
     private var actions: some View {
-        if let tile = spotlightTile {
+        if let tile = model.spotlightTile {
             ListSpotlightActionButton(
                 action: model.spotlight(for: tile).action,
                 onPlay: { playing = $0 },
@@ -148,17 +165,27 @@ struct WatchlistPageView: View {
                 onSignIn: { signingIn = true }
             )
         }
+        // With nothing to tell apart, Show All leaves no choice to offer: the
+        // button goes once focus has left it, not from under it.
+        if model.offersFilter || (filterFocused && !model.tiles.isEmpty) {
+            ActionButton(
+                title: model.filter.switchTitle,
+                icon: "line.3.horizontal.decrease.circle" + (model.filter == .all ? "" : ".fill")
+            ) { model.show(model.filter.other) }
+                .focused($filterFocused)
+                .listsDefaultFocus(model.isNothingAvailable, in: focusNamespace)
+        }
         if model.canAdd {
-            ActionButton(title: WatchlistV2Text.add, icon: "plus", isPrimary: spotlightTile == nil) { adding = true }
+            ActionButton(title: WatchlistV2Text.add, icon: "plus", isPrimary: model.spotlightTile == nil) { adding = true }
         }
         switch model.header {
         case .connectCard:
-            ActionButton(title: WatchlistText.connect, icon: "link", isPrimary: spotlightTile == nil) { connecting = true }
+            ActionButton(title: WatchlistText.connect, icon: "link", isPrimary: model.spotlightTile == nil) { connecting = true }
             ActionButton(title: WatchlistText.notNow, icon: "xmark") {
                 Task { await model.dismissCard() }
             }
         case .needsReconnect:
-            ActionButton(title: WatchlistText.reconnect, icon: "arrow.clockwise", isPrimary: spotlightTile == nil) {
+            ActionButton(title: WatchlistText.reconnect, icon: "arrow.clockwise", isPrimary: model.spotlightTile == nil) {
                 connecting = true
             }
         case .synced, .none:
@@ -254,10 +281,15 @@ struct WatchlistPageView: View {
                 .foregroundStyle(SashimiTheme.textTertiary)
                 .focusable()
                 .listsDefaultFocus(in: focusNamespace)
+        } else if model.isNothingAvailable {
+            // Not focusable: Show All is, and has the focus.
+            Text(WatchlistText.nothingAvailable)
+                .font(Typography.body)
+                .foregroundStyle(SashimiTheme.textTertiary)
         } else {
-            ForEach(model.tiles) { tile in
+            ForEach(model.shownTiles) { tile in
                 tileButton(tile)
-                    .listsDefaultFocus(in: tile.id == model.tiles.first?.id ? focusNamespace : nil)
+                    .listsDefaultFocus(tile.id == model.shownTiles.first?.id, in: focusNamespace)
                     .opacity(model.isRemoving(tile) ? 0.4 : 1)
                     .onAppear { model.tileAppeared(tile) }
             }
@@ -266,7 +298,14 @@ struct WatchlistPageView: View {
 
     @ViewBuilder
     private func tileButton(_ tile: WatchlistTile) -> some View {
-        let focus: (Bool) -> Void = { focused in if focused { spotlightId = tile.id } }
+        let focus: (Bool) -> Void = { focused in
+            if focused {
+                model.spotlightId = tile.id
+                focusedPoster = tile.id
+            } else if focusedPoster == tile.id {
+                focusedPoster = nil
+            }
+        }
         if let item = tile.libraryItem {
             MediaPosterButton(item: item, libraryName: item.libraryName, onFocusChange: focus) { select(tile) }
         } else {
@@ -294,6 +333,8 @@ struct WatchlistPageView: View {
     private func remove(_ tile: WatchlistTile) {
         Task {
             if !(await model.remove(tile)) { ToastManager.shared.show(WatchlistText.couldntChange) }
+            // The question may still have had the focus when the last title went.
+            if model.isNothingAvailable { focusFilter() }
         }
     }
 }
