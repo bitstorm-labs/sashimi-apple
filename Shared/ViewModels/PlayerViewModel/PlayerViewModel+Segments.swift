@@ -41,11 +41,12 @@ extension PlayerViewModel {
 
         // Check position every 0.5 seconds for segment detection
         let interval = CMTime(seconds: 0.5, preferredTimescale: CMTimeScale(NSEC_PER_SEC))
-        segmentObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+        let token = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             Task { @MainActor in
                 self?.checkCurrentSegment(at: time.seconds)
             }
         }
+        segmentObserver = (token, player)
     }
 
     private func checkCurrentSegment(at currentSeconds: Double) {
@@ -135,8 +136,8 @@ extension PlayerViewModel {
     }
 
     func cleanupSegmentTracking() {
-        if let segmentObserver, let player {
-            player.removeTimeObserver(segmentObserver)
+        if let segmentObserver {
+            segmentObserver.player.removeTimeObserver(segmentObserver.token)
         }
         segmentObserver = nil
         engineTickCancellable = nil

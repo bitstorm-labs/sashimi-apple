@@ -528,7 +528,8 @@ final class PlayerViewModel: ObservableObject {
     @Published var currentSegment: MediaSegmentDto?
     @Published var showingSkipButton = false
 
-    var segmentObserver: Any?
+    /// With the player it was made on, the only one it may be removed from.
+    var segmentObserver: (token: Any, player: AVPlayer)?
     var progressReportTask: Task<Void, Never>?
     var subtitleLoadTask: Task<Void, Never>?
     var teardownTask: Task<Void, Never>?
@@ -649,20 +650,13 @@ final class PlayerViewModel: ObservableObject {
         upNextCountdownTask?.cancel()
         upNextLookupTask?.cancel()
         cleanupRemoteCommands()
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-        }
-        // The diagnostics observers are block-based, so they outlive this
-        // object unless they are removed explicitly — same contract as
-        // endObserver above.
-        if let itemErrorLogObserver {
-            NotificationCenter.default.removeObserver(itemErrorLogObserver)
-        }
-        if let itemAccessLogObserver {
-            NotificationCenter.default.removeObserver(itemAccessLogObserver)
-        }
-        for observer in stallObservers {
+        // Block-based observers outlive this object unless they are removed.
+        for observer in stallObservers + [endObserver, itemErrorLogObserver, itemAccessLogObserver].compactMap({ $0 }) {
             NotificationCenter.default.removeObserver(observer)
+        }
+        // A player that goes away with a time observer on it throws.
+        if let segmentObserver {
+            segmentObserver.player.removeTimeObserver(segmentObserver.token)
         }
     }
 }

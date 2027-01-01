@@ -61,7 +61,10 @@ final class AudioCopyRecoveryTests: XCTestCase {
             accessToken: "token",
             userId: "u1"
         )
-        let viewModel = PlayerViewModel(client: client)
+        let viewModel = PlayerViewModel(client: client, reporter: ChannelPlaybackReporter())
+        // The client keeps the stub above, so a player left running would go on
+        // recovering, a tier lower each time, during later tests.
+        defer { viewModel.beginStop() }
         let item = Self.movie(id: "movie-1")
         viewModel.currentItem = item
         // An explicit tier, so setup does not wait on a bandwidth probe.

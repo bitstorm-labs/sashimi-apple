@@ -71,6 +71,35 @@ final class RetiredPlayerSilenceTests: XCTestCase {
         XCTAssertNotNil(rebuilt.currentItem)
     }
 
+    /// The progress timer held the view model for as long as it ran, so one
+    /// that nobody stopped went on recovering its stream for good, and said
+    /// "Lowering quality for your connection" over whatever came next.
+    func testAPlayerNobodyStoppedIsReleased() async {
+        weak var left: PlayerViewModel?
+        weak var itsPlayer: AVPlayer?
+        do {
+            let viewModel = PlayerViewModel(
+                client: JellyfinClient(), reporter: SilentReporter(), recoverySetup: { _, _, _, _ in }
+            )
+            left = viewModel
+            let item = makeItem()
+            viewModel.currentItem = item
+            await viewModel.attemptPlaybackRecovery(
+                reason: PlayerViewModel.stallRecoveryReason, itemID: item.id, attempt: viewModel.playbackAttempt
+            )
+            XCTAssertNotNil(viewModel.progressReportTask, "playing again, with its timer")
+            let player = AVPlayer(playerItem: idleItem())
+            itsPlayer = player
+            viewModel.player = player
+            viewModel.setupSegmentTracking()
+            XCTAssertNotNil(viewModel.segmentObserver)
+        }
+        // The limit only ends a hang.
+        await waitUntil(timeout: 30) { left == nil && itsPlayer == nil }
+        XCTAssertNil(left)
+        XCTAssertNil(itsPlayer)
+    }
+
     // MARK: - The tvOS player screen lets go of its player
 
     func testClosingThePlayerScreenReleasesItsPlayer() async throws {

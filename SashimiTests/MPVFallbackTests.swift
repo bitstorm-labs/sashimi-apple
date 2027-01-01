@@ -439,6 +439,8 @@ final class MPVFallbackTests: XCTestCase {
         setPlayerEngine(.apple)
         let fake = try await makeClient()
         let vm = makeViewModel(client: fake, engines: EngineMaker())
+        // Its file doesn't exist, so it would go on recovering during later tests.
+        defer { vm.beginStop() }
         await vm.loadMedia(item: try Self.item(id: "movie-1"))
         await waitUntil { vm.player != nil }
         let before = vm.player

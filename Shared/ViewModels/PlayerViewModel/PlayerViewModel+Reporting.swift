@@ -4,18 +4,21 @@ import AVFoundation
 extension PlayerViewModel {
     func startProgressReporting() {
         progressReportTask?.cancel()
-        progressReportTask = Task {
+        // Weak: this runs until it is cancelled, so holding the view model kept
+        // one that nobody stopped for good, with its stall recovery.
+        progressReportTask = Task { [weak self] in
             var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
+                guard let self else { return }
                 tick += 1
-                if Self.logsProgressDiagnostic(onTick: tick) { logProgressDiagnostic() }
+                if Self.logsProgressDiagnostic(onTick: tick) { self.logProgressDiagnostic() }
                 // Outside reportProgress on purpose: that early-returns for
                 // offline playback, but the lock screen still needs updating
                 // when watching a download.
-                refreshNowPlayingProgress()
-                noteReceiverPlayback(isPlaying: player?.timeControlStatus == .playing)
-                await reportProgress()
+                self.refreshNowPlayingProgress()
+                self.noteReceiverPlayback(isPlaying: self.player?.timeControlStatus == .playing)
+                await self.reportProgress()
             }
         }
     }
