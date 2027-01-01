@@ -128,7 +128,9 @@ final class PlayerScreenTransitionTests: XCTestCase {
         XCTAssertEqual(viewModel.currentItem?.id, "e2")
         XCTAssertNil(viewModel.errorMessage, "the next episode's stream is playable")
         XCTAssertGreaterThan(streamServer.requestCount, 0, "AVPlayer fetched the stream from the local server")
-        viewModel.player?.pause()
+        // Not only paused: without its server the stream fails, and recovery
+        // would start it again during later tests.
+        viewModel.beginStop()
     }
 
     /// The real AVKit controller inside the real `TVPlayerView`: the cover
