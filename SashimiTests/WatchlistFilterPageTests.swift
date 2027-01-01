@@ -61,7 +61,7 @@ final class WatchlistFilterPageTests: XCTestCase {
             let row = ["Sign in to Requests", "Available Only", "Add"].compactMap { self.element($0)?.accessibilityFrame.minX }
             return row.count == 3 && row[0] < row[1] && row[1] < row[2]
         }
-        keepPicture("watchlist-tv-all")
+        try await keepPicture("watchlist-tv-all")
 
         try await moveFocus(to: "Available Only")
         try press("Available Only")
@@ -72,7 +72,7 @@ final class WatchlistFilterPageTests: XCTestCase {
         XCTAssertNil(poster("Glass Orchard"))
         XCTAssertNotNil(poster("Harbour Lights"))
         XCTAssertNotNil(poster("Night Ferry"))
-        keepPicture("watchlist-tv-available")
+        try await keepPicture("watchlist-tv-available")
 
         try press("Show All")
         try await see("WATCHLIST · 4 TITLES")
@@ -87,7 +87,7 @@ final class WatchlistFilterPageTests: XCTestCase {
         try await open(WatchlistPageView())
         try await see("Nothing on your Watchlist is on this server yet.")
         try await staysFocused("Show All")
-        keepPicture("watchlist-tv-nothing-available")
+        try await keepPicture("watchlist-tv-nothing-available")
 
         // Now there is nothing to tell apart, but the focus is on the button.
         try press("Show All")
@@ -260,8 +260,9 @@ final class WatchlistFilterPageTests: XCTestCase {
         return found
     }
 
-    private func keepPicture(_ name: String) {
+    private func keepPicture(_ name: String) async throws {
         guard let window else { return }
+        try await Task.sleep(for: .seconds(1)) // what just changed fades in
         let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }

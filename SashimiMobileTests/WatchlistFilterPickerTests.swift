@@ -45,7 +45,7 @@ final class WatchlistFilterPickerTests: XCTestCase {
         XCTAssertEqual(selectedPart, "All")
         XCTAssertNotNil(poster("Paper Moons"))
         XCTAssertEqual(heading, "Paper Moons")
-        keepPicture("watchlist-iphone-all")
+        try await keepPicture("watchlist-iphone-all")
 
         choose(1)
         try await waitUntil("the others are gone") { self.poster("Paper Moons") == nil && self.poster("Glass Orchard") == nil }
@@ -54,13 +54,13 @@ final class WatchlistFilterPickerTests: XCTestCase {
         XCTAssertEqual(selectedPart, "Available")
         XCTAssertNotNil(element("WATCHLIST · 1 OF 3 TITLES"))
         XCTAssertEqual(UserDefaults.standard.string(forKey: "watchlistFilter"), "available")
-        keepPicture("watchlist-iphone-available")
+        try await keepPicture("watchlist-iphone-available")
 
         try await open(size: CGSize(width: 1180, height: 820))
         try await waitUntil("the next visit is filtered too") { self.poster("Harbour Lights") != nil }
         XCTAssertNil(poster("Paper Moons"))
         XCTAssertEqual(self.picker?.selectedSegmentIndex, 1)
-        keepPicture("watchlist-ipad-available")
+        try await keepPicture("watchlist-ipad-available")
     }
 
     func testWithNothingAvailableThePickerStays() async throws {
@@ -70,7 +70,7 @@ final class WatchlistFilterPickerTests: XCTestCase {
         try await waitUntil("it says so") { self.element("Nothing on your Watchlist is on this server yet.") != nil }
         XCTAssertNotNil(picker)
         XCTAssertNil(poster("Paper Moons"))
-        keepPicture("watchlist-iphone-nothing-available")
+        try await keepPicture("watchlist-iphone-nothing-available")
 
         choose(0)
         try await waitUntil("everything is back") { self.poster("Paper Moons") != nil }
@@ -155,8 +155,9 @@ final class WatchlistFilterPickerTests: XCTestCase {
         throw NotReached()
     }
 
-    private func keepPicture(_ name: String) {
+    private func keepPicture(_ name: String) async throws {
         guard let window else { return }
+        try await Task.sleep(for: .seconds(1)) // what just changed fades in
         let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
